@@ -24,7 +24,7 @@ from . import params as table
 from .sim import FLEX_DAMPING, FLEX_GAIN
 
 LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
-COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "SYSTEMID": 25}
+COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "SYSTEMID": 25}
 PLANE_MODES = {"FBWA": 5, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
 SYSID_SWITCH = 7  # index of RC8 in Sitl.rc; RC8_OPTION = 184 starts and stops a chirp in ArduPlane
 

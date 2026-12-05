@@ -1,0 +1,51 @@
+# T-shape quad with 10-inch propellers: a plus layout with a rear arm two times as long as the other arms.
+# No standard ArduPilot frame has this geometry: the Lua script loads the mixer.
+name = "tquad"
+
+[mass]
+min_kg = 1.3
+max_kg = 2.1
+arm_kg = 0.04
+body_size_m = [0.16, 0.10, 0.05]
+payload_position_m = [-0.02, 0.0, 0.08]
+payload_size_m = [0.10, 0.10, 0.08]
+
+[battery]
+cells = 4
+mass_kg = 0.47
+position_m = [0.03, 0.0, -0.04]
+size_m = [0.14, 0.045, 0.035]
+
+[motor]
+kv = 920
+resistance_ohm = 0.117
+no_load_current_a = 0.5
+mass_kg = 0.075
+stator_diameter_mm = 22
+
+[prop]
+diameter_in = 10
+pitch_in = 4.5
+blades = 2
+mass_kg = 0.012
+thrust_max_n = 11.0
+
+[esc]
+telemetry = false
+
+# ArduPilot motor order of a plus quad: right, left, front, rear
+[[motors]]
+position_m = [0.0, 0.20, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.0, -0.20, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.20, 0.0, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.40, 0.0, 0.0]
+spin = "cw"

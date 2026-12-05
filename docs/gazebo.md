@@ -27,15 +27,9 @@ ardumorph view examples/quad10.toml
 
 `python -m ardumorph.gazebo examples/quad10.toml` does the same.
 
-In WSL2, Gazebo uses software rendering by default.
-To render on an NVIDIA GPU, set these two variables before the command:
-
-```sh
-export GALLIUM_DRIVER=d3d12
-export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
-```
-
-`glxinfo -B` then shows `D3D12 (NVIDIA ...)` as the renderer.
+In WSL2, the command selects the D3D12 graphics driver and an NVIDIA GPU (`GALLIUM_DRIVER`, `MESA_D3D12_DEFAULT_ADAPTER_NAME`).
+Without these variables, Gazebo draws in software and the window is slow.
+If you set the variables before the command, the command keeps your values.
 
 The command does these steps:
 
@@ -63,7 +57,62 @@ The flight sequence is:
 6. Roll doublet, then pitch doublet.
 7. Descent and landing.
 
-The camera follows the vehicle.
+The camera is free: move it with the mouse. It starts with a view of the full scene.
+With `--follow`, the camera follows the vehicle.
+
+## Compare ArduMorph with a baseline
+
+```sh
+ardumorph view examples/quad10.toml --compare amc
+```
+
+The command shows two vehicles of the same airframe, side by side:
+
+| Colour | Parameter set |
+|---|---|
+| Green | ArduMorph, with the Lua adapter. |
+| Orange | The baseline. |
+
+| Baseline | Meaning |
+|---|---|
+| `amc` | ArduCopter default gains with the propeller-size rules of ArduPilot Methodic Configurator. |
+| `quicktune` | As `amc`, then the gains from the ArduPilot quicktune script at maximum mass. The tune flight has no window and takes some minutes. |
+| `fixed` | The ArduMorph gains for the middle mass, with no script. |
+
+The two vehicles follow the same course in GUIDED mode and start at the same time. A blue line on the ground shows the course.
+
+1. Takeoff to 12 m with the payload.
+2. A straight part at 8 m/s, then a slalom.
+3. A half turn. The payload drops at speed at the start of the straight part to the south.
+4. The slalom again without the payload, and a stop.
+5. Descent and landing.
+
+The command then prints a comparison from the flight data.
+
+| Option | Function |
+|---|---|
+| `--follow` | The camera follows the first vehicle. |
+| `--flex` | The two airframes have an arm bending mode. The plain simulation has a rigid airframe. |
+| `--stock-frame CLASS,TYPE` | With `amc`: the baseline uses this standard ArduPilot mixer and no script. Use it for an airframe that has no standard frame. |
+
+Examples (ArduMorph / baseline):
+
+| Quantity | `hexa15`, `amc` | `quad10`, `amc` | `quad5`, `amc` | `tquad`, `amc`, stock plus mixer |
+|---|---|---|---|---|
+| Rate error with payload (deg/s RMS) | 1.9 / 5.7 | 2.3 / 2.8 | 0.9 / 0.5 | 3.3 / 6.3 |
+| Rate error without payload (deg/s RMS) | 1.9 / 4.2 | 1.9 / 1.8 | 0.7 / 0.5 | 2.9 / 3.5 |
+| Body rate after the drop, peak (deg/s) | 32 / 58 | 33 / 48 | 37 / 37 | 37 / 63 |
+| Altitude change after the drop (m) | 0.28 / 0.94 | 0.31 / 0.85 | 0.18 / 0.10 | 0.26 / 0.71 |
+
+The two vehicles fly the same path: the position controller of the firmware is the same for the two.
+The differences are in the attitude control and at the payload drop.
+The default gains are good for a 10 inch quad, and in this simulation also for a 5 inch quad: the plant is rigid and has no gyro noise, so high gains fly well.
+ArduMorph is better on the large vehicle and on the airframe with no standard frame.
+`tquad` is a plus quad with a long rear arm. Its baseline flies with the standard plus mixer (`--stock-frame 1,0`).
+
+The numbers of the quad and hexa examples are from an earlier version of the course. Run the command for current numbers.
+
+The comparison is for vehicles without a wing.
 
 ## Use the viewer in your own flight script
 

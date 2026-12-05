@@ -106,6 +106,17 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
     mode: ardumorph (scheduled, with the Lua adapter), fixed (middle-mass set, adapter off),
     amc (ArduCopter defaults with the Methodic Configurator prop-size rules), quicktune (amc, then the firmware quicktune applet).
     """
+    vehicle = prediction.vehicle
+    values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane)
+    flight = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane)
+    out = measure(flight)
+    if mode == "ardumorph":
+        out |= replica_error(prediction, flight)
+    return out
+
+
+def parameter_set(prediction: Prediction, mode: str, run_dir, instance=0, plane=None):
+    """Parameters and script that fly in a mode of `run`, and the rate P of roll, pitch, yaw at maximum mass."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     vehicle = prediction.vehicle
@@ -124,11 +135,7 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
         script = lua.mixer_only(script) if vehicle.spec.frame_class is None else None
     if script is None:
         values.pop("SCR_ENABLE"), values.pop("SCR_HEAP_SIZE")
-    flight = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane)
-    out = measure(flight)
-    if mode == "ardumorph":
-        out |= replica_error(prediction, flight)
-    return out
+    return values, script, rate_p
 
 
 SITL_DELAY = 0.0005  # s: the plant applies a command about half a physics frame after the controller computed it

@@ -70,7 +70,8 @@ def _sitl(args):
 def _view(args):
     from . import gazebo
 
-    gazebo.main([args.spec])
+    gazebo.main([args.spec] + ([args.compare] if args.compare else []) + (["--follow"] if args.follow else []) + (["--flex"] if args.flex else [])
+                + ([f"--stock-frame={args.stock_frame}"] if args.stock_frame else []))
 
 
 def main(argv=None):
@@ -105,6 +106,10 @@ def main(argv=None):
 
     p = sub.add_parser("view", help="show a SITL demo flight with a payload drop in Gazebo")
     p.add_argument("spec")
+    p.add_argument("--compare", metavar="BASELINE", help="fly ArduMorph and a baseline side by side: amc, quicktune or fixed")
+    p.add_argument("--follow", action="store_true", help="the camera follows the vehicle; the default is a free camera")
+    p.add_argument("--flex", action="store_true", help="with --compare: the two airframes have an arm bending mode")
+    p.add_argument("--stock-frame", metavar="CLASS,TYPE", help="with --compare amc: the baseline uses this standard ArduPilot mixer")
     p.set_defaults(run=_view)
 
     args = parser.parse_args(argv)
