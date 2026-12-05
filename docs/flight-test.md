@@ -1,0 +1,154 @@
+# Flight test
+
+This procedure is for the first flight of a vehicle with ArduMorph parameters.
+It also gives the validation flight that measures the stability margins.
+
+> **WARNING: Remove the propellers before all bench work. A motor can start at any time.**
+
+> **WARNING: Fly in an open area. Keep people away from the vehicle. Obey the local flight rules.**
+
+> **WARNING: ArduMorph calculates the gains from your specification file. Wrong data gives wrong gains. Check each value before the first flight.**
+
+## 1. Prepare
+
+1. Do the usual ArduCopter setup: frame, accelerometer, compass, radio, ESC calibration, failsafes.
+2. Run `ardumorph predict <spec> -o out`.
+3. Read `out/report.md`.
+4. Make sure that the mass, hover throttle and thrust-to-weight values agree with the vehicle.
+5. Read the stability margin table. The last two rows are the cross cases: the gains of one mass case at the other mass.
+6. If the report shows **Maiden factor active**, the vehicle is outside the training data. The loop bandwidth is then 0.70 times the tuned value. Be more careful in section 4.
+
+## 2. Bench checks
+
+1. Remove the propellers.
+2. Load `out/ardumorph.param` with the ground station.
+3. Copy `out/ardumorph.lua` to the `APM/scripts` folder on the SD card.
+4. Restart the flight controller.
+5. Make sure that the message `ArduMorph adapter loaded` shows.
+6. Do the motor test of the ground station.
+7. Make sure that each motor number is at the position given in the specification file.
+8. Make sure that each motor turns in the direction given in the specification file.
+
+> **WARNING: With `FRAME_CLASS` = 17, the Lua script is the motor mixer. Do not fly if the message `ArduMorph adapter loaded` does not show.**
+
+## 3. Logging
+
+1. Add 4097 to `LOG_BITMASK`. This sets bit 0 (fast attitude) and bit 12 (PID). The default 176126 becomes 180223.
+2. Make sure that the SD card has free space.
+
+## 4. Maiden hover
+
+Fly the first hover at minimum mass, without payload.
+
+1. Install the propellers.
+2. Select STABILIZE or ALT_HOLD.
+3. Arm the vehicle and take off to 2 m.
+4. Hover for 30 seconds.
+5. Give small roll, pitch and yaw inputs.
+6. Land.
+
+If the vehicle oscillates:
+
+1. Land immediately.
+2. Read the ground station messages. The oscillation guard sends `ArduMorph: <axis> oscillation, gain factor <value>` when it decreases the gains of an axis.
+3. Check the specification file. Measure `prop.thrust_max_n` if you can, and run `predict` again.
+
+The oscillation guard operates after 1.5 s of oscillation. It multiplies rate P, I and D of the axis by 0.7 for each event.
+The minimum factor is 0.4. The factor goes back to 1 when you disarm.
+A guard message tells you that the vehicle has more loop gain than the model. Do not fly again before you find the cause.
+
+To stop all parameter changes of the Lua script, set `AMRF_ENABLE` to 0.
+The parameters then stay at their last values. A restart sets the parameter file values again.
+
+## 5. Payload flight
+
+1. Attach the payload.
+2. Take off and hover for 30 seconds.
+3. Give small roll, pitch and yaw inputs.
+4. Land.
+5. Open the log. The `AMRF` message shows the mass factor `Lam`: 0 at minimum mass, 1 at maximum mass.
+
+Each flight starts with the minimum-mass gains. The Lua script resets the mass factor when you disarm.
+In steady hover, the mass schedule moves to the gains for the payload in approximately 3 seconds.
+Keep the first seconds of a payload flight smooth.
+
+> **WARNING: Do not fly with payload if the Lua script does not run. The parameter file has the minimum-mass gains only. At maximum mass, their margins can be as low as 25 deg and 3 dB.**
+
+Optional: assign `RCx_OPTION` = 300 to a spare RC channel. This channel is the feel dial.
+Low is the gentle response. High is the tuned response.
+
+## 6. Validation flight (SYSID chirp)
+
+This flight measures the open-loop response of each axis.
+Do it only after sections 4 and 5 show stable flight.
+Do the chirps for each mass case. A log must not have two chirps on the same axis.
+
+### Settings
+
+Get rate P, authority and hover throttle from `report.md`, for the mass case and the axis.
+
+```
+crossover (Hz) = rate P * authority / (2 * pi)
+```
+
+| Parameter | Value |
+|---|---|
+| `SID_AXIS` | 10 for roll, 11 for pitch, 12 for yaw (mixer axes). |
+| `SID_MAGNITUDE` | The smaller of these two values: 0.3 times the hover throttle (if the hover throttle is more than 0.5, 0.3 times (1 - hover throttle)), and 0.15 times rate P times angle P of the axis. The second value keeps the lean angle below approximately 9 deg. |
+| `SID_F_START_HZ` | 0.15 times the crossover. Minimum 0.2. |
+| `SID_F_STOP_HZ` | 12 times the crossover. Maximum 100. |
+| `SID_T_REC` | 12 divided by `SID_F_START_HZ`. Minimum 20 s, maximum 40 s. |
+| `SID_T_FADE_IN` | 2 |
+| `SID_T_FADE_OUT` | 1 |
+
+### Procedure
+
+1. Record the value of `AMRF_OSC`. The default is 5.
+2. Set `AMRF_OSC` to 1000000. A chirp is an oscillation, and the oscillation guard would decrease the gains during the measurement.
+3. Set the `SID` parameters for the first axis.
+4. Take off in STABILIZE and hover at 5 m or more.
+5. Hover for 10 seconds. The mass schedule must be steady before the chirp.
+6. Switch to System ID (mode 25). The firmware accepts this mode only from a manual-throttle mode in flight.
+7. Hold the altitude with the throttle stick. Do not move the other sticks.
+8. Wait until the chirp is complete.
+9. Switch back to STABILIZE.
+10. Land and disarm. Set `SID_AXIS` for the next axis and do steps 4 to 9 again.
+11. After the last chirp flight, set `AMRF_OSC` back to the recorded value.
+
+> **WARNING: The oscillation guard is off while `AMRF_OSC` is 1000000. Set it back before the next normal flight.**
+
+> **WARNING: The chirp shakes the vehicle. If the motion increases, switch to STABILIZE immediately and land.**
+
+## 7. Analyze the log
+
+1. Copy the dataflash log (`.BIN`) from the SD card.
+2. Run:
+
+   ```
+   ardumorph analyze <log.BIN>
+   ```
+
+3. Read the line for each axis. It shows the rate error, the command noise and the measured margins.
+
+The analysis reads the chirp settings from the log (`SIDS` message). It uses the band from 1.5 times `SID_F_START_HZ` to 0.9 times `SID_F_STOP_HZ`.
+If the lean angle goes above the limit, the firmware stops the chirp (`SystemID Stopped` message). Decrease `SID_MAGNITUDE` and fly again.
+
+| Output | Meaning |
+|---|---|
+| `no SYSID chirp` | The log has no mixer chirp on this axis. |
+| `gain margin inf dB` | The response does not go through -180 deg in the band. The gain margin is larger than the band can show. |
+| `error: the measured band has no gain crossover` | The loop crossover is outside the band. The log cannot give the margins. |
+| `error: the log lost N% of the rows in the chirp` | The logger was too slow and lost more than 1% of the rows. Use a faster SD card and fly the chirp again. |
+| `error: the log has N chirps on <axis>` | The log has more than one chirp on an axis. Use one chirp for each axis in a log. |
+
+The analysis accepts a log that lost 1% or less of the rows in a chirp. Lost rows can change a margin by approximately 4 deg and 1 dB.
+
+Pass limits:
+
+| Value | Limit |
+|---|---|
+| Phase margin | 45 deg or more |
+| Gain margin | 6 dB or more |
+
+If an axis does not pass, correct the specification file with measured data and run `predict` again.
+Do not fly the payload mission with a margin below the limit.

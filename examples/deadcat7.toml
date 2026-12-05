@@ -1,0 +1,51 @@
+# 7-inch long-range "deadcat" quad, 6S Li-ion. No standard frame: ardumorph.lua is the mixer (FRAME_CLASS = 17).
+name = "deadcat7"
+
+[mass]
+min_kg = 1.05
+max_kg = 1.45
+arm_kg = 0.02
+body_size_m = [0.18, 0.05, 0.04]
+payload_position_m = [0.07, 0.0, -0.03]
+payload_size_m = [0.06, 0.05, 0.05]
+
+[battery]
+cells = 6
+cell_v_max = 4.2
+cell_v_min = 2.9
+mass_kg = 0.42
+position_m = [-0.02, 0.0, -0.04]
+size_m = [0.14, 0.04, 0.04]
+
+[motor]
+kv = 1300
+resistance_ohm = 0.085
+no_load_current_a = 0.9
+mass_kg = 0.052
+stator_diameter_mm = 28
+
+[prop]
+diameter_in = 7
+pitch_in = 4
+blades = 2
+mass_kg = 0.007
+
+[esc]
+telemetry = true
+
+# front arms wide, rear arms narrow
+[[motors]]
+position_m = [0.085, 0.140, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.125, -0.105, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.085, -0.140, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.125, 0.105, 0.0]
+spin = "cw"

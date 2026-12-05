@@ -1,0 +1,53 @@
+# 5-inch freestyle quad X, 6S. Standard ArduPilot frame.
+name = "quad5"
+
+[frame]
+class = 1
+type = 1
+
+[mass]
+min_kg = 0.65
+max_kg = 0.85
+arm_kg = 0.012
+body_size_m = [0.10, 0.04, 0.03]
+payload_position_m = [0.03, 0.0, -0.035]
+payload_size_m = [0.07, 0.04, 0.04]
+
+[battery]
+cells = 6
+mass_kg = 0.20
+position_m = [0.0, 0.0, -0.03]
+size_m = [0.075, 0.035, 0.035]
+
+[motor]
+kv = 1750
+resistance_ohm = 0.075
+no_load_current_a = 1.0
+mass_kg = 0.040
+stator_diameter_mm = 22
+
+[prop]
+diameter_in = 5.1
+pitch_in = 4.5
+blades = 3
+mass_kg = 0.004
+thrust_max_n = 16.5
+
+[esc]
+telemetry = true
+
+[[motors]]
+position_m = [0.080, 0.080, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.080, -0.080, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.080, -0.080, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.080, 0.080, 0.0]
+spin = "cw"

@@ -1,0 +1,145 @@
+"""Write the results: ArduCopter parameter file, onboard Lua script, report."""
+
+from pathlib import Path
+
+import numpy as np
+
+from . import params as table
+from . import tune
+from .physics import HOVER_MAX, HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits
+from .sim import INPUT_TC
+
+AXES = ("RLL", "PIT", "YAW")
+ACC = ("R", "P", "Y")
+FLTD_YAW = (5.0, 50.0)
+
+
+def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
+    """Parameters that depend on mass. tuned: [3, 6] rate P, I, D, FLTD, FLTE, angle P for roll, pitch, yaw."""
+    out = {}
+    acc = np.degrees(accel_limits(case))
+    for i, (axis, acc_name) in enumerate(zip(AXES, ACC)):
+        p, i_gain, d, fltd, flte, ang_p = (float(x) for x in tuned[i])
+        fltt = vehicle.target_filter_hz()[i]
+        if d == 0:  # yaw has no D term; the filter stays at a valid value
+            fltd = min(max(fltt, FLTD_YAW[0]), FLTD_YAW[1])
+        out |= {
+            f"ATC_RAT_{axis}_P": p, f"ATC_RAT_{axis}_I": i_gain, f"ATC_RAT_{axis}_D": d,
+            f"ATC_RAT_{axis}_FLTD": fltd, f"ATC_RAT_{axis}_FLTE": flte,
+            f"ATC_ANG_{axis}_P": ang_p, f"ATC_ACC_{acc_name}_MAX": float(acc[i]),
+        }
+    hover = min(max(case.hover, HOVER_MIN), HOVER_MAX)  # the firmware limits MOT_THST_HOVER the same way; the report says so
+    out |= {"MOT_THST_HOVER": hover, "PSC_D_ACC_P": 0.1 * hover, "PSC_D_ACC_I": 0.2 * hover}
+    return {k: _round(v) for k, v in out.items()}
+
+
+def notch(vehicle: Vehicle, esc_telemetry: bool) -> dict:
+    """Harmonic notch on the rotor frequency.
+
+    Mode 3 follows ESC RPM; FREQ is then the lowest notch frequency, half of the hover frequency (firmware minimum 10 Hz).
+    Mode 1 scales FREQ with sqrt(throttle / REF), so FREQ and REF are the hover values at minimum mass.
+    """
+    lo = vehicle.min
+    hz = max(0.5 * lo.hover_hz, 10.0) if esc_telemetry else lo.hover_hz
+    return {
+        "INS_HNTCH_ENABLE": 1,
+        "INS_HNTCH_MODE": 3 if esc_telemetry else 1,
+        "INS_HNTCH_FREQ": _round(hz),
+        "INS_HNTCH_BW": _round(hz / 2),
+        "INS_HNTCH_ATT": 40,
+        "INS_HNTCH_REF": 1.0 if esc_telemetry else _round(lo.hover),
+        "INS_HNTCH_HMNCS": 1 | 1 << (vehicle.spec.prop_blades - 1),  # rotation frequency and blade-pass frequency
+    }
+
+
+def fixed(vehicle: Vehicle) -> dict:
+    """Parameters that do not change in flight."""
+    spec = vehicle.spec
+    out = {f"ATC_RAT_{axis}_FLTT": hz for axis, hz in zip(AXES, vehicle.target_filter_hz())}
+    out |= notch(vehicle, spec.esc_telemetry)
+    out |= {
+        "ATC_INPUT_TC": INPUT_TC,
+        "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
+        "MOT_THST_EXPO": vehicle.prop.expo,
+        "MOT_HOVER_LEARN": 0,
+        "MOT_SPIN_MIN": SPIN_MIN,
+        "MOT_SPIN_MAX": SPIN_MAX,
+        "MOT_BAT_VOLT_MAX": spec.cells * spec.cell_v_max,
+        "MOT_BAT_VOLT_MIN": spec.cells * spec.cell_v_min,
+        "SCR_ENABLE": 1,
+        "SCR_HEAP_SIZE": 204800,
+    }
+    if spec.frame_class is not None:
+        out |= {"FRAME_CLASS": spec.frame_class, "FRAME_TYPE": spec.frame_type}
+    else:
+        out |= {"FRAME_CLASS": 17}  # dynamic scripting matrix: ardumorph.lua is the mixer
+    return {k: _round(v) for k, v in out.items()}
+
+
+def _round(value):
+    return value if isinstance(value, int) else float(f"{value:.4g}")
+
+
+def _number(value) -> str:
+    """Methodic Configurator number format."""
+    return format(value, ".9f").rstrip("0").rstrip(".")  # more digits than the 6 of Methodic Configurator: a D gain can be 2e-5
+
+
+def param_file(values: dict, comment: str) -> str:
+    """Mission Planner / Methodic Configurator text: one `NAME,value  # comment` line for each parameter, in Mission Planner order."""
+    table.check(values)
+    return "".join(f"{name},{_number(values[name])}  # {comment}\n" for name in sorted(values, key=lambda n: n.split("_")))
+
+
+def write(out_dir, values: dict, script: str, report: str):
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "ardumorph.param").write_text(param_file(values, "ArduMorph, minimum-mass set"))
+    (out / "report.md").write_text(report)
+    (out / "ardumorph.lua").write_text(script)
+
+
+def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result) -> str:
+    """Markdown summary of one prediction. start: surrogate output [6, 6]. result: tune.Tuned of the refinement."""
+    spec = vehicle.spec
+    lines = [f"# ArduMorph report: {spec.name}", ""]
+    if maiden:
+        lines += ["**Maiden factor active.** The vehicle is outside the training cohort.",
+                  "The loop bandwidth is lower: rate P and angle P x 0.70, rate I x 0.49. Do a careful first hover.", ""]
+    lines += ["## Airframe model", "",
+              "| | Minimum mass | Maximum mass |", "|---|---|---|"]
+    rows = [
+        ("Mass (kg)", lambda c: f"{c.mass:.3f}"),
+        ("Hover throttle", lambda c: f"{c.hover:.3f}"),
+        ("Thrust to weight", lambda c: f"{c.twr:.2f}"),
+        ("Hover rotor frequency (Hz)", lambda c: f"{c.hover_hz:.1f}"),
+        ("Thrust time constant (ms)", lambda c: f"{1e3 * c.tau_m:.1f}"),
+        ("Inertia Ixx, Iyy, Izz (kg m^2)", lambda c: ", ".join(f"{x:.4g}" for x in c.inertia)),
+        ("Authority roll, pitch, yaw (rad/s^2 per unit command)", lambda c: ", ".join(f"{x:.4g}" for x in c.ka)),
+        ("Morphology invariants", lambda c: ", ".join(f"{x:.3g}" for x in c.invariants)),
+    ]
+    lines += [f"| {name} | {f(vehicle.min)} | {f(vehicle.max)} |" for name, f in rows]
+    lines += ["", f"Thrust curve exponent: {vehicle.prop.expo:.2f}. Maximum static thrust of one rotor: "
+              f"{float(vehicle.prop.thrust(1.0)):.1f} N. Gyro filter: {vehicle.gyro_filter_hz:.0f} Hz.", ""]
+    if vehicle.min.hover < HOVER_MIN:
+        lines += [f"Hover throttle is below the firmware minimum of MOT_THST_HOVER. The file has {HOVER_MIN}; "
+                  "the firmware applies the same limit.", ""]
+
+    lines += ["## Tuned gains", "", "| Case | Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P |", "|---|---|---|---|---|---|---|---|"]
+    for case, label in (("min", "Minimum mass"), ("max", "Maximum mass")):
+        for axis, row in zip(("roll", "pitch", "yaw"), tuned[case].tolist()):
+            lines.append(f"| {label} | {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
+
+    lines += ["", "## Stability margins", "",
+              "Worst case over four plant variants: nominal, soft arm mode, stiff arm mode, one more loop of delay.",
+              f"Limits: phase margin {tune.PM_LIMIT:.0f} deg, gain margin {tune.GM_LIMIT:.0f} dB.",
+              f"Limits for the last two rows (the gains of one mass case at the other mass): {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.",
+              "The vehicle is in such a state for a few seconds after a payload change, and at all times if the Lua script is off.", "",
+              "| Case | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) |", "|---|---|---|"]
+    for name, (pm, gm) in checks.items():
+        lines.append(f"| {name} | " + ", ".join(f"{x:.1f}" for x in pm.tolist()) + " | " + ", ".join(f"{x:.1f}" for x in gm.tolist()) + " |")
+
+    change = (result.params / start.clamp(min=1e-9))[start > 0]
+    lines += ["", "## Surrogate and refinement", "",
+              f"Largest change from the surrogate start to the refined value: {float((change.log().abs()).max().exp()):.2f} times.", ""]
+    return "\n".join(lines)

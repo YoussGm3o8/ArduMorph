@@ -1,0 +1,71 @@
+# Coaxial X8 heavy lifter, 28-inch props, 12S. Standard ArduPilot OctaQuad X frame.
+name = "x8_coax"
+
+[frame]
+class = 4
+type = 1
+
+[mass]
+min_kg = 22.0
+max_kg = 34.0
+arm_kg = 0.9
+body_size_m = [0.50, 0.50, 0.20]
+payload_position_m = [0.0, 0.0, 0.30]
+payload_size_m = [0.40, 0.40, 0.30]
+
+[battery]
+cells = 12
+mass_kg = 7.5
+position_m = [0.0, 0.0, -0.12]
+size_m = [0.30, 0.20, 0.14]
+
+[motor]
+kv = 100
+resistance_ohm = 0.186
+no_load_current_a = 0.5
+mass_kg = 0.30
+stator_diameter_mm = 85
+
+[prop]
+diameter_in = 28
+pitch_in = 9.2
+blades = 2
+mass_kg = 0.09
+thrust_max_n = 77.0
+
+[esc]
+telemetry = true
+
+# ArduPilot OctaQuad X motor order: 1 front-right top, 2 front-left top, 3 back-left top, 4 back-right top,
+# 5 front-left bottom, 6 front-right bottom, 7 back-right bottom, 8 back-left bottom
+[[motors]]
+position_m = [0.50, 0.50, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.50, -0.50, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.50, -0.50, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.50, 0.50, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [0.50, -0.50, 0.16]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.50, 0.50, 0.16]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.50, 0.50, 0.16]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.50, -0.50, 0.16]
+spin = "cw"

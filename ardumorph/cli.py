@@ -1,0 +1,118 @@
+"""Command line: ardumorph predict | train | analyze | sitl | view."""
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+
+def _predict(args):
+    from . import export
+    from .predict import predict
+    from .spec import load_spec
+
+    result = predict(load_spec(args.spec), iters=args.iters)
+    out = Path(args.out or f"{result.vehicle.spec.name}_ardumorph")
+    export.write(out, result.values, result.script, result.report)
+    print(result.report)
+    print(f"Wrote {out / 'ardumorph.param'}, {out / 'ardumorph.lua'}, {out / 'report.md'}")
+
+
+def _train(args):
+    from . import surrogate
+
+    device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    work = Path(args.work)
+    work.mkdir(parents=True, exist_ok=True)
+    dataset = work / f"dataset_{args.vehicles}_{args.seed}.pt"
+    if dataset.is_file():
+        data = torch.load(dataset, weights_only=True)
+        print(f"Loaded {dataset}")
+    else:
+        data = surrogate.make_dataset(args.vehicles, args.seed, device, chunk=args.chunk)
+        torch.save(data, dataset)
+    model = surrogate.train(data)
+    torch.save(model, args.model)
+    print(f"Wrote {args.model}: {model['vehicles']} vehicles, {len(data['ok']) - model['vehicles']} dropped (margin limits not met)")
+
+
+def _analyze(args):
+    from . import logs
+
+    settings = logs.read(args.log, ["SIDS"]).get("SIDS")  # the chirp settings that the firmware logs
+    for index, axis in enumerate(logs.AXES):
+        data = logs.axis_data(args.log, axis)
+        line = ", ".join(f"{k} {v:.4g}" for k, v in logs.tracking(data).items())
+        rows = [] if settings is None else np.flatnonzero(settings["Ax"] == 10 + index)  # mixer axes are 10, 11, 12
+        if len(rows) > 1:
+            raise ValueError(f"the log has {len(rows)} chirps on {axis}: use one chirp for each axis in a log")
+        if len(rows) == 1:
+            pm, gm = logs.margins(logs.open_loop(data, (settings["FSt"][rows[0]], settings["FSp"][rows[0]]))[1])
+            line += f", phase margin {pm:.1f} deg, gain margin {gm:.1f} dB"
+        else:
+            line += ", no SYSID chirp"
+        print(f"{axis}: {line}")
+
+
+def _sitl(args):
+    from . import validate
+    from .predict import predict
+    from .spec import load_spec
+
+    result = predict(load_spec(args.spec))
+    out = validate.run(result, args.out or f"{result.vehicle.spec.name}_sitl", args.mode)
+    for name, value in out.items():
+        print(f"{name}: {value:.3f}")
+
+
+def _view(args):
+    from . import gazebo
+
+    gazebo.main([args.spec])
+
+
+def main(argv=None):
+    torch.set_num_threads(min(4, torch.get_num_threads()))  # small batches: more threads only add overhead
+    parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduCopter 4.7")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("predict", help="make the parameter file and the Lua script for an airframe")
+    p.add_argument("spec", help="airframe specification (TOML)")
+    p.add_argument("-o", "--out", help="output directory")
+    p.add_argument("--iters", type=int, default=300, help="refinement iterations")
+    p.set_defaults(run=_predict)
+
+    p = sub.add_parser("train", help="make the dataset and train the surrogate model")
+    p.add_argument("--vehicles", type=int, default=5000)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--chunk", type=int, default=84, help="vehicles tuned together; lower it if GPU memory is short")
+    p.add_argument("--device")
+    p.add_argument("--work", default="local/train", help="directory for the dataset")
+    p.add_argument("--model", default=str(Path(__file__).parent / "data" / "surrogate.pt"))
+    p.set_defaults(run=_train)
+
+    p = sub.add_parser("analyze", help="tracking metrics and SYSID margins from a dataflash log")
+    p.add_argument("log")
+    p.set_defaults(run=_analyze)
+
+    p = sub.add_parser("sitl", help="fly the standard test flight in ArduCopter SITL and print the measurements")
+    p.add_argument("spec")
+    p.add_argument("-o", "--out", help="run directory")
+    p.add_argument("--mode", default="ardumorph", help="ardumorph, fixed, amc or quicktune")
+    p.set_defaults(run=_sitl)
+
+    p = sub.add_parser("view", help="show a SITL demo flight with a payload drop in Gazebo")
+    p.add_argument("spec")
+    p.set_defaults(run=_view)
+
+    args = parser.parse_args(argv)
+    try:
+        args.run(args)
+    except (ValueError, RuntimeError, FileNotFoundError) as error:
+        sys.exit(f"error: {error}")
+
+
+if __name__ == "__main__":
+    main()

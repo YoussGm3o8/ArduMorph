@@ -1,0 +1,81 @@
+"""Log analysis checks on synthetic data from a loop with a known response."""
+
+import numpy as np
+import pytest
+
+from ardumorph import logs
+
+DT = 1 / 400
+GAIN = 60 * DT  # loop gain per step: crossover near 60 rad/s
+
+
+def true_loop(freq):
+    """L(z) of the loop below: an integrator with gain and two steps of delay."""
+    z = np.exp(2j * np.pi * freq * DT)
+    return GAIN * z**-2 / (1 - 1 / z)
+
+
+def chirp_flight(seconds=30.0):
+    """Rate loop pid = -rate, plant rate[k+1] = rate[k] + GAIN * out[k-1], with a 1 to 100 Hz chirp added to out."""
+    t = np.arange(int(seconds / DT)) * DT
+    phase = 2 * np.pi * seconds / np.log(100.0) * (np.exp(t / seconds * np.log(100.0)) - 1)  # log sweep from 1 Hz
+    chirp = 0.05 * np.sin(phase)
+    rate, pid, out = np.zeros_like(t), np.zeros_like(t), np.zeros_like(t)
+    for k in range(len(t)):
+        pid[k] = -rate[k]
+        out[k] = pid[k] + chirp[k]
+        if k + 1 < len(t):
+            rate[k + 1] = rate[k] + GAIN * out[k - 1] * (k > 0)
+    return logs.AxisData(t, np.zeros_like(t), rate, pid, out)
+
+
+def test_open_loop_and_margins_from_a_chirp():
+    freq, measured = logs.open_loop(chirp_flight(), (2.0, 100.0))
+    ratio = measured / true_loop(freq)
+    assert np.abs(np.abs(ratio) - 1).max() < 0.03
+    assert np.abs(np.degrees(np.angle(ratio))).max() < 2.0
+
+    dense = np.geomspace(3.0, 90.0, 4000)
+    pm_true, gm_true = logs.margins(true_loop(dense))
+    assert 45 < pm_true < 90 and 6 < gm_true < 30  # the loop has both crossings inside the band
+    pm, gm = logs.margins(measured)
+    assert pm == pytest.approx(pm_true, abs=1.0)
+    assert gm == pytest.approx(gm_true, abs=0.3)
+
+
+def test_open_loop_with_lost_log_rows():
+    full = chirp_flight()
+    pm_full, gm_full = logs.margins(logs.open_loop(full, (2.0, 100.0))[1])
+
+    def without(lost):
+        keep = np.ones(len(full.t), bool)
+        keep[lost] = False
+        return logs.AxisData(*(x[keep] for x in (full.t, full.rate_target, full.rate, full.pid, full.out)))
+
+    pm, gm = logs.margins(logs.open_loop(without(slice(5000, 5040)), (2.0, 100.0))[1])  # 0.1 s lost in the chirp
+    assert pm == pytest.approx(pm_full, abs=1.0)
+    assert gm == pytest.approx(gm_full, abs=1.0)
+    with pytest.raises(ValueError, match="lost"):
+        logs.open_loop(without(slice(5000, 6000)), (2.0, 100.0))
+
+
+def test_open_loop_needs_a_chirp():
+    t = np.arange(4000) * DT
+    quiet = logs.AxisData(t, np.zeros_like(t), np.zeros_like(t), np.zeros_like(t), np.zeros_like(t))
+    with pytest.raises(ValueError, match="no SYSID"):
+        logs.open_loop(quiet, (1.0, 100.0))
+
+
+def test_settle_time_and_tracking():
+    t = np.arange(4000) * DT
+    event, peak, decay = 4.0, 0.5, 0.2
+    rate = np.where(t > event, peak * np.exp(-(t - event) / decay), 0.001)
+    data = logs.AxisData(t, np.zeros_like(t), rate, np.zeros_like(t), np.zeros_like(t))
+    expected = decay * np.log(peak / logs.RATE_BAND)  # the error leaves the 2 deg/s band here
+    assert logs.settle_time(data, event) == pytest.approx(expected, abs=2 * DT)
+    assert logs.settle_time(data, 2.0, after=1.0) == 0.0  # no disturbance in this window
+
+    track = logs.tracking(logs.AxisData(t, np.full_like(t, 0.2), np.full_like(t, 0.1), 0.01 * t / DT, np.zeros_like(t)))
+    assert track["rate_error_rms_deg_s"] == pytest.approx(np.degrees(0.1))
+    assert track["rate_target_rms_deg_s"] == pytest.approx(np.degrees(0.2))
+    assert track["command_step_rms"] == pytest.approx(0.01)

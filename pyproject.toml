@@ -1,0 +1,23 @@
+[project]
+name = "ardumorph"
+version = "0.1.0"
+description = "Zero-shot and adaptive tuning for ArduPilot multirotors"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "torch>=2.2", "pymavlink>=2.4.40"]
+
+[project.scripts]
+ardumorph = "ardumorph.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["sitl: needs the ArduCopter SITL binary (ARDUMORPH_SITL_BIN)"]
+addopts = "-m 'not sitl'"

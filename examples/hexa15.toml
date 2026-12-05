@@ -1,0 +1,62 @@
+# 15-inch hexa X, 960 mm wheelbase, 6S. Standard ArduPilot frame.
+name = "hexa15"
+
+[frame]
+class = 2
+type = 1
+
+[mass]
+min_kg = 4.2
+max_kg = 7.0
+arm_kg = 0.11
+body_size_m = [0.30, 0.30, 0.10]
+payload_position_m = [0.0, 0.0, 0.15]
+payload_size_m = [0.20, 0.20, 0.15]
+
+[battery]
+cells = 6
+mass_kg = 1.35
+position_m = [0.0, 0.0, -0.06]
+size_m = [0.17, 0.08, 0.06]
+
+[motor]
+kv = 380
+resistance_ohm = 0.19
+no_load_current_a = 0.4
+mass_kg = 0.115
+stator_diameter_mm = 35
+
+[prop]
+diameter_in = 15
+pitch_in = 5
+blades = 2
+mass_kg = 0.028
+thrust_max_n = 21.6
+
+[esc]
+telemetry = true
+
+# ArduPilot hexa X motor order
+[[motors]]
+position_m = [0.0, 0.48, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [0.0, -0.48, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.416, -0.24, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.416, 0.24, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.416, 0.24, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.416, -0.24, 0.0]
+spin = "cw"
