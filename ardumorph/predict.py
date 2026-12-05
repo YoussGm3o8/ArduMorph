@@ -2,9 +2,12 @@
 
 from dataclasses import dataclass
 
+import math
+
+import numpy as np
 import torch
 
-from . import export, lua, surrogate, tune
+from . import coupled, export, flight, lua, surrogate, tune
 from .physics import Vehicle, analyze
 from .spec import Spec
 
@@ -13,6 +16,8 @@ from .spec import Spec
 # A plain cut of P, I and D lowers the phase margin; this scaling does not.
 MAIDEN_FACTOR = 0.70
 GENTLE = {"angle_p": 0.6, "accel": 0.5, "input_tc": 2.0}  # feel dial at the gentle end, as factors on the tuned values
+SPEED_POINTS = 6  # airspeeds of the gain schedule of a vehicle with a wing, hover to cruise
+STALL_JUMP = math.radians(3.0)  # a larger change of the angle of attack in one airspeed step of the trim scan is the stall
 
 
 class TuneError(RuntimeError):
@@ -25,9 +30,23 @@ class Prediction:
     tuned: dict  # "min" / "max" -> [3, 6] tensor: rate P, I, D, FLTD, FLTE, angle P for roll, pitch, yaw
     checks: dict  # case name -> (phase margin deg [3], gain margin dB [3])
     maiden: bool
-    values: dict  # parameter file content (minimum-mass set)
+    values: dict  # parameter file content (minimum-mass set), ArduCopter names
+    low: dict  # scheduled parameters at minimum and at maximum mass, in hover
+    high: dict
     script: str
     report: str
+    speed: list | None = None  # vehicle with a wing: one SpeedPoint for each airspeed of the schedule
+
+
+@dataclass
+class SpeedPoint:
+    airspeed: float  # m/s, true, at minimum mass. At another mass the point is at airspeed * sqrt(mass / minimum mass).
+    sensor: float  # m/s, the part along the wing chord: what an airspeed sensor on the wing shows
+    trims: tuple  # flight.Trim at minimum and maximum mass
+    params: torch.Tensor  # [2, 3, 6] tuned parameters at minimum and maximum mass
+    low: dict  # scheduled parameter values at minimum and maximum mass
+    high: dict
+    roll_rate: float  # rad/s, flight.roll_rate, the lower of the two masses
 
 
 def _gentle(params):
@@ -38,6 +57,8 @@ def _gentle(params):
 
 def predict(spec: Spec, model: dict | None = None, iters: int = 300) -> Prediction:
     vehicle = analyze(spec)
+    if spec.wing:
+        return _predict_wing(vehicle, iters)
     model = model or surrogate.load()
     plant = surrogate.plants_of([vehicle])  # min roll, pitch, yaw; max roll, pitch, yaw
     pair = surrogate.pairs(1)
@@ -76,4 +97,123 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300) -> Predicti
     values = export.fixed(vehicle) | low
     script = lua.render(vehicle, low, high, GENTLE)
     tuned = {"min": params[:3], "max": params[3:]}
-    return Prediction(vehicle, tuned, checks, maiden, values, script, export.report(vehicle, tuned, checks, maiden, start, result))
+    return Prediction(vehicle, tuned, checks, maiden, values, low, high, script, export.report(vehicle, tuned, checks, maiden, start, result))
+
+
+def _margin_table(checks: dict) -> str:
+    return "; ".join(f"{name}: phase {[round(x, 1) for x in pm.tolist()]} deg, gain {[round(x, 1) for x in gm.tolist()]} dB" for name, (pm, gm) in checks.items())
+
+
+def _predict_wing(vehicle: Vehicle, iters: int) -> Prediction:
+    """A vehicle with a wing: tune at SPEED_POINTS airspeeds and both masses, with the three loops of each condition coupled.
+
+    The schedule points of a heavier vehicle are at airspeeds higher by sqrt(mass ratio): the wing then has the same
+    angle of attack at a point for all masses, and the stall is at the same place in the schedule.
+
+    # ponytail: no surrogate start and no maiden factor here. Train a surrogate on winged vehicles when predict time matters.
+    # ponytail: the checks do not include the point at middle mass and middle airspeed together.
+    """
+    spec = vehicle.spec
+    n = SPEED_POINTS
+    span = spec.mass_max - spec.mass_min
+    cases = {"minimum mass": (vehicle.min, 0.0), "maximum mass": (vehicle.max, span)}
+    faster = lambda payload: math.sqrt((spec.mass_min + payload) / spec.mass_min)
+    steps = math.ceil(spec.wing.cruise / flight.STEP)
+    scans = {name: flight.scan(vehicle, payload, spec.wing.cruise * faster(payload), steps) for name, (_, payload) in cases.items()}
+    # Schedule points: equal airspeed steps, and one point on each side of the stall.
+    # At the stall the trim jumps (tilt, throttle, damping), so gains from one side do not fit the other side.
+    index = set(np.round(np.linspace(0, steps, n - 2)).astype(int).tolist())
+    stall = None
+    jumps = [np.abs(np.diff([t.pitch for t in scan])) for scan in scans.values()]
+    if max(j.max() for j in jumps) > STALL_JUMP:
+        stall = (min(int(j.argmax()) for j in jumps), max(int(j.argmax()) for j in jumps) + 1)
+        index |= set(stall)
+    index = sorted(index)
+    n = len(index)
+    trims = {name: [scan[i] for i in index] for name, scan in scans.items()}
+    points = [(cases[name][0], t) for name in cases for t in trims[name]]
+    coupling = coupled.Coupling(vehicle, points, pair=list(range(n, 2 * n)) + list(range(n)))
+    q = coupling.problem()
+    result = tune.tune(coupling.plant, iters=iters, q=q)
+    params = result.params  # [2 * n * 3, 6]: mass, airspeed, axis
+    grid = params.view(2, n, 3, 6)
+
+    checks, failed = {}, []
+    axes = ("roll", "pitch", "yaw")
+    speed_name = lambda v: "hover" if v == 0 else f"{v:.1f} m/s"
+
+    def add(name, pm, gm, ok):
+        checks[name] = (pm, gm)
+        failed.extend(f"{axis} at {name}" for axis, good in zip(axes, ok) if not good)
+
+    def rows(c: tune.Tuned, label=""):
+        for m, mass in enumerate(cases):
+            for k, t in enumerate(trims[mass]):
+                r = slice((m * n + k) * 3, (m * n + k) * 3 + 3)
+                add(f"{speed_name(t.airspeed)}, {mass}{label}", c.pm[r], c.gm[r], c.ok[r])
+                other = [x for x in cases if x != mass][0]
+                checks[f"{speed_name(t.airspeed)}, {mass} gains at {other}{label}"] = (c.pm_cross[r], c.gm_cross[r])
+
+    # every parameter set that can fly: the tuned sets, the gentle end of the feel dial,
+    # and the sets that the script makes between two airspeeds and between the two masses
+    rows(tune.check(coupling.plant, params, q=q))
+    rows(tune.check(coupling.plant, _gentle(params), q=q), ", gentle")
+    between = []
+    for m, (mass, (case, payload)) in enumerate(cases.items()):
+        for k in range(n - 1):
+            a, b = trims[mass][k], trims[mass][k + 1]
+            through = "through the stall, " if stall == (index[k], index[k + 1]) else ""
+            between.append((f"{through}between {speed_name(a.airspeed)} and {speed_name(b.airspeed)}, {mass}", case,
+                            flight.trim(vehicle, 0.5 * (a.airspeed + b.airspeed), payload, a), 0.5 * (grid[m, k] + grid[m, k + 1])))
+    middle_case = vehicle.at_payload(0.5)
+    for k in range(n):
+        v = trims["minimum mass"][k].airspeed * faster(0.5 * span)
+        between.append((f"{speed_name(v)}, middle mass", middle_case, flight.trim(vehicle, v, 0.5 * span, trims["minimum mass"][k]), 0.5 * (grid[0, k] + grid[1, k])))
+    extra = coupled.Coupling(vehicle, [(case, t) for _, case, t, _ in between])
+    c = tune.check(extra.plant, torch.cat([g for *_, g in between]), q=extra.problem())
+    for i, (name, *_) in enumerate(between):
+        r = slice(3 * i, 3 * i + 3)
+        ok = c.ok[r]
+        if name.startswith("through"):  # the vehicle is in the stall interval for a short time: the cross-case limits apply
+            ok = (c.pm[r] >= tune.PM_CROSS_LIMIT) & (c.gm[r] >= tune.GM_CROSS_LIMIT) & extra._stable(torch.cat([g for *_, g in between]))[r]
+        add(name, c.pm[r], c.gm[r], ok)
+    # The hover gains at each airspeed: the script uses them when there is no airspeed estimate, and they fly if the script is off.
+    for m, mass in enumerate(cases):
+        index = torch.arange(m * n, (m + 1) * n)
+        hover_gains = grid[m, 0].repeat(n, 1)
+        sub = coupled.Coupling(vehicle, [points[i] for i in index])
+        c = tune.check(sub.plant, hover_gains, q=sub.problem())
+        for k, t in enumerate(trims[mass][1:], start=1):
+            r = slice(3 * k, 3 * k + 3)
+            name = f"hover gains at {speed_name(t.airspeed)}, {mass}"
+            checks[name] = (c.pm[r], c.gm[r])
+            good = c.ok[r] | ((c.pm[r] >= tune.PM_CROSS_LIMIT) & (c.gm[r] >= tune.GM_CROSS_LIMIT) & sub._stable(hover_gains)[r])
+            failed.extend(f"{axis} at {name}" for axis, ok in zip(axes, good) if not ok)
+    if failed:
+        raise TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. Margins: {_margin_table(checks)}")
+
+    def values_at(m, k):
+        case = vehicle.min if m == 0 else vehicle.max
+        out = export.scheduled(vehicle, case, grid[m, k])
+        plant = coupling.plant[(m * n + k) * 3:(m * n + k) * 3 + 3]
+        acc = np.degrees(plant.acc_max.numpy())  # acceleration limits from the authority and headroom at this airspeed
+        return out | {f"ATC_ACC_{name}_MAX": float(f"{x:.4g}") for name, x in zip(export.ACC, acc)}
+
+    incidence = spec.wing.incidence
+    speed = []
+    for k in range(n):
+        t = trims["minimum mass"][k]
+        heavy = trims["maximum mass"][k]
+        speed.append(SpeedPoint(t.airspeed, t.airspeed * math.cos(t.pitch + incidence), (t, heavy), grid[:, k], values_at(0, k), values_at(1, k),
+                                min(flight.roll_rate(vehicle, t), flight.roll_rate(vehicle, heavy))))
+    sensors = [p.sensor for p in speed]
+    if any(b <= a for a, b in zip(sensors, sensors[1:])):
+        raise TuneError(f"{spec.name}: the airspeed along the wing chord does not increase from hover to cruise: {[round(x, 1) for x in sensors]} m/s")
+    low, high = speed[0].low, speed[0].high
+    # Q modes: the tilt limit is the cruise tilt, so the wing does not go to a negative angle of attack
+    cruise_tilt = max(-t.pitch for t in speed[-1].trims)
+    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{math.degrees(cruise_tilt):.3g}")}
+    script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]])  # lua.py gives the mass ratio
+    tuned = {"min": grid[0, 0], "max": grid[1, 0]}
+    start = tune.initial_guess(coupling.plant)
+    return Prediction(vehicle, tuned, checks, False, values, low, high, script, export.report(vehicle, tuned, checks, False, start, result, speed), speed)

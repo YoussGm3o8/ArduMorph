@@ -1,4 +1,4 @@
-"""ArduCopter SITL with an ArduMorph physics plant on the JSON backend.
+"""ArduCopter or ArduPlane (QuadPlane tailsitter) SITL with an ArduMorph physics plant on the JSON backend.
 
 The plant is a 6-DoF rigid body with the Layer 1 propulsion model, any motor
 layout, a payload that can drop in flight and optional arm bending modes.
@@ -19,11 +19,14 @@ import numpy as np
 import torch
 from pymavlink import mavutil
 
-from . import export, physics
+from . import aero, export, physics
+from . import params as table
 from .sim import FLEX_DAMPING, FLEX_GAIN
 
-LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded
+LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
 COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "SYSTEMID": 25}
+PLANE_MODES = {"FBWA": 5, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
+SYSID_SWITCH = 7  # index of RC8 in Sitl.rc; RC8_OPTION = 184 starts and stops a chirp in ArduPlane
 
 
 def _quat_rotate(q, v):
@@ -36,8 +39,12 @@ def _quat_rotate(q, v):
 
 
 class Airframe:
-    def __init__(self, vehicle: physics.Vehicle, payload: float, flex_hz: float = 0.0):
+    def __init__(self, vehicle: physics.Vehicle, payload: float, flex_hz: float = 0.0, view_pitch: float = 0.0):
+        """view_pitch (rad): pitch of the hover frame (the spec frame) from the firmware body frame. 90 deg for a tailsitter."""
         self.vehicle, self.prop, self.spec = vehicle, vehicle.prop, vehicle.spec
+        c, s = math.cos(view_pitch), math.sin(view_pitch)
+        self.to_hover = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])  # firmware body frame to hover frame (AP_AHRS_View)
+        self.view_quat = np.array([math.cos(view_pitch / 2), 0.0, math.sin(view_pitch / 2), 0.0])
         rotors = self.spec.rotors
         self.r = np.array([r.position for r in rotors])
         self.axis = np.array([r.axis for r in rotors])
@@ -73,13 +80,11 @@ class Airframe:
         rotor_accel = (torque - p.k_q * self.rotor**2) / p.rotor_inertia
         self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
 
-        thrust = self.vehicle.derate * p.k_t * self.rotor**2
-        force_body = (thrust[:, None] * self.axis).sum(0)
-        reaction = self.spin * (p.k_q * self.rotor**2 + p.rotor_inertia * rotor_accel)
-        moment = (np.cross(self.r - self.cg, thrust[:, None] * self.axis) - reaction[:, None] * self.axis).sum(0)
-
-        force_ned, rot = _quat_rotate(self.quat, force_body)
-        accel = force_ned / self.mass - LINEAR_DRAG * self.vel
+        _, rot = _quat_rotate(self.quat, np.zeros(3))
+        force_body, moment = aero.loads(self.vehicle, self.cg, rot.T @ self.vel, self.omega, self.rotor, rotor_accel)
+        accel = rot @ force_body / self.mass
+        if self.spec.wing is None:
+            accel = accel - LINEAR_DRAG * self.vel
         accel_total = accel + np.array([0.0, 0.0, physics.G])
         on_ground = self.pos[2] >= 0 and accel_total[2] >= 0
         if on_ground:
@@ -105,8 +110,12 @@ class Airframe:
         self.time += dt
 
     def json(self) -> bytes:
-        state = {"timestamp": self.time, "imu": {"gyro": self.gyro.tolist(), "accel_body": self.accel_body.tolist()},
-                 "position": self.pos.tolist(), "quaternion": self.quat.tolist(), "velocity": self.vel.tolist()}
+        w, x, y, z = self.quat
+        vw, _, vy, _ = self.view_quat
+        quat = [w * vw - y * vy, x * vw - z * vy, y * vw + w * vy, z * vw + x * vy]  # hover attitude times the view rotation
+        body = self.to_hover.T
+        state = {"timestamp": self.time, "imu": {"gyro": (body @ self.gyro).tolist(), "accel_body": (body @ self.accel_body).tolist()},
+                 "position": self.pos.tolist(), "quaternion": quat, "velocity": self.vel.tolist()}
         return ("\n" + json.dumps(state) + "\n").encode()
 
 
@@ -134,27 +143,43 @@ def serve(airframe: Airframe, port: int, stop: threading.Event):
     sock.close()
 
 
-def binary() -> Path:
+def binary(plane=False) -> Path:
+    """The arducopter SITL binary, or the arduplane binary in the same folder."""
     path = os.environ.get("ARDUMORPH_SITL_BIN")
     if not path or not Path(path).is_file():
         raise RuntimeError("set ARDUMORPH_SITL_BIN to the arducopter SITL binary")
-    return Path(path)
+    if plane and not Path(path).with_name("arduplane").is_file():
+        raise RuntimeError(f"missing {Path(path).with_name('arduplane')}: build it with `./waf plane`")
+    return Path(path).with_name("arduplane") if plane else Path(path)
 
 
 class Sitl:
     """One SITL instance with its plant. Use as a context manager."""
 
     def __init__(self, vehicle, run_dir, params: dict, script: str | None = None, payload: float | None = None,
-                 flex_hz: float = 0.0, speedup: float = 5.0, instance: int = 0):
-        defaults = binary().parents[3] / "Tools/autotest/default_params/copter.parm"
-        if not defaults.is_file():
-            raise RuntimeError(f"missing {defaults}")
+                 flex_hz: float = 0.0, speedup: float = 5.0, instance: int = 0, plane: bool | None = None, view_deg: float | None = None):
+        """params: ArduCopter names. plane: fly ArduPlane as a motor-only QuadPlane tailsitter; the names are translated.
+        The default is ArduPlane for a vehicle with a wing.
+
+        view_deg: pitch of the hover frame from the fixed-wing frame of the firmware. The default is the wing incidence, or 90.
+        """
+        wing = vehicle.spec.wing
+        plane = wing is not None if plane is None else plane
+        if view_deg is None:
+            view_deg = math.degrees(wing.incidence) if wing else 90.0
+        autotest = binary(plane).parents[3] / "Tools/autotest"
+        defaults = [autotest / "models/plane.parm", autotest / "default_params/quadplane.parm"] if plane else [autotest / "default_params/copter.parm"]
+        for file in defaults:
+            if not file.is_file():
+                raise RuntimeError(f"missing {file}")
         spec = vehicle.spec
         self.vehicle = vehicle
         self.run_dir = Path(run_dir)
         self.payload = spec.mass_max - spec.mass_min if payload is None else payload
-        self.airframe = Airframe(vehicle, self.payload, flex_hz)
+        self.airframe = Airframe(vehicle, self.payload, flex_hz, math.radians(view_deg) if plane else 0.0)
         self.instance = instance
+        self.plane = plane
+        self.modes, self.hover_mode = (PLANE_MODES, "QHOVER") if plane else (COPTER_MODES, "ALT_HOLD")
 
         (self.run_dir / "scripts").mkdir(parents=True, exist_ok=True)
         for old in list(self.run_dir.glob("logs/*")) + [self.run_dir / "eeprom.bin"]:
@@ -165,28 +190,39 @@ class Sitl:
         sim_params = {
             "SIM_BATT_VOLTAGE": spec.cells * spec.cell_v_max,
             "ARMING_SKIPCHK": -1,
-            "LOG_BITMASK": 176126 | 1 | 4096,  # default + fast attitude + PID
             "LOG_DISARMED": 0,
             "LOG_FILE_DSRMROT": 1,
             "LOG_FILE_BUFSIZE": 16000,  # KiB: with the default 200 KiB, a slow disk (WSL /mnt/c) loses log rows
             "SCHED_LOOP_RATE": 400,
-            "FS_THR_ENABLE": 0,
-            "FS_GCS_ENABLE": 0,
-            "FS_EKF_ACTION": 0,
             "RC_OVERRIDE_TIME": -1,
-            "PILOT_THR_BHV": 0,
             "FLTMODE_CH": 0,
             "BARO_GND_TEMP": 15,  # standard atmosphere, so the firmware air-density gain is 1
             "SCR_ENABLE": 1 if script else 0,
             **{f"SERVO{i + 1}_FUNCTION": (33 + i if i < 8 else 82 + i - 8) for i in range(n)},
-            **params,
         }
+        if plane:
+            sim_params |= {
+                "LOG_BITMASK": 65535 | 1 << 20,  # all + attitude and QuadPlane PID at the loop rate
+                **export.plane_setup(n, view_deg),
+                "THR_FAILSAFE": 0,
+                f"RC{SYSID_SWITCH + 1}_OPTION": 184,
+            }
+        else:
+            sim_params |= {
+                "LOG_BITMASK": 176126 | 1 | 4096,  # default + fast attitude + PID
+                "FS_THR_ENABLE": 0,
+                "FS_GCS_ENABLE": 0,
+                "FS_EKF_ACTION": 0,
+                "PILOT_THR_BHV": 0,
+            }
+        flight = dict(params)
         if params.get("INS_HNTCH_ENABLE"):
-            sim_params |= export.notch(vehicle, esc_telemetry=False)  # the JSON backend has no ESC telemetry
+            flight |= export.notch(vehicle, esc_telemetry=False)  # the JSON backend has no ESC telemetry
+        sim_params |= table.plane(flight) if plane else flight
         (self.run_dir / "sitl.parm").write_text("".join(f"{k} {v}\n" for k, v in sim_params.items()))
-        self._command = [str(binary()), "-w", "--model", "JSON:127.0.0.1", "--speedup", str(speedup), "-I", str(instance),
+        self._command = [str(binary(plane)), "-w", "--model", "JSON:127.0.0.1", "--speedup", str(speedup), "-I", str(instance),
                          "--home", "-35.0,149.0,0,0",  # sea level: the plant uses standard sea-level air density
-                         "--defaults", f"{defaults},{self.run_dir.resolve() / 'sitl.parm'}"]
+                         "--defaults", ",".join(str(f) for f in [*defaults, self.run_dir.resolve() / "sitl.parm"])]
 
     def __enter__(self):
         self._stop = threading.Event()
@@ -263,7 +299,7 @@ class Sitl:
         return msg.param_value
 
     def mode(self, name: str):
-        number = COPTER_MODES[name]
+        number = self.modes[name]
         self.mav.set_mode(number)
         self.pump(until=lambda: self.mav.messages.get("HEARTBEAT") is not None and self.mav.messages["HEARTBEAT"].custom_mode == number, timeout=10)
 
@@ -279,9 +315,9 @@ class Sitl:
                 self.pump(seconds)
 
     def takeoff(self, altitude=10.0):
-        """Arm in ALT_HOLD, climb, then hold."""
+        """Arm in the altitude-hold mode (ALT_HOLD or QHOVER), climb, then hold."""
         self.wait_ready()
-        self.mode("ALT_HOLD")
+        self.mode(self.hover_mode)
         self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
                                        mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, 1, 21196, 0, 0, 0, 0, 0)
         self.pump(until=self.mav.motors_armed, timeout=20)
@@ -303,20 +339,28 @@ class Sitl:
         self.mode("STABILIZE")
 
     def sysid(self, axis: int, magnitude: float, f_start=1.0, f_stop=100.0, seconds=20.0):
-        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then return to ALT_HOLD."""
+        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then hold altitude again."""
         self.set_params({"SID_AXIS": 10 + axis, "SID_MAGNITUDE": magnitude, "SID_F_START_HZ": f_start,
                          "SID_F_STOP_HZ": f_stop, "SID_T_FADE_IN": 2, "SID_T_REC": seconds, "SID_T_FADE_OUT": 1})
-        self.stabilize_hover()
-        self.pump(2.0)
-        self.mode("SYSTEMID")
         seen = len(self.texts)
-        self.pump(seconds + 2 / f_start + 3.0)
-        stopped = [t for t in self.texts[seen:] if "SystemID Stopped" in t]
-        if stopped:
-            raise RuntimeError(f"the chirp on axis {axis} did not finish: {stopped[0]}")
-        self.on_tick = None
-        self.rc[2] = 1500
-        self.mode("ALT_HOLD")
+        wait = seconds + 2 / f_start + 3.0
+        if self.plane:  # ArduPlane: a switch starts the chirp in QHOVER
+            self.rc[SYSID_SWITCH] = 2000
+            self.pump(wait)
+            self.rc[SYSID_SWITCH] = 1000
+            if not any("SystemID Starting" in t for t in self.texts[seen:]):
+                raise RuntimeError(f"the chirp on axis {axis} did not start: {self.texts[seen:]}")
+        else:  # ArduCopter: the SYSTEMID mode, entered from a manual-throttle mode
+            self.stabilize_hover()
+            self.pump(2.0)
+            self.mode("SYSTEMID")
+            self.pump(wait)
+            stopped = [t for t in self.texts[seen:] if "SystemID Stopped" in t]
+            if stopped:
+                raise RuntimeError(f"the chirp on axis {axis} did not finish: {stopped[0]}")
+            self.on_tick = None
+            self.rc[2] = 1500
+            self.mode("ALT_HOLD")
         self.pump(2.0)
 
     def land(self):

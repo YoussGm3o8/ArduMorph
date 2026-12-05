@@ -1,7 +1,10 @@
 """Generate ardumorph.lua: the adapter template with the data of one vehicle."""
 
+import math
+
 from importlib import resources
 
+from . import params
 from .physics import Vehicle
 from .sim import INPUT_TC
 from .tune import BOUNDS_RP
@@ -15,20 +18,40 @@ def _table(values: dict) -> str:
     return "{" + ", ".join(f"{k} = {v:.6g}" for k, v in values.items()) + "}"
 
 
-def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict) -> str:
-    """low, high: scheduled parameters at minimum and maximum mass. gentle: feel dial factors."""
+def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | None = None, view: float | None = None, speed=()) -> str:
+    """low, high: scheduled parameters at minimum and maximum mass (ArduCopter names), in hover. gentle: feel dial factors.
+
+    speed: the schedule points above hover, each (airspeed that the sensor shows in m/s, low, high).
+
+    plane: ArduPlane QuadPlane parameter names; the default is ArduPlane for a vehicle with a wing.
+    view: rad, pitch of the hover frame from the body frame of the firmware; the default is the wing incidence, or 90 deg in ArduPlane.
+    """
+    wing = vehicle.spec.wing
+    plane = wing is not None if plane is None else plane
+    if view is None:
+        view = (wing.incidence if wing else math.pi / 2) if plane else 0.0
     floor = {name: BOUNDS_RP[5][0] for name in low if name.startswith("ATC_ANG_")}  # lower range of the angle P parameters
+    names = {"input_tc": "ATC_INPUT_TC", "frame_class": "FRAME_CLASS"}
+    if plane:
+        low, high, floor = params.plane(low), params.plane(high), params.plane(floor)
+        speed = [(v, params.plane(a), params.plane(b)) for v, a, b in speed]
+        names = dict(zip(names, params.plane(dict.fromkeys(names.values()))))
+    points = "".join(f"\n        {{airspeed = {v:.6g}, low = {_table(a)}, high = {_table(b)}}}," for v, a, b in speed) + ("\n    " if speed else "")
     factors = ",\n".join("        {" + ", ".join(f"{x:.6g}" for x in row) + "}" for row in vehicle.factors)
     data = f"""-- Generated for {vehicle.spec.name}. Do not edit: run `ardumorph predict` again.
 local DATA = {{
     low = {_table(low)},
     high = {_table(high)},
+    speed = {{{points}}},
     floor = {_table(floor)},
     gentle = {_table(gentle)},
     u_min = {vehicle.min.hover:.6g},
     u_max = {vehicle.max.hover:.6g},
     osc = {OSC_SRATE:.6g},
     input_tc = {INPUT_TC:.6g},
+    view = {view:.6g},
+    mass_ratio = {vehicle.spec.mass_max / vehicle.spec.mass_min:.6g},
+    names = {{{", ".join(f'{k} = "{v}"' for k, v in names.items())}}},
     factors = {{  -- roll, pitch, yaw, throttle for each motor
 {factors}
     }},

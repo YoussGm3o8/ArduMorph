@@ -1,0 +1,61 @@
+# 10-inch quad with a fixed wing at 45 deg to the rotor plane. It cruises tilted 45 deg forward: the wing is then level.
+# Motors only: no control surfaces. Firmware: ArduPlane QuadPlane tailsitter.
+name = "wing45"
+
+[frame]
+class = 1
+type = 1
+
+[mass]
+min_kg = 1.6
+max_kg = 2.1
+arm_kg = 0.035
+body_size_m = [0.16, 0.10, 0.05]
+payload_position_m = [0.0, 0.0, 0.06]
+payload_size_m = [0.10, 0.10, 0.06]
+
+[battery]
+cells = 4
+mass_kg = 0.47
+position_m = [0.02, 0.0, -0.03]
+size_m = [0.14, 0.045, 0.035]
+
+[motor]
+kv = 920
+resistance_ohm = 0.117
+no_load_current_a = 0.5
+mass_kg = 0.075
+stator_diameter_mm = 22
+
+[prop]
+diameter_in = 10
+pitch_in = 5.5
+blades = 2
+mass_kg = 0.012
+
+[esc]
+telemetry = false
+
+[wing]
+span_m = 1.2
+area_m2 = 0.24
+incidence_deg = 45
+position_m = [-0.03, 0.0, -0.03]
+mass_kg = 0.25
+cruise_ms = 18
+
+[[motors]]
+position_m = [0.177, 0.177, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.177, -0.177, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.177, -0.177, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.177, 0.177, 0.0]
+spin = "cw"

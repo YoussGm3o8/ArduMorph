@@ -57,4 +57,21 @@ def test_check_rejects_bad_values():
     with pytest.raises(ValueError, match="ATC_ANG_RLL_P"):
         params.check({"ATC_ANG_RLL_P": 20.0})
     with pytest.raises(ValueError):
-        export.param_file({"MOT_THST_HOVER": 0.9}, "a reason")
+        export.firmware_values(analyze(load_spec(EXAMPLES / "quad10.toml")), {"MOT_THST_HOVER": 0.9})
+
+
+def test_a_vehicle_with_a_wing_gets_arduplane_names(tmp_path):
+    from ardumorph import lua
+
+    v = analyze(load_spec(EXAMPLES / "wing45.toml"))
+    low = export.scheduled(v, v.min, TUNED)
+    values = export.fixed(v) | low
+    export.write(tmp_path, v, values, lua.render(v, low, low, {"angle_p": 1, "accel": 1, "input_tc": 1}), "report")
+    names = {line.split(",")[0]: float(line.split(",")[1].split()[0]) for line in (tmp_path / "ardumorph.param").read_text().splitlines()}
+    assert names["Q_A_RAT_RLL_P"] == values["ATC_RAT_RLL_P"] and names["Q_M_THST_HOVER"] == values["MOT_THST_HOVER"]
+    assert names["Q_TAILSIT_ENABLE"] == 2 and names["Q_TRIM_PITCH"] == pytest.approx(-45) and names["SCHED_LOOP_RATE"] == 400
+    assert not any(n.startswith(("ATC_", "MOT_", "PSC_", "FRAME_")) for n in names)
+    assert all(len(n) <= 16 for n in names)
+    script = (tmp_path / "ardumorph.lua").read_text()
+    assert "Q_A_RAT_RLL_P = " in script and 'input_tc = "Q_A_INPUT_TC"' in script and "ATC_" not in script.split("local UPDATE_HZ")[0]
+    assert f"view = {v.spec.wing.incidence:.6g}" in script

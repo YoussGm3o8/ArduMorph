@@ -8,10 +8,10 @@ import numpy as np
 import torch
 
 from . import baselines, export, logs, lua, quicktune, sim, sitl, tune
-from .predict import Prediction
+from .predict import GENTLE, Prediction
 
 
-def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz, instance=0, speedup=8.0, adapter=False) -> dict:
+def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz, instance=0, speedup=8.0, adapter=False, plane=None) -> dict:
     """Fly with the payload: chirps and doublets. Drop the payload. Fly chirps and doublets again.
 
     crossover_hz: expected crossover of roll, pitch, yaw; it sets the chirp band.
@@ -31,7 +31,7 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
         s.doublets()
         marks[f"doublet_{name}"] = (start, s.sim_time)
 
-    with sitl.Sitl(vehicle, run_dir, values, script, instance=instance, speedup=speedup) as s:
+    with sitl.Sitl(vehicle, run_dir, values, script, instance=instance, speedup=speedup, plane=plane) as s:
         if adapter:
             s.pump(3)
             s.set_params({"AMRF_OSC": 1e6})  # a chirp is an oscillation on purpose: the guard must not cut the gains
@@ -100,8 +100,8 @@ def crossover(vehicle, rate_p) -> list:
 MODES = ("ardumorph", "fixed", "amc", "quicktune")
 
 
-def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0) -> dict:
-    """Fly one vehicle.
+def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=None) -> dict:
+    """Fly one vehicle. plane: on ArduPlane as a motor-only QuadPlane tailsitter; the default is ArduPlane for a vehicle with a wing.
 
     mode: ardumorph (scheduled, with the Lua adapter), fixed (middle-mass set, adapter off),
     amc (ArduCopter defaults with the Methodic Configurator prop-size rules), quicktune (amc, then the firmware quicktune applet).
@@ -111,6 +111,8 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0) -> dict:
     vehicle = prediction.vehicle
     values = dict(prediction.values)
     script = prediction.script
+    if plane is not None and plane != (vehicle.spec.wing is not None):  # a firmware that is not the default of this vehicle
+        script = lua.render(vehicle, prediction.low, prediction.high, GENTLE, plane=plane)
     rate_p = prediction.tuned["max"][:, 0]
     if mode != "ardumorph":
         mid = export.scheduled(vehicle, vehicle.at_payload(0.5), 0.5 * (prediction.tuned["min"] + prediction.tuned["max"]))
@@ -122,7 +124,7 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0) -> dict:
         script = lua.mixer_only(script) if vehicle.spec.frame_class is None else None
     if script is None:
         values.pop("SCR_ENABLE"), values.pop("SCR_HEAP_SIZE")
-    flight = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph")
+    flight = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane)
     out = measure(flight)
     if mode == "ardumorph":
         out |= replica_error(prediction, flight)

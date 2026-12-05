@@ -16,7 +16,8 @@ from . import tune
 
 AXES = ("roll", "pitch", "yaw")
 _RATE = {"roll": ("RDes", "R", "ROut"), "pitch": ("PDes", "P", "POut"), "yaw": ("YDes", "Y", "YOut")}
-_PID = {"roll": "PIDR", "pitch": "PIDP", "yaw": "PIDY"}
+_PID = {"roll": "PIDR", "pitch": "PIDP", "yaw": "PIDY"}  # ArduCopter
+_PID_PLANE = {"roll": "PIQR", "pitch": "PIQP", "yaw": "PIQY"}  # QuadPlane; PIDR in a Plane log is the fixed-wing controller
 
 
 def read(path, types) -> dict:
@@ -53,10 +54,10 @@ class AxisData:
 
 def axis_data(path, axis: str, window=None) -> AxisData:
     """window: (start, end) in seconds since boot, default the whole log."""
-    pid_name = _PID[axis]
-    log = read(path, ("RATE", pid_name))
+    log = read(path, ("RATE", _PID[axis], _PID_PLANE[axis]))
+    pid_name = _PID_PLANE[axis] if _PID_PLANE[axis] in log else _PID[axis]
     if "RATE" not in log or pid_name not in log:
-        raise ValueError(f"the log has no RATE or {pid_name} messages; set LOG_BITMASK bits 0 and 12")
+        raise ValueError(f"the log has no RATE or {pid_name} messages; set LOG_BITMASK bits 0 and 12 (Copter) or 0, 1 and 20 (Plane)")
     rate, pid = log["RATE"], log[pid_name]
     des, act, out = _RATE[axis]
     # RATE and PID rows of one loop have different time stamps on hardware: take the PID row of the same loop

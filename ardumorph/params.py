@@ -2,6 +2,7 @@
 
 RANGES = {
     "ATC_INPUT_TC": (0.0, 1.0),
+    "ATC_ANGLE_MAX": (10.0, 80.0),  # deg; exported for a vehicle with a wing: the largest forward tilt in Q modes
     "ATC_ACC_R_MAX": (0.0, 1800.0),  # deg/s^2
     "ATC_ACC_P_MAX": (0.0, 1800.0),
     "ATC_ACC_Y_MAX": (0.0, 720.0),
@@ -38,6 +39,20 @@ for _axis, _yaw in (("RLL", False), ("PIT", False), ("YAW", True)):
         f"ATC_RAT_{_axis}_FLTD": (5.0, 50.0) if _yaw else (5.0, 100.0),
         f"ATC_ANG_{_axis}_P": (3.0, 12.0),
     }
+
+# ArduPlane 4.7 QuadPlane names of the same parameters
+_PLANE = (("ATC_", "Q_A_"), ("MOT_", "Q_M_"), ("PSC_", "Q_P_"), ("FRAME_", "Q_FRAME_"))
+
+
+def plane(values: dict) -> dict:
+    """The parameters with their ArduPlane QuadPlane names. Units and ranges are the same in 4.7."""
+    def name(copter):
+        for old, new in _PLANE:
+            if copter.startswith(old):
+                return new + copter[len(old):]
+        return copter
+
+    return {name(k): v for k, v in values.items()}
 
 
 def check(values: dict):

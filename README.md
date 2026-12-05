@@ -108,7 +108,7 @@ For measured results, refer to [docs/results.md](docs/results.md).
 
 ## Limits
 
-- Multirotors only. Winged vehicles are planned.
+- Vehicles with a wing: new, simulation only, motors only. Refer to [docs/wing.md](docs/wing.md).
 - 400 Hz main loop only (`FSTRATE_ENABLE` = 0). Fast rate loops are planned.
 - ArduCopter 4.7 parameter names only.
 - Standard frames in the `[frame]` section: quad plus, quad X, hexa X, octa-quad X. Other layouts use the Lua mixer.
@@ -121,6 +121,8 @@ For measured results, refer to [docs/results.md](docs/results.md).
 - [docs/method.md](docs/method.md): the method and its formulas.
 - [docs/flight-test.md](docs/flight-test.md): the first flight and the validation flight.
 - [docs/gazebo.md](docs/gazebo.md): the Gazebo viewer.
+- [docs/wing.md](docs/wing.md): vehicles with a wing (ArduPlane).
+- [docs/results.md](docs/results.md): measured results in simulation.
 
 ## License
 

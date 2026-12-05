@@ -1,5 +1,6 @@
 """Predict pipeline checks with the shipped surrogate model."""
 
+import math
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ from ardumorph import export, params, surrogate, tune
 from ardumorph.predict import MAIDEN_FACTOR, predict
 from ardumorph.spec import load_spec
 
-SPEC = Path(__file__).parent.parent / "examples" / "quad10.toml"
+EXAMPLES = Path(__file__).parent.parent / "examples"
+SPEC = EXAMPLES / "quad10.toml"
 ITERS = 150
 
 
@@ -59,3 +61,24 @@ def test_maiden_factor_outside_the_training_cohort(prediction):
         scale = torch.tensor([MAIDEN_FACTOR, MAIDEN_FACTOR**2, 1.0, 1.0, 1.0, MAIDEN_FACTOR])
         assert torch.allclose(maiden.tuned[case], torch.maximum(prediction.tuned[case] * scale, lo), rtol=1e-3)
     assert inside_limits(maiden.checks)
+
+
+def test_wing_prediction_has_an_airspeed_schedule():
+    prediction = predict(load_spec(EXAMPLES / "wing45.toml"), iters=150)
+    speed = prediction.speed
+    assert speed[0].airspeed == 0 and speed[-1].airspeed == pytest.approx(prediction.vehicle.spec.wing.cruise)
+    sensors = [p.sensor for p in speed]
+    assert all(b > a for a, b in zip(sensors, sensors[1:]))
+    assert any(b.airspeed - a.airspeed < 1.0 for a, b in zip(speed, speed[1:]))  # two points close together: one on each side of the stall
+    for name, (pm, gm) in prediction.checks.items():
+        short_time = "gains at" in name or name.startswith("through")
+        pm_limit, gm_limit = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short_time else (tune.PM_LIMIT, tune.GM_LIMIT)
+        assert (pm >= pm_limit).all() and (gm >= gm_limit).all(), name
+    # less motor authority at cruise: the roll rate P is higher than in hover
+    assert speed[-1].low["ATC_RAT_RLL_P"] > 1.2 * speed[0].low["ATC_RAT_RLL_P"]
+    assert prediction.values.items() >= speed[0].low.items()
+    data = prediction.script.split("local UPDATE_HZ")[0]
+    assert data.count("{airspeed = ") == len(speed) - 1 and "mass_ratio = " in data
+    names = export.firmware_values(prediction.vehicle, prediction.values)
+    assert names["Q_A_ANGLE_MAX"] == pytest.approx(-math.degrees(speed[-1].trims[1].pitch), abs=0.5) and "Q_A_RAT_RLL_P" in names
+    assert "## Forward flight" in prediction.report and "through the stall" in prediction.report

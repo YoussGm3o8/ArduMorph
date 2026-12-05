@@ -134,7 +134,11 @@ def scenarios(p: Plant):
 
 @dataclass
 class Problem:
-    """Everything about a batch of plants that does not depend on the tuned parameters."""
+    """Everything about a batch of plants that does not depend on the tuned parameters.
+
+    In forward flight the plant of an axis depends on the gains of the two other axes (coupled.py).
+    The three responses are then functions of the parameters, and `stable` is the test of the three loops together.
+    """
 
     plant: Plant
     robust: sim.Response  # robust cases on Z, for margins
@@ -143,6 +147,12 @@ class Problem:
     angle: torch.Tensor  # FFT of the scenario signals on Z_FFT
     rate: torch.Tensor
     gust: torch.Tensor
+    stable: object = None  # function: parameters -> [B] bool
+    together: int = 1  # plants in a row that are one flight condition: their parameters come from the same iteration
+
+
+def _at(response, params):
+    return response(params) if callable(response) else response
 
 
 def problem(p: Plant, pair=None) -> Problem:
@@ -161,7 +171,7 @@ def problem(p: Plant, pair=None) -> Problem:
 
 def performance(q: Problem, params):
     """Tracking and jitter cost per plant [B] (paper Eq. 5 without the margin terms)."""
-    p, r = q.plant, q.nominal
+    p, r = q.plant, _at(q.nominal, params)
     z = Z_FFT.to(params.device)
     pid, path, ang_p = sim.controller(p, params, z)
     closed = pid / (1 + pid * (r.u_gyro + path * ang_p * r.u_angle))  # command per unit of rate error at the PID input
@@ -216,32 +226,35 @@ class Tuned:
 
 def _evaluate(q: Problem, params, soft=None):
     """Margins of the own case and of the cross case, and the stability of both."""
-    pm, gm, stable = worst_margins(q.plant, params, q.robust, soft)
+    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft)
+    if q.stable is not None:
+        stable = q.stable(params) if soft is None else stable  # the soft margins do not use it
     if q.cross is None:
         return pm, gm, torch.full_like(pm, 180.0), torch.full_like(gm, 60.0), stable
-    pm_c, gm_c, stable_c = worst_margins(q.plant, params, q.cross, soft)
-    return pm, gm, pm_c, gm_c, stable & stable_c
+    pm_c, gm_c, stable_c = worst_margins(q.plant, params, _at(q.cross, params), soft)
+    return pm, gm, pm_c, gm_c, stable & stable_c if q.stable is None else stable
 
 
 def _inside(pm, gm, pm_c, gm_c, stable):
     return stable & (pm >= PM_LIMIT) & (gm >= GM_LIMIT) & (pm_c >= PM_CROSS_LIMIT) & (gm_c >= GM_CROSS_LIMIT)
 
 
-def check(p: Plant, params, pair=None) -> Tuned:
-    """Exact margins and cost of given parameters."""
+def check(p: Plant, params, pair=None, q: Problem | None = None) -> Tuned:
+    """Exact margins and cost of given parameters. q: a prepared problem for p (coupled.Coupling.problem)."""
     with torch.no_grad():
-        q = problem(p, pair)
+        q = problem(p, pair) if q is None else q
         m = _evaluate(q, params)
         return Tuned(params, *m[:4], _inside(*m), performance(q, params))
 
 
-def tune(p: Plant, init=None, iters=400, pair=None) -> Tuned:
+def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None) -> Tuned:
     """Optimize every plant in the batch.
 
     init: [B, 6] start parameters, default initial_guess.
     pair: [B] index of the same axis at the other mass case; then the cross-case limits also apply.
+    q: a prepared problem for p (coupled.Coupling.problem); pair is then not used.
     """
-    q = problem(p, pair)
+    q = problem(p, pair) if q is None else q
     lo, hi = bounds(p.yaw)
     z = encode(initial_guess(p) if init is None else init, lo, hi).requires_grad_()
     opt = torch.optim.Adam([z], lr=LEARNING_RATE)
@@ -261,7 +274,10 @@ def tune(p: Plant, init=None, iters=400, pair=None) -> Tuned:
             if best is None:
                 best = now
             else:  # inside the limits: the lowest cost. No point inside the limits yet: the newest point.
-                better = (now.ok & (~best.ok | (now.cost < best.cost))) | ~(now.ok | best.ok)
+                group = lambda x: x.view(-1, q.together)
+                now_ok, best_ok = group(now.ok).all(1), group(best.ok).all(1)
+                lower = group(now.cost).sum(1) < group(best.cost).sum(1)
+                better = ((now_ok & (~best_ok | lower)) | ~(now_ok | best_ok)).repeat_interleave(q.together)
                 for f in fields(Tuned):
                     old, new = getattr(best, f.name), getattr(now, f.name)
                     setattr(best, f.name, torch.where(better.view(-1, *[1] * (old.dim() - 1)), new, old))

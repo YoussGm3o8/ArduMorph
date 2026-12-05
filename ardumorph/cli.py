@@ -15,7 +15,7 @@ def _predict(args):
 
     result = predict(load_spec(args.spec), iters=args.iters)
     out = Path(args.out or f"{result.vehicle.spec.name}_ardumorph")
-    export.write(out, result.values, result.script, result.report)
+    export.write(out, result.vehicle, result.values, result.script, result.report)
     print(result.report)
     print(f"Wrote {out / 'ardumorph.param'}, {out / 'ardumorph.lua'}, {out / 'report.md'}")
 

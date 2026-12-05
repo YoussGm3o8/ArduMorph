@@ -100,6 +100,28 @@ A minimum of three motors is necessary.
 For a standard frame, ArduMorph compares each motor with the firmware table. A wrong order or spin is an error.
 A rotor directly below another rotor is a coaxial lower rotor. ArduMorph gives it 70% thrust. Its reaction torque does not change.
 
+## `[wing]` (optional)
+
+A `[wing]` section makes the vehicle a winged vehicle with no control surfaces.
+The motors control the attitude in hover and in forward flight.
+The output is then for ArduPlane (QuadPlane tailsitter), not for ArduCopter.
+Refer to [wing.md](wing.md).
+
+| Field | Unit | Default | Meaning |
+|---|---|---|---|
+| `span_m` | m | | Wing span. |
+| `area_m2` | m^2 | | Wing area. |
+| `incidence_deg` | deg | | Angle from the rotor plane to the wing chord. From 20 to 90. |
+| `position_m` | m | | Quarter-chord point at the middle of the span. |
+| `mass_kg` | kg | | Wing mass. It is a part of `mass.min_kg`. |
+| `cruise_ms` | m/s | | Highest airspeed of the gain schedule, at minimum mass. |
+| `cd0` | - | `0.03` | Profile drag coefficient of the wing. |
+| `body_drag_area_m2` | m^2 | `0.02` | Drag area (drag coefficient times area) of all other parts. |
+
+`incidence_deg = 90` is a tailsitter: the chord is along the thrust direction.
+`incidence_deg = 45` is a vehicle that cruises tilted 45 deg forward.
+The leading edge points forward and up in the hover attitude.
+
 ## Calibration fields
 
 The propulsion model is an estimate. Two measured values replace model values:
@@ -192,6 +214,8 @@ More examples are in `examples/`.
 | `prop.blades must be >= 2` | Fewer than two blades. | Correct the value. |
 | `motors[i].spin must be "cw" or "ccw"` | Wrong spin text. | Use `"cw"` or `"ccw"`. |
 | `a multirotor needs at least 3 motors` | Fewer than three `[[motors]]` blocks. | Add the motors. |
+| `wing.incidence_deg must be from 20 to 90` | The wing angle is out of range. | Correct the value. |
+| `no level trim at X m/s: ...` | The motors cannot hold level flight at this airspeed. | Decrease `wing.cruise_ms`, increase the propeller pitch, or move the wing nearer to the centre of gravity. |
 | `mass.max_kg must be >= mass.min_kg` | The mass values are in the wrong order. | Correct the masses. |
 | `prop pitch/diameter ... is outside the model range` | The propeller is outside the thrust model. | Use a propeller with a ratio of 0.25 to 1.0. |
 | `frame.class and frame.type must be given together` | Only one of the two fields is given. | Give the two fields, or remove `[frame]`. |

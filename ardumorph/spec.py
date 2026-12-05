@@ -24,6 +24,20 @@ class Rotor:
 
 
 @dataclass
+class Wing:
+    """A fixed wing without control surfaces. The motors control the attitude in all flight phases."""
+
+    span: float  # m
+    area: float  # m^2
+    incidence: float  # rad, chord angle from the rotor plane: 90 deg = tailsitter, 45 deg = the vehicle cruises tilted 45 deg forward
+    position: np.ndarray  # m, quarter-chord point at mid span
+    mass: float  # kg
+    cruise: float  # m/s, highest airspeed of the gain schedule
+    cd0: float  # profile drag coefficient
+    body_drag_area: float  # m^2, drag area (Cd * A) of all parts but the wing
+
+
+@dataclass
 class Spec:
     name: str
     rotors: list[Rotor]
@@ -58,6 +72,7 @@ class Spec:
     # standard ArduPilot frame; None selects the scripting mixer
     frame_class: int | None = None
     frame_type: int | None = None
+    wing: Wing | None = None  # a wing selects ArduPlane (QuadPlane tailsitter) as firmware
 
 
 def _is_number(value):
@@ -103,7 +118,8 @@ def load_spec(path) -> Spec:
 
 # every key the spec can have; an unknown key is an error, so a typing mistake does not pass
 KEYS = {
-    "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors"},
+    "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing"},
+    "wing": {"span_m", "area_m2", "incidence_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
     "frame": {"class", "type"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m"},
@@ -124,7 +140,7 @@ def _check_keys(table, where):
 
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     _check_keys(d, "spec")
-    for section in ("frame", "mass", "battery", "motor", "prop", "esc"):
+    for section in ("frame", "mass", "battery", "motor", "prop", "esc", "wing"):
         _check_keys(d.get(section, {}), section)
     prop, motor, batt, mass = (_get(d, k, "spec") for k in ("prop", "motor", "battery", "mass"))
     motors = _get(d, "motors", "spec")
@@ -147,6 +163,24 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         if not np.linalg.norm(axis) > 0:
             raise SpecError(f"{where}.axis must not be zero")
         rotors.append(Rotor(_vec(m, "position_m", where), 1 if spin == "ccw" else -1, axis / np.linalg.norm(axis)))
+
+    wing = None
+    if "wing" in d:
+        w = d["wing"]
+        wing = Wing(
+            span=_positive(_num(w, "span_m", "wing"), "wing.span_m"),
+            area=_positive(_num(w, "area_m2", "wing"), "wing.area_m2"),
+            incidence=math.radians(_num(w, "incidence_deg", "wing")),
+            position=_vec(w, "position_m", "wing"),
+            mass=_positive(_num(w, "mass_kg", "wing"), "wing.mass_kg"),
+            cruise=_positive(_num(w, "cruise_ms", "wing"), "wing.cruise_ms"),
+            cd0=_num(w, "cd0", "wing", default=0.03),
+            body_drag_area=_num(w, "body_drag_area_m2", "wing", default=0.02),
+        )
+        if not math.radians(20) <= wing.incidence <= math.radians(90):
+            raise SpecError("wing.incidence_deg must be from 20 to 90")
+        if wing.cd0 < 0 or wing.body_drag_area < 0:
+            raise SpecError("wing.cd0 and wing.body_drag_area_m2 must be >= 0")
 
     inch = 0.0254
     frame = d.get("frame", {})
@@ -179,6 +213,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         payload_size=_vec(mass, "payload_size_m", "mass"),
         frame_class=frame.get("class"),
         frame_type=frame.get("type"),
+        wing=wing,
     )
 
     for name, value in (("motor.no_load_current_a", spec.no_load_current), ("mass.arm_kg", spec.arm_mass)):

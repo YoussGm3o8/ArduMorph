@@ -1,0 +1,84 @@
+"""Wing model, level trim and the linear model of forward flight."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from ardumorph import aero, flight, sitl
+from ardumorph.physics import analyze
+from ardumorph.spec import SpecError, load_spec, parse_spec
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+
+
+@pytest.fixture(scope="module")
+def wing45():
+    return analyze(load_spec(EXAMPLES / "wing45.toml"))
+
+
+def test_wing_coefficients():
+    aspect = 6.0
+    cl, cd = aero.coefficients(np.radians([2.0, -2.0, 90.0, 180.0]), aspect, 0.03)
+    assert cl[0] == pytest.approx(np.radians(2.0) * 2 * np.pi * aspect / (2 + np.sqrt(4 + aspect**2)), rel=1e-3)
+    assert cl[1] == pytest.approx(-cl[0])
+    assert abs(cl[2]) < 1e-6 and cd[2] == pytest.approx(2.03)  # a flat plate across the airflow
+    assert abs(cl[3]) < 1e-6 and cd[3] == pytest.approx(0.03, abs=1e-6)
+
+
+def test_loads_without_a_wing_are_the_rotor_loads():
+    v = analyze(load_spec(EXAMPLES / "deadcat7.toml"))
+    rotor = np.array([300.0, 350.0, 400.0, 450.0])
+    cg = v.min.cg
+    force, moment = aero.loads(v, cg, np.array([5.0, 1.0, -2.0]), np.array([0.3, -0.2, 0.1]), rotor)
+    thrust = v.prop.k_t * rotor**2  # static thrust: the stage 1 plant has no airspeed effects
+    assert force == pytest.approx([0.0, 0.0, -thrust.sum()])
+    expected = sum(np.cross(r.position - cg, [0, 0, -t]) + r.spin * v.prop.k_q * w**2 * np.array([0, 0, 1.0])
+                   for r, t, w in zip(v.spec.rotors, thrust, rotor))
+    assert moment == pytest.approx(expected)
+
+
+def test_trim_from_hover_to_cruise(wing45):
+    trims = flight.schedule(wing45, 0.0, points=5)
+    assert trims[0].throttle == pytest.approx(wing45.min.hover, abs=2e-3) and abs(trims[0].pitch) < 1e-6
+    cruise = trims[-1]
+    incidence = wing45.spec.wing.incidence
+    assert 0 < cruise.pitch + incidence < np.radians(8)  # the wing flies at a small positive angle of attack
+    assert trims[2].throttle < trims[0].throttle  # the wing carries a part of the weight
+    assert -cruise.a[3, 3] > 5 * -trims[0].a[3, 3]  # the wing damps roll at cruise
+    assert cruise.b[3, 0] < 0.8 * trims[0].b[3, 0]  # less roll authority from the motors at cruise
+    # authority of the motors in the linear model at hover = Layer 1 value
+    assert np.diag(trims[0].b[3:6, :3]) == pytest.approx(wing45.min.ka, rel=0.01)
+
+
+def test_sitl_plant_stays_in_trim(wing45):
+    t = flight.trim(wing45, 14.0)
+    plant = sitl.Airframe(wing45, 0.0)
+    prop, f = wing45.prop, wing45.factors
+    duty = prop.duty(t.throttle * f[:, 3] + f[:, :3] @ t.command)
+    plant.rotor = prop.omega(duty)
+    plant.quat = np.array([np.cos(t.pitch / 2), 0.0, np.sin(t.pitch / 2), 0.0])
+    plant.vel, plant.pos = np.array([14.0, 0.0, 0.0]), np.array([0.0, 0.0, -50.0])
+    for _ in range(400):  # 0.5 s
+        plant.step(1000 + 1000 * duty, 1 / 800)
+    assert plant.vel == pytest.approx([14.0, 0.0, 0.0], abs=0.05)
+    assert np.abs(plant.omega).max() < 0.01
+
+
+def test_no_trim_gives_a_clear_error(wing45):
+    spec = load_spec(EXAMPLES / "wing45.toml")
+    spec.wing.cruise = 45.0
+    with pytest.raises(SpecError, match="no level trim"):
+        flight.schedule(analyze(spec), 0.0, points=4)
+
+
+def test_wing_spec_errors():
+    import tomllib
+    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    assert parse_spec(d).wing.incidence == pytest.approx(np.radians(45))
+    with pytest.raises(SpecError, match="incidence_deg"):
+        parse_spec(d | {"wing": d["wing"] | {"incidence_deg": 5}})
+    with pytest.raises(SpecError, match="unknown field in wing"):
+        parse_spec(d | {"wing": d["wing"] | {"sweep_deg": 10}})
+    with pytest.raises(SpecError, match="missing field wing.span_m"):
+        parse_spec(d | {"wing": {k: v for k, v in d["wing"].items() if k != "span_m"}})

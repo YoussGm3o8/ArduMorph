@@ -12,6 +12,7 @@ from .sim import INPUT_TC
 AXES = ("RLL", "PIT", "YAW")
 ACC = ("R", "P", "Y")
 FLTD_YAW = (5.0, 50.0)
+BANK_RATE_LOW = 30.0  # deg/s: below this, the report tells the user that the vehicle banks slowly
 
 
 def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
@@ -76,6 +77,29 @@ def fixed(vehicle: Vehicle) -> dict:
     return {k: _round(v) for k, v in out.items()}
 
 
+def plane_setup(motors: int, view_deg: float) -> dict:
+    """ArduPlane parameters of a motor-only QuadPlane tailsitter. view_deg: pitch of the hover frame from the fixed-wing frame."""
+    return {
+        "Q_ENABLE": 1,
+        "Q_TAILSIT_ENABLE": 2,  # no control surfaces: the motors control the attitude in all modes
+        "Q_TAILSIT_MOTMX": (1 << motors) - 1,
+        "Q_TRIM_PITCH": view_deg - 90,  # the firmware adds this to the 90 deg of a tailsitter. The documented range is -10 to 10.
+        "Q_TAILSIT_ANGLE": round(min(45.0, 0.7 * view_deg)),  # forward tilt that completes the change to fixed-wing flight
+        "Q_TAILSIT_ANG_VT": round(min(45.0, 0.7 * view_deg)),
+        "Q_OPTIONS": 1 << 14,  # the tilt limit in Q modes is Q_A_ANGLE_MAX only
+        "SCHED_LOOP_RATE": 400,  # the tune is for a 400 Hz loop; the QuadPlane default is 300
+    }
+
+
+def firmware_values(vehicle: Vehicle, values: dict) -> dict:
+    """The parameter file content for the firmware of this vehicle: ArduPlane names and setup for a vehicle with a wing."""
+    table.check(values)
+    wing = vehicle.spec.wing
+    if wing is None:
+        return values
+    return table.plane(values) | plane_setup(len(vehicle.spec.rotors), float(np.degrees(wing.incidence)))
+
+
 def _round(value):
     return value if isinstance(value, int) else float(f"{value:.4g}")
 
@@ -87,20 +111,22 @@ def _number(value) -> str:
 
 def param_file(values: dict, comment: str) -> str:
     """Mission Planner / Methodic Configurator text: one `NAME,value  # comment` line for each parameter, in Mission Planner order."""
-    table.check(values)
     return "".join(f"{name},{_number(values[name])}  # {comment}\n" for name in sorted(values, key=lambda n: n.split("_")))
 
 
-def write(out_dir, values: dict, script: str, report: str):
+def write(out_dir, vehicle: Vehicle, values: dict, script: str, report: str):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "ardumorph.param").write_text(param_file(values, "ArduMorph, minimum-mass set"))
+    (out / "ardumorph.param").write_text(param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set"))
     (out / "report.md").write_text(report)
     (out / "ardumorph.lua").write_text(script)
 
 
-def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result) -> str:
-    """Markdown summary of one prediction. start: surrogate output [6, 6]. result: tune.Tuned of the refinement."""
+def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None) -> str:
+    """Markdown summary of one prediction. start: surrogate output [6, 6]. result: tune.Tuned of the refinement.
+
+    speed: predict.SpeedPoint list of a vehicle with a wing; start is then the analytic start of the tuner.
+    """
     spec = vehicle.spec
     lines = [f"# ArduMorph report: {spec.name}", ""]
     if maiden:
@@ -130,6 +156,30 @@ def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, res
         for axis, row in zip(("roll", "pitch", "yaw"), tuned[case].tolist()):
             lines.append(f"| {label} | {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
 
+    if speed:
+        wing = spec.wing
+        lines += ["", "## Forward flight", "",
+                  f"Wing: {wing.area:.3g} m^2, span {wing.span:.3g} m, at {np.degrees(wing.incidence):.0f} deg to the rotor plane. Firmware: ArduPlane QuadPlane tailsitter, motors only.",
+                  "The script interpolates the gains on the airspeed that the sensor shows and on the mass.", "",
+                  "A heavier vehicle is at the same schedule point at a higher airspeed (factor: square root of the mass ratio).", "",
+                  "| Airspeed, min / max mass (m/s) | Sensor airspeed at min mass (m/s) | Tilt forward, min / max mass (deg) | Throttle, min / max mass | Roll, pitch, yaw rate P at min mass | Bank rate (deg/s) |", "|---|---|---|---|---|---|"]
+        for p in speed:
+            lines.append(f"| {p.trims[0].airspeed:.1f} / {p.trims[1].airspeed:.1f} | {p.sensor:.1f} | {abs(np.degrees(p.trims[0].pitch)):.1f} / {abs(np.degrees(p.trims[1].pitch)):.1f} | "
+                         f"{p.trims[0].throttle:.2f} / {p.trims[1].throttle:.2f} | " + ", ".join(f"{x:.4g}" for x in p.params[0, :, 0].tolist())
+                         + (f" | {np.degrees(p.roll_rate):.0f} |" if p.airspeed > 0 else " | |"))
+        slow = min(np.degrees(p.roll_rate) for p in speed[1:])
+        lines += ["", "Bank rate: the largest steady roll rate about the wing chord, with no other rotation, that the motors can hold.",
+                  "The wing damps this roll. Rotors in one plane give little torque about their thrust axis."]
+        if slow < BANK_RATE_LOW:
+            lines += [f"**Low bank rate: {slow:.0f} deg/s.** The vehicle banks slowly in forward flight, and the yaw output can be at its limit. "
+                      "Rotors with a cant angle (`axis` in `[[motors]]`) increase the bank rate."]
+        lines += ["", "In forward flight, each margin is for one loop with the two other loops closed.",
+                  "Rows \"hover gains at ...\": the hover gains at that airspeed. The script uses them when it has no airspeed estimate. "
+                  f"Limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.",
+                  f"Rows \"... gains at ...\": the gains of one mass at the other mass. Limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.",
+                  "Row \"through the stall\": the schedule has one point on each side of the wing stall. The vehicle is between them for a short time. "
+                  f"Limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB."]
+
     lines += ["", "## Stability margins", "",
               "Worst case over four plant variants: nominal, soft arm mode, stiff arm mode, one more loop of delay.",
               f"Limits: phase margin {tune.PM_LIMIT:.0f} deg, gain margin {tune.GM_LIMIT:.0f} dB.",
@@ -141,5 +191,5 @@ def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, res
 
     change = (result.params / start.clamp(min=1e-9))[start > 0]
     lines += ["", "## Surrogate and refinement", "",
-              f"Largest change from the surrogate start to the refined value: {float((change.log().abs()).max().exp()):.2f} times.", ""]
+              f"Largest change from the {'analytic' if speed else 'surrogate'} start to the refined value: {float((change.log().abs()).max().exp()):.2f} times.", ""]
     return "\n".join(lines)
