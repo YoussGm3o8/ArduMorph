@@ -15,6 +15,12 @@ RHO = 1.225
 LOOP_HZ = 400.0
 SPIN_MIN, SPIN_MAX = 0.15, 0.95  # MOT_SPIN_MIN, MOT_SPIN_MAX (ArduPilot defaults, exported)
 HOVER_MIN, HOVER_MAX = 0.125, 0.6875  # firmware limits of MOT_THST_HOVER
+
+
+def vertical_gains(hover: float) -> tuple:
+    """MOT_THST_HOVER, PSC_D_ACC_P and PSC_D_ACC_I for a hover throttle: the firmware default ratio of the two gains to the hover throttle."""
+    hover = min(max(hover, HOVER_MIN), HOVER_MAX)  # the firmware limits MOT_THST_HOVER the same way; the report says so
+    return hover, 0.1 * hover, 0.2 * hover
 COAX_LOWER_THRUST = 0.70  # thrust of a rotor in the wake of the rotor above it
 # The three propulsion constants are a fit to 182 published static tests of 86 motors, 3.6 to 34 inch propellers.
 # Median thrust error 10 %; propellers of 6 inch and less read about 25 % high. prop.thrust_max_n removes the error.

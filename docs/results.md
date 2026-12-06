@@ -1,6 +1,6 @@
 # Measured results
 
-All numbers on this page come from ArduCopter 4.7.3 SITL with the ArduMorph physics plant (`ardumorph/sitl.py`).
+All numbers on this page come from ArduCopter 4.7.3 SITL with the ArduMorph physics plant (`ardumorph/sitl.py`). Section 8 uses ArduPlane 4.7.3 SITL.
 No real flight is in these results. `docs/flight-test.md` gives the procedure for real flights.
 The scripts that made the numbers are in `ardumorph/validate.py`. The margins are measured with SYSID mixer chirps.
 No log lost rows in a chirp.
@@ -128,9 +128,75 @@ The three constants of the propulsion model are a fit to 182 published static te
 Median thrust error at full throttle: 10%. 90th percentile: 25%. Median speed error: 4%.
 Propellers of 6 inch and less read approximately 25% high. `prop.thrust_max_n` in the spec removes this error.
 
-## 8. Not validated
+## 8. Vehicles with a wing
+
+Firmware: ArduPlane 4.7.3 SITL as a QuadPlane tailsitter. Refer to [wing.md](wing.md).
+The SITL plant and the tuner use the same aerodynamic model (`aero.py`).
+These results test the control calculation and the firmware integration. They do not test the aerodynamic model.
+
+100 random vehicles from the winged sampler. Propellers from 2.0 inch to 48.5 inch, mass from 0.05 kg to 60.6 kg, 4, 6 or 8 motors.
+Wing at 30 to 70 deg to the rotor plane, span from 0.26 m to 5.3 m, cruise airspeed from 9.6 m/s to 29.8 m/s.
+The sampler made 361 vehicles and rejected 261 before the tuner: no level flight at a schedule airspeed (154), hover throttle out of range (55), motor thrust demand out of range in level flight (50), not sufficient thrust (2).
+
+Each vehicle: `predict`, then the winged test flight in QHOVER with the Lua adapter.
+The flight has five points: hover and the schedule point above the stall at maximum mass, the payload drop in hover, then hover, the point above the stall and the cruise point at minimum mass.
+Each point has a chirp on each axis. A point is reached if the tilt is within 1.5 deg of the trim tilt.
+The pitch chirp at the point above the stall has a target peak rate of 5 deg/s. All other chirps in forward flight have 20 deg/s.
+
+| Stage | Vehicles |
+|---|---|
+| Random vehicles | 100 |
+| `predict` stopped: no level flight at a schedule airspeed | 1 |
+| `predict` refused: a margin limit not met | 65 |
+| `predict` accepted | 34 |
+| Flew the full test | 34 |
+| All points reached, all margins >= 45 deg and >= 6 dB | 29 |
+| The same without the point above the stall | 33 |
+
+34 of the 65 refusals include the parameter set that the script uses between the two schedule points at the stall.
+
+| Wing angle (deg) | Vehicles | Accepted | All limits met in flight |
+|---|---|---|---|
+| 30 to 40 | 43 | 6 | 5 |
+| 40 to 50 | 25 | 12 | 10 |
+| 50 to 60 | 16 | 10 | 9 |
+| 60 to 70 | 16 | 6 | 5 |
+
+Measured margins of the 34 flights (504 chirps), and the model value minus the measured value.
+A negative difference: the flight has more margin than the model.
+
+| Point | Chirps | Lowest phase margin (deg) | Phase difference, mean / largest (deg) | Lowest gain margin (dB) | Gain difference, mean / highest (dB) |
+|---|---|---|---|---|---|
+| Hover | 204 | 51.3 | -3.3 / 9.0 | 11.1 | -2.4 / +3.7 |
+| Above the stall | 198 | 44.4 | -3.7 / 22.1 | 4.2 | -2.6 / +10.4 |
+| Cruise | 102 | 37.1 | -4.0 / 15.3 | 10.7 | -2.7 / +3.0 |
+
+The largest phase difference (22.1 deg) is a yaw loop with a measured margin of 76.7 deg.
+One vehicle has no stall in its schedule. Its middle schedule point is in the row "Above the stall".
+
+The five vehicles that did not meet all limits:
+
+| Vehicle | Wing angle (deg) | Result |
+|---|---|---|
+| 4.2 inch quad | 57 | Above the stall, maximum mass: pitch gain margin 4.2 dB. Model: 14.6 dB |
+| 3.5 inch hexa | 48 | Above the stall, minimum mass: pitch gain margin 5.7 dB. Model: 15.5 dB |
+| 6.8 inch deadcat | 60 | Pitch phase margin 44.4 deg above the stall and 37.1 deg at cruise. Model: 51.2 deg and 52.5 deg |
+| 2.5 inch deadcat | 49 | Point above the stall not reached at maximum mass: tilt 38.2 deg, trim 36.7 deg |
+| 11.5 inch quad | 39 | Point above the stall not reached at minimum mass: tilt 24.4 deg, trim 26.1 deg |
+
+- The model does not show the low pitch gain margin of the first two vehicles. At the point above the stall, do not trust a model gain margin.
+- The cruise chirp of the 6.8 inch deadcat had a peak pitch rate of 33 deg/s. The other 33 cruise pitch chirps had 17 to 23 deg/s, and their largest difference to that side is 3.8 deg.
+  No second measurement at 33 deg/s is available. The cause is not known: chirp size or a model error.
+- No vehicle lost control. Largest climb after the payload drop: 0.31 m.
+- Peak body rate during the move through the stall: below 50 deg/s for 31 vehicles, and 89, 98 and 126 deg/s for three.
+- 6 of the 34 accepted vehicles have an airspeed limit for a flight with no airspeed estimate (4.0 m/s to 10.5 m/s).
+- 4 of the 34 have a bank rate below 5 deg/s: the motors have little roll authority in forward flight.
+- 8 flights ran at a low computer load and 26 at a high load. The hover phase difference is the same in the two groups (-3.4 deg and -3.3 deg).
+
+## 9. Not validated
 
 - Real flights (Phase 5).
+- The aerodynamic model of the wing. No comparison with a real airframe or with a second model.
 - Gyro noise and frame bending modes in flight. The tuner uses them in its cost and robust cases; the SITL plant of these results has none.
 - Lua script processor load on a flight controller.
 - ESC telemetry notch mode. The SITL JSON interface has no ESC telemetry, so SITL uses the throttle notch mode.

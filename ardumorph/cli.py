@@ -63,6 +63,11 @@ def _sitl(args):
 
     result = predict(load_spec(args.spec))
     out = validate.run(result, args.out or f"{result.vehicle.spec.name}_sitl", args.mode)
+    if "chirps" in out:  # vehicle with a wing
+        print("mass  airspeed  axis   phase margin (deg)  gain margin (dB)  model phase margin (deg)")
+        for c in out["chirps"]:
+            print(f"{c['mass']:4s} {c['airspeed']:8.1f}  {c['axis']:5s} {c['pm']:19.1f} {c['gm']:17.1f} {c['model_pm']:25.1f}")
+        out = {k: v for k, v in out.items() if k not in ("chirps", "points")}
     for name, value in out.items():
         print(f"{name}: {value:.3f}")
 

@@ -47,6 +47,7 @@ The other sections describe the vehicle in its hover attitude, as for a multirot
 1. **Aerodynamic model** (`aero.py`). The wing is a row of strips. Each strip has lift and drag for an angle of attack from -180 to 180 deg: attached flow below the stall, a flat plate above it. An airflow along the rotor axis decreases the rotor thrust.
 2. **Trim** (`flight.py`). For each airspeed, ArduMorph calculates the tilt, the throttle and the motor commands of level flight. If the motors cannot hold level flight, `predict` stops with an error.
 3. **Linear model.** At each trim, ArduMorph calculates how the body rates change with the motor commands, the rates, the velocity and the attitude.
+   The tuner uses this model with a fixed throttle. The checks add the altitude hold of the firmware (QHOVER, QLOITER): the throttle then acts against a climb or sink motion.
 4. **Coupled loops** (`coupled.py`). The wing connects the roll and yaw loops. ArduMorph tunes the three loops of a flight condition together. A stability margin is for one loop with the two other loops closed: this is the quantity that a SYSID chirp on one axis measures.
 5. **Schedule.** The tuner makes one parameter set for each of six airspeeds from hover to cruise, at minimum and at maximum mass. Two of the airspeeds are near the wing stall, one on each side: the trim changes much there.
 6. **Lua adapter.** The script interpolates the parameters on airspeed and on mass. A heavier vehicle is at the same schedule point at a higher airspeed (factor: square root of the mass ratio), because the wing then has the same angle of attack.
@@ -54,8 +55,10 @@ The other sections describe the vehicle in its hover attitude, as for a multirot
 `predict` checks the margins of each parameter set that can fly:
 
 - the tuned sets, and the gentle end of the feel dial;
-- the sets between two airspeeds and between the two masses;
-- the hover set at each airspeed. The script uses the hover set if it has no airspeed estimate.
+- the sets between two airspeeds and between the two masses.
+
+`predict` also checks the hover set at each airspeed. The script uses the hover set if it has no airspeed estimate.
+If the hover set does not meet its limits at a high airspeed, `predict` does not stop. `report.md` then gives an airspeed limit for a flight with no airspeed estimate, and the script sends this limit to the ground station.
 
 The script estimates the mass only below 3 m/s. At a higher airspeed the wing carries a part of the weight, and the hover throttle does not show the mass.
 Release a payload in hover. After a release at a higher airspeed, the script uses the old mass until the vehicle is in hover again, and `predict` does not check this condition.
@@ -91,15 +94,49 @@ Measured in ArduPlane 4.7.3 SITL with the ArduMorph physics model, example `wing
   A large pitch motion moves the wing into the stall, and the loop then has less margin. A chirp of 0.117 at 12 m/s gives 44.3 deg; 0.063 gives 52.8 deg.
   For a pitch chirp in forward flight, use a magnitude that keeps the pitch rate below approximately 20 deg/s.
 - **Mass schedule at airspeed.** At maximum mass the script holds a mass factor of 1.00 at 13.7 m/s and uses the schedule point for that mass.
-- Not measured: the payload drop at airspeed, margins in fixed-wing modes, other airframes.
+- Not measured: the payload drop at airspeed, margins in fixed-wing modes.
+
+### The wing stall
+
+The aerodynamic model has a stall at an angle of attack of 15 deg. Between approximately 12 and 18 deg, more angle of attack gives less lift.
+In this band the wing pushes the vehicle away from its attitude in pitch and in roll, and the motors cannot hold a steady attitude.
+
+- **Wing angle.** A wing at 45 deg or more to the rotor plane goes through the band in one step of airspeed: the trim changes from a stalled wing to an attached flow.
+  A wing at 30 to 40 deg has airspeeds with a steady flight inside the band. `predict` refuses most of these airframes: it accepted 6 of 43 in the batch below.
+- **Refusals flown in SITL.** Two airframes that `predict` refused flew with the refused parameters:
+
+  | Airframe | Reason of the refusal | Flight |
+  |---|---|---|
+  | 20 inch quad, wing ahead of the centre of gravity | Unstable in pitch and altitude at airspeed | No control above 8 m/s: tilt changes of 20 deg, throttle from 0 to 1 |
+  | 2.5 inch quad, wing at 38 deg | Roll unstable in the stall band | Roll rate above 400 deg/s in the band. Above it, a pitch gain margin of 2.3 dB |
+
+- **Chirp size at the point above the stall.** One loop of one airframe (6 inch quad, wing at 70 deg, maximum mass) gave these phase margins: 16 deg at a peak pitch rate of 65 deg/s, 39 deg at 26 deg/s, 45 deg at 7 deg/s. The model gives 54 deg.
+  A smaller chirp was not larger than the motion of the vehicle without a chirp. The model value has no confirmation at this point.
+  The test flight uses a pitch chirp with a peak rate of 5 deg/s there.
+- Do not hold an airspeed near the stall. `report.md` shows the two schedule points on the two sides of the stall.
+
+### Random airframes
+
+100 random winged airframes went through `predict`, and the accepted airframes flew in SITL. Refer to [results.md](results.md), section 8.
+
+- `predict` accepted 34 and refused 65. One had no level flight at a schedule airspeed.
+- All 34 flew the full test with no loss of control. 29 reached all points and met 45 deg and 6 dB at all points.
+- 4 of the 5 others failed only at the point above the stall: two had a pitch gain margin of 4.2 dB and 5.7 dB there, and two did not reach the point.
+  The model gave approximately 15 dB for the two gain margins.
+- One airframe had a pitch phase margin of 37 deg at cruise. The model gave 52 deg.
+- `predict` accepted 6 of 43 airframes with a wing at 30 to 40 deg, and 28 of 57 with a wing at 40 to 70 deg.
+
+Put the wing behind the centre of gravity at all payloads. With the wing ahead of it, the airframe is unstable in pitch in forward flight, and `predict` refuses it.
 
 Limits:
 
-- No real flight. The aerodynamic model has no comparison with a real airframe.
+- No real flight. The aerodynamic model has no comparison with a real airframe. The SITL plant uses the same aerodynamic model as the tuner.
+- At the point above the stall, the measured pitch gain margin was approximately 10 dB below the model value for 2 of 34 random airframes.
 - The rotors do not blow on the wing in the model. A tailsitter with rotors ahead of the wing has this effect.
 - A rotor in an airflow across its disc has no side force and no flapping moment in the model.
 - The margins in fixed-wing modes (FBWA and others) have no measurement. In these modes the rate targets come from the ArduPlane roll and pitch controllers. The validation flights use QHOVER.
 - Yaw authority is low for rotors in one plane. In the FBWA test, the yaw output was at its limit for 10% of a banked turn. Rotors with a cant angle (`axis` in `[[motors]]`) increase the yaw authority.
 - A tailsitter (`incidence_deg = 90`) with rotors in one plane has almost no roll control in forward flight: only the rotor reaction torque acts against the roll damping of the wing. The bank rate in `report.md` shows this (approximately 9 deg/s for a 10 inch quad tailsitter at 16 m/s). Such a vehicle needs rotors with a cant angle.
-- No surrogate model for winged vehicles. `predict` takes approximately 90 seconds.
+- No surrogate model for winged vehicles. `predict` takes 2 to 5 minutes.
+- The model of the altitude hold has the default vertical controller parameters of ArduPlane (`Q_P_D_POS_P`, `Q_P_D_VEL_P`, filters). Keep these parameters at their default values.
 - Near the stall airspeed, the pitch loop has less margin for large motions than the linear model shows (see the results above). The pitch loop has a mode near 1.4 Hz with low damping at 12 m/s; the linear model shows a smaller peak.

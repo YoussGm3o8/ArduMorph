@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from . import tune
-from .physics import CT_COEF, DRIVE_RESISTANCE, FIGURE_OF_MERIT, RHO, G, Vehicle, analyze
+from .physics import CT_COEF, DRIVE_RESISTANCE, FIGURE_OF_MERIT, RHO, G, Vehicle, analyze, mass_properties
 from .spec import SpecError, parse_spec
 
 MODEL_FILE = "surrogate.pt"
@@ -84,6 +84,39 @@ def sample_spec(rng: np.random.Generator) -> dict:
         "esc": {"telemetry": bool(u() < 0.5)},
         "motors": [{"position_m": p.tolist(), "spin": s} for p, s in zip(pos, spins)],
     }
+
+
+def sample_wing_spec(rng: np.random.Generator) -> dict:
+    """One random airframe with a wing: sample_spec with a [wing] section. The wing mass adds to the two masses."""
+    d = sample_spec(rng)
+    u = rng.uniform
+    wing_mass = d["mass"]["min_kg"] * u(0.08, 0.18)
+    d["mass"]["min_kg"] += wing_mass
+    d["mass"]["max_kg"] += wing_mass
+    mass = d["mass"]["min_kg"]
+    loading = u(40.0, 150.0) * (mass / 2.0) ** (1 / 3)  # N/m^2; a larger vehicle has a higher wing loading
+    area = mass * G / loading
+    span = math.sqrt(u(4.0, 8.0) * area)
+    chord = area / span
+    incidence = u(30.0, 70.0)
+    stall = math.sqrt(2 * loading / (RHO * 1.2))  # m/s, for a lift coefficient of 1.2
+    d["wing"] = {
+        "span_m": span, "area_m2": area, "incidence_deg": incidence, "mass_kg": wing_mass, "cruise_ms": stall * u(1.4, 1.9),
+        "position_m": [0.0, 0.0, 0.0], "body_drag_area_m2": 0.02 * (mass / 1.6) ** (2 / 3) * u(0.6, 1.5),
+    }
+    d["name"] = f"wing{incidence:.0f}_{d['name']}"
+    # A designer puts the wing behind the centre of gravity: the airframe is then stable in pitch in forward flight.
+    # The quarter-chord point is `aft` behind the CG along the chord, at the mass that has the CG more to the rear.
+    aft = u(0.05, 0.20) * chord
+    forward = np.array([math.cos(math.radians(incidence)), 0.0, -math.sin(math.radians(incidence))])  # aero.wing_axes
+    try:
+        for _ in range(4):  # the wing mass moves the CG
+            spec = parse_spec(d)
+            rear = min(float(mass_properties(spec, payload)[1] @ forward) for payload in (0.0, spec.mass_max - spec.mass_min))
+            d["wing"]["position_m"] = ((rear - aft) * forward).tolist()
+    except SpecError:
+        pass  # not a possible airframe: analyze gives the error
+    return d
 
 
 def sample_vehicles(count: int, seed: int) -> list[Vehicle]:

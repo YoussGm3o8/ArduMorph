@@ -36,6 +36,8 @@ class Prediction:
     script: str
     report: str
     speed: list | None = None  # vehicle with a wing: one SpeedPoint for each airspeed of the schedule
+    above_stall: int | None = None  # index in `speed` of the point just above the wing stall; None if the schedule has no stall
+    hover_limit: float | None = None  # m/s on the airspeed sensor: the hover gains meet the limits up to this airspeed. None: at all airspeeds.
 
 
 @dataclass
@@ -118,8 +120,8 @@ def _predict_wing(vehicle: Vehicle, iters: int) -> Prediction:
     span = spec.mass_max - spec.mass_min
     cases = {"minimum mass": (vehicle.min, 0.0), "maximum mass": (vehicle.max, span)}
     faster = lambda payload: math.sqrt((spec.mass_min + payload) / spec.mass_min)
-    steps = math.ceil(spec.wing.cruise / flight.STEP)
-    scans = {name: flight.scan(vehicle, payload, spec.wing.cruise * faster(payload), steps) for name, (_, payload) in cases.items()}
+    scans = flight.mass_scans(vehicle)
+    steps = len(scans["minimum mass"]) - 1
     # Schedule points: equal airspeed steps, and one point on each side of the stall.
     # At the stall the trim jumps (tilt, throttle, damping), so gains from one side do not fit the other side.
     index = set(np.round(np.linspace(0, steps, n - 2)).astype(int).tolist())
@@ -132,9 +134,13 @@ def _predict_wing(vehicle: Vehicle, iters: int) -> Prediction:
     n = len(index)
     trims = {name: [scan[i] for i in index] for name, scan in scans.items()}
     points = [(cases[name][0], t) for name in cases for t in trims[name]]
-    coupling = coupled.Coupling(vehicle, points, pair=list(range(n, 2 * n)) + list(range(n)))
-    q = coupling.problem()
-    result = tune.tune(coupling.plant, iters=iters, q=q)
+    pair = list(range(n, 2 * n)) + list(range(n))
+    # ponytail: the tuner has the model with a fixed throttle, and all checks below have the altitude hold of the firmware.
+    # With the altitude hold in the tuner, it stopped at a poor pitch loop at cruise (pilot vehicle wing70_quad6.2:
+    # 26 deg of phase margin; the gains from the fixed-throttle model have 49 deg in the same check).
+    coupling = coupled.Coupling(vehicle, points, pair=pair, hold=False)
+    result = tune.tune(coupling.plant, iters=iters, q=coupling.problem())
+    q = coupled.Coupling(vehicle, points, pair=pair).problem()
     params = result.params  # [2 * n * 3, 6]: mass, airspeed, axis
     grid = params.view(2, n, 3, 6)
 
@@ -178,19 +184,20 @@ def _predict_wing(vehicle: Vehicle, iters: int) -> Prediction:
             ok = (c.pm[r] >= tune.PM_CROSS_LIMIT) & (c.gm[r] >= tune.GM_CROSS_LIMIT) & extra._stable(torch.cat([g for *_, g in between]))[r]
         add(name, c.pm[r], c.gm[r], ok)
     # The hover gains at each airspeed: the script uses them when there is no airspeed estimate, and they fly if the script is off.
+    # A hover gain set that is not good at a high airspeed is not a reason to refuse the vehicle: the report gives the airspeed limit.
+    hover_good = n  # schedule points, from hover up, where the hover gains meet the limits at the two masses
     for m, mass in enumerate(cases):
-        index = torch.arange(m * n, (m + 1) * n)
         hover_gains = grid[m, 0].repeat(n, 1)
-        sub = coupled.Coupling(vehicle, [points[i] for i in index])
+        sub = coupled.Coupling(vehicle, points[m * n:(m + 1) * n])
         c = tune.check(sub.plant, hover_gains, q=sub.problem())
         for k, t in enumerate(trims[mass][1:], start=1):
             r = slice(3 * k, 3 * k + 3)
             name = f"hover gains at {speed_name(t.airspeed)}, {mass}"
             checks[name] = (c.pm[r], c.gm[r])
             good = c.ok[r] | ((c.pm[r] >= tune.PM_CROSS_LIMIT) & (c.gm[r] >= tune.GM_CROSS_LIMIT) & sub._stable(hover_gains)[r])
-            failed.extend(f"{axis} at {name}" for axis, ok in zip(axes, good) if not ok)
-    if failed:
-        raise TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. Margins: {_margin_table(checks)}")
+            if not good.all():
+                hover_good = min(hover_good, k)
+    error = TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. Margins: {_margin_table(checks)}") if failed else None
 
     def values_at(m, k):
         case = vehicle.min if m == 0 else vehicle.max
@@ -213,7 +220,13 @@ def _predict_wing(vehicle: Vehicle, iters: int) -> Prediction:
     # Q modes: the tilt limit is the cruise tilt, so the wing does not go to a negative angle of attack
     cruise_tilt = max(-t.pitch for t in speed[-1].trims)
     values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{math.degrees(cruise_tilt):.3g}")}
-    script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]])  # lua.py gives the mass ratio
+    hover_limit = None if hover_good == n else speed[hover_good - 1].sensor
+    script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]], hover_limit=hover_limit)  # lua.py gives the mass ratio
     tuned = {"min": grid[0, 0], "max": grid[1, 0]}
     start = tune.initial_guess(coupling.plant)
-    return Prediction(vehicle, tuned, checks, False, values, low, high, script, export.report(vehicle, tuned, checks, False, start, result, speed), speed)
+    prediction = Prediction(vehicle, tuned, checks, False, values, low, high, script,
+                            export.report(vehicle, tuned, checks, False, start, result, speed, hover_limit), speed, index.index(stall[1]) if stall else None, hover_limit)
+    if error:
+        error.prediction = prediction  # for a test of the refusal in SITL. Not for flight.
+        raise error
+    return prediction

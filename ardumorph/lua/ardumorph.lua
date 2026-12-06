@@ -129,7 +129,8 @@ local function update_airspeed()
     if not now then
         -- predict checks the hover gains at each airspeed (report, "hover gains at ...")
         if not no_airspeed then
-            gcs:send_text(4, "ArduMorph: no airspeed estimate, hover gains in use")
+            local limit = DATA.hover_limit and string.format(", stay below %d m/s", math.floor(DATA.hover_limit)) or ""
+            gcs:send_text(4, "ArduMorph: no airspeed estimate, hover gains in use" .. limit)
             no_airspeed = true
         end
         now = 0

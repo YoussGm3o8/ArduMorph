@@ -4,16 +4,23 @@ States of the linear model: velocity of the CG (3, m/s), body rate (3, rad/s), r
 Inputs: mixer roll, pitch, yaw command and throttle, as the firmware gives them to the motor mixer.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from . import aero
-from .physics import G, Vehicle, mass_properties
+from .physics import G, Vehicle, mass_properties, vertical_gains
 from .spec import SpecError
 
 
 STEP = 0.5  # m/s, airspeed step of the trim continuation
+
+# Altitude hold of the firmware (AC_PosControl, vertical axis) in QHOVER and QLOITER. ArduPlane 4.7 defaults; predict does not write them.
+POS_P = 1.0  # 1/s, Q_P_D_POS_P
+VEL_P = 5.0  # 1/s, Q_P_D_VEL_P
+VEL_FILTER_HZ = 5.0  # low-pass on the speed error
+ACC_FILTER_HZ = 10.0  # Q_P_D_ACC_FLTE
+THROTTLE_FILTER_HZ = 2.0  # low-pass on the throttle to the mixer
 
 
 @dataclass
@@ -24,7 +31,7 @@ class Trim:
     pitch: float  # rad; negative = tilted forward
     throttle: float
     command: np.ndarray  # mixer roll, pitch, yaw
-    a: np.ndarray  # [8, 8]
+    a: np.ndarray  # [8, 8]; [14, 14] from altitude_hold
     b: np.ndarray  # [8, 4]
 
 
@@ -95,7 +102,9 @@ def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | 
     # The trim has two branches: wing in stall (low airspeed) and wing in attached flow. Near the stall airspeed one of them ends.
     hover = np.array([0.0, 0.0, case.hover, 0.0, 0.0, 0.0])
     starts = [hover] if start is None else [np.array([start.roll, start.pitch, start.throttle, *start.command])]
-    starts += [np.array([0.0, -vehicle.spec.wing.incidence + angle, case.hover, 0.0, 0.0, 0.0]) for angle in np.radians([4.0, 10.0])] + [hover]
+    throttles = [case.hover] if start is None else [case.hover, start.throttle]
+    starts += [np.array([0.0, -vehicle.spec.wing.incidence + angle, throttle, 0.0, 0.0, 0.0])
+               for throttle in throttles for angle in np.radians([4.0, 10.0, 7.0, 13.0, 1.0])] + [hover]
     for z in map(solve, starts):
         if z is not None:
             break
@@ -112,12 +121,55 @@ def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | 
     return Trim(airspeed, payload, z[0], z[1], z[2], z[3:6], a, b)
 
 
+def altitude_hold(vehicle: Vehicle, t: Trim) -> Trim:
+    """The trim with the altitude hold of the firmware closed. Without it the throttle is fixed, and a climb or sink
+    motion that the firmware holds looks unstable.
+
+    Added states: altitude loss (m), filtered speed error, filtered acceleration error, integrator, filtered throttle,
+    throttle after the motor lag. The throttle column of b is zero.
+    """
+    spec, prop = vehicle.spec, vehicle.prop
+    case = vehicle.at_payload(t.payload / max(spec.mass_max - spec.mass_min, 1e-9))
+    _, kp, ki = vertical_gains(case.hover)
+    demand = t.throttle * vehicle.factors[:, 3] + vehicle.factors[:, :3] @ t.command
+    tau = spec.tau_motor if spec.tau_motor is not None else prop.tau(float(np.mean(prop.omega(prop.duty(demand)))))
+    boost = 1 / max(np.cos(t.roll) * np.cos(t.pitch), 0.1)  # angle boost: the firmware divides the throttle by the cosine of the target tilt
+    x = np.concatenate([_rotation(t.roll, t.pitch).T @ [t.airspeed, 0.0, 0.0], np.zeros(3), [t.roll, t.pitch]])
+    sink = _jacobian(lambda s: _rotation(s[6], s[7]) @ s[:3], x, 1e-4)[2]  # sink rate (m/s) for each state
+    wv, wa, wt = (2 * np.pi * hz for hz in (VEL_FILTER_HZ, ACC_FILTER_HZ, THROTTLE_FILTER_HZ))
+    h, ev, ea, integ, tf, thr = range(8, 14)
+    a = np.zeros((14, 14))
+    a[:8, :8], a[:8, thr] = t.a, t.b[:, 3]
+    a[h, :8] = sink
+    a[ev, :8], a[ev, h], a[ev, ev] = wv * sink, wv * POS_P, -wv  # speed error: the target is a climb at POS_P * altitude loss
+    a[ea] = wa * sink @ a[:8]  # acceleration error: target VEL_P * speed error, plus the sink acceleration
+    a[ea, ev], a[ea, ea] = wa * VEL_P, -wa
+    a[integ, ea] = ki
+    a[tf, ea], a[tf, integ], a[tf, tf] = wt * boost * kp, wt * boost, -wt
+    a[thr, tf], a[thr, thr] = 1 / tau, -1 / tau
+    b = np.zeros((14, 4))
+    b[:8, :3] = t.b[:, :3]
+    b[ea, :3] = wa * sink @ t.b[:, :3]  # the accelerometer shows the force of a mixer command at once
+    return replace(t, a=a, b=b)
+
+
 def scan(vehicle: Vehicle, payload: float, cruise: float, steps: int) -> list[Trim]:
     """steps + 1 trims from hover to the cruise airspeed in equal steps. Each trim starts from the one before it."""
     out = []
     for k in range(steps + 1):
         out.append(trim(vehicle, cruise * k / steps, payload, out[-1] if out else None))
     return out
+
+
+def mass_scans(vehicle: Vehicle) -> dict:
+    """The trim scans that the gain schedule comes from: {"minimum mass": [Trim, ...], "maximum mass": [...]}, in STEP airspeed steps.
+
+    The heavy vehicle goes to an airspeed higher by sqrt(mass ratio): the wing then has the same angle of attack at each step.
+    """
+    spec = vehicle.spec
+    steps = int(np.ceil(spec.wing.cruise / STEP))
+    cases = (("minimum mass", 0.0), ("maximum mass", spec.mass_max - spec.mass_min))
+    return {name: scan(vehicle, payload, spec.wing.cruise * np.sqrt((spec.mass_min + payload) / spec.mass_min), steps) for name, payload in cases}
 
 
 def schedule(vehicle: Vehicle, payload: float, points: int = 6, cruise: float | None = None) -> list[Trim]:
@@ -144,5 +196,5 @@ def roll_rate(vehicle: Vehicle, t: Trim) -> float:
 def rate_response(t: Trim, freq_hz):
     """[M, 3, 3] response from the mixer roll, pitch, yaw command to the body rates, without motor lag."""
     s = 2j * np.pi * np.asarray(freq_hz)
-    eye = np.eye(8)
+    eye = np.eye(len(t.a))
     return np.array([np.linalg.solve(si * eye - t.a, t.b[:, :3])[3:6] for si in s])

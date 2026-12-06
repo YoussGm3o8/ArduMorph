@@ -6,7 +6,7 @@ import numpy as np
 
 from . import params as table
 from . import tune
-from .physics import HOVER_MAX, HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits
+from .physics import HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, vertical_gains
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
@@ -29,8 +29,7 @@ def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
             f"ATC_RAT_{axis}_FLTD": fltd, f"ATC_RAT_{axis}_FLTE": flte,
             f"ATC_ANG_{axis}_P": ang_p, f"ATC_ACC_{acc_name}_MAX": float(acc[i]),
         }
-    hover = min(max(case.hover, HOVER_MIN), HOVER_MAX)  # the firmware limits MOT_THST_HOVER the same way; the report says so
-    out |= {"MOT_THST_HOVER": hover, "PSC_D_ACC_P": 0.1 * hover, "PSC_D_ACC_I": 0.2 * hover}
+    out |= dict(zip(("MOT_THST_HOVER", "PSC_D_ACC_P", "PSC_D_ACC_I"), vertical_gains(case.hover)))
     return {k: _round(v) for k, v in out.items()}
 
 
@@ -122,10 +121,11 @@ def write(out_dir, vehicle: Vehicle, values: dict, script: str, report: str):
     (out / "ardumorph.lua").write_text(script)
 
 
-def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None) -> str:
+def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None, hover_limit=None) -> str:
     """Markdown summary of one prediction. start: surrogate output [6, 6]. result: tune.Tuned of the refinement.
 
     speed: predict.SpeedPoint list of a vehicle with a wing; start is then the analytic start of the tuner.
+    hover_limit: m/s on the airspeed sensor, the highest schedule airspeed where the hover gains meet their limits. None: all airspeeds.
     """
     spec = vehicle.spec
     lines = [f"# ArduMorph report: {spec.name}", ""]
@@ -173,6 +173,10 @@ def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, res
         if slow < BANK_RATE_LOW:
             lines += [f"**Low bank rate: {slow:.0f} deg/s.** The vehicle banks slowly in forward flight, and the yaw output can be at its limit. "
                       "Rotors with a cant angle (`axis` in `[[motors]]`) increase the bank rate."]
+        if hover_limit is not None:
+            limit = f"stay below {hover_limit:.1f} m/s" if hover_limit > 0 else "hover only"
+            lines += ["", f"**No airspeed estimate: {limit}.** The script then uses the hover gains, and at a higher airspeed they do not meet "
+                      "their limits. The same limit applies if the script is off."]
         lines += ["", "In forward flight, each margin is for one loop with the two other loops closed.",
                   "Rows \"hover gains at ...\": the hover gains at that airspeed. The script uses them when it has no airspeed estimate. "
                   f"Limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.",

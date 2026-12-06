@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import baselines, export, logs, lua, quicktune, sim, sitl, tune
+from . import baselines, coupled, export, flight, logs, lua, quicktune, sim, sitl, tune
 from .predict import GENTLE, Prediction
 
 
@@ -107,11 +107,15 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
     amc (ArduCopter defaults with the Methodic Configurator prop-size rules), quicktune (amc, then the firmware quicktune applet).
     """
     vehicle = prediction.vehicle
+    if vehicle.spec.wing:
+        if mode != "ardumorph":
+            raise ValueError("a vehicle with a wing flies in the ardumorph mode only: the baselines are ArduCopter parameter sets")
+        return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
     values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane)
-    flight = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane)
-    out = measure(flight)
+    flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane)
+    out = measure(flown)
     if mode == "ardumorph":
-        out |= replica_error(prediction, flight)
+        out |= replica_error(prediction, flown)
     return out
 
 
@@ -208,3 +212,153 @@ def adapter_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> 
     return out
 
 
+
+
+# --- vehicles with a wing ---------------------------------------------------
+
+CHIRP_RATE = math.radians(20.0)  # rad/s: largest body rate of a chirp at airspeed
+STALL_CHIRP = 0.25  # factor on CHIRP_RATE for a pitch chirp at the schedule point just above the stall. A larger motion moves the wing
+# into the stall: the same loop measured 16, 39 and 45 deg of phase margin at peak rates of 65, 26 and 7 deg/s
+# (pilot vehicle wing70_quad6.2, maximum mass).
+TILT_TOLERANCE = math.radians(1.5)  # a schedule point is flown if the tilt is this near to its trim tilt
+ALTITUDE = 60.0  # m
+
+
+def _wing_cases(prediction):
+    """Mass cases in flight order: name, index in SpeedPoint, physics.MassCase, payload (kg), schedule points to fly."""
+    vehicle, speed = prediction.vehicle, prediction.speed
+    above = prediction.above_stall if prediction.above_stall is not None else len(speed) // 2
+    span = vehicle.spec.mass_max - vehicle.spec.mass_min
+    return [("max", 1, vehicle.max, span, sorted({0, above})), ("min", 0, vehicle.min, 0.0, sorted({0, above, len(speed) - 1}))]
+
+
+def _point_model(prediction, case, trim, gains):
+    """Coupled plant at a trim with gains [3, 6]: the plants, the plant of each loop with the other loops closed, the loop gains on tune.Z."""
+    plant = coupled.point_plants(prediction.vehicle, case, trim)
+    eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(prediction.vehicle, trim)], tune.Z), plant, gains, tune.Z)
+    return plant, eff, sim.loop_gain(plant, gains, eff, tune.Z)
+
+
+def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dict:
+    """Fly a vehicle with a wing in QHOVER with the adapter: hover and one airspeed with the payload, the payload drop in hover,
+    then hover and two airspeeds without the payload. A SYSID mixer chirp on each axis at each point.
+
+    A schedule point is flown at its trim tilt: the pitch stick moves until the vehicle has this tilt.
+    """
+    vehicle, speed = prediction.vehicle, prediction.speed
+    cases = _wing_cases(prediction)
+    points, chirps, transits, marks = [], [], [], {}
+    with sitl.Sitl(vehicle, run_dir, prediction.values, prediction.script, instance=instance, speedup=speedup) as s:
+        a = s.airframe
+        tilt = lambda: -math.asin(max(-1.0, min(1.0, 2 * (a.quat[0] * a.quat[2] - a.quat[3] * a.quat[1]))))
+        ground_speed = lambda: float(np.linalg.norm(a.vel[:2]))
+        s.pump(3)
+        s.set_params({"AMRF_OSC": 1e6})  # a chirp is an oscillation on purpose: the guard must not cut the gains
+        s.takeoff(ALTITUDE)
+        s.pump(15)  # the mass schedule settles in hover
+        for name, m, case, payload, indexes in cases:
+            if name == "min" and cases[0][3] > 0:
+                s.on_tick = None
+                s.rc[1] = 1500
+                s.pump(until=lambda: ground_speed() < 1.5, timeout=90)
+                s.pump(8)
+                marks["drop"], start = s.sim_time, s.alt
+                a.set_payload(0.0)
+                peak = start
+                for _ in range(24):
+                    s.pump(0.25)
+                    peak = max(peak, s.alt)
+                marks["drop_climb_m"] = float(peak - start)
+                s.pump(14)
+            for k in indexes:
+                trim = speed[k].trims[m]
+                target = -trim.pitch
+                state = {"stick": float(s.rc[1])}
+
+                def hold():
+                    state["stick"] = float(np.clip(state["stick"] - 0.2 * math.degrees(target - tilt()), 1000, 1500))
+                    s.rc[1] = int(state["stick"])
+
+                s.on_tick = hold if k else None
+                s.rc[1] = s.rc[1] if k else 1500
+                start = s.sim_time
+                s.pump(15)
+                transits.append({"mass": name, "point": k, "window": (start, s.sim_time)})
+                point = {"mass": name, "point": k, "target_airspeed": float(trim.airspeed), "target_tilt_deg": float(math.degrees(target)),
+                         "airspeed": ground_speed(), "tilt_deg": math.degrees(tilt()), "reached": bool(abs(target - tilt()) <= TILT_TOLERANCE)}
+                points.append(point)
+                if not point["reached"]:
+                    continue
+                gains_at = speed[k].high if m else speed[k].low
+                plant, eff, loop = _point_model(prediction, case, trim, speed[k].params[m])
+                for axis, axis_name in enumerate(export.AXES):
+                    p_gain, ang_p = gains_at[f"ATC_RAT_{axis_name}_P"], gains_at[f"ATC_ANG_{axis_name}_P"]
+                    fc = p_gain * float(plant.ka[axis]) / (2 * math.pi)
+                    f_start, f_stop = max(0.2, 0.15 * fc), min(100.0, 12 * fc)
+                    magnitude = min(0.15 * float(plant.sat[axis]), 0.15 * p_gain * ang_p)
+                    if k:  # at airspeed: a chirp that keeps the body rate below CHIRP_RATE in the model
+                        rate = CHIRP_RATE * (STALL_CHIRP if axis == 1 and k == prediction.above_stall else 1.0)
+                        magnitude = min(magnitude, rate / float((eff.u_gyro[axis] / (1 + loop[axis])).abs().max()))
+                    start = s.sim_time
+                    s.sysid(axis, magnitude, f_start, f_stop, float(np.clip(12 / f_start, 20, 40)))
+                    chirps.append({"mass": name, "point": k, "axis": logs.AXES[axis], "window": (start, s.sim_time), "chirp": (f_start, f_stop),
+                                   "magnitude": float(magnitude), "airspeed": 0.5 * (point["airspeed"] + ground_speed()), "tilt_deg": math.degrees(tilt())})
+        s.on_tick = None
+        s.rc[1] = 1500
+        s.pump(8)
+        s.land()
+        flown = {"log": str(s.log_path()), "points": points, "chirps": chirps, "transits": transits, "marks": marks, "texts": s.texts}
+    (Path(run_dir) / "flight.json").write_text(json.dumps(flown, indent=1))
+    return flown
+
+
+def measure_wing(prediction: Prediction, flown: dict) -> dict:
+    """Margins of each chirp of wing_flight, with what explains them: the model margin at the flown airspeed,
+    the airspeed and mass factor of the script, the peak body rate and the lost log rows."""
+    vehicle, speed, log = prediction.vehicle, prediction.speed, flown["log"]
+    spec = vehicle.spec
+    by_name = {name: (m, case, payload) for name, m, case, payload, _ in _wing_cases(prediction)}
+    adapter = logs.read(log, ["AMRF"])["AMRF"]
+    sensors = [p.sensor for p in speed]
+    chirps = []
+    for c in flown["chirps"]:
+        m, case, payload = by_name[c["mass"]]
+        axis, k = logs.AXES.index(c["axis"]), c["point"]
+        data = logs.axis_data(log, c["axis"], c["window"])
+        dt = np.diff(data.t)
+        row = {key: c[key] for key in ("mass", "point", "axis", "airspeed", "tilt_deg", "magnitude")}
+        row["lost_rows"] = float((dt[dt > 1.5 * np.median(dt)] - np.median(dt)).sum() / (c["window"][1] - c["window"][0]))
+        row["rate_peak_deg_s"] = float(np.degrees(np.abs(data.rate).max()))
+        try:
+            row["pm"], row["gm"] = logs.margins(logs.open_loop(data, c["chirp"])[1])
+        except logs.NoCrossover:
+            row["pm"] = row["gm"] = math.nan
+        w = (adapter["t"] > c["window"][0]) & (adapter["t"] < c["window"][1])
+        row["script_mass_factor"], row["script_airspeed"] = float(adapter["Lam"][w].mean()), float(adapter["Spd"][w].mean())
+        # the gains that the script used: its interpolation on airspeed and mass
+        lam = row["script_mass_factor"]
+        x = row["script_airspeed"] / math.sqrt(1 + lam * (spec.mass_max / spec.mass_min - 1))
+        j = int(np.clip(np.searchsorted(sensors, x) - 1, 0, len(sensors) - 2))
+        f = float(np.clip((x - sensors[j]) / (sensors[j + 1] - sensors[j]), 0, 1))
+        at = lambda q: (1 - f) * speed[j].params[q] + f * speed[j + 1].params[q]
+        gains = (1 - lam) * at(0) + lam * at(1)
+        trim = flight.trim(vehicle, c["airspeed"], payload, speed[k].trims[m])
+        loop = _point_model(prediction, case, trim, gains)[2][axis]
+        row["model_pm"], row["model_gm"] = (float(v[0]) for v in tune.margins(loop[None])[:2])
+        name = ("hover" if k == 0 else f"{speed[k].trims[m].airspeed:.1f} m/s") + (", maximum mass" if m else ", minimum mass")
+        row["design_pm"], row["design_gm"] = (float(v[axis]) for v in prediction.checks[name])
+        chirps.append(row)
+    measured = [c for c in chirps if c["pm"] == c["pm"]]
+    # the change of airspeed to a point: a point above the stall is on the other side of the stall from hover
+    rate = logs.read(log, ["RATE"])["RATE"]
+    for p, transit in zip(flown["points"], flown.get("transits", [])):
+        w = (rate["t"] >= transit["window"][0]) & (rate["t"] <= transit["window"][1])
+        p["transit_rate_peak_deg_s"] = float(max(np.abs(rate[key][w]).max() for key in ("R", "P", "Y"))) if w.any() else math.nan
+    out = {"chirps": chirps, "points": flown["points"],
+           "points_not_reached": sum(not p["reached"] for p in flown["points"]),
+           "axes_not_measured": len(chirps) - len(measured),
+           "pm_min": min(c["pm"] for c in measured) if measured else math.nan,
+           "gm_min": min(c["gm"] for c in measured) if measured else math.nan}
+    if "drop_climb_m" in flown["marks"]:
+        out["drop_climb_m"] = flown["marks"]["drop_climb_m"]
+    return out

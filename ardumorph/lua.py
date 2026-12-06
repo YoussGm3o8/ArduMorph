@@ -18,10 +18,11 @@ def _table(values: dict) -> str:
     return "{" + ", ".join(f"{k} = {v:.6g}" for k, v in values.items()) + "}"
 
 
-def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | None = None, view: float | None = None, speed=()) -> str:
+def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | None = None, view: float | None = None, speed=(), hover_limit=None) -> str:
     """low, high: scheduled parameters at minimum and maximum mass (ArduCopter names), in hover. gentle: feel dial factors.
 
     speed: the schedule points above hover, each (airspeed that the sensor shows in m/s, low, high).
+    hover_limit: m/s, the airspeed limit of a flight with the hover gains (no airspeed estimate). None: no limit.
 
     plane: ArduPlane QuadPlane parameter names; the default is ArduPlane for a vehicle with a wing.
     view: rad, pitch of the hover frame from the body frame of the firmware; the default is the wing incidence, or 90 deg in ArduPlane.
@@ -37,6 +38,7 @@ def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | 
         speed = [(v, params.plane(a), params.plane(b)) for v, a, b in speed]
         names = dict(zip(names, params.plane(dict.fromkeys(names.values()))))
     points = "".join(f"\n        {{airspeed = {v:.6g}, low = {_table(a)}, high = {_table(b)}}}," for v, a, b in speed) + ("\n    " if speed else "")
+    limit = "" if hover_limit is None else f"\n    hover_limit = {hover_limit:.6g},"
     factors = ",\n".join("        {" + ", ".join(f"{x:.6g}" for x in row) + "}" for row in vehicle.factors)
     data = f"""-- Generated for {vehicle.spec.name}. Do not edit: run `ardumorph predict` again.
 local DATA = {{
@@ -50,7 +52,7 @@ local DATA = {{
     osc = {OSC_SRATE:.6g},
     input_tc = {INPUT_TC:.6g},
     view = {view:.6g},
-    mass_ratio = {vehicle.spec.mass_max / vehicle.spec.mass_min:.6g},
+    mass_ratio = {vehicle.spec.mass_max / vehicle.spec.mass_min:.6g},{limit}
     names = {{{", ".join(f'{k} = "{v}"' for k, v in names.items())}}},
     factors = {{  -- roll, pitch, yaw, throttle for each motor
 {factors}

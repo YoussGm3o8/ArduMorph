@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 from . import sim, tune
-from .flight import Trim
+from .flight import Trim, altitude_hold
 from .physics import ACC_MAX_RANGE, Vehicle
 from .sim import DT, Plant
 
@@ -65,11 +65,12 @@ def coupled(plant: Plant, trims: list, z) -> Coupled:
     single = sim.plant_response(sim.discretize(plant), z)  # [N * 3, M] each
     ctype = single.u_gyro.dtype
     s = (torch.log(z.to(torch.complex128)) / DT)[:, None, None]  # the continuous frequency of each point
-    a = torch.as_tensor(np.array([t.a for t in trims]), dtype=torch.complex128)[:, None]  # [N, 1, 8, 8]
-    rhs = torch.zeros(n, 1, 8, 6, dtype=torch.complex128)
+    a = torch.as_tensor(np.array([t.a for t in trims]), dtype=torch.complex128)[:, None]  # [N, 1, states, states]
+    states = a.shape[-1]
+    rhs = torch.zeros(n, 1, states, 6, dtype=torch.complex128)
     rhs[:, 0, :, :3] = torch.as_tensor(np.array([t.b[:, :3] for t in trims]))
     rhs[:, 0, 3:6, 3:] = torch.eye(3)  # disturbance: an angular acceleration on each axis
-    rates = torch.linalg.solve(s * torch.eye(8) - a, rhs.expand(-1, m, -1, -1))[:, :, 3:6]  # [N, M, 3, 6]
+    rates = torch.linalg.solve(s * torch.eye(states) - a, rhs.expand(-1, m, -1, -1))[:, :, 3:6]  # [N, M, 3, 6]
     ka = torch.as_tensor(np.array([np.diag(t.b[3:6, :3]) for t in trims]))[:, None, None, :]
     factor_u = (rates[..., :3] * s / ka).to(ctype)  # 3 x 3 rigid body over ka / s of the input axis
     factor_d = (rates[..., 3:] * s).to(ctype)  # over 1 / s
@@ -132,9 +133,12 @@ def stable(c: Coupled, plant: Plant, params, poles) -> torch.Tensor:
 class Coupling:
     """The tuning problem of one vehicle at N flight conditions, with the three loops of each condition coupled."""
 
-    def __init__(self, vehicle: Vehicle, points: list, pair=None):
-        """points: (physics.MassCase, flight.Trim) of each condition. pair: [N] index of the condition with the other mass, or None."""
-        trims = [t for _, t in points]
+    def __init__(self, vehicle: Vehicle, points: list, pair=None, hold=True):
+        """points: (physics.MassCase, flight.Trim) of each condition. pair: [N] index of the condition with the other mass, or None.
+
+        hold: the model has the altitude hold of the firmware (QHOVER, QLOITER). False: the throttle is fixed.
+        """
+        trims = [altitude_hold(vehicle, t) if hold else t for _, t in points]
         self.plant = Plant.cat([point_plants(vehicle, case, t) for case, t in points])  # [N * 3]
         cases = tune.robust_cases(self.plant)
         self.cases = len(cases) // len(self.plant)

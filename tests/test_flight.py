@@ -82,3 +82,19 @@ def test_wing_spec_errors():
         parse_spec(d | {"wing": d["wing"] | {"sweep_deg": 10}})
     with pytest.raises(SpecError, match="missing field wing.span_m"):
         parse_spec(d | {"wing": {k: v for k, v in d["wing"].items() if k != "span_m"}})
+
+
+def test_altitude_hold_holds_the_altitude_and_keeps_the_rate_response(wing45):
+    for airspeed in (0.0, 14.0):
+        fixed = flight.trim(wing45, airspeed)
+        hold = flight.altitude_hold(wing45, fixed)
+        assert hold.a.shape == (14, 14) and hold.b.shape == (14, 4)
+        # a slow downward acceleration disturbance of 1 m/s^2: on the velocity, and in the acceleration error (state 10)
+        d = np.zeros(14)
+        d[:3] = flight._rotation(fixed.roll, fixed.pitch).T @ [0.0, 0.0, 1.0]
+        d[10] = 2 * np.pi * flight.ACC_FILTER_HZ
+        slow = 2j * np.pi * 0.02
+        loss = abs(np.linalg.solve(slow * np.eye(14) - hold.a, d)[8])  # m of altitude
+        assert loss < 0.05  # with a fixed throttle: 1 / slow^2 = 63 m in hover
+        # above the altitude-loop frequencies the body rates answer to the mixer commands as before
+        assert flight.rate_response(hold, [8.0]) == pytest.approx(flight.rate_response(fixed, [8.0]), rel=0.05, abs=0.05)

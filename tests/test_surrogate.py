@@ -1,9 +1,12 @@
 """Surrogate checks: vehicle sampler, dimensionless groups, encoding, and a small training run."""
 
+import numpy as np
 import pytest
 import torch
 
-from ardumorph import surrogate, tune
+from ardumorph import aero, surrogate, tune
+from ardumorph.physics import mass_properties
+from ardumorph.spec import SpecError
 
 
 @pytest.fixture(scope="module")
@@ -75,3 +78,21 @@ def test_small_training_run_and_prediction(vehicles, tmp_path):
 
     with pytest.raises(FileNotFoundError):
         surrogate.load(tmp_path / "missing.pt")
+
+
+def test_random_wing_spec_is_a_valid_spec():
+    from ardumorph.spec import parse_spec
+
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        d = surrogate.sample_wing_spec(rng)
+        spec = parse_spec(d)
+        assert spec.wing is not None and 30 <= np.degrees(spec.wing.incidence) <= 70
+        assert spec.wing.mass < spec.mass_min and spec.wing.cruise > 0
+        try:
+            cgs = [mass_properties(spec, payload)[1] for payload in (0.0, spec.mass_max - spec.mass_min)]
+        except SpecError:
+            continue
+        chord = spec.wing.area / spec.wing.span
+        behind = [(cg - spec.wing.position) @ aero.wing_axes(spec.wing)[0] / chord for cg in cgs]
+        assert 0.049 < min(behind) < 0.201  # the wing is behind the centre of gravity at the two masses
