@@ -175,8 +175,8 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
             one = plant[axis:axis + 1]
             model = sim.loop_gain(one, prediction.tuned[case][axis:axis + 1], sim.plant_response(sim.discretize(one), z), z)[0].numpy()
             near = (np.abs(model) > 0.5) & (np.abs(model) < 2)  # within 6 dB of crossover
-            worst_db = max(worst_db, float(np.abs(20 * np.log10(np.abs(measured[near] / model[near]))).max(initial=0)))
-            worst_deg = max(worst_deg, float(np.abs(np.degrees(np.angle(measured[near] / model[near]))).max(initial=0)))
+            worst_db = max(worst_db, float(np.nanmax(np.abs(20 * np.log10(np.abs(measured[near] / model[near]))), initial=0)))
+            worst_deg = max(worst_deg, float(np.nanmax(np.abs(np.degrees(np.angle(measured[near] / model[near]))), initial=0)))
     return {"replica_gain_error_db": worst_db, "replica_phase_error_deg": worst_deg, "replica_step_error": worst_step}
 
 

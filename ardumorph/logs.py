@@ -95,8 +95,8 @@ def open_loop(data: AxisData, chirp, points=100):
     The chirp d adds to the PID output u: out = u + d. Then L = -S_du / S_d,out (cross spectra with d as reference).
     Each frequency uses short windows, and only those where the chirp is at that frequency. One spectrum of the full
     chirp would add the gyro noise of the full chirp to each frequency, and noise moves the estimate to L = -1: a
-    margin of zero. Frequencies with a coherence of d and out below COHERENCE are not in the result.
-    Returns frequency (Hz) and complex L.
+    margin of zero. Returns frequency (Hz) and complex L. L is NaN where the coherence of d and out is below COHERENCE:
+    `margins` then has no crossing there, and draws no line across the gap.
     """
     band = (1.5 * chirp[0], 0.9 * chirp[1])
     d = data.out - data.pid
@@ -110,21 +110,24 @@ def open_loop(data: AxisData, chirp, points=100):
     if len(t) < (1 - MAX_DROPPED) * len(grid):
         raise ValueError(f"the log lost {100 * (1 - len(t) / len(grid)):.0f}% of the rows in the chirp: fly the chirp again")
     d, u, o = (np.interp(grid, t, x[sl]) for x in (d, data.pid, data.out))
-    edges = np.geomspace(band[0], band[1], points + 1)
-    centre, loop = [], []
-    for f in np.sqrt(edges[:-1] * edges[1:]):
-        n = min(int(CYCLES / f / dt), len(grid))
+
+    def spectra(f, parts):
+        """d, u and out at f (Hz) in each window with the chirp. Window: CYCLES, and not more than 1/parts of the chirp."""
+        n = min(int(CYCLES / f / dt), len(grid) // parts)
         kernel = np.hanning(n) * np.exp(-2j * np.pi * f * dt * np.arange(n))
         kernel -= kernel.mean()  # removes the mean of each window
-        fd, fu, fo = (np.lib.stride_tricks.sliding_window_view(x, n)[:: max(n // 8, 1)] @ kernel for x in (d, u, o))
-        k = np.abs(fd) > 0.2 * np.abs(fd).max()
-        s_do = np.vdot(fd[k], fo[k])
-        if abs(s_do) ** 2 >= COHERENCE * np.vdot(fd[k], fd[k]).real * np.vdot(fo[k], fo[k]).real:
-            centre.append(f)
-            loop.append(-np.vdot(fd[k], fu[k]) / s_do)
-    if not centre:
-        raise NoChirp("the chirp is too small: the noise hides it at all frequencies")
-    return np.array(centre), np.array(loop)
+        x = [np.lib.stride_tricks.sliding_window_view(v, n)[:: max(n // 8, 1)] @ kernel for v in (d, u, o)]
+        chirp_here = np.abs(x[0]) > 0.2 * np.abs(x[0]).max()
+        return [v[chirp_here] for v in x]
+
+    edges = np.geomspace(band[0], band[1], points + 1)
+    freq, loop = np.sqrt(edges[:-1] * edges[1:]), np.full(points, np.nan, dtype=complex)
+    for i, f in enumerate(freq):
+        fd, _, fo = spectra(f, 4)  # at least four windows: the coherence of one window is always 1
+        if abs(np.vdot(fd, fo)) ** 2 >= COHERENCE * np.vdot(fd, fd).real * np.vdot(fo, fo).real:
+            fd, fu, fo = spectra(f, 2)  # longer windows have less error: 0.7 dB of gain margin against 1.4 dB, at low frequency
+            loop[i] = -np.vdot(fd, fu) / np.vdot(fd, fo)
+    return freq, loop
 
 
 class NoCrossover(ValueError):
