@@ -32,7 +32,7 @@ def autotune(vehicle, start_values: dict, run_dir, instance=0, payload=None, rou
         s.mode("AUTOTUNE")
 
         def done():
-            failed = [t for t in s.texts if "AutoTune: Failed" in t]
+            failed = [t for t in s.texts if t.startswith("AutoTune:") and "Failed" in t]
             if failed:
                 raise RuntimeError(f"autotune stopped: {s.texts[-6:]}")
             return any("AutoTune: Success" in t for t in s.texts)

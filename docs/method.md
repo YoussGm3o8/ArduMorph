@@ -401,7 +401,7 @@ The script multiplies rate P, rate D and angle P by the factor, and rate I by th
 The script sends a message for each event. The factor stays until disarm.
 
 The guard is for a vehicle that has more loop gain than the model, for example from wrong specification data.
-The guard can also operate on a correct vehicle with much gyro noise or vibration (refer to section 4 of [results.md](results.md)).
+The guard can also operate on a correct vehicle with much gyro noise or vibration (refer to sections 3 and 4 of [results.md](results.md)).
 Thus the cut must not make a correct vehicle oscillate. One factor on P, I and D does not agree with this: it leaves 10 to 20 deg of phase margin.
 The cut above moves the full loop down in frequency. On the 100 vehicles of results.md, the lowest model phase margin after a full cut is 31 deg.
 

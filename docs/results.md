@@ -63,6 +63,47 @@ The gain margins agree within 0.4 dB for 95% of the chirps. 3 chirps differ by m
 Chirps with a -180 deg crossing in one flight only: 1. There, the phase stays near -180 deg over a wide band.
 All these chirps have gain margins above 11 dB in the two flights.
 
+### Plant with noise and with specification errors
+
+In the flights above, the SITL plant agrees with the specification and has no noise.
+The same 100 vehicles, with the same parameters and script, also flew in two other plants (`sitl.Rough`):
+
+- **Noise:** gyro noise of 0.03 rad/s for each 400 Hz sample, rotor vibration of 0.2 rad/s, and an arm bending mode.
+- **Noise and errors:** the same, and one random error of each quantity below.
+
+| Quantity | Standard deviation of the error | Source |
+|---|---|---|
+| Thrust and torque coefficient | 14.8% each | The static tests of section 7 |
+| Inertia, each axis | 15% | Estimate |
+| Rotor inertia | 20% | Estimate |
+| Centre of gravity | 3% of the arm length | Estimate |
+
+The values are the lowest margin of each vehicle.
+
+| Quantity | Correct plant | Noise | Noise and errors |
+|---|---|---|---|
+| Phase margin, lowest / 5th percentile / median (deg) | 48.7 / 49.5 / 56.6 | 41.9 / 49.2 / 56.3 | 25.2 / 34.2 / 50.6 |
+| Gain margin, lowest / 5th percentile / median (dB) | 8.4 / 9.7 / 11.4 | 6.0 / 8.4 / 10.9 | 4.5 / 5.9 / 9.6 |
+| Vehicles with >= 45 deg and >= 6 dB | 100 | 98 | 75 |
+| Flights with a loss of control | 0 | 0 | 0 |
+
+- **Noise has almost no effect.** Half of the lowest phase margins changed by less than 0.5 deg.
+  One vehicle had 41.9 deg in yaw. One vehicle had 5.98 dB, from one frequency near 45 Hz that does not agree with the frequencies near it.
+- **A wrong specification has an effect.** 25 vehicles were below a limit: 19 in roll or pitch, and 6 in yaw only.
+- **The important quantity is the authority:** thrust divided by inertia. The table shows the loop model of the 100 vehicles (no noise) with a wrong authority on all axes.
+
+| True authority / specified authority | 0.6 | 0.7 | 0.8 | 0.9 | 1.1 | 1.25 | 1.4 |
+|---|---|---|---|---|---|---|---|
+| Lowest phase margin (deg) | 30 | 38 | 43 | 46 | 45 | 39 | 34 |
+| Vehicles with >= 45 deg | 1 | 13 | 94 | 100 | 98 | 78 | 32 |
+
+All loops are stable from 0.5 to 1.6 times the specified authority.
+Measure `prop.thrust_max_n` before the first flight. This removes the largest error.
+
+In these flights the oscillation guard is off, because a chirp is an oscillation.
+In the noise plant, 23 of 96 vehicles had a slew rate above `AMRF_OSC` for more than 1.5 s without a chirp. With the guard on, it would operate on these vehicles.
+Section 4 shows the effect of the guard on a correct vehicle.
+
 ## 4. Payload drop and the Lua adapter
 
 The payload drops in hover. The table shows the examples; the payload is from 24% to 48% of the takeoff mass.
@@ -84,8 +125,22 @@ A payload at the centre of gravity gives no attitude disturbance (hexa15, x8_coa
 Adapter functions on quad10:
 
 - Feel dial at the gentle end: angle P x 0.75, acceleration limit x 0.50, input time constant x 2.00.
-- Oscillation guard: the plant inertia is divided by 10 in flight (20 dB more loop gain). The roll rate reaches 130 deg/s. The guard cuts rate P, I and D to x 0.40. The rate is 0.7 deg/s at the end.
-- The same guard test on deadcat7 (Lua mixer): peak 172 deg/s, end 0.6 deg/s, gain factor 0.40.
+
+Oscillation guard on the five examples, two tests:
+
+- Too much loop gain: the plant inertia is divided by 10 in flight (20 dB more gain). The guard must stop the oscillation.
+- A cut on a correct vehicle: the script sets the guard factor to 0.4 in hover. The vehicle must keep a sufficient margin, because noise can also operate the guard.
+
+| Vehicle | Peak rate, 20 dB more gain (deg/s) | Rate at the end (deg/s) | Lowest margin after a cut to 0.4, correct vehicle | The same, guard of the first edition |
+|---|---|---|---|---|
+| quad5 | 397 | 1.4 | 54.6 deg / 14.5 dB | 20.2 deg / 5.0 dB |
+| quad10 | 132 | 0.6 | 46.1 deg / 10.3 dB | 13.3 deg / 3.0 dB |
+| hexa15 | 86 | 0.2 | 43.1 deg / 9.3 dB | 13.1 deg / 2.7 dB |
+| x8_coax | 105 | 0.3 | 46.2 deg / no crossing | 19.6 deg / 4.0 dB |
+| deadcat7 | 164 | 0.7 | 48.5 deg / 12.1 dB | 13.1 deg / 3.2 dB |
+
+The guard of the first edition multiplied rate P, I and D by one factor. The guard now also cuts angle P, and cuts rate I by the square of the factor.
+A vehicle with the factor 0.4 on the ground must not take off: deadcat7 with its payload tipped over in this test. The script sets the factor to 1 when the vehicle is disarmed.
 
 ## 5. Baselines
 
@@ -340,6 +395,6 @@ Limits of this test:
 - Real flights (Phase 5).
 - The aerodynamic model of the wing on a real airframe. Sections 9 and 10 compare its parts with wind tunnel data and with other wings in SITL.
 - The decrease of the rotor thrust with the axial airspeed (`ZERO_THRUST_ADVANCE` in `aero.py`). No comparison with data.
-- Gyro noise and frame bending modes in flight. The tuner uses them in its cost and robust cases; the SITL plant of these results has none.
+- Gyro noise, vibration and frame bending modes of a real vehicle. Section 3 has flights with assumed values.
 - Lua script processor load on a flight controller.
 - ESC telemetry notch mode. The SITL JSON interface has no ESC telemetry, so SITL uses the throttle notch mode.
