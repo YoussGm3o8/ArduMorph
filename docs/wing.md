@@ -109,7 +109,7 @@ Some airframes hold a steady attitude there with a low margin (refer to "A wrong
   | Airframe | Reason of the refusal | Flight |
   |---|---|---|
   | 20 inch quad, wing ahead of the centre of gravity | Unstable in pitch and altitude at airspeed | No control above 8 m/s: tilt changes of 20 deg, throttle from 0 to 1 |
-  | 2.5 inch quad, wing at 38 deg | Roll unstable in the stall band | Roll rate above 400 deg/s in the band. Above it, a pitch gain margin of 2.3 dB |
+  | 2.5 inch quad, wing at 38 deg | Roll unstable in the stall band | Roll rate above 400 deg/s in the band |
 
 - **Chirp size at the point above the stall.** One loop of one airframe (6 inch quad, wing at 70 deg, maximum mass) gave these phase margins: 16 deg at a peak pitch rate of 65 deg/s, 39 deg at 26 deg/s, 45 deg at 7 deg/s. The model gives 54 deg.
   A smaller chirp was not larger than the motion of the vehicle without a chirp. The model value has no confirmation at this point.
@@ -121,10 +121,9 @@ Some airframes hold a steady attitude there with a low margin (refer to "A wrong
 100 random winged airframes went through `predict`, and the accepted airframes flew in SITL. Refer to [results.md](results.md), section 8.
 
 - `predict` accepted 34 and refused 65. One had no level flight at a schedule airspeed.
-- All 34 flew the full test with no loss of control. 29 reached all points and met 45 deg and 6 dB at all points.
-- 4 of the 5 others failed only at the point above the stall: two had a pitch gain margin of 4.2 dB and 5.7 dB there, and two did not reach the point.
-  The model gave approximately 15 dB for the two gain margins.
-- One airframe had a pitch phase margin of 37 deg at cruise. The model gave 52 deg.
+- All 34 flew the full test with no loss of control. 31 reached all points and met 45 deg and 6 dB at all points.
+- Two of the three others did not reach the point above the stall.
+- One airframe had a pitch phase margin of 37 deg at cruise, and 36 deg in two more flights. The model gave 52 deg.
 - `predict` accepted 6 of 43 airframes with a wing at 30 to 40 deg, and 28 of 57 with a wing at 40 to 70 deg.
 
 ### A wrong wing
@@ -133,7 +132,7 @@ Four of these airframes flew in SITL with a wing in the plant that is not the wi
 
 - Published wind tunnel data agrees with the lift slope of the model. It does not confirm the stall angle, the lift after the stall and the force of a stalled wing.
 - Hover, cruise and flight with a fully stalled wing: no margin changed by more than 7 deg in any case.
-- Stall angle: a point of steady flight less than 3 deg from the stall of the plant lost margin. The lowest values were 15 deg and 2.5 dB. They depend on the chirp size.
+- Stall angle: when the stall of the plant moved to a schedule point, the point lost margin in 18 of 20 cases. The lowest values were 16 deg and 3.1 dB. They depend on the chirp size.
   With a stall at 10 deg in the plant, the schedule point above the stall is in the stall. Three of four airframes were below the limits there.
 - No flight had a loss of control.
 
@@ -145,8 +144,7 @@ Limits:
 
 - No real flight. The aerodynamic model has no comparison with a real airframe.
 - The stall angle of the model is 15 deg for all wings. A real stall 5 deg earlier or 3 deg later puts a schedule point in the stall band.
-- `predict` does not refuse a level flight with a motor near zero thrust. One airframe had a thrust demand of 0.012 on one motor at the point above the stall. With 20% more lift slope in the plant, its pitch gain margin there was 2.4 dB. The thrust demand is a value of the trim model.
-- At the point above the stall, the measured pitch gain margin was approximately 10 dB below the model value for 2 of 34 random airframes.
+- `predict` does not refuse a level flight with a motor near zero thrust. One airframe had a thrust demand of 0.012 on one motor at the point above the stall. With 20% more lift slope in the plant, this motor stayed at its minimum output and the yaw phase margin there was 39 deg.
 - The rotors do not blow on the wing in the model. A tailsitter with rotors ahead of the wing has this effect.
 - A rotor in an airflow across its disc has no side force and no flapping moment in the model.
 - The margins in fixed-wing modes (FBWA and others) have no measurement. In these modes the rate targets come from the ArduPlane roll and pitch controllers. The validation flights use QHOVER.

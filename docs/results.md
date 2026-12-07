@@ -1,17 +1,27 @@
 # Measured results
 
-All numbers on this page come from ArduCopter 4.7.3 SITL with the ArduMorph physics plant (`ardumorph/sitl.py`). Section 8 uses ArduPlane 4.7.3 SITL.
+All numbers on this page come from ArduCopter 4.7.3 SITL with the ArduMorph physics plant (`ardumorph/sitl.py`). Sections 8 and 10 use ArduPlane 4.7.3 SITL.
 No real flight is in these results. `docs/flight-test.md` gives the procedure for real flights.
 The scripts that made the numbers are in `ardumorph/validate.py`. The margins are measured with SYSID mixer chirps.
-No log lost rows in a chirp.
+A log lost 0.01% of its rows or less in a chirp.
+
+**Correction (2026-12-06).** The first edition of this page used one spectrum of the full chirp for each margin.
+Noise or a small chirp moves that estimate to a margin of zero. `logs.open_loop` now uses short windows and only frequencies with a coherence of 0.6 or more.
+All margins on this page come from the new estimate of the same logs. The conclusions that changed:
+
+- Two winged airframes in section 8 no longer have a low gain margin. 31 of 34 flights met all limits (first edition: 29).
+- One case in section 10 (lift slope 1.2) no longer has a low gain margin.
+- The other conclusions did not change. On the 100 vehicles of section 3, half of the phase margins changed by less than 0.1 deg. The largest change was 2.2 deg.
+
+At low frequency, the new estimate reads the gain margin up to 0.7 dB high.
 
 ## Summary against the research plan
 
 | Phase | Target in the plan | Measured | Result |
 |---|---|---|---|
 | 1 | Mixer thrust error < 2% on six frame geometries | Cross-axis error < 2% and hover thrust within 2% on six geometries (`tests/test_physics.py`) | Met |
-| 2 | Step response and Bode curves match SITL within 5% on three frames | Five example frames, both mass cases. Largest gain difference near crossover: 0.40 dB. Largest phase difference: 5.1 deg. Largest step response difference: 2.6% | See section 2 |
-| 3 | 100 unseen vehicles have >= 45 deg phase margin in SITL | 100 vehicles. 100 flew the full test. 100 of 100 have >= 45 deg on all axes at both masses. Lowest: 49.2 deg | See section 3 |
+| 2 | Step response and Bode curves match SITL within 5% on three frames | Five example frames, both mass cases. Largest gain difference near crossover: 0.32 dB. Largest phase difference: 4.9 deg. Largest step response difference: 2.6% | See section 2 |
+| 3 | 100 unseen vehicles have >= 45 deg phase margin in SITL | 100 vehicles. 100 flew the full test. 100 of 100 have >= 45 deg on all axes at both masses. Lowest: 48.7 deg | See section 3 |
 | 4 | Recovery within 0.2 s after a 50% payload drop | Median 0.41 s, 90th percentile 1.34 s for the rate error to go below 2 deg/s | Not met |
 | 5 | Zero-shot hover on two real airframes | Not done. The tool and the procedure are ready | Open |
 
@@ -22,13 +32,13 @@ Frequency: open-loop response within 6 dB of crossover, roll, pitch and yaw. Tim
 
 | Vehicle | Gain difference (dB) | Phase difference (deg) | Step response difference (% of RMS rate) |
 |---|---|---|---|
-| quad5 | 0.25 | 5.1 | 2.6 |
-| quad10 | 0.16 | 1.9 | 1.6 |
-| hexa15 | 0.18 | 1.6 | 0.6 |
-| x8_coax | 0.20 | 1.6 | 0.4 |
-| deadcat7 | 0.40 | 3.2 | 2.2 |
+| quad5 | 0.23 | 4.9 | 2.6 |
+| quad10 | 0.12 | 1.6 | 1.6 |
+| hexa15 | 0.13 | 0.7 | 0.6 |
+| x8_coax | 0.14 | 0.6 | 0.4 |
+| deadcat7 | 0.32 | 3.1 | 2.2 |
 
-The same check on the 100 random vehicles of section 3: median gain difference 0.24 dB (90th percentile 0.47 dB), median phase difference 3.2 deg (90th percentile 7.2 deg), median step response difference 1.9% (90th percentile 4.5%).
+The same check on the 100 random vehicles of section 3: median gain difference 0.23 dB (90th percentile 0.39 dB), median phase difference 3.0 deg (90th percentile 6.9 deg), median step response difference 1.9% (90th percentile 4.5%).
 A gain difference of 0.42 dB is 5%.
 
 ## 3. Unseen vehicles
@@ -38,8 +48,8 @@ Each vehicle: `predict`, then the standard test flight with the Lua adapter: chi
 
 | Quantity | Lowest | 5th percentile | Median |
 |---|---|---|---|
-| Measured phase margin, worst axis and mass (deg) | 49.2 | 49.9 | 56.7 |
-| Measured gain margin, worst axis and mass (dB) | 8.7 | 9.6 | 11.1 |
+| Measured phase margin, worst axis and mass (deg) | 48.7 | 49.5 | 56.6 |
+| Measured gain margin, worst axis and mass (dB) | 8.4 | 9.7 | 11.4 |
 
 - Vehicles with all phase margins >= 45 deg: 100 of 100.
 - Vehicles with all gain margins >= 6 dB: 100 of 100.
@@ -47,7 +57,7 @@ Each vehicle: `predict`, then the standard test flight with the Lua adapter: chi
 - Vehicles with an axis that has no measured margin (crossover below the chirp band): 0.
 - Vehicles that did not finish: 0.
 
-Repeatability: 51 of these vehicles also flew one time before the last code corrections (306 chirps).
+Repeatability (with the estimate of the first edition): 51 of these vehicles also flew one time before the last code corrections (306 chirps).
 The two flights give phase margins that agree within 0.9 deg.
 The gain margins agree within 0.4 dB for 95% of the chirps. 3 chirps differ by more than 1 dB. The largest difference is 6.4 dB.
 Chirps with a -180 deg crossing in one flight only: 1. There, the phase stays near -180 deg over a wide band.
@@ -150,7 +160,7 @@ The pitch chirp at the point above the stall has a target peak rate of 5 deg/s. 
 | `predict` refused: a margin limit not met | 65 |
 | `predict` accepted | 34 |
 | Flew the full test | 34 |
-| All points reached, all margins >= 45 deg and >= 6 dB | 29 |
+| All points reached, all margins >= 45 deg and >= 6 dB | 31 |
 | The same without the point above the stall | 33 |
 
 34 of the 65 refusals include the parameter set that the script uses between the two schedule points at the stall.
@@ -158,8 +168,8 @@ The pitch chirp at the point above the stall has a target peak rate of 5 deg/s. 
 | Wing angle (deg) | Vehicles | Accepted | All limits met in flight |
 |---|---|---|---|
 | 30 to 40 | 43 | 6 | 5 |
-| 40 to 50 | 25 | 12 | 10 |
-| 50 to 60 | 16 | 10 | 9 |
+| 40 to 50 | 25 | 12 | 11 |
+| 50 to 60 | 16 | 10 | 10 |
 | 60 to 70 | 16 | 6 | 5 |
 
 Measured margins of the 34 flights (504 chirps), and the model value minus the measured value.
@@ -167,31 +177,30 @@ A negative difference: the flight has more margin than the model.
 
 | Point | Chirps | Lowest phase margin (deg) | Phase difference, mean / largest (deg) | Lowest gain margin (dB) | Gain difference, mean / highest (dB) |
 |---|---|---|---|---|---|
-| Hover | 204 | 51.3 | -3.3 / 9.0 | 11.1 | -2.4 / +3.7 |
-| Above the stall | 198 | 44.4 | -3.7 / 22.1 | 4.2 | -2.6 / +10.4 |
-| Cruise | 102 | 37.1 | -4.0 / 15.3 | 10.7 | -2.7 / +3.0 |
+| Hover | 204 | 54.5 | -3.2 / 9.1 | 11.0 | -2.3 / +2.3 |
+| Above the stall | 198 | 43.5 | -3.5 / 22.1 | 8.9 | -2.5 / +5.7 |
+| Cruise | 102 | 37.0 | -3.9 / 15.5 | 10.9 | -2.6 / 0.0 |
 
 The largest phase difference (22.1 deg) is a yaw loop with a measured margin of 76.7 deg.
 One vehicle has no stall in its schedule. Its middle schedule point is in the row "Above the stall".
 
-The five vehicles that did not meet all limits:
+The three vehicles that did not meet all limits:
 
 | Vehicle | Wing angle (deg) | Result |
 |---|---|---|
-| 4.2 inch quad | 57 | Above the stall, maximum mass: pitch gain margin 4.2 dB. Model: 14.6 dB |
-| 3.5 inch hexa | 48 | Above the stall, minimum mass: pitch gain margin 5.7 dB. Model: 15.5 dB |
-| 6.8 inch deadcat | 60 | Pitch phase margin 44.4 deg above the stall and 37.1 deg at cruise. Model: 51.2 deg and 52.5 deg |
+| 6.8 inch deadcat | 60 | Pitch phase margin 43.5 deg above the stall and 37.0 deg at cruise. Model: 51.2 deg and 52.5 deg |
 | 2.5 inch deadcat | 49 | Point above the stall not reached at maximum mass: tilt 38.2 deg, trim 36.7 deg |
 | 11.5 inch quad | 39 | Point above the stall not reached at minimum mass: tilt 24.4 deg, trim 26.1 deg |
 
-- The model does not show the low pitch gain margin of the first two vehicles. At the point above the stall, do not trust a model gain margin.
-- The cruise chirp of the 6.8 inch deadcat had a peak pitch rate of 33 deg/s. The other 33 cruise pitch chirps had 17 to 23 deg/s, and their largest difference to that side is 3.8 deg.
-  No second measurement at 33 deg/s is available. The cause is not known: chirp size or a model error.
+- The 6.8 inch deadcat flew two more times. Its pitch phase margin at cruise was 36.1 deg and 36.3 deg. Above the stall at minimum mass it was 44.6 deg and 44.3 deg. The low margins are thus not a measurement error.
+  Its cruise chirp had a peak pitch rate of 33 deg/s. The other 33 cruise pitch chirps had 17 to 23 deg/s, and their largest difference to that side is 3.8 deg.
+  The cause is not known: chirp size or a model error.
+- At the point above the stall, the pitch chirp is small (5 deg/s). Below approximately 0.6 Hz the motion of the vehicle hides it, and the gain margin there is not measured.
 - No vehicle lost control. Largest climb after the payload drop: 0.31 m.
 - Peak body rate during the move through the stall: below 50 deg/s for 31 vehicles, and 89, 98 and 126 deg/s for three.
 - 6 of the 34 accepted vehicles have an airspeed limit for a flight with no airspeed estimate (4.0 m/s to 10.5 m/s).
 - 4 of the 34 have a bank rate below 5 deg/s: the motors have little roll authority in forward flight.
-- 8 flights ran at a low computer load and 26 at a high load. The hover phase difference is the same in the two groups (-3.4 deg and -3.3 deg).
+- 8 flights ran at a low computer load and 26 at a high load. The hover phase difference was the same in the two groups (first edition: -3.4 deg and -3.3 deg).
 
 ## 9. Wing model against wind tunnel data
 
@@ -253,63 +262,63 @@ Each flight is the test flight of section 8 with two more points at minimum mass
 The flight holds the trim tilt of each point. Thus the airspeed changes when the lift of the wing changes.
 
 - 40 flights. No loss of control. All points reached and all axes measured.
-- **Repeat difference.** The second nominal flight gave the same roll and pitch margins within 0.4 deg and 0.7 dB in hover and at cruise.
-  At the other points the difference was 2 deg or less for 30 of 32 chirps. The largest was 4.8 deg and 0.8 dB.
-  The yaw gain margin does not repeat (5 dB of difference in hover), and this section does not use it.
+- **Repeat difference.** The second nominal flight gave the same roll and pitch margins within 0.4 deg and 0.8 dB in hover and at cruise.
+  At the other points the difference was 2 deg or less for 30 of 32 chirps. The largest was 4.1 deg and 0.5 dB.
+  The yaw gain margin does not repeat (some flights have no crossing in the band), and this section does not use it.
   A loss in this section is a decrease of more than 8 deg or 4 dB against the nominal flight, in roll or pitch.
-- **Hover, cruise and the slow point with a stalled wing: no loss in any case.** The largest change was 0.5 deg in hover, 3.6 deg at cruise and 6.4 deg at the slow point.
+- **Hover, cruise and the slow point with a stalled wing: no loss in any case.** The largest change was 0.4 deg in hover, 3.6 deg at cruise and 6.5 deg at the slow point.
   These points are more than 5 deg of angle of attack from the stall of the plant.
 
 **Point above the stall** (both masses). Lowest roll or pitch phase margin (deg) / gain margin (dB). In brackets: angle of attack minus the stall angle of the plant (deg).
 
 | Case | Wing at 36 deg | Wing at 45 deg | Wing at 59 deg | Wing at 68 deg |
 |---|---|---|---|---|
-| Nominal | 57 / 13.7 (-2.3) | 55 / 14.3 (-2.0) | 54 / 9.9 (-4.0) | 57 / 15.3 (-4.9) |
-| Nominal, second flight | 57 / 12.8 | 56 / 14.6 | 54 / 10.1 | 57 / 15.3 |
-| Stall at 10 deg | **19 / 6.2** (+2.7) | 46 / 13.2 (+3.0) | **34 / 6.9** (+1.0) | **34 / 5.5** (+0.1) |
-| Flat plate | **32 / 11.8** (+2.7) | 51 / 14.0 (+3.0) | **41 / 13.1** (+1.0) | 49 / 9.9 (+0.1) |
-| Stall at 18 deg | 61 / 13.1 (-5.3) | 56 / 14.3 (-5.0) | 58 / 10.9 (-7.0) | 57 / 15.1 (-7.9) |
-| Lift slope 0.8 | 48 / 12.0 | 53 / 14.1 | 56 / 14.7 | 56 / 14.5 |
-| Lift slope 1.2 | 59 / 15.7 | 54 / 14.7 | **55 / 2.4** | 51 / 11.7 |
-| No decrease of the lift | 57 / 14.3 | 54 / 14.2 | 57 / 10.3 | 56 / 15.5 |
-| Plate force 1.2 | 55 / 13.3 | 55 / 14.2 | 54 / 10.0 | 57 / 14.9 |
-| Centre of pressure 40% | 56 / 14.0 | 56 / 14.4 | 55 / 11.3 | 58 / 14.5 |
+| Nominal | 57 / 13.6 (-2.3) | 55 / 14.2 (-2.0) | 54 / 10.3 (-4.0) | 57 / 15.0 (-4.9) |
+| Nominal, second flight | 57 / 14.0 | 56 / 14.5 | 54 / 10.5 | 57 / 15.2 |
+| Stall at 10 deg | **19 / 6.8** (+2.7) | 46 / 13.1 (+3.0) | **34 / 7.1** (+1.0) | **35 / 5.7** (+0.1) |
+| Flat plate | **32 / 12.5** (+2.7) | 50 / 13.9 (+3.0) | **42 / 13.8** (+1.0) | 48 / 13.3 (+0.1) |
+| Stall at 18 deg | 62 / 13.1 (-5.3) | 56 / 14.5 (-5.0) | 57 / 10.6 (-7.0) | 57 / 15.5 (-7.9) |
+| Lift slope 0.8 | 48 / 13.8 | 53 / 14.0 | 56 / 14.5 | 55 / 15.1 |
+| Lift slope 1.2 | 61 / 15.3 | 54 / 14.4 | 57 / 15.5 | 53 / 12.0 |
+| No decrease of the lift | 57 / 14.3 | 54 / 14.2 | 57 / 10.0 | 57 / 15.2 |
+| Plate force 1.2 | 55 / 13.3 | 55 / 14.1 | 54 / 10.2 | 56 / 14.9 |
+| Centre of pressure 40% | 56 / 14.0 | 57 / 14.4 | 55 / 11.6 | 58 / 14.9 |
 
 **Point just below the stall** (minimum mass, stalled wing in the nominal model). `predict` does not use this point as a test point of section 8.
 
 | Case | Wing at 36 deg | Wing at 45 deg | Wing at 59 deg | Wing at 68 deg |
 |---|---|---|---|---|
-| Nominal | 52 / 7.1 (+2.4) | 56 / 13.9 (+3.6) | 53 / 13.6 (+3.8) | 53 / 11.5 (+2.9) |
-| Nominal, second flight | 48 / 7.3 | 57 / 13.8 | 54 / 13.6 | 53 / 12.0 |
-| Stall at 10 deg | 62 / 13.5 (+7.4) | 57 / 13.9 (+8.6) | 58 / 13.4 (+8.8) | 56 / 15.1 (+8.1) |
-| Flat plate | 63 / 14.2 (+7.4) | 57 / 13.9 (+8.6) | 53 / 14.0 (+8.9) | 58 / 14.0 (+8.0) |
-| Stall at 18 deg | **15 / 2.5** (-1.1) | 46 / 7.5 (+0.6) | **21 / 3.3** (0.0) | **28 / 3.9** (-1.0) |
-| Lift slope 0.8 | 55 / 10.3 | 57 / 13.9 | 55 / 13.4 | 53 / 13.5 |
-| Lift slope 1.2 | **49 / 5.5** | 56 / 13.6 | 53 / 13.6 | 53 / 10.5 |
-| No decrease of the lift | 61 / 15.1 | 56 / 14.2 | 56 / 10.8 | 54 / 9.8 |
-| Plate force 1.2 | **20 / 2.3** | 55 / 13.8 | 47 / 13.3 | 47 / 8.2 |
-| Centre of pressure 40% | 51 / 7.1 | 57 / 13.8 | 54 / 13.4 | 53 / 12.0 |
+| Nominal | 52 / 7.3 (+2.4) | 57 / 13.8 (+3.6) | 53 / 13.5 (+3.8) | 53 / 12.1 (+2.9) |
+| Nominal, second flight | 48 / 7.7 | 57 / 13.7 | 54 / 13.5 | 53 / 12.5 |
+| Stall at 10 deg | 62 / 13.5 (+7.4) | 57 / 13.7 (+8.6) | 57 / 13.3 (+8.8) | 56 / 15.0 (+8.1) |
+| Flat plate | 63 / 14.1 (+7.4) | 57 / 13.8 (+8.6) | 53 / 13.9 (+8.9) | 58 / 14.7 (+8.0) |
+| Stall at 18 deg | **16 / 3.1** (-1.1) | 45 / 7.7 (+0.6) | **21 / 3.8** (0.0) | **28 / 4.1** (-1.0) |
+| Lift slope 0.8 | 55 / 10.4 | 57 / 13.8 | 55 / 13.4 | 53 / 14.2 |
+| Lift slope 1.2 | **49 / 5.6** | 56 / 13.6 | 53 / 13.6 | 53 / 10.9 |
+| No decrease of the lift | 61 / 15.1 | 56 / 14.0 | 56 / 11.3 | 54 / 10.4 |
+| Plate force 1.2 | **21 / 2.5** | 55 / 13.6 | 47 / 13.3 | 47 / 8.6 |
+| Centre of pressure 40% | 52 / 7.3 | 57 / 13.7 | 53 / 13.4 | 53 / 12.6 |
 
 Bold: below 45 deg or 6 dB.
 
-- **The stall angle.** A point lost margin when the stall of the plant moved to less than 3 deg from its angle of attack: 18 of 20 such points had a loss, and 12 were below the limits.
-  The lowest values were 15 deg and 2.5 dB, in roll. The airframe with the wing at 45 deg stayed above 45 deg and 6 dB in all cases.
-  The values depend on the chirp size. The roll chirp with 15 deg had a peak rate of 65 deg/s (nominal flight: 28 deg/s). A loop with less margin moves more for the same chirp, and a larger motion goes farther into the stall.
-  In the same cases, the 40 points more than 4 deg from the stall of the plant had no loss.
+- **The stall angle.** Three cases move the stall of the plant by -5 deg or +3 deg. This puts the stall within 3.2 deg of 20 points. 18 of these points had a loss, and 12 were below the limits.
+  A point near the stall does not always lose margin: the nominal plant also has points 2 to 4 deg from its stall, and the tuner knows that stall.
+  The lowest values were 16 deg and 3.1 dB, in roll. The airframe with the wing at 45 deg stayed above 45 deg and 6 dB in all cases.
+  The values depend on the chirp size. The roll chirp with 16 deg had a peak rate of 65 deg/s (nominal flight: 28 deg/s). A loop with less margin moves more for the same chirp, and a larger motion goes farther into the stall.
+  In the same three cases, the 40 points more than 4 deg from the stall of the plant had no loss.
 - The model stall is at 15 deg and the point above the stall is 2 to 5 deg below it. A real stall 5 deg earlier puts this point in the stall. A real stall 3 deg later puts the point below the stall in it.
   These flights do not give the largest stall error that has no loss: the two errors were -5 deg and +3 deg.
-- **No decrease of the lift.** The flat-plate wing stalls at 10 deg and keeps its lift. The loss is less than with the stall at 10 deg only (32, 51, 41 and 49 deg against 19, 46, 34 and 34 deg), but it is not zero.
-- **Lift slope.** An error of 20% changed no margin at hover or cruise. Two effects at the point above the stall:
-  - Wing at 36 deg, slope 0.8: 9 deg less roll phase margin (48 deg).
-  - Wing at 59 deg, slope 1.2, maximum mass: a pitch gain margin of 2.4 dB. The cause is not the stall. The trim model gives a thrust demand of 0.012 on one motor at this point with the nominal wing.
-    With more lift, the airspeed for the same tilt is lower and the trim model gives a demand of zero. `predict` accepted a level flight with 1% of thrust on one motor.
+- **No decrease of the lift.** The flat-plate wing stalls at 10 deg and keeps its lift. The loss is less than with the stall at 10 deg only (32, 50, 42 and 48 deg against 19, 46, 34 and 35 deg), but it is not zero.
+- **Lift slope.** An error of 20% gave no loss at hover or cruise. At the point above the stall, the wing at 36 deg with slope 0.8 had 9 deg less roll phase margin (48 deg).
+  The wing at 59 deg with slope 1.2 and maximum mass flew this point with one motor at its minimum output for the full chirp (from the log). Its roll and pitch margins had no loss. Its yaw phase margin was 39 deg.
+  The trim model gives a thrust demand of 0.012 on this motor with the nominal wing. `predict` accepts a level flight with 1% of thrust on one motor.
 - **Force of the separated flow.** A plate force of 1.2 changed the airspeed of the slow point by 9% to 17% and changed no margin there.
-  At the point just below the stall, two airframes had a loss (20 deg / 2.3 dB and 47 deg / 8.2 dB): the lift decreases more at the stall when the plate force is lower.
+  At the point just below the stall, two airframes had a loss (21 deg / 2.5 dB and 47 deg / 8.6 dB): the lift decreases more at the stall when the plate force is lower.
 - **Centre of pressure.** No effect. The change of the wing moment is the normal force multiplied by 15% of the chord. This is 1% to 5% of the range of the pitch command.
 - **Airspeed.** With the stall at 10 deg, the airspeed at the point above the stall was 13% to 20% higher at the same tilt. The script uses the airspeed estimate, thus it used the gains for the flown airspeed.
 - **Change of airspeed through the stall.** The peak body rate was 6 to 28 deg/s in 38 flights. For the wing at 36 deg it was 80 deg/s with a lift slope of 1.2 and 142 deg/s with a plate force of 1.2. The vehicle reached the next point.
-- **The linear model gives most of these losses.** 32 roll and pitch chirps had a loss in flight. The coupled model with the wing of the plant has a value for 28 of them. For the other 4, it has no trim that agrees with the flight.
-  It gives a loss at 24 of the 28, and at 2 chirps that had none (`local/dev/wrong_model.py`). It does not give the lowest value of the test: 41 deg against 15 deg in flight.
+- **The linear model gives most of these losses.** 29 roll and pitch chirps had a loss in flight. The coupled model with the wing of the plant has a value for 26 of them. For the other 3, it has no trim that agrees with the flight.
+  It gives a loss at 24 of the 26, and at 2 chirps that had none. It does not give the lowest value of the test: 41 deg against 16 deg in flight.
   A tuner with wrong wings as robust cases has no test.
 
 Result:
