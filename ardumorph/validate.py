@@ -27,6 +27,8 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
             start = s.sim_time
             s.sysid(axis, chirp_magnitude(values, case, axis), f_start, f_stop, seconds)
             marks[f"chirp_{name}_{logs.AXES[axis]}"] = (start, s.sim_time, f_start, f_stop)
+            if s.alt < 0.5:  # the firmware does not hold the altitude in a chirp
+                raise RuntimeError(f"the vehicle is on the ground after the {logs.AXES[axis]} chirp")
         start = s.sim_time
         s.doublets()
         marks[f"doublet_{name}"] = (start, s.sim_time)

@@ -144,7 +144,7 @@ A vehicle with the factor 0.4 on the ground must not take off: deadcat7 with its
 
 ## 5. Baselines
 
-The same test flight with four parameter sets.
+The same test flight with four parameter sets, in the plant that agrees with the specification.
 
 - ArduMorph: scheduled gains with the Lua adapter.
 - Fixed: the ArduMorph middle-mass set, adapter off (Baseline 3 of the plan).
@@ -153,22 +153,46 @@ The same test flight with four parameter sets.
 
 | Vehicle | Set | Lowest phase margin (deg) | Lowest gain margin (dB) | Rate error in doublets (% of RMS target), max / min mass | Drop settle time (s) |
 |---|---|---|---|---|---|
-| quad10 | ArduMorph | 52.0 | 9.8 | 42 / 42 | 0.55 |
-| quad10 | Fixed | 52.0 | 8.8 | 49 / 36 | 0.84 |
-| quad10 | Prop-size rules | 31.9 | 18.7 | 48 / 38 | 2.37 |
-| quad10 | Quicktune | 7.5 | 1.2 | 12 / 10 | 1.06 |
-| hexa15 | ArduMorph | 50.3 | 9.7 | 61 / 54 | 0.00 |
-| hexa15 | Fixed | 49.9 | 9.1 | 65 / 51 | 0.00 |
-| hexa15 | Prop-size rules | 18.0 | 8.8 | 102 / 93 | 0.00 |
-| hexa15 | Quicktune | 6.9 | 1.3 | 17 / 13 | 0.00 |
-| deadcat7 | ArduMorph | 56.1 | 10.1 | 31 / 29 | 1.14 |
-| deadcat7 | Fixed | 55.7 | 8.8 | 35 / 28 | 0.90 |
-| deadcat7 | Prop-size rules | 29.5 | 7.4 | 17 / 13 | 2.72 |
-| deadcat7 | Quicktune | 7.6 | 1.3 | 9 / 9 | 1.79 |
+| quad10 | ArduMorph | 52.0 | 10.6 | 42 / 42 | 0.55 |
+| quad10 | Fixed | 51.8 | 9.3 | 49 / 36 | 0.84 |
+| quad10 | Prop-size rules | 32.1 | 18.6 | 48 / 38 | 2.37 |
+| quad10 | Quicktune | 8.7 | 1.4 | 12 / 10 | 1.06 |
+| hexa15 | ArduMorph | 50.3 | 10.3 | 61 / 54 | 0.00 |
+| hexa15 | Fixed | 49.7 | 9.6 | 65 / 51 | 0.00 |
+| hexa15 | Prop-size rules | 18.0 | 13.3 | 102 / 93 | 0.00 |
+| hexa15 | Quicktune | 8.2 | 1.6 | 17 / 13 | 0.00 |
+| deadcat7 | ArduMorph | 56.0 | 10.9 | 31 / 29 | 1.14 |
+| deadcat7 | Fixed | 55.3 | 9.6 | 35 / 28 | 0.90 |
+| deadcat7 | Prop-size rules | 29.7 | 7.4 | 17 / 13 | 2.72 |
+| deadcat7 | Quicktune | 8.8 | 1.4 | 9 / 9 | 1.79 |
 
-hexa15, Prop-size rules: no measured margin on min mass, yaw (the loop crossover is below the chirp band, 0.3 Hz).
+hexa15, Prop-size rules: no measured yaw margin (the loop crossover is below the chirp band, 0.3 Hz).
 
-The SITL plant has no gyro noise and no arm bending mode. Quicktune raises the gains until the output oscillates, so in this plant it goes to high gains.
+This plant has no gyro noise and no arm bending mode. Quicktune raises the gains until the output oscillates, so in this plant it goes to high gains.
+The tunes of the next table are thus a better comparison.
+
+### Baselines in the plant with noise and specification errors
+
+The five examples flew in two random plants each (section 3): ten cases for each parameter set.
+The in-flight tuners of the firmware tune in the plant of the test. They tune at maximum mass or at minimum mass.
+AutoTune starts from the Quicktune gains.
+
+| Set | Complete tests | Both limits met | Lowest phase margin, worst / median case (deg) | Lowest gain margin, worst / median case (dB) | Rate error in doublets, median (%) |
+|---|---|---|---|---|---|
+| ArduMorph | 10 | 9 | 39.9 / 56.8 | 8.8 / 10.0 | 40 |
+| Fixed | 9 | 8 | 38.9 / 52.1 | 7.9 / 9.5 | 38 |
+| Prop-size rules | 10 | 0 | 9.5 / 22.4 | 1.8 / 9.1 | 58 |
+| Quicktune, maximum mass | 10 | 0 | 10.2 / 21.5 | 1.6 / 7.9 | 36 |
+| Quicktune, minimum mass | 10 | 0 | 8.8 / 24.0 | 1.7 / 7.2 | 37 |
+| AutoTune, maximum mass | 7 | 0 | 19.3 / 26.4 | 7.0 / 7.5 | 35 |
+| AutoTune, minimum mass | 8 | 0 | 20.8 / 26.2 | 9.5 / 11.0 | 43 |
+
+- The ArduMorph case below the limit is hexa15, with 39.9 deg.
+- The firmware tuners do not have a phase margin as their target. Their rate error is similar to ArduMorph or better.
+- AutoTune stopped in 5 of 20 runs. Directly from the prop-size rules, it stopped in 10 of 20 runs.
+  Most of these runs are hexa15 and x8_coax. The vehicle reaches the lean limit of the test before its rate response is complete ("Twitch Size Determination Failed").
+- The Fixed set did not complete one x8_coax case. The vehicle sank to the ground during the chirps, because the firmware does not hold the altitude in the SYSID mode.
+- In some prop-size and in-flight-tuner cases, the yaw margin is not measured and does not count.
 
 ## 6. Surrogate model
 
