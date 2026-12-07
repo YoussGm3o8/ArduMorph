@@ -2,6 +2,7 @@
 
 import copy
 import math
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -106,3 +107,23 @@ def test_examples_load(path):
     v = analyze(load_spec(path))
     assert 0 < v.min.hover < v.max.hover
     assert np.all(v.min.invariants > 0)
+
+
+def test_measured_inertia():
+    spec = load_spec(EXAMPLES[0])
+    mass, cg, model = mass_properties(spec, 0.0)
+    payload = spec.mass_max - spec.mass_min
+    full = mass_properties(spec, payload)[2]
+    spec.inertia = np.diag(model).copy()  # the modelled values change nothing
+    np.testing.assert_allclose(mass_properties(spec, payload)[2], full, rtol=1e-9, atol=1e-12)
+    spec.inertia = np.diag(model) * 1.2
+    np.testing.assert_allclose(np.diag(mass_properties(spec, 0.0)[2]), np.diag(model) * 1.2)
+    # the payload adds the same inertia
+    np.testing.assert_allclose(mass_properties(spec, payload)[2] - full, model * 0.2, atol=1e-12)
+
+    spec.inertia = np.diag(model) * 1000  # wrong unit
+    with pytest.raises(SpecError, match="times the model value"):
+        mass_properties(spec, 0.0)
+    d = tomllib.loads(EXAMPLES[0].read_text(encoding="utf8"))
+    d["mass"]["inertia_kgm2"] = (np.diag(model) * 1.2).tolist()
+    np.testing.assert_allclose(np.diag(mass_properties(parse_spec(d), 0.0)[2]), np.diag(model) * 1.2)

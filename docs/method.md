@@ -454,7 +454,7 @@ The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`
 | Loss from backpropagation through time rollouts. | The same loss, calculated in the frequency domain. A test compares it with the time simulation. |
 | Each mass case tuned separately. | The two mass cases are tuned together, with cross-case limits of 25 deg and 3 dB. |
 | Maiden factor of 0.70 on the gains. | A bandwidth factor of 0.70: rate P and angle P times 0.70, rate I times 0.49, rate D unchanged. |
-| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard uses the firmware slew-rate signal. A 25 Hz script cannot measure fast oscillation. It holds for 1.5 s, then cuts rate P, I and D. The cut stays until disarm. |
+| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard uses the firmware slew-rate signal. A 25 Hz script cannot measure fast oscillation. It holds for 1.5 s, then cuts the rate gains and angle P. The cut stays until disarm. |
 | Frame stiffness class in the specification. | Not in the specification. Each tune is checked with a soft and a stiff arm mode. |
 | Slew limit `ATC_RAT_x_SMAX` set. | Stays at 0, the firmware default. |
 | Numbered Methodic Configurator files. | One parameter file in the same line format. |

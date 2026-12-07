@@ -151,6 +151,12 @@ def _shift(mass, r):
     return mass * (r @ r * np.eye(3) - np.outer(r, r))
 
 
+def _combine(parts):
+    mass = sum(p[0] for p in parts)
+    cg = sum(p[0] * p[1] for p in parts) / mass
+    return mass, cg, sum(p[2] + _shift(p[0], p[1] - cg) for p in parts)
+
+
 def mass_properties(spec: Spec, payload: float):
     """Mass, CG and inertia tensor about the CG, with a payload mass (kg)."""
     n = len(spec.rotors)
@@ -171,12 +177,16 @@ def mass_properties(spec: Spec, payload: float):
         parts.append((rotor_mass, r.position, np.zeros((3, 3))))
         arm = r.position
         parts.append((spec.arm_mass, arm / 2, spec.arm_mass / 12 * (arm @ arm * np.eye(3) - np.outer(arm, arm))))
+    if spec.inertia is not None:  # measured: scale the tensor of the vehicle without payload
+        mass, cg, inertia = _combine(parts)
+        ratio = spec.inertia / np.diag(inertia)
+        if ratio.min() < 0.5 or ratio.max() > 2:  # a wrong unit gives dangerous gains
+            raise SpecError("mass.inertia_kgm2 is " + ", ".join(f"{x:.2g}" for x in ratio) + " times the model value; it must be 0.5 to 2")
+        scale = np.sqrt(ratio)
+        parts = [(mass, cg, inertia * np.outer(scale, scale))]
     if payload > 0:
         parts.append((payload, spec.payload_position, _box_inertia(payload, spec.payload_size)))
-    mass = sum(p[0] for p in parts)
-    cg = sum(p[0] * p[1] for p in parts) / mass
-    inertia = sum(p[2] + _shift(p[0], p[1] - cg) for p in parts)
-    return mass, cg, inertia
+    return _combine(parts)
 
 
 def effectiveness(spec: Spec, prop: Propulsion, cg, derate):

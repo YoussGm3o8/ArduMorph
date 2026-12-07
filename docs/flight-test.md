@@ -51,7 +51,7 @@ If the vehicle oscillates:
 
 1. Land immediately.
 2. Read the ground station messages. The oscillation guard sends `ArduMorph: <axis> oscillation, gain factor <value>` when it decreases the gains of an axis.
-3. Check the specification file. Measure `prop.thrust_max_n` if you can, and run `predict` again.
+3. Check the specification file. If you can, measure `motor.tau_s`, `mass.inertia_kgm2` and `prop.thrust_max_n`. Then run `predict` again.
 
 The oscillation guard operates after 1.5 s of oscillation. It multiplies rate P, rate D and angle P of the axis by 0.7 for each event, and rate I by 0.49.
 The minimum factor is 0.4. The factor goes back to 1 when you disarm.

@@ -46,6 +46,14 @@ Permitted pairs:
 | `body_size_m` | m | Box at the origin. It holds the mass that is not in motors, propellers, arms or battery. |
 | `payload_position_m` | m | Centre of the payload. |
 | `payload_size_m` | m | Box size of the payload. |
+| `inertia_kgm2` | kg m² | Optional. Measured inertia [Ixx, Iyy, Izz] at `min_kg`, about the centre of gravity. Calibration field. |
+
+To measure the inertia about one axis:
+
+1. Hang the vehicle, without payload, on two vertical strings of equal length. The axis must point up and the centre of gravity must be in the middle between the strings.
+2. Turn the vehicle a few degrees about the vertical axis and release it.
+3. Measure the time of 20 swings. Divide by 20 to get the period `T`.
+4. Calculate `I = m g d² T² / (16 π² L)`. `d` is the distance between the strings and `L` is their length.
 
 ## `[battery]`
 
@@ -124,14 +132,14 @@ The leading edge points forward and up in the hover attitude.
 
 ## Calibration fields
 
-The propulsion model is an estimate. Two measured values replace model values:
+The model is an estimate. Three measured values replace model values:
 
 - `prop.thrust_max_n` sets the thrust of the rotor. Without it, the median thrust error is 10%, and propellers of 6 inch and less read approximately 25% high.
   The value must be 0.5 to 2 times the model thrust.
 - `motor.tau_s` sets the thrust time constant.
+- `mass.inertia_kgm2` sets the inertia without payload. Each value must be 0.5 to 2 times the model value.
 
-The two values must be more than 0.
-Use them when you have test stand data.
+In simulation, the time constant and the inertia are more important for the margins than the thrust. Refer to [results.md](results.md).
 
 ## Example
 
@@ -224,6 +232,7 @@ More examples are in `examples/`.
 | `motors[i] does not match frame class/type` | Motor order or spin does not agree with the firmware. | Put the motors in ArduPilot motor number order. Check `spin`. |
 | `mass.min_kg is less than motors + props + arms + battery` | The parts are heavier than the minimum mass. | Correct the masses. |
 | `prop.thrust_max_n ... is N times the model value` | The measured thrust is less than 0.5 or more than 2 times the model thrust. | Check the motor, propeller and battery data. |
+| `mass.inertia_kgm2 is N times the model value` | A measured inertia is less than 0.5 or more than 2 times the model value. | Check the unit and the axis order. |
 | `the vehicle cannot lift ...` | Maximum thrust is less than the weight. | Check the mass and propulsion data. |
 | `hover throttle ... the firmware limit is 0.6875` | The vehicle is too heavy for its thrust. | Decrease `max_kg` or use more thrust. |
 | `the motor layout cannot control roll, pitch, yaw and thrust independently` | The layout has no control on one axis. | Check positions and spins. |

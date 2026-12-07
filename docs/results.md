@@ -89,19 +89,27 @@ The values are the lowest margin of each vehicle.
 
 - **Noise has almost no effect.** Half of the lowest phase margins changed by less than 0.5 deg.
   One vehicle had 41.9 deg in yaw. One vehicle had 5.98 dB, from one frequency near 45 Hz that does not agree with the frequencies near it.
+  The first vehicle had 45.7 deg and 51.6 deg with other random noise. Thus one margin in noise can have an error of approximately 5 deg.
 - **A wrong specification has an effect.** 25 vehicles were below a limit: 19 in roll or pitch, and 6 in yaw only.
-- **The important quantity is the authority:** thrust divided by inertia. The table shows the loop model of the 100 vehicles (no noise) with a wrong authority on all axes.
+- **The loop model explains the losses.** With the errors of each plant, the model gives the lowest phase margin with a median difference of 1.4 deg (correlation 0.97). It finds 23 of the 25 vehicles.
+- **Measure the motor time constant and the inertia.** The table shows the model with the same errors, when some quantities have no error.
 
-| True authority / specified authority | 0.6 | 0.7 | 0.8 | 0.9 | 1.1 | 1.25 | 1.4 |
-|---|---|---|---|---|---|---|---|
-| Lowest phase margin (deg) | 30 | 38 | 43 | 46 | 45 | 39 | 34 |
-| Vehicles with >= 45 deg | 1 | 13 | 94 | 100 | 98 | 78 | 32 |
+| Quantities with no error | Vehicles below a limit | Lowest phase margin (deg) |
+|---|---|---|
+| None | 26 | 23 |
+| Thrust | 20 | 29 |
+| Rotor inertia (motor time constant) | 13 | 29 |
+| Vehicle inertia | 12 | 37 |
+| Vehicle inertia and thrust | 7 | 39 |
+| Rotor inertia and thrust | 6 | 40 |
+| Rotor inertia and vehicle inertia | 1 | 40 |
 
-All loops are stable from 0.5 to 1.6 times the specified authority.
-Measure `prop.thrust_max_n` before the first flight. This removes the largest error.
+With only one wrong quantity (rotor inertia, vehicle inertia or thrust) and an error of 10%, all 100 vehicles keep 45 deg in the model.
+This order of importance depends on the assumed sizes of the errors. To give the measured values, use `motor.tau_s` and `mass.inertia_kgm2` in the specification.
 
 In these flights the oscillation guard is off, because a chirp is an oscillation.
-In the noise plant, 23 of 96 vehicles had a slew rate above `AMRF_OSC` for more than 1.5 s without a chirp. With the guard on, it would operate on these vehicles.
+In the noise plant, 23 of 96 vehicles had a slew rate above `AMRF_OSC` for more than 1.5 s without a chirp. In the plant without noise: 0 of 100.
+Four of the 23 vehicles also flew with the guard on and no chirps. The guard operated in hover, its factor stayed at 0.49 to 0.70, and no oscillation followed.
 Section 4 shows the effect of the guard on a correct vehicle.
 
 ## 4. Payload drop and the Lua adapter
@@ -191,7 +199,7 @@ AutoTune starts from the Quicktune gains.
 - The firmware tuners do not have a phase margin as their target. Their rate error is similar to ArduMorph or better.
 - AutoTune stopped in 5 of 20 runs. Directly from the prop-size rules, it stopped in 10 of 20 runs.
   Most of these runs are hexa15 and x8_coax. The vehicle reaches the lean limit of the test before its rate response is complete ("Twitch Size Determination Failed").
-- The Fixed set did not complete one x8_coax case. The vehicle sank to the ground during the chirps, because the firmware does not hold the altitude in the SYSID mode.
+- The Fixed set did not complete one x8_coax case. In this plant the vehicle has a thrust-to-weight ratio of 1.12 at maximum mass, and it sank to the ground during the chirps.
 - In some prop-size and in-flight-tuner cases, the yaw margin is not measured and does not count.
 
 ## 6. Surrogate model

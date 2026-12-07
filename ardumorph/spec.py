@@ -72,6 +72,7 @@ class Spec:
     # standard ArduPilot frame; None selects the scripting mixer
     frame_class: int | None = None
     frame_type: int | None = None
+    inertia: np.ndarray | None = None  # kg m^2, measured Ixx, Iyy, Izz about the CG at mass_min
     wing: Wing | None = None  # a wing selects ArduPlane (QuadPlane tailsitter) as firmware
 
 
@@ -121,7 +122,7 @@ KEYS = {
     "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing"},
     "wing": {"span_m", "area_m2", "incidence_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
     "frame": {"class", "type"},
-    "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m"},
+    "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n"},
@@ -213,6 +214,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         payload_size=_vec(mass, "payload_size_m", "mass"),
         frame_class=frame.get("class"),
         frame_type=frame.get("type"),
+        inertia=_vec(mass, "inertia_kgm2", "mass") if "inertia_kgm2" in mass else None,
         wing=wing,
     )
 
