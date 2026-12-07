@@ -55,7 +55,7 @@ class Rough:
     flex: bool = True  # a bending mode between the soft and the stiff frame of the tuner
     airframe: bool = True  # errors in thrust, torque, inertia, rotor inertia and CG
     thrust: float = 0.148
-    inertia: float = 0.15
+    inertia: float = 0.15  # of the mean square distance of the mass along each axis, not of Ixx, Iyy, Izz
     rotor: float = 0.20
     cg: float = 0.03
 

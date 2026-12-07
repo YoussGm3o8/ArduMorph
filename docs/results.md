@@ -78,7 +78,7 @@ The same 100 vehicles, with the same parameters and script, also flew in two oth
 | Rotor inertia | 20% | Estimate |
 | Centre of gravity | 3% of the arm length | Estimate |
 
-The values are the lowest margin of each vehicle.
+The values are the lowest margin of each vehicle. In the last column, the margins are those of the 99 vehicles that completed the test.
 
 | Quantity | Correct plant | Noise | Noise and errors |
 |---|---|---|---|
