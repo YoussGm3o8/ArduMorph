@@ -82,3 +82,15 @@ def test_wing_prediction_has_an_airspeed_schedule():
     names = export.firmware_values(prediction.vehicle, prediction.values)
     assert names["Q_A_ANGLE_MAX"] == pytest.approx(-math.degrees(speed[-1].trims[1].pitch), abs=0.5) and "Q_A_RAT_RLL_P" in names
     assert "## Forward flight" in prediction.report and "through the stall" in prediction.report
+
+
+def test_a_guard_cut_on_a_correct_vehicle_keeps_margin(prediction):
+    """The oscillation guard can operate on noise. The smallest guard factor of ardumorph.lua must not make the vehicle oscillate."""
+    assert 'power = term == "I" and 2 or 1' in prediction.script and "GUARD_MIN = 0.4" in prediction.script
+    both = torch.cat([prediction.tuned["min"], prediction.tuned["max"]])
+    plant = surrogate.plants_of([prediction.vehicle])
+    cut = both * torch.tensor([0.4, 0.4**2, 0.4, 1.0, 1.0, 0.4])
+    cut[:, 5] = cut[:, 5].clamp(min=tune.BOUNDS_RP[5][0])
+    assert tune.check(plant, cut).pm.min() > tune.PM_CROSS_LIMIT
+    plain = both * torch.tensor([0.4, 0.4, 0.4, 1.0, 1.0, 1.0])  # the guard of the first edition
+    assert tune.check(plant, plain).pm.min() < tune.PM_CROSS_LIMIT

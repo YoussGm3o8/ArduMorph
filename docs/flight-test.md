@@ -53,9 +53,13 @@ If the vehicle oscillates:
 2. Read the ground station messages. The oscillation guard sends `ArduMorph: <axis> oscillation, gain factor <value>` when it decreases the gains of an axis.
 3. Check the specification file. Measure `prop.thrust_max_n` if you can, and run `predict` again.
 
-The oscillation guard operates after 1.5 s of oscillation. It multiplies rate P, I and D of the axis by 0.7 for each event.
+The oscillation guard operates after 1.5 s of oscillation. It multiplies rate P, rate D and angle P of the axis by 0.7 for each event, and rate I by 0.49.
 The minimum factor is 0.4. The factor goes back to 1 when you disarm.
-A guard message tells you that the vehicle has more loop gain than the model. Do not fly again before you find the cause.
+
+Do not fly again before you find the cause of a guard message:
+
+- The log shows an oscillation of the body rate at one frequency. The vehicle has more loop gain than the model. Correct the specification file.
+- The log shows no oscillation, but `SRate` in the PID messages stays near `AMRF_OSC` in hover. The cause is noise or vibration. Balance the propellers and check the notch filter. If `SRate` does not decrease, set `AMRF_OSC` to 2 times its hover value.
 
 To stop all parameter changes of the Lua script, set `AMRF_ENABLE` to 0.
 The parameters then stay at their last values. A restart sets the parameter file values again.

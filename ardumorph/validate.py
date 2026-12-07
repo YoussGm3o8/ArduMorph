@@ -189,7 +189,7 @@ def adapter_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> 
         s.rc[7] = 2000  # dial at the tuned end
         s.takeoff(10)
         s.pump(5)
-        tuned = {n: s.get_param(n) for n in ("ATC_ANG_RLL_P", "ATC_ACC_R_MAX", "ATC_INPUT_TC", "ATC_RAT_RLL_P")}
+        tuned = {n: s.get_param(n) for n in ("ATC_ANG_RLL_P", "ATC_ACC_R_MAX", "ATC_INPUT_TC", "ATC_RAT_RLL_P", "ATC_RAT_RLL_I")}
         s.rc[7] = 1000  # gentle end
         s.pump(5)
         out["dial_angle_p"] = s.get_param("ATC_ANG_RLL_P") / tuned["ATC_ANG_RLL_P"]
@@ -210,7 +210,8 @@ def adapter_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> 
         out["guard_events"] = sum("oscillation" in t for t in s.texts)
         out["guard_rate_peak_deg_s"] = max(rates)
         out["guard_rate_end_deg_s"] = max(rates[-40:])  # last 2 s
-        out["guard_roll_p_factor"] = s.get_param("ATC_RAT_RLL_P") / tuned["ATC_RAT_RLL_P"]
+        for key, n in (("p", "ATC_RAT_RLL_P"), ("i", "ATC_RAT_RLL_I"), ("angle_p", "ATC_ANG_RLL_P")):
+            out[f"guard_roll_{key}_factor"] = s.get_param(n) / tuned[n]
         s.land()
     return out
 

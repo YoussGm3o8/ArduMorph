@@ -395,13 +395,15 @@ Scheduled parameters: rate P, I, D, FLTD, FLTE and angle P of each axis, `ATC_AC
 ### 3. Oscillation guard
 
 The firmware calculates the slew rate of each rate controller output.
-If the slew rate of an axis is more than `AMRF_OSC` for 1.5 s, the script multiplies rate P, I and D of that axis by 0.7.
-Each new event multiplies them again. The minimum factor is 0.4.
+If the slew rate of an axis is more than `AMRF_OSC` for 1.5 s, the script cuts the gains of that axis.
+The guard factor is 0.7 after the first event. Each new event multiplies it by 0.7 again. The minimum is 0.4.
+The script multiplies rate P, rate D and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
 The script sends a message for each event. The factor stays until disarm.
 
 The guard is for a vehicle that has more loop gain than the model, for example from wrong specification data.
-Such a vehicle needs a cut of the full loop gain, so P, I and D get the same factor.
-The guard is not made for a vehicle that agrees with the model. There, the same cut decreases the phase margin.
+The guard can also operate on a correct vehicle with much gyro noise or vibration (refer to section 4 of [results.md](results.md)).
+Thus the cut must not make a correct vehicle oscillate. One factor on P, I and D does not agree with this: it leaves 10 to 20 deg of phase margin.
+The cut above moves the full loop down in frequency. On the 100 vehicles of results.md, the lowest model phase margin after a full cut is 31 deg.
 
 The hold time is 1.5 s because the firmware slew-rate signal stays high for approximately 1 s after one large step.
 

@@ -3,7 +3,7 @@
 -- 1. Mixer: loads the motor factors (frame class 17 only).
 -- 2. Mass schedule: estimates the payload from hover throttle and blends the two tuned parameter sets.
 --    A vehicle with a wing has such sets for some airspeeds from hover to cruise. The script interpolates on airspeed.
--- 3. Oscillation guard: cuts rate P, I and D of an axis that oscillates.
+-- 3. Oscillation guard: cuts the gains of an axis that oscillates.
 -- 4. CG trim: moves the throttle factors to remove a steady roll or pitch demand (frame class 17 only).
 -- 5. Feel dial: an RC channel with option 300 blends between gentle and tuned response.
 --
@@ -72,9 +72,12 @@ for _, point in ipairs(DATA.speed) do
 end
 
 -- scheduled parameters: value = (low + lambda * (high - low)) * guard * dial; low and high are for the airspeed now
+-- The guard moves the full loop down in frequency: rate P, rate D and angle P times the factor, rate I times the factor squared.
+-- A cut of P, I and D only leaves a vehicle that did not oscillate with a phase margin of 10 to 20 deg.
 local scheduled = {}
 for name, _ in pairs(DATA.low) do
-    local axis = string.match(name, "_RAT_(%a+)_[PID]$")  -- ATC_... in ArduCopter, Q_A_... in ArduPlane
+    local axis, term = string.match(name, "_RAT_(%a+)_([PID])$")  -- ATC_... in ArduCopter, Q_A_... in ArduPlane
+    axis = axis or string.match(name, "_ANG_(%a+)_P$")
     local dial
     if string.match(name, "_ANG_%a+_P$") then dial = DATA.gentle.angle_p end
     if string.match(name, "_ACC_%a_MAX$") then dial = DATA.gentle.accel end
@@ -82,7 +85,7 @@ for name, _ in pairs(DATA.low) do
     for k, point in ipairs(points) do
         low[k], high[k] = point.low[name], point.high[name]
     end
-    scheduled[#scheduled + 1] = {p = Parameter(name), low = low, high = high, guard = axis, dial = dial, min = DATA.floor[name]}
+    scheduled[#scheduled + 1] = {p = Parameter(name), low = low, high = high, guard = axis, power = term == "I" and 2 or 1, dial = dial, min = DATA.floor[name]}
 end
 local INPUT_TC = Parameter(DATA.names.input_tc)
 -- thrust direction in the body frame of the firmware. A tailsitter hovers with this frame pitched up by DATA.view.
@@ -194,7 +197,7 @@ local function apply()
             low, high = low + f * (s.low[k + 1] - low), high + f * (s.high[k + 1] - high)
         end
         local value = low + lambda * (high - low)
-        if s.guard then value = value * guard[s.guard] end
+        if s.guard then value = value * guard[s.guard] ^ s.power end
         if s.dial then value = value * (s.dial + (1 - s.dial) * dial) end
         if s.min then value = math.max(value, s.min) end
         -- the first write does not depend on the parameter file in the flight controller
