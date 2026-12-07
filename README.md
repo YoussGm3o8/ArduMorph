@@ -90,14 +90,16 @@ The trained model is in the package. `train` is necessary only when you change t
 ArduMorph can fly a vehicle in ArduCopter SITL with its own physics model.
 Set `ARDUMORPH_SITL_BIN` to the path of the `arducopter` SITL binary before you use `sitl` or `view`.
 
-The `sitl` command has four modes:
+The `sitl` command has these modes:
 
 | `--mode` | Parameters |
 |---|---|
 | `ardumorph` (default) | The ArduMorph gains with the Lua adapter. |
 | `fixed` | The ArduMorph gains for the middle mass, with no mass schedule. |
 | `amc` | ArduCopter default gains with the propeller-size rules of ArduPilot Methodic Configurator. |
-| `quicktune` | As `amc`, then the gains from the ArduPilot quicktune script. |
+| `quicktune` | As `amc`, then the gains from the ArduPilot quicktune script at maximum mass. |
+| `autotune` | As `amc`, then the gains from the ArduCopter AUTOTUNE mode at maximum mass. |
+| `quicktune_min`, `autotune_min` | The same two tuners at minimum mass. |
 
 The test flight has SYSID chirps and stick doublets at maximum mass, a payload drop, then chirps and doublets at minimum mass.
 The SITL physics model has no ESC telemetry. SITL flights use the throttle-based notch filter.

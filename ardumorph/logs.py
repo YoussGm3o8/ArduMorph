@@ -3,6 +3,7 @@
 Works on SITL logs and on real flight logs (LOG_BITMASK must include fast attitude and PID).
 """
 
+import array
 import math
 import os
 from dataclasses import dataclass
@@ -25,18 +26,19 @@ def read(path, types) -> dict:
     return _read(str(path), tuple(types), os.path.getmtime(path))  # the time keeps a new log at an old path out of the cache
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=2)
 def _read(path, types, modified) -> dict:
     log = DFReader.DFReader_binary(path)
-    rows = {t: [] for t in types}
+    fields, rows = {}, {}
     while (m := log.recv_match(type=list(types))) is not None:
-        rows[m.get_type()].append(m.to_dict())
+        row, name = m.to_dict(), m.get_type()
+        if name not in fields:
+            fields[name], rows[name] = [f for f, v in row.items() if isinstance(v, (int, float))], array.array("d")
+        rows[name].extend(row[f] for f in fields[name])  # not a list of the rows: a long log would fill the memory
     out = {}
-    for name, msgs in rows.items():
-        if not msgs:
-            continue
-        fields = [f for f, v in msgs[0].items() if isinstance(v, (int, float))]
-        out[name] = {f: np.array([m[f] for m in msgs], dtype=float) for f in fields}
+    for name in fields:
+        table = np.array(rows[name]).reshape(-1, len(fields[name]))
+        out[name] = dict(zip(fields[name], table.T))
         out[name]["t"] = out[name].pop("TimeUS") * 1e-6
     return out
 
@@ -54,7 +56,7 @@ class AxisData:
 
 def axis_data(path, axis: str, window=None) -> AxisData:
     """window: (start, end) in seconds since boot, default the whole log."""
-    log = read(path, ("RATE", _PID[axis], _PID_PLANE[axis]))
+    log = read(path, ("RATE", *_PID.values(), *_PID_PLANE.values()))  # all axes: one pass through the file
     pid_name = _PID_PLANE[axis] if _PID_PLANE[axis] in log else _PID[axis]
     if "RATE" not in log or pid_name not in log:
         raise ValueError(f"the log has no RATE or {pid_name} messages; set LOG_BITMASK bits 0 and 12 (Copter) or 0, 1 and 20 (Plane)")
@@ -81,6 +83,8 @@ class NoChirp(ValueError):
     pass
 
 
+COHERENCE = 0.6  # smallest coherence of a frequency band: the usual limit of flight test identification
+CYCLES = 20  # analysis window of a frequency. With 10 cycles, the gain margin of a SITL flight reads 1 dB too high.
 MAX_DROPPED = 0.01  # largest fraction of lost log rows in a chirp. SITL flights: 1% lost moved a margin by about 2 deg and 1 dB
 
 
@@ -88,8 +92,11 @@ def open_loop(data: AxisData, chirp, points=100):
     """Open-loop response at the mixer input from a SYSID mixer chirp (SID_AXIS 10 to 12).
 
     chirp: (SID_F_START_HZ, SID_F_STOP_HZ). The analysis band is 1.5 times the start to 0.9 times the stop frequency.
-    The chirp d adds to the PID output u: out = u + d. Then L = -S_du / S_d,out (cross spectra with d as reference),
-    averaged in log-spaced frequency bands. Returns frequency (Hz) and complex L.
+    The chirp d adds to the PID output u: out = u + d. Then L = -S_du / S_d,out (cross spectra with d as reference).
+    Each frequency uses short windows, and only those where the chirp is at that frequency. One spectrum of the full
+    chirp would add the gyro noise of the full chirp to each frequency, and noise moves the estimate to L = -1: a
+    margin of zero. Frequencies with a coherence of d and out below COHERENCE are not in the result.
+    Returns frequency (Hz) and complex L.
     """
     band = (1.5 * chirp[0], 0.9 * chirp[1])
     d = data.out - data.pid
@@ -103,16 +110,20 @@ def open_loop(data: AxisData, chirp, points=100):
     if len(t) < (1 - MAX_DROPPED) * len(grid):
         raise ValueError(f"the log lost {100 * (1 - len(t) / len(grid)):.0f}% of the rows in the chirp: fly the chirp again")
     d, u, o = (np.interp(grid, t, x[sl]) for x in (d, data.pid, data.out))
-    window = np.hanning(len(grid))
-    fd, fu, fo = (np.fft.rfft(window * (x - x.mean())) for x in (d, u, o))
-    freq = np.fft.rfftfreq(len(grid), dt)
     edges = np.geomspace(band[0], band[1], points + 1)
     centre, loop = [], []
-    for lo, hi in zip(edges[:-1], edges[1:]):
-        k = (freq >= lo) & (freq < hi)
-        if k.any():
-            centre.append(np.sqrt(lo * hi))
-            loop.append(-np.sum(np.conj(fd[k]) * fu[k]) / np.sum(np.conj(fd[k]) * fo[k]))
+    for f in np.sqrt(edges[:-1] * edges[1:]):
+        n = min(int(CYCLES / f / dt), len(grid))
+        kernel = np.hanning(n) * np.exp(-2j * np.pi * f * dt * np.arange(n))
+        kernel -= kernel.mean()  # removes the mean of each window
+        fd, fu, fo = (np.lib.stride_tricks.sliding_window_view(x, n)[:: max(n // 8, 1)] @ kernel for x in (d, u, o))
+        k = np.abs(fd) > 0.2 * np.abs(fd).max()
+        s_do = np.vdot(fd[k], fo[k])
+        if abs(s_do) ** 2 >= COHERENCE * np.vdot(fd[k], fd[k]).real * np.vdot(fo[k], fo[k]).real:
+            centre.append(f)
+            loop.append(-np.vdot(fd[k], fu[k]) / s_do)
+    if not centre:
+        raise NoChirp("the chirp is too small: the noise hides it at all frequencies")
     return np.array(centre), np.array(loop)
 
 

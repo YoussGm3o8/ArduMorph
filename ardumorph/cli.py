@@ -106,7 +106,7 @@ def main(argv=None):
     p = sub.add_parser("sitl", help="fly the standard test flight in ArduCopter SITL and print the measurements")
     p.add_argument("spec")
     p.add_argument("-o", "--out", help="run directory")
-    p.add_argument("--mode", default="ardumorph", help="ardumorph, fixed, amc or quicktune")
+    p.add_argument("--mode", default="ardumorph", help="ardumorph, fixed, amc, quicktune, quicktune_min, autotune or autotune_min")
     p.set_defaults(run=_sitl)
 
     p = sub.add_parser("view", help="show a SITL demo flight with a payload drop in Gazebo")

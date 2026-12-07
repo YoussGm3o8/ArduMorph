@@ -11,10 +11,10 @@ from . import baselines, coupled, export, flight, logs, lua, quicktune, sim, sit
 from .predict import GENTLE, Prediction
 
 
-def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz, instance=0, speedup=8.0, adapter=False, plane=None) -> dict:
+def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz, instance=0, speedup=8.0, adapter=False, plane=None, rough=None) -> dict:
     """Fly with the payload: chirps and doublets. Drop the payload. Fly chirps and doublets again.
 
-    crossover_hz: expected crossover of roll, pitch, yaw; it sets the chirp band.
+    crossover_hz: expected crossover of roll, pitch, yaw; it sets the chirp band. rough: sitl.Rough, a plant with noise and model errors.
     Returns the log path and the time marks (seconds since boot).
     """
     marks = {}
@@ -31,7 +31,7 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
         s.doublets()
         marks[f"doublet_{name}"] = (start, s.sim_time)
 
-    with sitl.Sitl(vehicle, run_dir, values, script, instance=instance, speedup=speedup, plane=plane) as s:
+    with sitl.Sitl(vehicle, run_dir, values, script, instance=instance, speedup=speedup, plane=plane, rough=rough) as s:
         if adapter:
             s.pump(3)
             s.set_params({"AMRF_OSC": 1e6})  # a chirp is an oscillation on purpose: the guard must not cut the gains
@@ -97,29 +97,30 @@ def crossover(vehicle, rate_p) -> list:
     return [float(p * ka) / (2 * math.pi) for p, ka in zip(rate_p, vehicle.max.ka)]
 
 
-MODES = ("ardumorph", "fixed", "amc", "quicktune")
+MODES = ("ardumorph", "fixed", "amc", "quicktune", "quicktune_min", "autotune", "autotune_min")
 
 
-def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=None) -> dict:
+def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=None, rough=None) -> dict:
     """Fly one vehicle. plane: on ArduPlane as a motor-only QuadPlane tailsitter; the default is ArduPlane for a vehicle with a wing.
 
     mode: ardumorph (scheduled, with the Lua adapter), fixed (middle-mass set, adapter off),
-    amc (ArduCopter defaults with the Methodic Configurator prop-size rules), quicktune (amc, then the firmware quicktune applet).
+    amc (ArduCopter defaults with the Methodic Configurator prop-size rules), quicktune and autotune (amc, then an in-flight tuner of the firmware at maximum mass; _min: at minimum mass).
+    rough: sitl.Rough, a plant with noise and model errors.
     """
     vehicle = prediction.vehicle
     if vehicle.spec.wing:
         if mode != "ardumorph":
             raise ValueError("a vehicle with a wing flies in the ardumorph mode only: the baselines are ArduCopter parameter sets")
         return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
-    values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane)
-    flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane)
+    values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane, rough)
+    flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane, rough=rough)
     out = measure(flown)
     if mode == "ardumorph":
         out |= replica_error(prediction, flown)
     return out
 
 
-def parameter_set(prediction: Prediction, mode: str, run_dir, instance=0, plane=None):
+def parameter_set(prediction: Prediction, mode: str, run_dir, instance=0, plane=None, rough=None):
     """Parameters and script that fly in a mode of `run`, and the rate P of roll, pitch, yaw at maximum mass."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
@@ -132,8 +133,10 @@ def parameter_set(prediction: Prediction, mode: str, run_dir, instance=0, plane=
     if mode != "ardumorph":
         mid = export.scheduled(vehicle, vehicle.at_payload(0.5), 0.5 * (prediction.tuned["min"] + prediction.tuned["max"]))
         values |= mid if mode == "fixed" else baselines.amc(vehicle)
-        if mode == "quicktune":
-            values |= quicktune.quicktune(vehicle, values, Path(run_dir) / "tune", instance)
+        if mode.startswith(("quicktune", "autotune")):
+            values["INS_HNTCH_ENABLE"] = 1  # the Methodic Configurator sets the notch before the in-flight tune: here it has the ArduMorph values
+            tuner = quicktune.quicktune if mode.startswith("quicktune") else quicktune.autotune
+            values |= tuner(vehicle, values, Path(run_dir) / "tune", instance, 0.0 if mode.endswith("_min") else None, rough)
         rate_p = [values[f"ATC_RAT_{axis}_P"] for axis in export.AXES]  # the chirp band follows the gains that fly
         # a custom frame needs the mixer part of the script in every mode
         script = lua.mixer_only(script) if vehicle.spec.frame_class is None else None
@@ -172,8 +175,8 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
             one = plant[axis:axis + 1]
             model = sim.loop_gain(one, prediction.tuned[case][axis:axis + 1], sim.plant_response(sim.discretize(one), z), z)[0].numpy()
             near = (np.abs(model) > 0.5) & (np.abs(model) < 2)  # within 6 dB of crossover
-            worst_db = max(worst_db, float(np.abs(20 * np.log10(np.abs(measured[near] / model[near]))).max()))
-            worst_deg = max(worst_deg, float(np.abs(np.degrees(np.angle(measured[near] / model[near]))).max()))
+            worst_db = max(worst_db, float(np.abs(20 * np.log10(np.abs(measured[near] / model[near]))).max(initial=0)))
+            worst_deg = max(worst_deg, float(np.abs(np.degrees(np.angle(measured[near] / model[near]))).max(initial=0)))
     return {"replica_gain_error_db": worst_db, "replica_phase_error_deg": worst_deg, "replica_step_error": worst_step}
 
 

@@ -13,19 +13,22 @@ import struct
 import subprocess
 import threading
 import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 import torch
 from pymavlink import mavutil
 
-from . import aero, export, physics
+from . import aero, export, physics, sim
 from . import params as table
 from .sim import FLEX_DAMPING, FLEX_GAIN
 
 LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
-COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "SYSTEMID": 25}
+COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "AUTOTUNE": 15, "SYSTEMID": 25}
 PLANE_MODES = {"FBWA": 5, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
+IMU_HZ = 1000.0  # gyro sample rate of SITL
+SENSOR_HZ = 400.0  # a vibration above this frequency would alias in the SITL gyro. A real gyro removes it.
 SYSID_SWITCH = 7  # index of RC8 in Sitl.rc; RC8_OPTION = 184 starts and stops a chirp in ArduPlane
 
 
@@ -38,9 +41,46 @@ def _quat_rotate(q, v):
     return r @ v, r
 
 
+@dataclass
+class Rough:
+    """A plant that is not the model of the tuner: gyro noise, rotor vibration, an arm bending mode, and errors in the airframe model.
+
+    The sizes of the airframe errors are standard deviations of the logarithm, or of the CG as a fraction of the arm length.
+    thrust: from the 182 static tests of docs/results.md (median error 10 %, 90th percentile 25 %). The others are estimates.
+    """
+
+    seed: int
+    noise: float = 0.03  # rad/s for each 400 Hz sample, as in the cost of the tuner
+    vibration: float = 0.2  # rad/s in hover: the rotors together, once per revolution, on each axis
+    flex: bool = True  # a bending mode between the soft and the stiff frame of the tuner
+    airframe: bool = True  # errors in thrust, torque, inertia, rotor inertia and CG
+    thrust: float = 0.148
+    inertia: float = 0.15
+    rotor: float = 0.20
+    cg: float = 0.03
+
+
 class Airframe:
-    def __init__(self, vehicle: physics.Vehicle, payload: float, flex_hz: float = 0.0, view_pitch: float = 0.0):
+    def __init__(self, vehicle: physics.Vehicle, payload: float, flex_hz: float = 0.0, view_pitch: float = 0.0, rough: Rough | None = None):
         """view_pitch (rad): pitch of the hover frame (the spec frame) from the firmware body frame. 90 deg for a tailsitter."""
+        self.rough, self.inertia_factor, self.cg_error = rough, np.ones(3), np.zeros(3)
+        if rough:
+            # draws first, in a fixed order: the same seed gives the same airframe with and without the other effects
+            draws = np.random.default_rng(rough.seed).normal(size=8)
+            flex = np.random.default_rng(rough.seed + 1).uniform(1, 2)
+            self._rng = np.random.default_rng(rough.seed + 2)
+            if rough.airframe:
+                e = lambda x, size: float(np.exp(x * size))
+                prop = replace(vehicle.prop, k_t=vehicle.prop.k_t * e(draws[0], rough.thrust), k_q=vehicle.prop.k_q * e(draws[1], rough.thrust),
+                               rotor_inertia=vehicle.prop.rotor_inertia * e(draws[2], rough.rotor))
+                vehicle = replace(vehicle, prop=prop)
+                self.inertia_factor = np.exp(draws[3:6] * rough.inertia)
+                self.cg_error = np.array([*draws[6:8], 0.0]) * rough.cg * vehicle.arm_length
+            if rough.flex:
+                flex_hz = flex * physics.FLEX_HZ_M / vehicle.arm_length
+                if flex_hz > SENSOR_HZ:
+                    flex_hz = 0.0
+        self.phase = np.zeros(len(vehicle.spec.rotors))
         self.vehicle, self.prop, self.spec = vehicle, vehicle.prop, vehicle.spec
         c, s = math.cos(view_pitch), math.sin(view_pitch)
         self.to_hover = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])  # firmware body frame to hover frame (AP_AHRS_View)
@@ -62,6 +102,8 @@ class Airframe:
 
     def set_payload(self, payload: float):
         self.mass, self.cg, self.inertia = physics.mass_properties(self.spec, payload)
+        self.cg = self.cg + self.cg_error
+        self.inertia = self.inertia * np.sqrt(np.outer(self.inertia_factor, self.inertia_factor))
         self.inertia_inv = np.linalg.inv(self.inertia)
 
     def _flex_step(self, accel, dt):
@@ -107,7 +149,17 @@ class Airframe:
         if self.flex_hz > 0:
             self._flex_step(thrust_accel, dt)
         self.gyro = self.omega + self.flex[:, 1]
+        if self.rough:
+            self._vibrate(dt)
         self.time += dt
+
+    def _vibrate(self, dt):
+        """Rotor imbalance and white noise on the gyro."""
+        self.phase = (self.phase + self.rotor * dt) % (2 * math.pi)
+        hover = 2 * math.pi * self.vehicle.min.hover_hz
+        size = (self.rotor / hover) ** 2 * (self.rotor < 2 * math.pi * SENSOR_HZ) * self.rough.vibration / math.sqrt(len(self.rotor))
+        tone = np.array([size @ np.sin(self.phase), size @ np.cos(self.phase), size @ np.sin(self.phase + 1.0)])
+        self.gyro = self.gyro + tone + self._rng.normal(size=3) * self.rough.noise * math.sqrt(IMU_HZ * sim.DT)
 
     def json(self) -> bytes:
         w, x, y, z = self.quat
@@ -157,7 +209,7 @@ class Sitl:
     """One SITL instance with its plant. Use as a context manager."""
 
     def __init__(self, vehicle, run_dir, params: dict, script: str | None = None, payload: float | None = None,
-                 flex_hz: float = 0.0, speedup: float = 5.0, instance: int = 0, plane: bool | None = None, view_deg: float | None = None):
+                 flex_hz: float = 0.0, speedup: float = 5.0, instance: int = 0, plane: bool | None = None, view_deg: float | None = None, rough: Rough | None = None):
         """params: ArduCopter names. plane: fly ArduPlane as a motor-only QuadPlane tailsitter; the names are translated.
         The default is ArduPlane for a vehicle with a wing.
 
@@ -176,7 +228,7 @@ class Sitl:
         self.vehicle = vehicle
         self.run_dir = Path(run_dir)
         self.payload = spec.mass_max - spec.mass_min if payload is None else payload
-        self.airframe = Airframe(vehicle, self.payload, flex_hz, math.radians(view_deg) if plane else 0.0)
+        self.airframe = Airframe(vehicle, self.payload, flex_hz, math.radians(view_deg) if plane else 0.0, rough)
         self.instance = instance
         self.plane = plane
         self.modes, self.hover_mode = (PLANE_MODES, "QHOVER") if plane else (COPTER_MODES, "ALT_HOLD")
@@ -286,10 +338,13 @@ class Sitl:
 
     def set_params(self, values: dict):
         for name, value in values.items():
-            self.mav.param_set_send(name, value)
-            ack = self.mav.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=10)
-            if ack is None or abs(ack.param_value - value) > 1e-4 * max(1.0, abs(value)):
-                raise RuntimeError(f"parameter {name} was not set")
+            for _ in range(3):  # a busy link can lose the answer
+                self.mav.param_set_send(name, value)
+                ack = self.mav.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=10)
+                if ack is not None and abs(ack.param_value - value) <= 1e-4 * max(1.0, abs(value)):
+                    break
+            else:
+                raise RuntimeError(f"parameter {name} was not set (asked for {value}, answer {ack and ack.param_value})")
 
     def get_param(self, name: str) -> float:
         self.mav.param_fetch_one(name)

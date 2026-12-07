@@ -1,0 +1,31 @@
+"""The SITL plant with errors that the tuner does not know (sitl.Rough). No SITL binary is necessary."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from ardumorph import physics, sitl
+from ardumorph.spec import load_spec
+
+ROOT = Path(__file__).parent.parent
+
+
+def test_rough_plant_has_the_drawn_errors_and_the_stated_noise():
+    vehicle = physics.analyze(load_spec(ROOT / "examples" / "quad10.toml"))
+    clean = sitl.Airframe(vehicle, 0.0)
+    noise = sitl.Airframe(vehicle, 0.0, rough=sitl.Rough(seed=10, vibration=0.0, airframe=False))
+    full, again = (sitl.Airframe(vehicle, 0.0, rough=sitl.Rough(seed=10)) for _ in range(2))
+
+    assert noise.prop == clean.prop and np.array_equal(noise.inertia, clean.inertia)
+    assert 1 <= noise.flex_hz * vehicle.arm_length / physics.FLEX_HZ_M <= 2
+    assert full.prop.k_t != clean.prop.k_t and full.prop.k_t == again.prop.k_t
+    assert full.inertia.diagonal() == pytest.approx(clean.inertia.diagonal() * full.inertia_factor)
+    assert np.linalg.eigvalsh(full.inertia).min() > 0
+
+    samples = []
+    for _ in range(4000):  # on the ground: the gyro has noise only
+        noise.step(np.full(16, 1000), 1 / 1000)
+        samples.append(noise.gyro)
+    # 0.03 rad/s for one 400 Hz sample: the same density at the 1000 Hz of the gyro
+    assert np.std(samples, axis=0) == pytest.approx(0.03 * np.sqrt(1000 / 400), rel=0.06)

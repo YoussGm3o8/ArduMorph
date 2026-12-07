@@ -15,14 +15,18 @@ def true_loop(freq):
     return GAIN * z**-2 / (1 - 1 / z)
 
 
-def chirp_flight(seconds=30.0):
-    """Rate loop pid = -rate, plant rate[k+1] = rate[k] + GAIN * out[k-1], with a 1 to 100 Hz chirp added to out."""
+def chirp_flight(seconds=30.0, noise=0.0):
+    """Rate loop pid = -rate, plant rate[k+1] = rate[k] + GAIN * out[k-1], with a 1 to 100 Hz chirp added to out.
+
+    noise: rad/s of white gyro noise for each sample, and of a tone at 30 Hz.
+    """
     t = np.arange(int(seconds / DT)) * DT
     phase = 2 * np.pi * seconds / np.log(100.0) * (np.exp(t / seconds * np.log(100.0)) - 1)  # log sweep from 1 Hz
     chirp = 0.05 * np.sin(phase)
     rate, pid, out = np.zeros_like(t), np.zeros_like(t), np.zeros_like(t)
+    gyro = noise * (np.random.default_rng(0).normal(size=len(t)) + np.sin(2 * np.pi * 30 * t))
     for k in range(len(t)):
-        pid[k] = -rate[k]
+        pid[k] = -rate[k] - gyro[k]
         out[k] = pid[k] + chirp[k]
         if k + 1 < len(t):
             rate[k + 1] = rate[k] + GAIN * out[k - 1] * (k > 0)
@@ -41,6 +45,14 @@ def test_open_loop_and_margins_from_a_chirp():
     pm, gm = logs.margins(measured)
     assert pm == pytest.approx(pm_true, abs=1.0)
     assert gm == pytest.approx(gm_true, abs=0.3)
+
+
+def test_gyro_noise_does_not_hide_the_margins():
+    # a chirp of 0.05 with noise of 0.05 and a tone of 0.05: one spectrum of the full chirp gives 4 deg and 1.4 dB here
+    pm, gm = logs.margins(logs.open_loop(chirp_flight(noise=0.05), (2.0, 100.0))[1])
+    pm_true, gm_true = logs.margins(true_loop(np.geomspace(3.0, 90.0, 4000)))
+    assert pm == pytest.approx(pm_true, abs=3.0)
+    assert gm_true - 4 < gm < gm_true + 1  # the lowest of some noisy crossings: the error is to the safe side
 
 
 def test_open_loop_with_lost_log_rows():
