@@ -20,8 +20,13 @@ def test_rough_plant_has_the_drawn_errors_and_the_stated_noise():
     assert noise.prop == clean.prop and np.array_equal(noise.inertia, clean.inertia)
     assert 1 <= noise.flex_hz * vehicle.arm_length / physics.FLEX_HZ_M <= 2
     assert full.prop.k_t != clean.prop.k_t and full.prop.k_t == again.prop.k_t
-    assert full.inertia.diagonal() == pytest.approx(clean.inertia.diagonal() * full.inertia_factor)
-    assert np.linalg.eigvalsh(full.inertia).min() > 0
+    ratios = []
+    for seed in range(200):
+        inertia = sitl.Airframe(vehicle, 0.0, rough=sitl.Rough(seed=seed)).inertia
+        a, b, c = np.linalg.eigvalsh(inertia)
+        assert 0 < a and c <= a + b  # a rigid body
+        ratios.append(np.log(inertia.diagonal() / clean.inertia.diagonal()))
+    assert np.std(ratios, axis=0) == pytest.approx([0.14, 0.14, 0.10], abs=0.03)  # roll, pitch, yaw
 
     samples = []
     for _ in range(4000):  # on the ground: the gyro has noise only

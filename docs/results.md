@@ -74,7 +74,7 @@ The same 100 vehicles, with the same parameters and script, also flew in two oth
 | Quantity | Standard deviation of the error | Source |
 |---|---|---|
 | Thrust and torque coefficient | 14.8% each | The static tests of section 7 |
-| Inertia, each axis | 15% | Estimate |
+| Inertia | 15% roll, 14% pitch, 10% yaw | Estimate |
 | Rotor inertia | 20% | Estimate |
 | Centre of gravity | 3% of the arm length | Estimate |
 
@@ -82,27 +82,33 @@ The values are the lowest margin of each vehicle.
 
 | Quantity | Correct plant | Noise | Noise and errors |
 |---|---|---|---|
-| Phase margin, lowest / 5th percentile / median (deg) | 48.7 / 49.5 / 56.6 | 41.9 / 49.2 / 56.3 | 25.2 / 34.2 / 50.6 |
-| Gain margin, lowest / 5th percentile / median (dB) | 8.4 / 9.7 / 11.4 | 6.0 / 8.4 / 10.9 | 4.5 / 5.9 / 9.6 |
-| Vehicles with >= 45 deg and >= 6 dB | 100 | 98 | 75 |
-| Flights with a loss of control | 0 | 0 | 0 |
+| Phase margin, lowest / 5th percentile / median (deg) | 48.7 / 49.5 / 56.6 | 41.9 / 49.2 / 56.3 | 26.4 / 38.8 / 51.0 |
+| Gain margin, lowest / 5th percentile / median (dB) | 8.4 / 9.7 / 11.4 | 6.0 / 8.4 / 10.9 | 4.7 / 6.9 / 9.7 |
+| Vehicles with >= 45 deg and >= 6 dB | 100 | 98 | 78 |
+| Flights not completed | 0 | 0 | 1 |
+| Flights with a loss of attitude control | 0 | 0 | 0 |
 
 - **Noise has almost no effect.** Half of the lowest phase margins changed by less than 0.5 deg.
   One vehicle had 41.9 deg in yaw. One vehicle had 5.98 dB, from one frequency near 45 Hz that does not agree with the frequencies near it.
   The first vehicle had 45.7 deg and 51.6 deg with other random noise. Thus one margin in noise can have an error of approximately 5 deg.
-- **A wrong specification has an effect.** 25 vehicles were below a limit: 19 in roll or pitch, and 6 in yaw only.
-- **The loop model explains the losses.** With the errors of each plant, the model gives the lowest phase margin with a median difference of 1.4 deg (correlation 0.97). It finds 23 of the 25 vehicles.
+- **A wrong specification has an effect.** 21 vehicles were below a limit: 17 in roll or pitch, and 4 in yaw only.
+  One vehicle did not complete the test. Its thrust-to-weight ratio in this plant is 1.11 at maximum mass, and it sank to the ground during the yaw chirp.
+- **The loop model explains the losses.** With the errors of each plant, the model gives the lowest phase margin with a median difference of 1.5 deg (correlation 0.96). It finds 18 of the 21 vehicles.
 - **Measure the motor time constant and the inertia.** The table shows the model with the same errors, when some quantities have no error.
 
 | Quantities with no error | Vehicles below a limit | Lowest phase margin (deg) |
 |---|---|---|
-| None | 26 | 23 |
-| Thrust | 20 | 29 |
-| Rotor inertia (motor time constant) | 13 | 29 |
+| None | 20 | 25 |
+| Thrust | 17 | 31 |
+| Rotor inertia (motor time constant) | 12 | 30 |
 | Vehicle inertia | 12 | 37 |
 | Vehicle inertia and thrust | 7 | 39 |
-| Rotor inertia and thrust | 6 | 40 |
+| Rotor inertia and thrust | 6 | 42 |
 | Rotor inertia and vehicle inertia | 1 | 40 |
+
+The vehicles also flew in the same plant with their true `motor.tau_s` and `mass.inertia_kgm2` in the specification.
+**96 of 100 vehicles then met the two limits, and the lowest phase margin was 37.8 deg.** Three vehicles were below a limit in yaw. The vehicle with low thrust did not complete the test.
+Six of these vehicles had the maiden factor. Two of the six were below a limit before.
 
 With only one wrong quantity (rotor inertia, vehicle inertia or thrust) and an error of 10%, all 100 vehicles keep 45 deg in the model.
 This order of importance depends on the assumed sizes of the errors. To give the measured values, use `motor.tau_s` and `mass.inertia_kgm2` in the specification.
@@ -187,18 +193,17 @@ AutoTune starts from the Quicktune gains.
 
 | Set | Complete tests | Both limits met | Lowest phase margin, worst / median case (deg) | Lowest gain margin, worst / median case (dB) | Rate error in doublets, median (%) |
 |---|---|---|---|---|---|
-| ArduMorph | 10 | 9 | 39.9 / 56.8 | 8.8 / 10.0 | 40 |
-| Fixed | 9 | 8 | 38.9 / 52.1 | 7.9 / 9.5 | 38 |
-| Prop-size rules | 10 | 0 | 9.5 / 22.4 | 1.8 / 9.1 | 58 |
-| Quicktune, maximum mass | 10 | 0 | 10.2 / 21.5 | 1.6 / 7.9 | 36 |
-| Quicktune, minimum mass | 10 | 0 | 8.8 / 24.0 | 1.7 / 7.2 | 37 |
-| AutoTune, maximum mass | 7 | 0 | 19.3 / 26.4 | 7.0 / 7.5 | 35 |
-| AutoTune, minimum mass | 8 | 0 | 20.8 / 26.2 | 9.5 / 11.0 | 43 |
+| ArduMorph | 10 | 9 | 40.5 / 55.9 | 8.2 / 10.1 | 41 |
+| Fixed | 9 | 8 | 39.8 / 53.5 | 7.7 / 9.7 | 39 |
+| Prop-size rules | 10 | 0 | 9.7 / 22.2 | 1.9 / 9.2 | 57 |
+| Quicktune, maximum mass | 10 | 0 | 10.1 / 21.7 | 1.6 / 8.3 | 38 |
+| Quicktune, minimum mass | 10 | 0 | 9.0 / 23.4 | 1.6 / 7.2 | 38 |
+| AutoTune, maximum mass | 7 | 0 | 18.9 / 26.2 | 6.1 / 7.6 | 33 |
+| AutoTune, minimum mass | 8 | 0 | 21.5 / 25.7 | 8.1 / 10.4 | 43 |
 
-- The ArduMorph case below the limit is hexa15, with 39.9 deg.
+- The ArduMorph case below the limit is hexa15, with 40.5 deg.
 - The firmware tuners do not have a phase margin as their target. Their rate error is similar to ArduMorph or better.
-- AutoTune stopped in 5 of 20 runs. Directly from the prop-size rules, it stopped in 10 of 20 runs.
-  Most of these runs are hexa15 and x8_coax. The vehicle reaches the lean limit of the test before its rate response is complete ("Twitch Size Determination Failed").
+- AutoTune stopped in 5 of 20 runs, all with hexa15 or x8_coax. In four runs the vehicle reaches the lean limit of the test before its rate response is complete ("Twitch Size Determination Failed"). In one run it did not level.
 - The Fixed set did not complete one x8_coax case. In this plant the vehicle has a thrust-to-weight ratio of 1.12 at maximum mass, and it sank to the ground during the chirps.
 - In some prop-size and in-flight-tuner cases, the yaw margin is not measured and does not count.
 

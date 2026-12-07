@@ -63,7 +63,7 @@ class Rough:
 class Airframe:
     def __init__(self, vehicle: physics.Vehicle, payload: float, flex_hz: float = 0.0, view_pitch: float = 0.0, rough: Rough | None = None):
         """view_pitch (rad): pitch of the hover frame (the spec frame) from the firmware body frame. 90 deg for a tailsitter."""
-        self.rough, self.inertia_factor, self.cg_error = rough, np.ones(3), np.zeros(3)
+        self.rough, self.spread_factor, self.cg_error = rough, np.ones(3), np.zeros(3)
         if rough:
             # draws first, in a fixed order: the same seed gives the same airframe with and without the other effects
             draws = np.random.default_rng(rough.seed).normal(size=8)
@@ -74,7 +74,7 @@ class Airframe:
                 prop = replace(vehicle.prop, k_t=vehicle.prop.k_t * e(draws[0], rough.thrust), k_q=vehicle.prop.k_q * e(draws[1], rough.thrust),
                                rotor_inertia=vehicle.prop.rotor_inertia * e(draws[2], rough.rotor))
                 vehicle = replace(vehicle, prop=prop)
-                self.inertia_factor = np.exp(draws[3:6] * rough.inertia)
+                self.spread_factor = np.exp(draws[[4, 3, 5]] * rough.inertia)  # x, y, z; the spread on y sets most of the roll inertia
                 self.cg_error = np.array([*draws[6:8], 0.0]) * rough.cg * vehicle.arm_length
             if rough.flex:
                 flex_hz = flex * physics.FLEX_HZ_M / vehicle.arm_length
@@ -103,7 +103,10 @@ class Airframe:
     def set_payload(self, payload: float):
         self.mass, self.cg, self.inertia = physics.mass_properties(self.spec, payload)
         self.cg = self.cg + self.cg_error
-        self.inertia = self.inertia * np.sqrt(np.outer(self.inertia_factor, self.inertia_factor))
+        # The errors are on the mean square distance of the mass along each axis, not on the inertia: Izz > Ixx + Iyy is not possible for a rigid body.
+        spread = np.trace(self.inertia) / 2 * np.eye(3) - self.inertia
+        spread = spread * np.sqrt(np.outer(self.spread_factor, self.spread_factor))
+        self.inertia = np.trace(spread) * np.eye(3) - spread
         self.inertia_inv = np.linalg.inv(self.inertia)
 
     def _flex_step(self, accel, dt):
