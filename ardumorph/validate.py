@@ -260,7 +260,7 @@ def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dic
             if name == "min" and cases[0][3] > 0:
                 s.on_tick = None
                 s.rc[1] = 1500
-                s.pump(until=lambda: ground_speed() < 1.5, timeout=90)
+                s.pump(until=lambda: ground_speed() < 2.5, timeout=90)  # QHOVER does not hold the position: one vehicle had a steady speed of 1.6 m/s in hover
                 s.pump(8)
                 marks["drop"], start = s.sim_time, s.alt
                 a.set_payload(0.0)

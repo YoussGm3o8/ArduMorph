@@ -193,10 +193,144 @@ The five vehicles that did not meet all limits:
 - 4 of the 34 have a bank rate below 5 deg/s: the motors have little roll authority in forward flight.
 - 8 flights ran at a low computer load and 26 at a high load. The hover phase difference is the same in the two groups (-3.4 deg and -3.3 deg).
 
-## 9. Not validated
+## 9. Wing model against wind tunnel data
+
+The wing model (`aero.py`) has an attached flow with the Helmbold lift slope, a stall at 15 deg, a flat plate of infinite span after the stall, and all forces at 25% of the chord.
+This section compares the model with three published measurements. To print the model values: `local/dev/aero_data.py`.
+
+The accepted vehicles of section 8 have an aspect ratio from 4.0 to 7.9.
+Their chord Reynolds number is from 28 000 to 510 000 (median: 106 000 at the point above the stall, 164 000 at cruise).
+The specification does not give the wing section. Thus the data gives a range for each quantity, not one value.
+
+| | Source | Test article | Conditions |
+|---|---|---|---|
+| A | Sheldahl and Klimas, Sandia report SAND80-2114, 1981 | NACA 0012 section between tunnel walls (infinite span) | Reynolds number 360 000 to 700 000, 0 to 180 deg |
+| B | Ananda, Sukumar and Selig, Aerospace Science and Technology 42 (2015) 392-406 | Flat-plate wings, aspect ratio 2 to 5 | Reynolds number 60 000 to 160 000, -15 to 30 deg |
+| C | Ortiz, Rival and Wood, Energies 8 (2015) 2438-2453 | Flat plates, aspect ratio 0.4 to 9 | Reynolds number 64 000 to 210 000, 25 to 90 deg |
+
+Most data values are readings from a figure, with an accuracy of approximately 0.03. The model values are for an aspect ratio of 4, 6 and 8.
+
+| Quantity | Model | Measured |
+|---|---|---|
+| Lift slope, attached flow | Helmbold: 0.068, 0.079, 0.086 per deg | B: the rectangular wings of aspect ratio 4 and 5 agree with the Helmbold equation |
+| Maximum lift coefficient | 0.82, 0.94, 1.01 at 13 deg | A: 0.93 to 1.0 at 11 to 12 deg (Fig. 4). B: 0.55 to 0.70 at approximately 10 deg |
+| Lift coefficient after the stall | Decreases to 0.63 to 0.65 at 18 to 19 deg | A: decreases to 0.70 at 15 to 16 deg (Fig. 4). B: no decrease, almost constant to 30 deg (Fig. 7 to 9) |
+| Lift coefficient at 45 deg | 1.00 | A: 1.08 (Fig. 10). C: approximately 0.65 for aspect ratios 3.6 to 9 (Fig. 4a) |
+| Normal force coefficient at 35, 45, 60 deg | 1.16, 1.44, 1.76 | C: 0.83, 0.95, 1.02 for aspect ratio 3.6 (Fig. 4c) |
+| Normal force coefficient at 90 deg | 2.03 | C: 1.17, 1.16, 1.18 for aspect ratios 3.6, 6, 9 (Table 2). A: 1.8 (Fig. 19) |
+| Centre of pressure after the stall | 25% of the chord | C: 40% to 55% from 25 to 70 deg (Fig. 9b). A and B: a quarter-chord moment coefficient of approximately -0.07, which is approximately 35% |
+
+- **Attached flow.** The lift slope agrees with the data.
+- **Stall.** The model has the stall of the NACA 0012 section: the same decrease of the lift, 2 to 3 deg later.
+  A flat-plate wing at a low Reynolds number stalls near 10 deg with 30% less lift and has no decrease of the lift.
+  For such a wing, the stall airspeed is approximately 20% higher than the model value, and the lift does not decrease in the unstable band of the model (refer to [wing.md](wing.md)).
+- **Separated flow.** The model has the forces of a plate of infinite span. For a wing with an aspect ratio of 4 to 9, the model force is 40% too high at 35 deg and 70% too high at 90 deg.
+  The force acts 10% to 30% of the chord behind the model position.
+- No source has a wing with an airfoil section, an aspect ratio of 4 to 8 and angles through the stall. The stall of such a wing is between the two cases.
+
+Section 10 shows the effect of these differences on the flight.
+
+## 10. Flights with a wrong wing
+
+In section 8 the SITL plant has the wing model of the tuner. In these flights the plant has a different wing.
+The parameters and the script are from `predict` with the nominal wing model. Tools: `local/dev/wing_wrong.py`, `local/dev/wrong_tables.py`.
+
+Four airframes of section 8 flew. Each is the airframe with the lowest design phase margin in its wing-angle group, of the airframes that met all limits.
+Their wings are at 36, 45, 59 and 68 deg. Their aspect ratios are 6.8, 4.5, 5.2 and 5.1.
+
+| Case | Wing of the plant | Source of the size (section 9) |
+|---|---|---|
+| Nominal, two flights | The wing of the tuner | The difference between two equal flights |
+| Stall at 10 deg | Stall angle 10 deg, not 15 deg | B: flat-plate wings |
+| Stall at 18 deg | Stall angle 18 deg | An error of the opposite sign |
+| Lift slope 0.8, 1.2 | Lift slope of the attached flow multiplied by 0.8 or 1.2 | Larger than the difference in the data |
+| No decrease of the lift | The lift coefficient stays at 0.9 after the stall, to 45 deg | B |
+| Plate force 1.2 | Normal force coefficient of 1.2 at 90 deg, not 2.0 | C |
+| Centre of pressure 40% | The force of the separated flow acts at 40% of the chord | C |
+| Flat plate | Stall at 10 deg, lift stays at 0.68, plate force 1.2, centre of pressure 40% | B and C together |
+
+Each flight is the test flight of section 8 with two more points at minimum mass. These points have a stalled wing: the first schedule point after hover (the slow point) and the point just below the stall.
+The flight holds the trim tilt of each point. Thus the airspeed changes when the lift of the wing changes.
+
+- 40 flights. No loss of control. All points reached and all axes measured.
+- **Repeat difference.** The second nominal flight gave the same roll and pitch margins within 0.4 deg and 0.7 dB in hover and at cruise.
+  At the other points the difference was 2 deg or less for 30 of 32 chirps. The largest was 4.8 deg and 0.8 dB.
+  The yaw gain margin does not repeat (5 dB of difference in hover), and this section does not use it.
+  A loss in this section is a decrease of more than 8 deg or 4 dB against the nominal flight, in roll or pitch.
+- **Hover, cruise and the slow point with a stalled wing: no loss in any case.** The largest change was 0.5 deg in hover, 3.6 deg at cruise and 6.4 deg at the slow point.
+  These points are more than 5 deg of angle of attack from the stall of the plant.
+
+**Point above the stall** (both masses). Lowest roll or pitch phase margin (deg) / gain margin (dB). In brackets: angle of attack minus the stall angle of the plant (deg).
+
+| Case | Wing at 36 deg | Wing at 45 deg | Wing at 59 deg | Wing at 68 deg |
+|---|---|---|---|---|
+| Nominal | 57 / 13.7 (-2.3) | 55 / 14.3 (-2.0) | 54 / 9.9 (-4.0) | 57 / 15.3 (-4.9) |
+| Nominal, second flight | 57 / 12.8 | 56 / 14.6 | 54 / 10.1 | 57 / 15.3 |
+| Stall at 10 deg | **19 / 6.2** (+2.7) | 46 / 13.2 (+3.0) | **34 / 6.9** (+1.0) | **34 / 5.5** (+0.1) |
+| Flat plate | **32 / 11.8** (+2.7) | 51 / 14.0 (+3.0) | **41 / 13.1** (+1.0) | 49 / 9.9 (+0.1) |
+| Stall at 18 deg | 61 / 13.1 (-5.3) | 56 / 14.3 (-5.0) | 58 / 10.9 (-7.0) | 57 / 15.1 (-7.9) |
+| Lift slope 0.8 | 48 / 12.0 | 53 / 14.1 | 56 / 14.7 | 56 / 14.5 |
+| Lift slope 1.2 | 59 / 15.7 | 54 / 14.7 | **55 / 2.4** | 51 / 11.7 |
+| No decrease of the lift | 57 / 14.3 | 54 / 14.2 | 57 / 10.3 | 56 / 15.5 |
+| Plate force 1.2 | 55 / 13.3 | 55 / 14.2 | 54 / 10.0 | 57 / 14.9 |
+| Centre of pressure 40% | 56 / 14.0 | 56 / 14.4 | 55 / 11.3 | 58 / 14.5 |
+
+**Point just below the stall** (minimum mass, stalled wing in the nominal model). `predict` does not use this point as a test point of section 8.
+
+| Case | Wing at 36 deg | Wing at 45 deg | Wing at 59 deg | Wing at 68 deg |
+|---|---|---|---|---|
+| Nominal | 52 / 7.1 (+2.4) | 56 / 13.9 (+3.6) | 53 / 13.6 (+3.8) | 53 / 11.5 (+2.9) |
+| Nominal, second flight | 48 / 7.3 | 57 / 13.8 | 54 / 13.6 | 53 / 12.0 |
+| Stall at 10 deg | 62 / 13.5 (+7.4) | 57 / 13.9 (+8.6) | 58 / 13.4 (+8.8) | 56 / 15.1 (+8.1) |
+| Flat plate | 63 / 14.2 (+7.4) | 57 / 13.9 (+8.6) | 53 / 14.0 (+8.9) | 58 / 14.0 (+8.0) |
+| Stall at 18 deg | **15 / 2.5** (-1.1) | 46 / 7.5 (+0.6) | **21 / 3.3** (0.0) | **28 / 3.9** (-1.0) |
+| Lift slope 0.8 | 55 / 10.3 | 57 / 13.9 | 55 / 13.4 | 53 / 13.5 |
+| Lift slope 1.2 | **49 / 5.5** | 56 / 13.6 | 53 / 13.6 | 53 / 10.5 |
+| No decrease of the lift | 61 / 15.1 | 56 / 14.2 | 56 / 10.8 | 54 / 9.8 |
+| Plate force 1.2 | **20 / 2.3** | 55 / 13.8 | 47 / 13.3 | 47 / 8.2 |
+| Centre of pressure 40% | 51 / 7.1 | 57 / 13.8 | 54 / 13.4 | 53 / 12.0 |
+
+Bold: below 45 deg or 6 dB.
+
+- **The stall angle.** A point lost margin when the stall of the plant moved to less than 3 deg from its angle of attack: 18 of 20 such points had a loss, and 12 were below the limits.
+  The lowest values were 15 deg and 2.5 dB, in roll. The airframe with the wing at 45 deg stayed above 45 deg and 6 dB in all cases.
+  The values depend on the chirp size. The roll chirp with 15 deg had a peak rate of 65 deg/s (nominal flight: 28 deg/s). A loop with less margin moves more for the same chirp, and a larger motion goes farther into the stall.
+  In the same cases, the 40 points more than 4 deg from the stall of the plant had no loss.
+- The model stall is at 15 deg and the point above the stall is 2 to 5 deg below it. A real stall 5 deg earlier puts this point in the stall. A real stall 3 deg later puts the point below the stall in it.
+  These flights do not give the largest stall error that has no loss: the two errors were -5 deg and +3 deg.
+- **No decrease of the lift.** The flat-plate wing stalls at 10 deg and keeps its lift. The loss is less than with the stall at 10 deg only (32, 51, 41 and 49 deg against 19, 46, 34 and 34 deg), but it is not zero.
+- **Lift slope.** An error of 20% changed no margin at hover or cruise. Two effects at the point above the stall:
+  - Wing at 36 deg, slope 0.8: 9 deg less roll phase margin (48 deg).
+  - Wing at 59 deg, slope 1.2, maximum mass: a pitch gain margin of 2.4 dB. The cause is not the stall. The trim model gives a thrust demand of 0.012 on one motor at this point with the nominal wing.
+    With more lift, the airspeed for the same tilt is lower and the trim model gives a demand of zero. `predict` accepted a level flight with 1% of thrust on one motor.
+- **Force of the separated flow.** A plate force of 1.2 changed the airspeed of the slow point by 9% to 17% and changed no margin there.
+  At the point just below the stall, two airframes had a loss (20 deg / 2.3 dB and 47 deg / 8.2 dB): the lift decreases more at the stall when the plate force is lower.
+- **Centre of pressure.** No effect. The change of the wing moment is the normal force multiplied by 15% of the chord. This is 1% to 5% of the range of the pitch command.
+- **Airspeed.** With the stall at 10 deg, the airspeed at the point above the stall was 13% to 20% higher at the same tilt. The script uses the airspeed estimate, thus it used the gains for the flown airspeed.
+- **Change of airspeed through the stall.** The peak body rate was 6 to 28 deg/s in 38 flights. For the wing at 36 deg it was 80 deg/s with a lift slope of 1.2 and 142 deg/s with a plate force of 1.2. The vehicle reached the next point.
+- **The linear model gives most of these losses.** 32 roll and pitch chirps had a loss in flight. The coupled model with the wing of the plant has a value for 28 of them. For the other 4, it has no trim that agrees with the flight.
+  It gives a loss at 24 of the 28, and at 2 chirps that had none (`local/dev/wrong_model.py`). It does not give the lowest value of the test: 41 deg against 15 deg in flight.
+  A tuner with wrong wings as robust cases has no test.
+
+Result:
+
+- The results of section 8 in hover, at cruise and with a fully stalled wing do not depend on the parts of the wing model that the data of section 9 does not confirm.
+- The result at the point above the stall depends on the stall angle of the real wing. The specification does not give this angle.
+  The unsafe band of airspeed is at the stall of the real wing, and it can include a schedule point.
+- A margin below the limits in a steady flight was not a loss of control in these flights. The chirps are small and the flight does not stay in the stall band between points.
+
+Limits of this test:
+
+- Each wrong wing has the structure of the model: strips, forces from the local angle of attack, no delay of the stall, no hysteresis, no rotor airflow on the wing.
+- One change in each case, but for the flat plate. Four airframes. QHOVER only.
+- Three flights of the airframe with the wing at 59 deg stopped in the first run: the test waited for a ground speed below 1.5 m/s before the payload drop, and the vehicle stayed at 1.5 to 1.6 m/s.
+  QHOVER does not hold the position, and the speed in hover was 0.6 to 1.6 m/s in the flights of this airframe. The limit in `validate.py` is now 2.5 m/s. The three flights flew again.
+
+## 11. Not validated
 
 - Real flights (Phase 5).
-- The aerodynamic model of the wing. No comparison with a real airframe or with a second model.
+- The aerodynamic model of the wing on a real airframe. Sections 9 and 10 compare its parts with wind tunnel data and with other wings in SITL.
+- The decrease of the rotor thrust with the axial airspeed (`ZERO_THRUST_ADVANCE` in `aero.py`). No comparison with data.
 - Gyro noise and frame bending modes in flight. The tuner uses them in its cost and robust cases; the SITL plant of these results has none.
 - Lua script processor load on a flight controller.
 - ESC telemetry notch mode. The SITL JSON interface has no ESC telemetry, so SITL uses the throttle notch mode.

@@ -15,6 +15,11 @@ STRIPS = 12  # wing strips along the span: they give the roll and yaw damping
 STALL = np.radians(15.0)  # change from attached flow to flat-plate flow
 BLEND = 50.0  # sharpness of that change
 OSWALD = 0.8
+# ponytail: the next four constants make a plant wing that is not the wing of the tuner (docs/results.md, section 10). predict uses these defaults.
+SLOPE = 1.0  # factor on the lift slope of the attached flow
+PLATE_90 = None  # normal force coefficient of the separated flow at 90 deg for a wing of finite span. None: 2 sin(alpha), the plate of infinite span
+PLATEAU = None  # lift coefficient that the wing keeps after the stall, up to 45 deg. None: the lift decreases at the stall
+SEPARATED_CP = 0.25  # centre of pressure of the separated flow, as a fraction of the chord from the leading edge
 ZERO_THRUST_ADVANCE = 1.1  # the rotor thrust is zero at this axial speed / (pitch * rotation frequency)
 
 
@@ -24,14 +29,24 @@ def wing_axes(wing):
     return np.array([c, 0.0, -s]), np.array([-s, 0.0, -c])
 
 
+def separated(alpha):
+    """0 in attached flow, 1 in separated flow."""
+    up, down = np.exp(-BLEND * (alpha - STALL)), np.exp(BLEND * (alpha + STALL))
+    return (1 + up + down) / ((1 + up) * (1 + down))
+
+
 def coefficients(alpha, aspect, cd0):
     """Lift and drag coefficients for an angle of attack from -180 to 180 deg: attached flow blended into a flat plate."""
-    slope = 2 * np.pi * aspect / (2 + np.sqrt(4 + aspect**2))  # Helmbold
-    up, down = np.exp(-BLEND * (alpha - STALL)), np.exp(BLEND * (alpha + STALL))
-    plate = (1 + up + down) / ((1 + up) * (1 + down))  # 0 in attached flow, 1 in separated flow
+    slope = SLOPE * 2 * np.pi * aspect / (2 + np.sqrt(4 + aspect**2))  # Helmbold
+    plate = separated(alpha)
     cl_attached = slope * alpha
-    cl = (1 - plate) * cl_attached + plate * 2 * np.sin(alpha) * np.cos(alpha)
-    cd = cd0 + (1 - plate) * cl_attached**2 / (np.pi * OSWALD * aspect) + plate * 2 * np.sin(alpha) ** 2
+    sin = np.sin(alpha)
+    normal = 2 * sin if PLATE_90 is None else PLATE_90 * sin / (0.56 + 0.44 * np.abs(sin))
+    cl = (1 - plate) * cl_attached + plate * normal * np.cos(alpha)
+    cd = cd0 + (1 - plate) * cl_attached**2 / (np.pi * OSWALD * aspect) + plate * normal * sin
+    if PLATEAU is not None:
+        keep = np.where(np.abs(alpha) < np.pi / 4, np.minimum(np.abs(cl_attached), PLATEAU), 0.0)
+        cl = np.where(keep > np.abs(cl), np.sign(alpha) * keep, cl)
     return cl, cd
 
 
@@ -49,7 +64,8 @@ def wing_loads(wing, cg, v_body, omega):
     lift = np.outer(-vn, chord) + np.outer(vc, normal)  # speed * unit vector at 90 deg to the airflow
     drag = -(np.outer(vc, chord) + np.outer(vn, normal))
     force = q_area[:, None] * (cl[:, None] * lift + cd[:, None] * drag)
-    return force.sum(0), np.cross(r, force).sum(0)
+    arm = r - np.outer(separated(alpha) * (SEPARATED_CP - 0.25) * wing.area / wing.span, chord)  # the chord vector points to the leading edge
+    return force.sum(0), np.cross(arm, force).sum(0)
 
 
 def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0):

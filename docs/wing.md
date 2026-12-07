@@ -99,7 +99,8 @@ Measured in ArduPlane 4.7.3 SITL with the ArduMorph physics model, example `wing
 ### The wing stall
 
 The aerodynamic model has a stall at an angle of attack of 15 deg. Between approximately 12 and 18 deg, more angle of attack gives less lift.
-In this band the wing pushes the vehicle away from its attitude in pitch and in roll, and the motors cannot hold a steady attitude.
+In this band the wing pushes the vehicle away from its attitude in pitch and in roll, and the loops have less margin.
+Some airframes hold a steady attitude there with a low margin (refer to "A wrong wing" below). Others do not: refer to the refusals below.
 
 - **Wing angle.** A wing at 45 deg or more to the rotor plane goes through the band in one step of airspeed: the trim changes from a stalled wing to an attached flow.
   A wing at 30 to 40 deg has airspeeds with a steady flight inside the band. `predict` refuses most of these airframes: it accepted 6 of 43 in the batch below.
@@ -126,11 +127,25 @@ In this band the wing pushes the vehicle away from its attitude in pitch and in 
 - One airframe had a pitch phase margin of 37 deg at cruise. The model gave 52 deg.
 - `predict` accepted 6 of 43 airframes with a wing at 30 to 40 deg, and 28 of 57 with a wing at 40 to 70 deg.
 
+### A wrong wing
+
+Four of these airframes flew in SITL with a wing in the plant that is not the wing of the tuner. Refer to [results.md](results.md), sections 9 and 10.
+
+- Published wind tunnel data agrees with the lift slope of the model. It does not confirm the stall angle, the lift after the stall and the force of a stalled wing.
+- Hover, cruise and flight with a fully stalled wing: no margin changed by more than 7 deg in any case.
+- Stall angle: a point of steady flight less than 3 deg from the stall of the plant lost margin. The lowest values were 15 deg and 2.5 dB. They depend on the chirp size.
+  With a stall at 10 deg in the plant, the schedule point above the stall is in the stall. Three of four airframes were below the limits there.
+- No flight had a loss of control.
+
+The specification does not give the stall angle of the wing. Thus the stall airspeed of a real airframe is not known before its first flight.
+
 Put the wing behind the centre of gravity at all payloads. With the wing ahead of it, the airframe is unstable in pitch in forward flight, and `predict` refuses it.
 
 Limits:
 
-- No real flight. The aerodynamic model has no comparison with a real airframe. The SITL plant uses the same aerodynamic model as the tuner.
+- No real flight. The aerodynamic model has no comparison with a real airframe.
+- The stall angle of the model is 15 deg for all wings. A real stall 5 deg earlier or 3 deg later puts a schedule point in the stall band.
+- `predict` does not refuse a level flight with a motor near zero thrust. One airframe had a thrust demand of 0.012 on one motor at the point above the stall. With 20% more lift slope in the plant, its pitch gain margin there was 2.4 dB. The thrust demand is a value of the trim model.
 - At the point above the stall, the measured pitch gain margin was approximately 10 dB below the model value for 2 of 34 random airframes.
 - The rotors do not blow on the wing in the model. A tailsitter with rotors ahead of the wing has this effect.
 - A rotor in an airflow across its disc has no side force and no flapping moment in the model.
