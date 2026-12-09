@@ -18,19 +18,17 @@ def _table(values: dict) -> str:
     return "{" + ", ".join(f"{k} = {v:.6g}" for k, v in values.items()) + "}"
 
 
-def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | None = None, view: float | None = None, speed=(), hover_limit=None) -> str:
+def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | None = None, speed=(), hover_limit=None) -> str:
     """low, high: scheduled parameters at minimum and maximum mass (ArduCopter names), in hover. gentle: feel dial factors.
 
     speed: the schedule points above hover, each (airspeed that the sensor shows in m/s, low, high).
     hover_limit: m/s, the airspeed limit of a flight with the hover gains (no airspeed estimate). None: no limit.
 
     plane: ArduPlane QuadPlane parameter names; the default is ArduPlane for a vehicle with a wing.
-    view: rad, pitch of the hover frame from the body frame of the firmware; the default is the wing incidence, or 90 deg in ArduPlane.
     """
     wing = vehicle.spec.wing
     plane = wing is not None if plane is None else plane
-    if view is None:
-        view = (wing.incidence if wing else math.pi / 2) if plane else 0.0
+    view = (wing.incidence if wing else math.pi / 2) if plane else 0.0  # rad, pitch of the hover frame from the body frame of the firmware
     floor = {name: BOUNDS_RP[5][0] for name in low if name.startswith("ATC_ANG_")}  # lower range of the angle P parameters
     names = {"input_tc": "ATC_INPUT_TC", "frame_class": "FRAME_CLASS"}
     if plane:

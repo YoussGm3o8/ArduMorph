@@ -25,8 +25,6 @@ ArduCopter SITL flies the vehicle with the predicted parameters and the Lua scri
 ardumorph view examples/quad10.toml
 ```
 
-`python -m ardumorph.gazebo examples/quad10.toml` does the same.
-
 In WSL2, the command selects the D3D12 graphics driver and an NVIDIA GPU (`GALLIUM_DRIVER`, `MESA_D3D12_DEFAULT_ADAPTER_NAME`).
 Without these variables, Gazebo draws in software and the window is slow.
 If you set the variables before the command, the command keeps your values.

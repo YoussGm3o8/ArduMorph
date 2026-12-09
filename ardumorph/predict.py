@@ -89,10 +89,8 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300) -> Predicti
         checks["maximum-mass gains at minimum mass" + label] = (c.pm_cross[3:], c.gm_cross[3:])
         checks["minimum-mass gains at maximum mass" + label] = (c.pm_cross[:3], c.gm_cross[:3])
     if failed:
-        table = "; ".join(f"{name}: phase {[round(x, 1) for x in pm.tolist()]} deg, gain {[round(x, 1) for x in gm.tolist()]} dB"
-                          for name, (pm, gm) in checks.items())
         raise TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. "
-                        f"A smaller payload range (mass.max_kg) makes the two mass cases closer. Margins: {table}")
+                        f"A smaller payload range (mass.max_kg) makes the two mass cases closer. Margins: {_margin_table(checks)}")
 
     low = export.scheduled(vehicle, vehicle.min, params[:3])
     high = export.scheduled(vehicle, vehicle.max, params[3:])

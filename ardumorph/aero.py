@@ -10,6 +10,7 @@ The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same
 import numpy as np
 
 from .physics import RHO
+from .spec import wing_axes
 
 STRIPS = 12  # wing strips along the span: they give the roll and yaw damping
 STALL = np.radians(15.0)  # change from attached flow to flat-plate flow
@@ -21,12 +22,6 @@ PLATE_90 = None  # normal force coefficient of the separated flow at 90 deg for 
 PLATEAU = None  # lift coefficient that the wing keeps after the stall, up to 45 deg. None: the lift decreases at the stall
 SEPARATED_CP = 0.25  # centre of pressure of the separated flow, as a fraction of the chord from the leading edge
 ZERO_THRUST_ADVANCE = 1.1  # the rotor thrust is zero at this axial speed / (pitch * rotation frequency)
-
-
-def wing_axes(wing):
-    """Unit vectors: chord (to the leading edge) and normal (to the upper side)."""
-    c, s = np.cos(wing.incidence), np.sin(wing.incidence)
-    return np.array([c, 0.0, -s]), np.array([-s, 0.0, -c])
 
 
 def separated(alpha):

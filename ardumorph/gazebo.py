@@ -329,16 +329,14 @@ def _fly_course(s, together, me, out):
     from pymavlink import mavutil
 
     mav, link = s.mav, s.mav.mav
-    command = lambda number, *p: link.command_long_send(mav.target_system, mav.target_component, number, 0, *p)
     time_s, position, velocity, accel, heading, drop_time = course()
     s.wait_ready()
     s.set_params({"SIM_SPEEDUP": 1})
     s.mode("GUIDED")
     s.pump(until=lambda: together.go("arm", me), timeout=180)
-    command(mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 1, 21196, 0, 0, 0, 0, 0)
-    s.pump(until=mav.motors_armed, timeout=20)
+    s.arm()
     s.pump(until=lambda: together.go("takeoff", me), timeout=60)
-    command(mavutil.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, ALTITUDE)
+    link.command_long_send(mav.target_system, mav.target_component, mavutil.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, 0, ALTITUDE)
     s.pump(until=lambda: s.alt > ALTITUDE - 0.5, timeout=40)
     s.rc[2] = 1500
     # Time is the plant time. The telemetry time (s.sim_time) can be late: two simulations and the viewer share this process.
@@ -514,21 +512,3 @@ def _self_check():
 
 def _rotate(q, v):
     return _multiply(_multiply(q, np.concatenate([[0.0], v])), q * [1, -1, -1, -1])[1:]
-
-
-def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
-    follow, flex = "--follow" in argv, "--flex" in argv
-    stock = [a.split("=")[1] for a in argv if a.startswith("--stock-frame=")]
-    argv = [a for a in argv if not a.startswith("--")]
-    if len(argv) not in (1, 2):
-        sys.exit("usage: python -m ardumorph.gazebo <spec.toml> [amc | quicktune | fixed] [--follow] [--flex] [--stock-frame=CLASS,TYPE]")
-    _self_check()
-    if len(argv) == 2:
-        compare(argv[0], argv[1], follow, flex, tuple(int(x) for x in stock[0].split(",")) if stock else None)
-    else:
-        demo(argv[0], follow)
-
-
-if __name__ == "__main__":
-    main()

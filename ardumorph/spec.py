@@ -37,6 +37,12 @@ class Wing:
     body_drag_area: float  # m^2, drag area (Cd * A) of all parts but the wing
 
 
+def wing_axes(wing: Wing):
+    """Unit vectors: chord (to the leading edge) and normal (to the upper side)."""
+    c, s = np.cos(wing.incidence), np.sin(wing.incidence)
+    return np.array([c, 0.0, -s]), np.array([-s, 0.0, -c])
+
+
 @dataclass
 class Spec:
     name: str

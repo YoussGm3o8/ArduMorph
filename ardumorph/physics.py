@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .spec import Spec, SpecError
+from .spec import Spec, SpecError, wing_axes
 
 G = 9.80665
 RHO = 1.225
@@ -106,6 +106,10 @@ class Vehicle:
         payload = fraction * (self.spec.mass_max - self.spec.mass_min)
         return _mass_case(self.spec, self.prop, self.factors, self.derate, payload, self.gyro_filter_hz)
 
+    def demand(self, command, throttle):
+        """Thrust demand of each motor for the mixer command (roll, pitch, yaw) and throttle."""
+        return throttle * self.factors[:, 3] + self.factors[:, :3] @ command
+
     def target_filter_hz(self):
         """ATC_RAT_x_FLTT for roll, pitch, yaw: half of the gyro filter, inside the parameter range."""
         return [min(self.gyro_filter_hz / 2, hi) for hi in FLTT_MAX]
@@ -170,7 +174,8 @@ def mass_properties(spec: Spec, payload: float):
              (spec.battery_mass, spec.battery_position, _box_inertia(spec.battery_mass, spec.battery_size))]
     if wing:  # a thin plate: chord, span, normal
         chord = wing.area / wing.span
-        axes = np.column_stack([[np.cos(wing.incidence), 0, -np.sin(wing.incidence)], [0, 1, 0], [-np.sin(wing.incidence), 0, -np.cos(wing.incidence)]])
+        along, normal = wing_axes(wing)
+        axes = np.column_stack([along, [0, 1, 0], normal])
         plate = wing.mass / 12 * np.diag([wing.span**2, chord**2, wing.span**2 + chord**2])
         parts.append((wing.mass, wing.position, axes @ plate @ axes.T))
     for r in spec.rotors:
@@ -240,6 +245,16 @@ def mixer_factors(spec: Spec, b: np.ndarray):
     return f
 
 
+def headroom(factors, demand):
+    """Roll, pitch and yaw command available before a motor saturates, from the thrust demand of each motor."""
+    return (np.minimum(demand, 1 - demand)[:, None] / np.maximum(np.abs(factors[:, :3]), 1e-9)).min(axis=0)
+
+
+def thrust_tau(spec, prop, omega) -> float:
+    """Thrust time constant (s): the measured value, or the model at a rotor speed."""
+    return spec.tau_motor if spec.tau_motor is not None else float(prop.tau(omega))
+
+
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz) -> MassCase:
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate)
@@ -259,13 +274,12 @@ def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz) -> MassCase
     h = 1e-3
     slope = (prop.thrust(x + h) - prop.thrust(x - h)) / (2 * h)  # N per unit thrust demand, per motor
     omega = float(np.mean(prop.omega(prop.duty(x))))
-    tau_m = spec.tau_motor if spec.tau_motor is not None else float(prop.tau(omega))
+    tau_m = thrust_tau(spec, prop, omega)
     j = np.diag(inertia)
     ka = np.array([b[a] @ (slope * factors[:, a]) for a in range(3)]) / j
     if np.any(ka <= 0):
         raise SpecError("a mixer axis has no control authority")
-    room = np.minimum(x, 1 - x)[:, None] / np.maximum(np.abs(factors[:, :3]), 1e-9)
-    sat = np.minimum(room.min(axis=0), 1.0)
+    sat = np.minimum(headroom(factors, x), 1.0)
     tau_z = prop.rotor_inertia / (2 * prop.k_q * omega)
 
     tau_filt = np.sqrt(2) / (2 * np.pi * gyro_filter_hz)  # low-frequency delay of a 2-pole Butterworth

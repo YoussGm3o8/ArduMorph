@@ -32,13 +32,12 @@ SENSOR_HZ = 400.0  # a vibration above this frequency would alias in the SITL gy
 SYSID_SWITCH = 7  # index of RC8 in Sitl.rc; RC8_OPTION = 184 starts and stops a chirp in ArduPlane
 
 
-def _quat_rotate(q, v):
-    """Rotate body vector v to the NED frame."""
+def _rotation(q):
+    """Body frame to NED frame."""
     w, x, y, z = q
-    r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-                  [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-                  [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
-    return r @ v, r
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
 @dataclass
@@ -85,16 +84,12 @@ class Airframe:
         c, s = math.cos(view_pitch), math.sin(view_pitch)
         self.to_hover = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])  # firmware body frame to hover frame (AP_AHRS_View)
         self.view_quat = np.array([math.cos(view_pitch / 2), 0.0, math.sin(view_pitch / 2), 0.0])
-        rotors = self.spec.rotors
-        self.r = np.array([r.position for r in rotors])
-        self.axis = np.array([r.axis for r in rotors])
-        self.spin = np.array([r.spin for r in rotors], dtype=float)
         self.flex_hz = flex_hz
         self.set_payload(payload)
         self.pos, self.vel = np.zeros(3), np.zeros(3)
         self.quat = np.array([1.0, 0.0, 0.0, 0.0])
         self.omega = np.zeros(3)
-        self.rotor = np.zeros(len(rotors))  # rad/s
+        self.rotor = np.zeros(len(self.spec.rotors))  # rad/s
         self.flex = np.zeros((3, 2))  # per axis: deflection, rate
         self.gyro, self.accel_body = np.zeros(3), np.array([0.0, 0.0, -physics.G])
         self.time = 0.0
@@ -125,7 +120,7 @@ class Airframe:
         rotor_accel = (torque - p.k_q * self.rotor**2) / p.rotor_inertia
         self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
 
-        _, rot = _quat_rotate(self.quat, np.zeros(3))
+        rot = _rotation(self.quat)
         force_body, moment = aero.loads(self.vehicle, self.cg, rot.T @ self.vel, self.omega, self.rotor, rotor_accel)
         accel = rot @ force_body / self.mass
         if self.spec.wing is None:
@@ -372,13 +367,17 @@ class Sitl:
                 self.rc[channel] = pwm
                 self.pump(seconds)
 
+    def arm(self, on=True):
+        """Arm or disarm, without the firmware checks."""
+        self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
+                                       mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, int(on), 21196, 0, 0, 0, 0, 0)
+        self.pump(until=lambda: bool(self.mav.motors_armed()) == on, timeout=20)
+
     def takeoff(self, altitude=10.0):
         """Arm in the altitude-hold mode (ALT_HOLD or QHOVER), climb, then hold."""
         self.wait_ready()
         self.mode(self.hover_mode)
-        self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
-                                       mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, 1, 21196, 0, 0, 0, 0, 0)
-        self.pump(until=self.mav.motors_armed, timeout=20)
+        self.arm()
         self.rc[2] = 1800
         self.pump(until=lambda: self.alt >= altitude, timeout=60)
         self.rc[2] = 1500
@@ -424,9 +423,7 @@ class Sitl:
     def land(self):
         """Disarm in the air: the log closes and the plant falls."""
         self.on_tick = None
-        self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
-                                       mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, 0, 21196, 0, 0, 0, 0, 0)
-        self.pump(until=lambda: not self.mav.motors_armed(), timeout=20)
+        self.arm(False)
         self.pump(2.0)
 
     def log_path(self) -> Path:

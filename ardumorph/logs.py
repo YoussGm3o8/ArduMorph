@@ -79,10 +79,6 @@ def tracking(data: AxisData) -> dict:
     }
 
 
-class NoChirp(ValueError):
-    pass
-
-
 COHERENCE = 0.6  # smallest coherence of a frequency band: the usual limit of flight test identification
 CYCLES = 20  # analysis window of a frequency. With 10 cycles, the gain margin of a SITL flight reads 1 dB too high.
 MAX_DROPPED = 0.01  # largest fraction of lost log rows in a chirp. SITL flights: 1% lost moved a margin by about 2 deg and 1 dB
@@ -102,7 +98,7 @@ def open_loop(data: AxisData, chirp, points=100):
     d = data.out - data.pid
     active = np.flatnonzero(np.abs(d) > 1e-6)
     if len(active) < 1000:
-        raise NoChirp("the log has no SYSID mixer chirp on this axis")
+        raise ValueError("the log has no SYSID mixer chirp on this axis")
     sl = slice(active[0], active[-1] + 1)
     t = data.t[sl]
     dt = float(np.median(np.diff(t)))

@@ -75,8 +75,12 @@ def _sitl(args):
 def _view(args):
     from . import gazebo
 
-    gazebo.main([args.spec] + ([args.compare] if args.compare else []) + (["--follow"] if args.follow else []) + (["--flex"] if args.flex else [])
-                + ([f"--stock-frame={args.stock_frame}"] if args.stock_frame else []))
+    gazebo._self_check()
+    if args.compare:
+        stock = tuple(int(x) for x in args.stock_frame.split(",")) if args.stock_frame else None
+        gazebo.compare(args.spec, args.compare, args.follow, args.flex, stock)
+    else:
+        gazebo.demo(args.spec, args.follow)
 
 
 def main(argv=None):

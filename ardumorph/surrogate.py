@@ -13,7 +13,7 @@ import torch
 
 from . import tune
 from .physics import CT_COEF, DRIVE_RESISTANCE, FIGURE_OF_MERIT, RHO, G, Vehicle, analyze, mass_properties
-from .spec import SpecError, parse_spec
+from .spec import SpecError, parse_spec, wing_axes
 
 MODEL_FILE = "surrogate.pt"
 ENSEMBLE = 5
@@ -108,10 +108,10 @@ def sample_wing_spec(rng: np.random.Generator) -> dict:
     # A designer puts the wing behind the centre of gravity: the airframe is then stable in pitch in forward flight.
     # The quarter-chord point is `aft` behind the CG along the chord, at the mass that has the CG more to the rear.
     aft = u(0.05, 0.20) * chord
-    forward = np.array([math.cos(math.radians(incidence)), 0.0, -math.sin(math.radians(incidence))])  # aero.wing_axes
     try:
         for _ in range(4):  # the wing mass moves the CG
             spec = parse_spec(d)
+            forward, _ = wing_axes(spec.wing)
             rear = min(float(mass_properties(spec, payload)[1] @ forward) for payload in (0.0, spec.mass_max - spec.mass_min))
             d["wing"]["position_m"] = ((rear - aft) * forward).tolist()
     except SpecError:

@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import aero
-from .physics import G, Vehicle, mass_properties, vertical_gains
+from .physics import G, Vehicle, headroom, mass_properties, thrust_tau, vertical_gains
 from .spec import SpecError
 
 
@@ -48,8 +48,7 @@ class _Body:
 
     def demand(self, u):
         """Thrust demand of each motor for the mixer inputs u = roll, pitch, yaw, throttle."""
-        f = self.vehicle.factors
-        return u[3] * f[:, 3] + f[:, :3] @ u[:3]
+        return self.vehicle.demand(u[:3], u[3])
 
     def derivative(self, x, u):
         """d/dt of the state x for the inputs u. The rotors are at their steady speed."""
@@ -131,8 +130,7 @@ def altitude_hold(vehicle: Vehicle, t: Trim) -> Trim:
     spec, prop = vehicle.spec, vehicle.prop
     case = vehicle.at_payload(t.payload / max(spec.mass_max - spec.mass_min, 1e-9))
     _, kp, ki = vertical_gains(case.hover)
-    demand = t.throttle * vehicle.factors[:, 3] + vehicle.factors[:, :3] @ t.command
-    tau = spec.tau_motor if spec.tau_motor is not None else prop.tau(float(np.mean(prop.omega(prop.duty(demand)))))
+    tau = thrust_tau(spec, prop, float(np.mean(prop.omega(prop.duty(vehicle.demand(t.command, t.throttle))))))
     boost = 1 / max(np.cos(t.roll) * np.cos(t.pitch), 0.1)  # angle boost: the firmware divides the throttle by the cosine of the target tilt
     x = np.concatenate([_rotation(t.roll, t.pitch).T @ [t.airspeed, 0.0, 0.0], np.zeros(3), [t.roll, t.pitch]])
     sink = _jacobian(lambda s: _rotation(s[6], s[7]) @ s[:3], x, 1e-4)[2]  # sink rate (m/s) for each state
@@ -185,9 +183,7 @@ def roll_rate(vehicle: Vehicle, t: Trim) -> float:
     This is the bank rate of fixed-wing flight. The wing damps this rotation, and rotors in one plane give
     little torque about their thrust axis.
     """
-    f = vehicle.factors
-    demand = t.throttle * f[:, 3] + f[:, :3] @ t.command
-    room = (np.minimum(demand, 1 - demand)[:, None] / np.maximum(np.abs(f[:, :3]), 1e-9)).min(axis=0)
+    room = headroom(vehicle.factors, vehicle.demand(t.command, t.throttle))
     chord, _ = aero.wing_axes(vehicle.spec.wing)
     command = np.linalg.solve(t.b[3:6, :3], -t.a[3:6, 3:6] @ chord)  # mixer command for 1 rad/s
     return float((room / np.maximum(np.abs(command), 1e-12)).min())

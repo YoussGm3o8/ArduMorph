@@ -11,7 +11,6 @@ from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
 ACC = ("R", "P", "Y")
-FLTD_YAW = (5.0, 50.0)
 BANK_RATE_LOW = 30.0  # deg/s: below this, the report tells the user that the vehicle banks slowly
 
 
@@ -21,9 +20,8 @@ def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
     acc = np.degrees(accel_limits(case))
     for i, (axis, acc_name) in enumerate(zip(AXES, ACC)):
         p, i_gain, d, fltd, flte, ang_p = (float(x) for x in tuned[i])
-        fltt = vehicle.target_filter_hz()[i]
         if d == 0:  # yaw has no D term; the filter stays at a valid value
-            fltd = min(max(fltt, FLTD_YAW[0]), FLTD_YAW[1])
+            fltd = vehicle.target_filter_hz()[i]
         out |= {
             f"ATC_RAT_{axis}_P": p, f"ATC_RAT_{axis}_I": i_gain, f"ATC_RAT_{axis}_D": d,
             f"ATC_RAT_{axis}_FLTD": fltd, f"ATC_RAT_{axis}_FLTE": flte,

@@ -17,22 +17,22 @@ import torch
 
 from . import sim, tune
 from .flight import Trim, altitude_hold
-from .physics import ACC_MAX_RANGE, Vehicle
+from .physics import ACC_MAX_RANGE, Vehicle, headroom, thrust_tau
 from .sim import DT, Plant
 
 
 def point_plants(vehicle: Vehicle, case, trim: Trim) -> Plant:
     """Roll, pitch and yaw plants [3] at a trim: authority, motor state, notch and headroom of that flight condition."""
-    prop, f = vehicle.prop, vehicle.factors
-    demand = trim.throttle * f[:, 3] + f[:, :3] @ trim.command
+    prop = vehicle.prop
+    demand = vehicle.demand(trim.command, trim.throttle)
     omega = float(np.mean(prop.omega(prop.duty(demand))))
-    room = (np.minimum(demand, 1 - demand)[:, None] / np.maximum(np.abs(f[:, :3]), 1e-9)).min(axis=0)
+    room = headroom(vehicle.factors, demand)
     ka = np.diag(trim.b[3:6, :3])
     base = tune.axis_plants(vehicle, case)
     t = lambda x: torch.as_tensor(np.asarray(x, dtype=np.float32)).expand(3).clone()
     return base.replace(
         ka=t(ka), sat=t(np.minimum(room, 1.0)),
-        tau_m=t(vehicle.spec.tau_motor if vehicle.spec.tau_motor is not None else prop.tau(omega)),
+        tau_m=t(thrust_tau(vehicle.spec, prop, omega)),
         tau_z=t([0.0, 0.0, prop.rotor_inertia / (2 * prop.k_q * omega)]),
         # ESC telemetry: the notch is at the rotor frequency. Throttle notch (INS_HNTCH_MODE 1): the firmware moves it
         # with sqrt(throttle), so in an airflow it is not at the rotor frequency.
@@ -54,9 +54,6 @@ class Coupled:
 
     def __getitem__(self, idx):
         return Coupled(*(getattr(self, f.name)[idx] for f in fields(self)))
-
-    def to(self, device):
-        return Coupled(*(getattr(self, f.name).to(device) for f in fields(self)))
 
 
 def coupled(plant: Plant, trims: list, z) -> Coupled:

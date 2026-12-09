@@ -11,7 +11,7 @@ from . import baselines, coupled, export, flight, logs, lua, quicktune, sim, sit
 from .predict import GENTLE, Prediction
 
 
-def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz, instance=0, speedup=8.0, adapter=False, plane=None, rough=None) -> dict:
+def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz, instance=0, speedup=8.0, plane=None, rough=None) -> dict:
     """Fly with the payload: chirps and doublets. Drop the payload. Fly chirps and doublets again.
 
     crossover_hz: expected crossover of roll, pitch, yaw; it sets the chirp band. rough: sitl.Rough, a plant with noise and model errors.
@@ -22,8 +22,7 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
     def segment(name):
         case = vehicle.max if name == "max" else vehicle.min
         for axis, fc in enumerate(crossover_hz):
-            f_start, f_stop = max(0.2, 0.15 * fc), min(100.0, 12 * fc)
-            seconds = float(np.clip(12 / f_start, 20, 40))
+            f_start, f_stop, seconds = chirp_band(fc)
             start = s.sim_time
             s.sysid(axis, chirp_magnitude(values, case, axis), f_start, f_stop, seconds)
             marks[f"chirp_{name}_{logs.AXES[axis]}"] = (start, s.sim_time, f_start, f_stop)
@@ -34,26 +33,37 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
         marks[f"doublet_{name}"] = (start, s.sim_time)
 
     with sitl.Sitl(vehicle, run_dir, values, script, instance=instance, speedup=speedup, plane=plane, rough=rough) as s:
-        if adapter:
+        if script:
             s.pump(3)
             s.set_params({"AMRF_OSC": 1e6})  # a chirp is an oscillation on purpose: the guard must not cut the gains
         s.takeoff(10)
         s.pump(15)  # the mass schedule settles
         segment("max")
         s.pump(4)  # steady hover before the drop
-        marks["drop"] = s.sim_time
-        start = peak = s.alt
-        s.airframe.set_payload(0.0)
-        for _ in range(24):
-            s.pump(0.25)
-            peak = max(peak, s.alt)
-        marks["drop_climb_m"] = peak - start
-        s.pump(14)
+        drop_payload(s, marks)
         segment("min")
         s.land()
         flight = {"log": str(s.log_path()), "marks": marks, "texts": s.texts}
     (Path(run_dir) / "flight.json").write_text(json.dumps(flight, indent=1))
     return flight
+
+
+def drop_payload(s: sitl.Sitl, marks: dict):
+    """Drop the payload, mark the time and the climb in the 6 s after it, then wait for the mass schedule."""
+    marks["drop"] = s.sim_time
+    start = peak = s.alt
+    s.airframe.set_payload(0.0)
+    for _ in range(24):
+        s.pump(0.25)
+        peak = max(peak, s.alt)
+    marks["drop_climb_m"] = float(peak - start)
+    s.pump(14)
+
+
+def chirp_band(fc: float):
+    """Start and stop frequency (Hz) and duration (s) of a chirp for a loop with its crossover near fc (Hz)."""
+    f_start = max(0.2, 0.15 * fc)
+    return f_start, min(100.0, 12 * fc), float(np.clip(12 / f_start, 20, 40))
 
 
 def chirp_magnitude(values: dict, case, axis: int) -> float:
@@ -115,7 +125,7 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
             raise ValueError("a vehicle with a wing flies in the ardumorph mode only: the baselines are ArduCopter parameter sets")
         return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
     values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane, rough)
-    flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, adapter=mode == "ardumorph", plane=plane, rough=rough)
+    flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, plane=plane, rough=rough)
     out = measure(flown)
     if mode == "ardumorph":
         out |= replica_error(prediction, flown)
@@ -268,14 +278,7 @@ def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dic
                 s.rc[1] = 1500
                 s.pump(until=lambda: ground_speed() < 2.5, timeout=90)  # QHOVER does not hold the position: one vehicle had a steady speed of 1.6 m/s in hover
                 s.pump(8)
-                marks["drop"], start = s.sim_time, s.alt
-                a.set_payload(0.0)
-                peak = start
-                for _ in range(24):
-                    s.pump(0.25)
-                    peak = max(peak, s.alt)
-                marks["drop_climb_m"] = float(peak - start)
-                s.pump(14)
+                drop_payload(s, marks)
             for k in indexes:
                 trim = speed[k].trims[m]
                 target = -trim.pitch
@@ -300,13 +303,13 @@ def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dic
                 for axis, axis_name in enumerate(export.AXES):
                     p_gain, ang_p = gains_at[f"ATC_RAT_{axis_name}_P"], gains_at[f"ATC_ANG_{axis_name}_P"]
                     fc = p_gain * float(plant.ka[axis]) / (2 * math.pi)
-                    f_start, f_stop = max(0.2, 0.15 * fc), min(100.0, 12 * fc)
+                    f_start, f_stop, seconds = chirp_band(fc)
                     magnitude = min(0.15 * float(plant.sat[axis]), 0.15 * p_gain * ang_p)
                     if k:  # at airspeed: a chirp that keeps the body rate below CHIRP_RATE in the model
                         rate = CHIRP_RATE * (STALL_CHIRP if axis == 1 and k == prediction.above_stall else 1.0)
                         magnitude = min(magnitude, rate / float((eff.u_gyro[axis] / (1 + loop[axis])).abs().max()))
                     start = s.sim_time
-                    s.sysid(axis, magnitude, f_start, f_stop, float(np.clip(12 / f_start, 20, 40)))
+                    s.sysid(axis, magnitude, f_start, f_stop, seconds)
                     chirps.append({"mass": name, "point": k, "axis": logs.AXES[axis], "window": (start, s.sim_time), "chirp": (f_start, f_stop),
                                    "magnitude": float(magnitude), "airspeed": 0.5 * (point["airspeed"] + ground_speed()), "tilt_deg": math.degrees(tilt())})
         s.on_tick = None

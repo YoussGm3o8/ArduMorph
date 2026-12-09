@@ -10,7 +10,7 @@ low-pass. It is linear between loop steps, so it is discretized exactly.
 """
 
 import math
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 import torch
 
@@ -56,8 +56,7 @@ class Plant:
     def cat(plants):
         return Plant(*(torch.cat([getattr(p, f.name) for p in plants]) for f in fields(Plant)))
 
-    def replace(self, **changes):
-        return Plant(*(changes.get(f.name, getattr(self, f.name)) for f in fields(self)))
+    replace = replace  # plant.replace(field=value) is a changed copy
 
 
 @dataclass
