@@ -18,11 +18,12 @@ def _table(values: dict) -> str:
     return "{" + ", ".join(f"{k} = {v:.6g}" for k, v in values.items()) + "}"
 
 
-def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | None = None, speed=(), hover_limit=None) -> str:
+def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | None = None, speed=(), hover_limit=None, takeoff=1.0) -> str:
     """low, high: scheduled parameters at minimum and maximum mass (ArduCopter names), in hover. gentle: feel dial factors.
 
     speed: the schedule points above hover, each (airspeed that the sensor shows in m/s, low, high).
     hover_limit: m/s, the airspeed limit of a flight with the hover gains (no airspeed estimate). None: no limit.
+    takeoff: factor on the roll and pitch bandwidth in the first seconds of a flight (predict._takeoff).
 
     plane: ArduPlane QuadPlane parameter names; the default is ArduPlane for a vehicle with a wing.
     """
@@ -48,6 +49,7 @@ local DATA = {{
     u_min = {vehicle.min.hover:.6g},
     u_max = {vehicle.max.hover:.6g},
     osc = {OSC_SRATE:.6g},
+    takeoff = {takeoff:.6g},
     input_tc = {INPUT_TC:.6g},
     view = {view:.6g},
     mass_ratio = {vehicle.spec.mass_max / vehicle.spec.mass_min:.6g},{limit}
@@ -58,7 +60,7 @@ local DATA = {{
 }}
 
 """
-    return data + resources.files("ardumorph").joinpath("lua/ardumorph.lua").read_text()
+    return data + resources.files("ardumorph").joinpath("lua/ardumorph.lua").read_text(encoding="utf-8")
 
 
 def mixer_only(script: str) -> str:

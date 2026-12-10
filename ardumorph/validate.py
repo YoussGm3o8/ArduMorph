@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from . import baselines, coupled, export, flight, logs, lua, quicktune, sim, sitl, tune
 from .predict import GENTLE, Prediction
@@ -123,6 +122,8 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
     if vehicle.spec.wing:
         if mode != "ardumorph":
             raise ValueError("a vehicle with a wing flies in the ardumorph mode only: the baselines are ArduCopter parameter sets")
+        if plane is not None or rough is not None:
+            raise ValueError("a vehicle with a wing flies on ArduPlane with no rough plant: plane and rough are not available")
         return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
     values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane, rough)
     flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, plane=plane, rough=rough)
@@ -173,19 +174,19 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
         plant = tune.axis_plants(vehicle, mass_case, delay=SITL_DELAY)
         for axis, name in enumerate(logs.AXES[:2]):
             data = logs.axis_data(flight["log"], name, flight["marks"][f"doublet_{case}"])
-            target = torch.tensor(data.rate_target, dtype=torch.float32)[None]
-            zero = torch.zeros_like(target)
-            params = prediction.tuned[case][axis:axis + 1].clone()
+            target = data.rate_target[None]
+            zero = np.zeros_like(target)
+            params = prediction.tuned[case][axis:axis + 1].copy()
             params[:, 5] = 1e-6  # no angle loop: the logged rate target already holds its output
             one = plant[axis:axis + 1]
-            gyro = sim.rollout(one, sim.discretize(one), params, zero, target, zero, zero)[3][0].numpy()
+            gyro = sim.rollout(one, sim.discretize(one), params, zero, target, zero, zero)[3][0]
             worst_step = max(worst_step, float(np.sqrt(np.mean((gyro - data.rate) ** 2)) / np.sqrt(np.mean(data.rate**2))))
         for axis, name in enumerate(logs.AXES):
             start, end, f_start, f_stop = flight["marks"][f"chirp_{case}_{name}"]
             freq, measured = logs.open_loop(logs.axis_data(flight["log"], name, (start, end)), (f_start, f_stop))
-            z = torch.exp(1j * 2 * math.pi * torch.tensor(freq) * sim.DT).to(torch.complex128)
+            z = np.exp(2j * math.pi * freq * sim.DT)
             one = plant[axis:axis + 1]
-            model = sim.loop_gain(one, prediction.tuned[case][axis:axis + 1], sim.plant_response(sim.discretize(one), z), z)[0].numpy()
+            model = sim.loop_gain(one, prediction.tuned[case][axis:axis + 1], sim.plant_response(sim.discretize(one), z), z)[0]
             near = (np.abs(model) > 0.5) & (np.abs(model) < 2)  # within 6 dB of crossover
             worst_db = max(worst_db, float(np.nanmax(np.abs(20 * np.log10(np.abs(measured[near] / model[near]))), initial=0)))
             worst_deg = max(worst_deg, float(np.nanmax(np.abs(np.degrees(np.angle(measured[near] / model[near]))), initial=0)))
@@ -219,7 +220,7 @@ def adapter_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> 
             s.rc[0] = pwm
             s.pump(0.5)
         s.pump(12)
-        out["guard_events"] = sum("oscillation" in t for t in s.texts)
+        out["guard_events"] = sum("osc, factor" in t for t in s.texts)
         out["guard_rate_peak_deg_s"] = max(rates)
         out["guard_rate_end_deg_s"] = max(rates[-40:])  # last 2 s
         for key, n in (("p", "ATC_RAT_RLL_P"), ("i", "ATC_RAT_RLL_I"), ("angle_p", "ATC_ANG_RLL_P")):
@@ -238,6 +239,7 @@ STALL_CHIRP = 0.25  # factor on CHIRP_RATE for a pitch chirp at the schedule poi
 # (pilot vehicle wing70_quad6.2, maximum mass).
 TILT_TOLERANCE = math.radians(1.5)  # a schedule point is flown if the tilt is this near to its trim tilt
 ALTITUDE = 60.0  # m
+TRANSITION_TIME = 30.0  # s recorded after the mode change of a transition test
 
 
 def _wing_cases(prediction):
@@ -307,18 +309,47 @@ def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dic
                     magnitude = min(0.15 * float(plant.sat[axis]), 0.15 * p_gain * ang_p)
                     if k:  # at airspeed: a chirp that keeps the body rate below CHIRP_RATE in the model
                         rate = CHIRP_RATE * (STALL_CHIRP if axis == 1 and k == prediction.above_stall else 1.0)
-                        magnitude = min(magnitude, rate / float((eff.u_gyro[axis] / (1 + loop[axis])).abs().max()))
+                        magnitude = min(magnitude, rate / float(np.abs(eff.u_gyro[axis] / (1 + loop[axis])).max()))
                     start = s.sim_time
                     s.sysid(axis, magnitude, f_start, f_stop, seconds)
                     chirps.append({"mass": name, "point": k, "axis": logs.AXES[axis], "window": (start, s.sim_time), "chirp": (f_start, f_stop),
                                    "magnitude": float(magnitude), "airspeed": 0.5 * (point["airspeed"] + ground_speed()), "tilt_deg": math.degrees(tilt())})
         s.on_tick = None
         s.rc[1] = 1500
+        s.pump(until=lambda: ground_speed() < 2.5, timeout=90)
+        s.pump(5)
+        transitions = fly_transitions(s, prediction)
         s.pump(8)
         s.land()
-        flown = {"log": str(s.log_path()), "points": points, "chirps": chirps, "transits": transits, "marks": marks, "texts": s.texts}
+        flown = {"log": str(s.log_path()), "points": points, "chirps": chirps, "transits": transits, "marks": marks,
+                 "transitions": transitions, "texts": s.texts}
     (Path(run_dir) / "flight.json").write_text(json.dumps(flown, indent=1))
     return flown
+
+
+def fly_transitions(s, prediction: Prediction) -> list:
+    """QHOVER to FBWB and back, with the sticks centred, as a pilot flies them. FBWB holds the altitude (TECS) and flies the airspeed of
+    the throttle stick (centre: AIRSPEED_CRUISE = the cruise airspeed of the specification). QHOVER holds the altitude.
+    The altitude is plant truth, against the altitude at the mode change."""
+    a = s.airframe
+    cruise = prediction.vehicle.spec.wing.cruise
+    above = prediction.above_stall
+    stall = prediction.speed[above].trims[0].airspeed if above is not None else 0.0
+    low = min(max(0.7 * cruise, 1.1 * stall), 0.9 * cruise)
+    s.set_params({"AIRSPEED_MIN": low, "AIRSPEED_CRUISE": cruise, "AIRSPEED_MAX": 2 * cruise - low})
+    s.rc[1] = s.rc[2] = 1500
+    out = []
+    for mode in ("FBWB", "QHOVER"):
+        start, messages, track = s.alt, len(s.texts), []
+        s.on_tick = lambda: track.append((s.sim_time, s.alt, float(np.linalg.norm(a.vel))))
+        s.mode(mode)
+        s.pump(TRANSITION_TIME)
+        s.on_tick = None
+        t, alt, speed = np.array(track).T
+        out.append({"to": mode, "alt_start_m": float(start), "loss_m": float(start - alt.min()), "gain_m": float(alt.max() - start),
+                    "change_end_m": float(alt[-1] - start), "time_lowest_s": float(t[alt.argmin()] - t[0]), "speed_end_ms": float(speed[-1]),
+                    "messages": [m for m in s.texts[messages:] if "ransition" in m]})
+    return out
 
 
 def measure_wing(prediction: Prediction, flown: dict) -> dict:
@@ -370,4 +401,5 @@ def measure_wing(prediction: Prediction, flown: dict) -> dict:
            "gm_min": min(c["gm"] for c in measured) if measured else math.nan}
     if "drop_climb_m" in flown["marks"]:
         out["drop_climb_m"] = flown["marks"]["drop_climb_m"]
+    out["transitions"] = flown.get("transitions", [])
     return out

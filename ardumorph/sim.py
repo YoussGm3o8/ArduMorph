@@ -1,18 +1,23 @@
-"""Single-axis ArduCopter 4.7 attitude loop and airframe plant, batched in PyTorch.
+"""Single-axis ArduCopter 4.7 attitude loop and airframe plant, batched.
 
 Controller: AC_PID::update_all, the angle P loop with sqrt_controller and the
 stabilize input shaping, at the 400 Hz loop rate.
 Plant: thrust lag, rigid body, one arm bending mode, harmonic notch and gyro
 low-pass. It is linear between loop steps, so it is discretized exactly.
 
+The plant is in numpy. The functions of the tuned parameters (alpha, controller, loop_gain) also take PyTorch tensors:
+the optimizer can then get its gradients from PyTorch (tune.py).
+
 # ponytail: one axis at a time, no cross-axis coupling. The 6-DoF SITL plant (sitl.py) checks coupling.
 # ponytail: notch and gyro low-pass use their analog prototypes; add the sampled filters if a board runs them near crossover.
 """
 
+import functools
 import math
+import sys
 from dataclasses import dataclass, fields, replace
 
-import torch
+import numpy as np
 
 DT = 1 / 400
 FLEX_DAMPING = 0.03
@@ -22,29 +27,37 @@ NOTCH_Q = math.sqrt(16 / 9) / (16 / 9 - 1)  # INS_HNTCH_BW = FREQ / 2
 INPUT_TC = 0.15  # ATC_INPUT_TC
 HISTORY = 6  # command samples kept for the transport delay
 
+
+def library(x):
+    """The array library of x: numpy or torch."""
+    return np if isinstance(x, (np.ndarray, np.generic)) else sys.modules["torch"]
+
+
+def like(x, reference):
+    """The array x in the library and on the device of reference."""
+    return x if library(reference) is np else sys.modules["torch"].as_tensor(x, device=reference.device)
+
+
 # state index: thrust, rate, angle, flex, flex rate, notch, notch rate, low-pass, low-pass rate
 M_, W_, TH_, Q_, QD_, V_, VD_, L_, LD_ = range(9)
 
 
 @dataclass
 class Plant:
-    """One control axis of one vehicle at one mass. Every field is a tensor of shape [B]."""
+    """One control axis of one vehicle at one mass. Every field is an array of shape [B]."""
 
-    ka: torch.Tensor  # rad/s^2 per unit command
-    tau_m: torch.Tensor  # s, thrust lag
-    tau_z: torch.Tensor  # s, torque lead (yaw rotor inertia), 0 for roll and pitch
-    delay: torch.Tensor  # s, command to thrust transport delay
-    sat: torch.Tensor  # command limit
-    gyro_hz: torch.Tensor  # INS_GYRO_FILTER
-    notch_hz: torch.Tensor  # harmonic notch centre
-    fltt_hz: torch.Tensor  # ATC_RAT_x_FLTT
-    acc_max: torch.Tensor  # rad/s^2, ATC_ACC_x_MAX
-    flex_hz: torch.Tensor  # bending mode, used when flex_gain != 0
-    flex_gain: torch.Tensor
-    yaw: torch.Tensor  # bool
-
-    def to(self, device):
-        return Plant(*(getattr(self, f.name).to(device) for f in fields(self)))
+    ka: np.ndarray  # rad/s^2 per unit command
+    tau_m: np.ndarray  # s, thrust lag
+    tau_z: np.ndarray  # s, torque lead (yaw rotor inertia), 0 for roll and pitch
+    delay: np.ndarray  # s, command to thrust transport delay
+    sat: np.ndarray  # command limit
+    gyro_hz: np.ndarray  # INS_GYRO_FILTER
+    notch_hz: np.ndarray  # harmonic notch centre
+    fltt_hz: np.ndarray  # ATC_RAT_x_FLTT
+    acc_max: np.ndarray  # rad/s^2, ATC_ACC_x_MAX
+    flex_hz: np.ndarray  # bending mode, used when flex_gain != 0
+    flex_gain: np.ndarray
+    yaw: np.ndarray  # bool
 
     def __getitem__(self, idx):
         return Plant(*(getattr(self, f.name)[idx] for f in fields(self)))
@@ -54,7 +67,7 @@ class Plant:
 
     @staticmethod
     def cat(plants):
-        return Plant(*(torch.cat([getattr(p, f.name) for p in plants]) for f in fields(Plant)))
+        return Plant(*(np.concatenate([getattr(p, f.name) for p in plants]) for f in fields(Plant)))
 
     replace = replace  # plant.replace(field=value) is a changed copy
 
@@ -63,25 +76,37 @@ class Plant:
 class Discrete:
     """x[k+1] = a x[k] + b_old u[k-n-1] + b_new u[k-n] + b_dist d[k] + b_noise n[k]."""
 
-    a: torch.Tensor  # [B, 9, 9]
-    b_old: torch.Tensor  # [B, 9]
-    b_new: torch.Tensor
-    b_dist: torch.Tensor
-    b_noise: torch.Tensor
-    steps: torch.Tensor  # [B] whole loop steps of delay
+    a: np.ndarray  # [B, 9, 9]
+    b_old: np.ndarray  # [B, 9]
+    b_new: np.ndarray
+    b_dist: np.ndarray
+    b_noise: np.ndarray
+    steps: np.ndarray  # [B] whole loop steps of delay
+
+
+def expm(a):
+    """Matrix exponential of a stack of matrices [..., n, n]: scaling and squaring of the Taylor series."""
+    scale = max(0, math.ceil(math.log2(max(float(np.abs(a).sum(-1).max()), 1e-9))) + 2)
+    x = a / 2.0**scale
+    term = out = np.broadcast_to(np.eye(a.shape[-1]), a.shape)
+    for k in range(1, 15):
+        term = term @ x / k
+        out = out + term
+    for _ in range(scale):
+        out = out @ out
+    return out
 
 
 def discretize(p: Plant) -> Discrete:
-    f64 = lambda t: t.double()
     b = len(p)
-    a = torch.zeros(b, 12, 12, dtype=torch.float64, device=p.ka.device)  # 9 states + 3 held inputs (u, d, n)
+    a = np.zeros((b, 12, 12))  # 9 states + 3 held inputs (u, d, n)
     u, d, n = 9, 10, 11
-    ka, tau = f64(p.ka), f64(p.tau_m)
-    lead = f64(p.tau_z) / tau
-    wf = 2 * math.pi * f64(p.flex_hz)
-    w0 = 2 * math.pi * f64(p.notch_hz)
-    wc = 2 * math.pi * f64(p.gyro_hz)
-    gf = 2 * FLEX_DAMPING * f64(p.flex_gain)
+    ka, tau = p.ka, p.tau_m
+    lead = p.tau_z / tau
+    wf = 2 * math.pi * p.flex_hz
+    w0 = 2 * math.pi * p.notch_hz
+    wc = 2 * math.pi * p.gyro_hz
+    gf = 2 * FLEX_DAMPING * p.flex_gain
 
     a[:, M_, M_], a[:, M_, u] = -1 / tau, 1 / tau
     accel = {M_: ka * (1 - lead), u: ka * lead}  # angular acceleration from thrust state and command
@@ -103,50 +128,57 @@ def discretize(p: Plant) -> Discrete:
         a[:, LD_, col] = a[:, LD_, col] + wc**2 * val
     a[:, LD_, VD_] = a[:, LD_, VD_] + wc**2 * notch_gain
 
-    delay = f64(p.delay)
-    steps = torch.floor(delay / DT)
-    frac = delay - steps * DT
-    full = torch.linalg.matrix_exp(a * DT)
-    late = torch.linalg.matrix_exp(a * (DT - frac)[:, None, None])  # part of the step that sees the new command
-    early = torch.linalg.matrix_exp(a * frac[:, None, None])
+    steps = np.floor(p.delay / DT)
+    frac = p.delay - steps * DT
+    full = expm(a * DT)
+    late = expm(a * (DT - frac)[:, None, None])  # part of the step that sees the new command
+    early = expm(a * frac[:, None, None])
     b_new = late[:, :9, u]
-    b_old = torch.einsum("bij,bj->bi", late[:, :9, :9], early[:, :9, u])
-    f32 = lambda t: t.float()
-    return Discrete(f32(full[:, :9, :9]), f32(b_old), f32(b_new), f32(full[:, :9, d]), f32(full[:, :9, n]), steps.long())
+    b_old = np.einsum("bij,bj->bi", late[:, :9, :9], early[:, :9, u])
+    return Discrete(full[:, :9, :9], b_old, b_new, full[:, :9, d], full[:, :9, n], steps.astype(int))
 
 
 def alpha(hz):
     """AC_PID low-pass coefficient; 0 Hz disables the filter."""
-    rc = 1 / (2 * math.pi * hz.clamp(min=1e-6))
-    return torch.where(hz > 0, DT / (DT + rc), torch.ones_like(hz))
+    x = 2 * math.pi * DT * hz
+    return x / (1 + x) + (hz <= 0)
 
 
 def sqrt_controller(error, p, second_ord_lim):
     """AP_Math sqrt_controller with p > 0 and second_ord_lim > 0."""
     linear_dist = second_ord_lim / p**2
-    root = torch.sqrt((2 * second_ord_lim * (error.abs() - linear_dist / 2)).clamp(min=1e-12))
-    rate = torch.where(error.abs() > linear_dist, torch.sign(error) * root, error * p)
-    limit = error.abs() / DT
-    return torch.maximum(torch.minimum(rate, limit), -limit)
+    size = np.abs(error)
+    root = np.sqrt(np.maximum(2 * second_ord_lim * (size - linear_dist / 2), 1e-12))
+    rate = np.where(size > linear_dist, np.sign(error) * root, error * p)
+    return np.clip(rate, -size / DT, size / DT)
 
 
 def angle_accel_limit(p: Plant):
     """Acceleration limit of the angle P loop: ATC_ACC_x_MAX / 2 inside the firmware bounds."""
-    lo = torch.where(p.yaw, math.radians(10.0), math.radians(40.0))
-    hi = torch.where(p.yaw, math.radians(120.0), math.radians(720.0))
-    return torch.maximum(torch.minimum(p.acc_max / 2, hi), lo)
+    lo, hi = np.where(p.yaw, math.radians(10.0), math.radians(40.0)), np.where(p.yaw, math.radians(120.0), math.radians(720.0))
+    return np.clip(p.acc_max / 2, lo, hi)
 
 
 def shape(p: Plant, command):
     """Stabilize-mode input shaping of an angle demand [B, T]. Returns target angle and feedforward rate [B, T]."""
-    angle = rate = torch.zeros(len(p), device=command.device)
-    out = []
-    for k in range(command.shape[1]):
+    out = np.stack([_shape(acc, row.tobytes()) for acc, row in zip(p.acc_max.tolist(), np.asarray(command, float))], 1)
+    return out[0], out[1]
+
+
+@functools.lru_cache(maxsize=64)
+def _shape(acc, command: bytes):
+    """shape() of one plant, with Python floats: a loop over time steps, faster than numpy on one value. Same steps as sqrt_controller."""
+    p, angle, rate, out = 1 / INPUT_TC, 0.0, 0.0, []
+    linear_dist = acc / p**2
+    for c in np.frombuffer(command).tolist():
         angle = angle + rate * DT
-        desired = sqrt_controller(command[:, k] - angle, 1 / INPUT_TC, p.acc_max)
-        rate = torch.maximum(torch.minimum(desired, rate + p.acc_max * DT), rate - p.acc_max * DT)
+        error = c - angle
+        size = abs(error)
+        desired = math.copysign(math.sqrt(max(2 * acc * (size - linear_dist / 2), 1e-12)), error) if size > linear_dist else error * p
+        desired = min(max(desired, -size / DT), size / DT)
+        rate = min(max(desired, rate - acc * DT), rate + acc * DT)
         out.append((angle, rate))
-    return tuple(torch.stack(s, dim=1) for s in zip(*out))
+    return np.array(out).T
 
 
 def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbance, noise):
@@ -156,16 +188,15 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
     shaped_angle, shaped_rate: output of shape(). disturbance: [B, T] rad/s^2. noise: [B, T] rad/s on the raw gyro.
     Returns angle error, rate error, command and filtered gyro rate, each [B, T].
     """
-    kp, ki, kd, fltd, flte, ang_p = params.unbind(1)
+    kp, ki, kd, fltd, flte, ang_p = params.T
     a_t, a_e, a_d = alpha(p.fltt_hz), alpha(flte), alpha(fltd)
     acc_ctl = angle_accel_limit(p)
     b, steps = shaped_angle.shape
-    zero = torch.zeros(b, device=shaped_angle.device)
-    x = torch.zeros(b, 9, device=shaped_angle.device)
-    hist = torch.zeros(b, HISTORY, device=shaped_angle.device)
-    target_f, error_f, deriv, integ, rate_target = zero, zero, zero, zero, zero
-    idx_new, idx_old = d.steps[:, None], d.steps[:, None] + 1
-    out = []
+    target_f = error_f = deriv = integ = rate_target = np.zeros(b)
+    x = np.zeros((b, 9))
+    hist = np.zeros((b, HISTORY))
+    rows = np.arange(b)
+    out = np.empty((4, b, steps))
     for k in range(steps):
         gyro, angle = x[:, L_], x[:, TH_]
 
@@ -175,61 +206,78 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
         error_f = error_f + a_e * (target_f - gyro - error_f)
         deriv = deriv + a_d * ((error_f - error_last) / DT - deriv)
         pd = error_f * kp + deriv * kd
-        limited = (pd + integ).abs() >= p.sat
+        limited = np.abs(pd + integ) >= p.sat
         grow = ~limited | (integ * error_f < 0)
-        integ = torch.where(grow, (integ + error_f * ki * DT).clamp(-0.5, 0.5), integ)  # IMAX = 0.5
-        u = torch.maximum(torch.minimum(pd + integ, p.sat), -p.sat)
+        integ = np.where(grow, np.clip(integ + error_f * ki * DT, -0.5, 0.5), integ)  # IMAX = 0.5
+        u = np.clip(pd + integ, -p.sat, p.sat)
 
         # angle P loop
         angle_error = shaped_angle[:, k] - angle
-        out.append((angle_error, target_f - gyro, u, gyro))
+        out[:, :, k] = angle_error, target_f - gyro, u, gyro
         rate_target = sqrt_controller(angle_error, ang_p, acc_ctl) + shaped_rate[:, k]
 
-        hist = torch.cat([u[:, None], hist[:, :-1]], dim=1)
-        x = (torch.einsum("bij,bj->bi", d.a, x)
-             + d.b_old * hist.gather(1, idx_old) + d.b_new * hist.gather(1, idx_new)
+        hist = np.concatenate([u[:, None], hist[:, :-1]], axis=1)
+        x = (np.einsum("bij,bj->bi", d.a, x)
+             + d.b_old * hist[rows, d.steps + 1, None] + d.b_new * hist[rows, d.steps, None]
              + d.b_dist * disturbance[:, k, None] + d.b_noise * noise[:, k, None])
-    return tuple(torch.stack(s, dim=1) for s in zip(*out))
+    return tuple(out)
 
 
 @dataclass
 class Response:
     """Frequency response of the sampled plant, each [B, M]: input (command, disturbance, noise) to gyro or angle."""
 
-    u_gyro: torch.Tensor
-    u_angle: torch.Tensor
-    d_gyro: torch.Tensor
-    d_angle: torch.Tensor
-    n_gyro: torch.Tensor
+    u_gyro: np.ndarray
+    u_angle: np.ndarray
+    d_gyro: np.ndarray
+    d_angle: np.ndarray
+    n_gyro: np.ndarray
+
+    def map(self, change):
+        return Response(*(change(getattr(self, f.name)) for f in fields(self)))
 
 
-def plant_response(d: Discrete, z) -> Response:
-    """z: [M] complex points on the unit circle."""
-    a = d.a.to(torch.complex128)
-    eye = torch.eye(9, dtype=torch.complex128, device=a.device)
-    n = d.steps[:, None, None].double()
-    cols = []
-    for zc in z.to(torch.complex128).split(64):
-        zc = zc[None, :, None]
-        command = d.b_old[:, None, :] * zc ** -(n + 1) + d.b_new[:, None, :] * zc**-n
-        fixed = lambda b: b[:, None, :].expand(-1, zc.shape[1], -1).to(torch.complex128)
-        rhs = torch.stack([command, fixed(d.b_dist), fixed(d.b_noise)], dim=-1)
-        cols.append(torch.linalg.solve(zc[..., None] * eye - a[:, None], rhs))
-    x = torch.cat(cols, 1).to(z.dtype)  # [B, M, 9, 3]
-    return Response(x[:, :, L_, 0], x[:, :, TH_, 0], x[:, :, L_, 1], x[:, :, TH_, 1], x[:, :, L_, 2])
+CACHE = 2048  # plants x points in one part of plant_response
+# The states feed forward in this order: a and the discrete a are block lower triangular with these diagonal blocks.
+BLOCKS = ([M_], [W_], [TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
+
+
+def plant_response(d: Discrete, z, disturbance=True) -> Response:
+    """z: [M] complex points on the unit circle. (z I - a) x = input, by forward substitution over BLOCKS.
+    disturbance=False: the command only; d_gyro, d_angle and n_gyro are None."""
+    a = d.a.T[..., None]  # [9, 9, B, 1]: a[j, i] is the entry of row i, column j
+    out = []
+    for zc in np.array_split(z, math.ceil(len(z) * len(d.a) / CACHE)):  # parts that stay in the processor cache
+        n = d.steps[:, None]
+        command = d.b_old.T[..., None] * zc ** -(n + 1) + d.b_new.T[..., None] * zc**-n  # [9, B, M]
+        inputs = (command, d.b_dist.T[..., None], d.b_noise.T[..., None]) if disturbance else (command,)
+        rhs = np.stack(np.broadcast_arrays(*inputs), 1)  # [9, inputs, B, M]
+        x = np.zeros_like(rhs)
+        for block in BLOCKS:
+            first = block[0]
+            r = [rhs[i] + sum(a[j, i] * x[j] for j in range(first)) for i in block]  # the states before the block
+            if len(block) == 1:
+                x[first] = r[0] / (zc - a[first, first])
+            else:  # 2 x 2: (z - a00) x0 - a01 x1 = r0, -a10 x0 + (z - a11) x1 = r1
+                i, k = block
+                det = (zc - a[i, i]) * (zc - a[k, k]) - a[k, i] * a[i, k]
+                x[i] = ((zc - a[k, k]) * r[0] + a[k, i] * r[1]) / det
+                x[k] = (a[i, k] * r[0] + (zc - a[i, i]) * r[1]) / det
+        out.append(x[[L_, TH_]])
+    x = np.concatenate(out, -1)  # [2, inputs, B, M]
+    return Response(x[0, 0], x[1, 0], *((x[0, 1], x[1, 1], x[0, 2]) if disturbance else (None,) * 3))
 
 
 def controller(p: Plant, params, z):
     """Terms of the control law at z [M]: PID with error filter, target path (FLTT and one loop of delay), angle P. Each [B, M] or [B, 1]."""
-    real = z.real.dtype  # the closed-loop cost needs double precision at low frequency
-    kp, ki, kd, fltd, flte, ang_p = (c[:, None].to(real) for c in params.unbind(1))
-    zi = 1 / z[None, :]
+    kp, ki, kd, fltd, flte, ang_p = (params[:, k:k + 1] for k in range(6))
+    zi = like(1 / z[None, :], params)
     lowpass = lambda al: al / (1 - (1 - al) * zi)
     pid = (kp + ki * DT / (1 - zi) + kd * lowpass(alpha(fltd)) * (1 - zi) / DT) * lowpass(alpha(flte))
-    return pid, lowpass(alpha(p.fltt_hz.to(real))[:, None]) * zi, ang_p
+    return pid, lowpass(like(alpha(p.fltt_hz)[:, None], params)) * zi, ang_p
 
 
 def loop_gain(p: Plant, params, r: Response, z):
-    """Open-loop response with the loop broken at the mixer input and the angle loop closed. [B, M]."""
+    """Open-loop response with the loop broken at the mixer input and the angle loop closed. [..., B, M]."""
     pid, target_path, ang_p = controller(p, params, z)
-    return pid * (r.u_gyro + target_path * ang_p * r.u_angle)
+    return pid * (like(r.u_gyro, params) + target_path * ang_p * like(r.u_angle, params))

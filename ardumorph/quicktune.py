@@ -52,10 +52,10 @@ def quicktune(vehicle, start_values: dict, run_dir, instance=0, payload=None, ro
         raise RuntimeError(f"missing {applet}")
 
     values = start_values | {"RC7_OPTION": 300}
-    s = sitl.Sitl(vehicle, run_dir, values, applet.read_text(), payload=payload, speedup=8.0, instance=instance, rough=rough)
+    s = sitl.Sitl(vehicle, run_dir, values, applet.read_text(encoding="utf-8"), payload=payload, speedup=8.0, instance=instance, rough=rough)
     mixer = Path(run_dir) / "scripts/mixer.lua"
     if vehicle.spec.frame_class is None:
-        mixer.write_text(_mixer(vehicle))
+        mixer.write_text(_mixer(vehicle), encoding="utf-8")
     else:
         mixer.unlink(missing_ok=True)
 

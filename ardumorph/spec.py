@@ -3,6 +3,7 @@
 Frame: body FRD (x forward, y right, z down), metres, origin at the frame centre.
 """
 
+import json
 import math
 import re
 import tomllib
@@ -14,6 +15,23 @@ import numpy as np
 
 class SpecError(ValueError):
     pass
+
+
+class TuneError(RuntimeError):
+    """No gain set meets the margin limits."""
+
+
+# ArduPilot AP_MotorsMatrix tables: (FRAME_CLASS, FRAME_TYPE) -> [(angle deg clockwise from the front, yaw factor: 1 = CCW)] in motor order
+STANDARD_FRAMES = {
+    (1, 0): [(90, 1), (-90, 1), (0, -1), (180, -1)],  # quad plus
+    (1, 1): [(45, 1), (-135, 1), (-45, -1), (135, -1)],  # quad X
+    (1, 12): [(135, -1), (45, 1), (-135, 1), (-45, -1)],  # quad X, Betaflight motor order
+    (2, 0): [(0, -1), (180, 1), (-120, -1), (60, 1), (-60, 1), (120, -1)],  # hexa plus
+    (2, 1): [(90, -1), (-90, 1), (-30, -1), (150, 1), (30, 1), (-150, -1)],  # hexa X
+    (3, 0): [(0, -1), (180, -1), (45, 1), (135, 1), (-45, 1), (-135, 1), (-90, -1), (90, -1)],  # octa plus
+    (3, 1): [(22.5, -1), (-157.5, -1), (67.5, 1), (157.5, 1), (-22.5, 1), (-112.5, 1), (-67.5, -1), (112.5, -1)],  # octa X
+    (4, 1): [(45, 1), (-45, -1), (-135, 1), (135, -1), (-45, 1), (45, -1), (135, 1), (-135, -1)],  # octa-quad X: motors 5 to 8 are below 1 to 4
+}
 
 
 @dataclass
@@ -59,7 +77,7 @@ class Spec:
     no_load_current: float  # A
     motor_mass: float  # kg
     stator_diameter: float  # m
-    tau_motor: float | None  # s, measured thrust time constant
+    tau_motor: float | None  # s, measured thrust time constant in hover at mass_min
     esc_telemetry: bool
     # battery
     cells: int
@@ -80,6 +98,7 @@ class Spec:
     frame_type: int | None = None
     inertia: np.ndarray | None = None  # kg m^2, measured Ixx, Iyy, Izz about the CG at mass_min
     wing: Wing | None = None  # a wing selects ArduPlane (QuadPlane tailsitter) as firmware
+    estimated: tuple = ()  # names of the fields that the specification does not have: complete() made an estimate
 
 
 def _is_number(value):
@@ -127,10 +146,10 @@ def load_spec(path) -> Spec:
 KEYS = {
     "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing"},
     "wing": {"span_m", "area_m2", "incidence_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
-    "frame": {"class", "type"},
+    "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m"},
-    "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "tau_s"},
+    "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n"},
     "esc": {"telemetry"},
     "motors": {"position_m", "spin", "axis"},
@@ -145,24 +164,112 @@ def _check_keys(table, where):
         raise SpecError(f"unknown field in {where}: {', '.join(sorted(unknown))}")
 
 
+def _frame_motors(frame: dict, prop_diameter: float) -> list:
+    """The [[motors]] of a standard frame. frame.size_m: distance between opposite motors."""
+    key = (frame.get("class"), frame.get("type"))
+    if key not in STANDARD_FRAMES:
+        raise SpecError(f"frame class/type {key} is not supported; remove [frame] to use the scripting mixer")
+    radius = _positive(_num(frame, "size_m", "frame"), "frame.size_m") / 2
+    motors = []
+    for i, (angle, yaw) in enumerate(STANDARD_FRAMES[key]):
+        a = math.radians(angle)
+        z = 0.25 * prop_diameter + 0.03 if key[0] == 4 and i >= 4 else 0.0
+        motors.append({"position_m": [radius * math.cos(a), radius * math.sin(a), z], "spin": "ccw" if yaw > 0 else "cw"})
+    return motors
+
+
+def complete(d: dict) -> tuple[dict, list]:
+    """A copy of the specification with a value for each optional field, and the names of the fields that are an estimate.
+
+    Motor resistance and no-load current: a fit to 86 motors of docs/results.md section 7 (standard deviation 22 % and 25 %).
+    Motor mass: a fit to catalogue values (11 %). The other estimates are typical proportions of a multirotor.
+    """
+    d = {k: dict(v) if isinstance(v, dict) else v for k, v in d.items()}
+    prop, motor, batt, mass = (_get(d, k, "spec") for k in ("prop", "motor", "battery", "mass"))
+    estimated = []
+
+    def estimate(section, key, value):
+        if key not in d[section]:
+            d[section][key] = value
+            estimated.append(f"{section}.{key}")
+
+    def box(kg, density, shape):
+        scale = (kg / density / math.prod(shape)) ** (1 / 3)
+        return [scale * x for x in shape]
+
+    diameter = _positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in")
+    low = _positive(_num(mass, "min_kg", "mass"), "mass.min_kg")
+    mass.setdefault("max_kg", low)
+    prop.setdefault("blades", 2)
+    if "size_m" in d.get("frame", {}):
+        if "motors" in d:
+            raise SpecError("give frame.size_m or [[motors]], not the two")
+        d["motors"] = _frame_motors(d["frame"], diameter * 0.0254)
+    motors = _get(d, "motors", "spec")
+    if not isinstance(motors, list):
+        raise SpecError("motors must be a list of [[motors]] tables")
+    if len(motors) < 3:
+        raise SpecError("a multirotor needs at least 3 motors")
+    for i, m in enumerate(motors):
+        _check_keys(m, f"motors[{i}]")
+    arm = sum(math.hypot(*_vec(m, "position_m", f"motors[{i}]")[:2]) for i, m in enumerate(motors)) / len(motors)
+    if not arm > 0:
+        raise SpecError("motors cannot all be at the centre")
+
+    estimate("prop", "mass_kg", 0.012 * (diameter / 10) ** 2.3 * _num(prop, "blades", "prop") / 2)
+    if any(k not in motor for k in ("mass_kg", "resistance_ohm", "no_load_current_a")) or "stator_height_mm" in motor:
+        # the stator size, not the number in the motor name: names do not agree (a MAD 1005 has a 100 x 5 mm stator)
+        wide = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm")
+        high = _positive(_num(motor, "stator_height_mm", "motor"), "motor.stator_height_mm")
+        kv = _positive(_num(motor, "kv", "motor"), "motor.kv")
+        shape = lambda a, b: (wide / 25) ** a * (high / 10) ** b
+        estimate("motor", "mass_kg", 0.058 * shape(1.49, 0.89))
+        estimate("motor", "resistance_ohm", 1116 * shape(-3.85, -1.09) / (kv * 2 * math.pi / 60) ** 2)
+        estimate("motor", "no_load_current_a", 0.65 * shape(2.85, 0.68) * (kv / 1000) ** 1.37)
+    estimate("mass", "arm_kg", 0.1 * low / len(motors))
+    wing_mass = _positive(_num(d["wing"], "mass_kg", "wing"), "wing.mass_kg") if "wing" in d and "mass_kg" in d["wing"] else 0.0
+    parts = len(motors) * sum(_num(*x) for x in ((prop, "mass_kg", "prop"), (motor, "mass_kg", "motor"), (mass, "arm_kg", "mass"))) + wing_mass
+    free = low - parts
+    estimate("battery", "mass_kg", min(0.3 * low, 0.6 * free) if free > 0 else 0.01 * low)
+    estimate("battery", "position_m", [0.0, 0.0, -0.16 * arm])
+    estimate("battery", "size_m", box(_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"), 2000, (3, 1.2, 1)))
+    estimate("mass", "body_size_m", [0.65 * arm, 0.4 * arm, 0.2 * arm])
+    payload = max(_num(mass, "max_kg", "mass") - low, 0.0)
+    for key, value in (("payload_position_m", [0.0, 0.0, 0.3 * arm]), ("payload_size_m", box(payload, 500, (1, 1, 1)))):
+        if payload > 0:
+            estimate("mass", key, value)
+        else:
+            mass.setdefault(key, value)
+    return d, estimated
+
+
+def to_toml(d: dict) -> str:
+    """The text of a specification file."""
+    def value(x):
+        if isinstance(x, bool):
+            return str(x).lower()
+        return "[" + ", ".join(value(y) for y in x) + "]" if isinstance(x, list) else json.dumps(x) if isinstance(x, str) else repr(x)
+
+    lines = [f"{k} = {value(x)}" for k, x in d.items() if not isinstance(x, dict) and k != "motors"]
+    tables = [(f"[{k}]", x) for k, x in d.items() if isinstance(x, dict)] + [("[[motors]]", m) for m in d.get("motors", [])]
+    for head, table in tables:
+        lines += ["", head] + [f"{k} = {value(x)}" for k, x in table.items()]
+    return "\n".join(lines) + "\n"
+
+
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     _check_keys(d, "spec")
     for section in ("frame", "mass", "battery", "motor", "prop", "esc", "wing"):
         _check_keys(d.get(section, {}), section)
-    prop, motor, batt, mass = (_get(d, k, "spec") for k in ("prop", "motor", "battery", "mass"))
-    motors = _get(d, "motors", "spec")
-    if not isinstance(motors, list):
-        raise SpecError("motors must be a list of [[motors]] tables")
+    d, estimated = complete(d)
+    prop, motor, batt, mass, motors = (d[k] for k in ("prop", "motor", "battery", "mass", "motors"))
     telemetry = d.get("esc", {}).get("telemetry", False)
     if not isinstance(telemetry, bool):
         raise SpecError("esc.telemetry must be true or false")
-    if len(motors) < 3:
-        raise SpecError("a multirotor needs at least 3 motors")
 
     rotors = []
     for i, m in enumerate(motors):
         where = f"motors[{i}]"
-        _check_keys(m, where)
         spin = _get(m, "spin", where)
         if spin not in ("cw", "ccw"):
             raise SpecError(f'{where}.spin must be "cw" or "ccw"')
@@ -222,6 +329,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         frame_type=frame.get("type"),
         inertia=_vec(mass, "inertia_kgm2", "mass") if "inertia_kgm2" in mass else None,
         wing=wing,
+        estimated=tuple(estimated),
     )
 
     for name, value in (("motor.no_load_current_a", spec.no_load_current), ("mass.arm_kg", spec.arm_mass)):
@@ -238,8 +346,15 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
             raise SpecError(f"frame.{key} must be an integer")
     if spec.mass_max < spec.mass_min:
         raise SpecError("mass.max_kg must be >= mass.min_kg")
-    if spec.prop_blades < 2:
-        raise SpecError("prop.blades must be >= 2")
+    if not 2 <= spec.prop_blades <= 16:
+        raise SpecError("prop.blades must be from 2 to 16")
+    for name, vec in (("battery.size_m", spec.battery_size), ("mass.body_size_m", spec.body_size)):
+        if np.any(vec <= 0):
+            raise SpecError(f"{name} must have values > 0")
+    if np.any(spec.payload_size < 0):
+        raise SpecError("mass.payload_size_m must have values >= 0")
+    if spec.inertia is not None and np.any(spec.inertia <= 0):
+        raise SpecError("mass.inertia_kgm2 must have values > 0")
     ratio = spec.prop_pitch / spec.prop_diameter
     if not 0.25 <= ratio <= 1.0:
         raise SpecError(f"prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")

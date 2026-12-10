@@ -1,0 +1,67 @@
+"""The functions of the ArduMorph app (ardumorph/app.py): JSON in and out, and errors with the names of the app."""
+
+import json
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+from ardumorph import app, tune
+
+from test_predict import SPEC
+
+SHORT = {"frame": {"class": 1, "type": 1, "size_m": 0.5}, "mass": {"min_kg": 1.1, "max_kg": 2.1},
+         "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5}, "battery": {"cells": 4}}
+
+
+def call(name, *args):
+    return json.loads(app.call(name, json.dumps(args)))
+
+
+def test_check_of_the_short_specification():
+    r = call("check", SHORT)["result"]
+    assert [m["spin"] for m in r["motors"]] == ["ccw", "ccw", "cw", "cw"]  # ArduPilot quad X order
+    assert 0.1 < r["hover"][0] < r["hover"][1] < 0.6 and not r["lua_mixer"]
+
+
+def test_a_missing_value_has_its_name_in_the_app():
+    d = json.loads(json.dumps(SHORT))
+    del d["motor"]["stator_height_mm"]
+    assert call("check", d) == {"error": "Enter the stator height"}
+
+
+def test_the_specification_file_round_trip():
+    d = tomllib.loads(SPEC.read_text())
+    assert call("read", call("write", d)["result"])["result"] == d
+
+
+def test_the_first_flight_tune_meets_the_limits():
+    r = app.tune(SHORT, True, iters=30)
+    assert set(r["files"]) == {"ardumorph.param", "ardumorph.lua", "report.md"}
+    assert min(r["phase_margin"]) >= tune.PM_LIMIT and min(r["gain_margin"]) >= tune.GM_LIMIT
+
+
+def test_the_desktop_app_protocol():
+    out = subprocess.run([sys.executable, "-m", "ardumorph.app", "check"], input=json.dumps([SHORT]), capture_output=True, text=True,
+                         cwd=Path(__file__).parent.parent, check=True)
+    assert json.loads(out.stdout)["result"]["motors"]
+
+
+def test_an_inertia_in_the_wrong_unit_is_an_error_with_its_name_in_the_app():
+    d = json.loads(json.dumps(SHORT))
+    d["mass"]["inertia_kgm2"] = [12540, 13245, 24842]  # kg mm², not kg m²
+    assert call("check", d)["error"].startswith("The inertia is 1e+06")
+
+
+def test_a_custom_layout_uses_the_scripting_mixer_and_estimates_show():
+    d = json.loads(json.dumps(SHORT))
+    del d["frame"]
+    d["motors"] = [{"position_m": [x, y, 0], "spin": s} for x, y, s in [(0.2, 0.2, "ccw"), (-0.2, -0.2, "ccw"), (0.2, -0.2, "cw"), (-0.2, 0.2, "cw")]]
+    r = call("check", d)["result"]
+    assert r["lua_mixer"] and len(r["motors"]) == 4
+    assert 0.005 < r["estimated"]["prop.mass_kg"] < 0.05 and 0.02 < r["estimated"]["motor.mass_kg"] < 0.2
+
+
+def test_a_wing_does_not_need_torch():
+    d = tomllib.loads((Path(__file__).parent.parent / "examples" / "wing45.toml").read_text())
+    assert call("check", d)["result"]["wing"]

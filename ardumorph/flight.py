@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import aero
-from .physics import G, Vehicle, headroom, mass_properties, thrust_tau, vertical_gains
+from .physics import G, Vehicle, headroom, mass_properties, vertical_gains
 from .spec import SpecError
 
 
@@ -36,9 +36,10 @@ class Trim:
 
 
 def _rotation(roll, pitch):
-    """Spec frame to the level frame (north = flight direction)."""
+    """Spec frame to the level frame (north = flight direction). Z-X-Y Euler: no singularity at pitch = -90 deg. [..., 3, 3]"""
     cr, sr, cp, sp = np.cos(roll), np.sin(roll), np.cos(pitch), np.sin(pitch)
-    return np.array([[cp, sp * sr, sp * cr], [0, cr, -sr], [-sp, cp * sr, cp * cr]])
+    zero = np.zeros_like(cr)
+    return np.stack([np.stack(row, -1) for row in ([cp, zero, sp], [sr * sp, cr, -sr * cp], [-cr * sp, sr, cr * cp])], -2)
 
 
 class _Body:
@@ -47,31 +48,32 @@ class _Body:
         self.mass, self.cg, self.inertia = mass_properties(vehicle.spec, payload)
 
     def demand(self, u):
-        """Thrust demand of each motor for the mixer inputs u = roll, pitch, yaw, throttle."""
-        return self.vehicle.demand(u[:3], u[3])
+        """Thrust demand of each motor for the mixer inputs u = roll, pitch, yaw, throttle [..., 4]."""
+        factors = self.vehicle.factors
+        return u[..., 3:] * factors[:, 3] + u[..., :3] @ factors[:, :3].T
 
     def derivative(self, x, u):
-        """d/dt of the state x for the inputs u. The rotors are at their steady speed."""
-        v, omega, roll, pitch = x[:3], x[3:6], x[6], x[7]
+        """d/dt of the state x [..., 8] for the inputs u [..., 4]. The rotors are at their steady speed."""
+        batch = np.broadcast_shapes(np.shape(x)[:-1], np.shape(u)[:-1])
+        x, u = np.broadcast_to(x, (*batch, 8)), np.broadcast_to(u, (*batch, 4))
+        v, omega, roll, pitch = x[..., :3], x[..., 3:6], x[..., 6], x[..., 7]
         prop = self.vehicle.prop
         rotor = prop.omega(prop.duty(self.demand(u)))
         force, moment = aero.loads(self.vehicle, self.cg, v, omega, rotor)
-        gravity = _rotation(roll, pitch).T @ [0.0, 0.0, G]
-        v_dot = force / self.mass + gravity - np.cross(omega, v)
-        omega_dot = np.linalg.solve(self.inertia, moment - np.cross(omega, self.inertia @ omega))
-        p, q, r = omega
-        roll_dot = p + (q * np.sin(roll) + r * np.cos(roll)) * np.tan(pitch)
-        pitch_dot = q * np.cos(roll) - r * np.sin(roll)
-        return np.concatenate([v_dot, omega_dot, [roll_dot, pitch_dot]])
+        gravity = G * _rotation(roll, pitch)[..., 2, :]
+        v_dot = force / self.mass + gravity - aero.cross(omega, v)
+        omega_dot = np.linalg.solve(self.inertia, (moment - aero.cross(omega, omega @ self.inertia.T))[..., None])[..., 0]
+        p, q, r = omega[..., 0], omega[..., 1], omega[..., 2]
+        roll_dot = np.cos(pitch) * p + np.sin(pitch) * r
+        pitch_dot = q - np.tan(roll) * (-np.sin(pitch) * p + np.cos(pitch) * r)
+        return np.concatenate([v_dot, omega_dot, roll_dot[..., None], pitch_dot[..., None]], -1)
 
 
 def _jacobian(f, x, step):
-    cols = []
-    for i in range(len(x)):
-        d = np.zeros(len(x))
-        d[i] = step[i] if np.ndim(step) else step
-        cols.append((f(x + d) - f(x - d)) / (2 * d[i]))
-    return np.array(cols).T
+    """Central differences. f takes a batch of points [..., len(x)]: all points in one call."""
+    d = np.diag(np.broadcast_to(step, x.shape).astype(float))
+    out = f(np.concatenate([x + d, x - d]))
+    return ((out[:len(x)] - out[len(x):]) / (2 * np.diag(d))[:, None]).T
 
 
 def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | None = None) -> Trim:
@@ -80,10 +82,10 @@ def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | 
     case = vehicle.at_payload(payload / max(vehicle.spec.mass_max - vehicle.spec.mass_min, 1e-9))
 
     def state(z):  # z = roll, pitch, throttle, mixer roll, pitch, yaw
-        v = _rotation(z[0], z[1]).T @ [airspeed, 0.0, 0.0]
-        return np.concatenate([v, np.zeros(3), z[:2]]), np.array([z[3], z[4], z[5], z[2]])
+        v = airspeed * _rotation(z[..., 0], z[..., 1])[..., 0, :]
+        return np.concatenate([v, np.zeros_like(v), z[..., :2]], -1), z[..., [3, 4, 5, 2]]
 
-    residual = lambda z: body.derivative(*state(z))[:6]
+    residual = lambda z: body.derivative(*state(z))[..., :6]
     size = lambda q: float(np.abs(residual(q)).max())
 
     def solve(z):
@@ -95,6 +97,8 @@ def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | 
             scale = min(1.0, 0.2 / np.abs(change).max())
             while scale > 1e-5 and size(z + scale * change) >= now:  # the lift curve is steep at the stall: shorten the Newton step
                 scale /= 2
+            if scale <= 1e-5:  # no shorter step lowers the residual: this start does not converge
+                return None
             z = z + scale * change
         return None
 
@@ -130,10 +134,10 @@ def altitude_hold(vehicle: Vehicle, t: Trim) -> Trim:
     spec, prop = vehicle.spec, vehicle.prop
     case = vehicle.at_payload(t.payload / max(spec.mass_max - spec.mass_min, 1e-9))
     _, kp, ki = vertical_gains(case.hover)
-    tau = thrust_tau(spec, prop, float(np.mean(prop.omega(prop.duty(vehicle.demand(t.command, t.throttle))))))
+    tau = float(prop.tau(np.mean(prop.omega(prop.duty(vehicle.demand(t.command, t.throttle))))))
     boost = 1 / max(np.cos(t.roll) * np.cos(t.pitch), 0.1)  # angle boost: the firmware divides the throttle by the cosine of the target tilt
     x = np.concatenate([_rotation(t.roll, t.pitch).T @ [t.airspeed, 0.0, 0.0], np.zeros(3), [t.roll, t.pitch]])
-    sink = _jacobian(lambda s: _rotation(s[6], s[7]) @ s[:3], x, 1e-4)[2]  # sink rate (m/s) for each state
+    sink = _jacobian(lambda s: (_rotation(s[..., 6], s[..., 7]) @ s[..., :3, None])[..., 0], x, 1e-4)[2]  # sink rate (m/s) for each state
     wv, wa, wt = (2 * np.pi * hz for hz in (VEL_FILTER_HZ, ACC_FILTER_HZ, THROTTLE_FILTER_HZ))
     h, ev, ea, integ, tf, thr = range(8, 14)
     a = np.zeros((14, 14))

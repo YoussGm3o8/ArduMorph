@@ -98,3 +98,16 @@ def test_altitude_hold_holds_the_altitude_and_keeps_the_rate_response(wing45):
         assert loss < 0.05  # with a fixed throttle: 1 / slow^2 = 63 m in hover
         # above the altitude-loop frequencies the body rates answer to the mixer commands as before
         assert flight.rate_response(hold, [8.0]) == pytest.approx(flight.rate_response(fixed, [8.0]), rel=0.05, abs=0.05)
+
+
+def test_tailsitter_90_deg_trim_has_no_gimbal_lock():
+    spec = load_spec(EXAMPLES / "wing45.toml")
+    spec.wing.incidence = np.radians(90.0)
+    spec.wing.position = np.array([0.0, 0.0, 0.012])
+    spec.wing.cruise = 16.0
+    v = analyze(spec)
+    cruise = flight.schedule(v, 0.0, points=5)[-1]
+    assert np.degrees(-cruise.pitch) > 80.0
+    assert np.isfinite(cruise.a).all() and np.abs(cruise.a[6]).max() < 2.0  # bounded bank_dot row (no tan(pitch) blowup)
+    hold = flight.altitude_hold(v, cruise)
+    assert hold.a.shape == (14, 14) and np.isfinite(hold.a).all()

@@ -1,0 +1,63 @@
+name: sitl
+
+# Short flights in ArduCopter and ArduPlane SITL 4.7.3. The binaries stay in the cache after the first build.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ARDUPILOT_TAG: Copter-4.7.3  # the same commit as Plane-4.7.3
+
+jobs:
+  binaries:
+    runs-on: ubuntu-22.04
+    steps:
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: sitl-bin
+          key: sitl-${{ env.ARDUPILOT_TAG }}-ubuntu-22.04-v2
+      - name: Build arducopter and arduplane
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$ARDUPILOT_TAG" --recurse-submodules --shallow-submodules https://github.com/ArduPilot/ardupilot.git
+          cd ardupilot
+          USER=runner Tools/environment_install/install-prereqs-ubuntu.sh -y
+          . ~/.profile
+          ./waf configure --board sitl
+          ./waf copter plane
+          # ardumorph.sitl reads Tools/autotest relative to the binary: keep the tree layout
+          mkdir -p ../sitl-bin/build/sitl/bin ../sitl-bin/Tools/autotest
+          cp build/sitl/bin/arducopter build/sitl/bin/arduplane ../sitl-bin/build/sitl/bin/
+          cp -r Tools/autotest/models Tools/autotest/default_params ../sitl-bin/Tools/autotest/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sitl-bin
+          path: sitl-bin/
+
+  flights:
+    needs: binaries
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sitl-bin
+          path: sitl-bin
+      - run: chmod +x sitl-bin/build/sitl/bin/*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e . pytest
+      - run: pytest -m sitl -ra
+        env:
+          ARDUMORPH_SITL_BIN: ${{ github.workspace }}/sitl-bin/build/sitl/bin/arducopter

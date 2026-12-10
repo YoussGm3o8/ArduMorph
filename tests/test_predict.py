@@ -1,14 +1,15 @@
 """Predict pipeline checks with the shipped surrogate model."""
 
 import math
+import tomllib
 from pathlib import Path
 
+import numpy as np
 import pytest
-import torch
 
-from ardumorph import export, params, surrogate, tune
-from ardumorph.predict import MAIDEN_FACTOR, predict
-from ardumorph.spec import load_spec
+from ardumorph import export, params, physics, surrogate, tune
+from ardumorph.predict import MAIDEN_FACTOR, _stall, predict
+from ardumorph.spec import load_spec, parse_spec
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 SPEC = EXAMPLES / "quad10.toml"
@@ -57,13 +58,30 @@ def test_maiden_factor_outside_the_training_cohort(prediction):
     maiden = predict(load_spec(SPEC), model, iters=ITERS)
     assert maiden.maiden and "Maiden factor" in maiden.report
     for case in ("min", "max"):
-        lo, _ = tune.bounds(torch.tensor([False, False, True]))
-        scale = torch.tensor([MAIDEN_FACTOR, MAIDEN_FACTOR**2, 1.0, 1.0, 1.0, MAIDEN_FACTOR])
-        assert torch.allclose(maiden.tuned[case], torch.maximum(prediction.tuned[case] * scale, lo), rtol=1e-3)
+        lo, _ = tune.bounds(np.array([False, False, True]))
+        scale = np.array([MAIDEN_FACTOR, MAIDEN_FACTOR**2, 1.0, 1.0, 1.0, MAIDEN_FACTOR])
+        assert np.allclose(maiden.tuned[case], np.maximum(prediction.tuned[case] * scale, lo), rtol=1e-3)
     assert inside_limits(maiden.checks)
+    # the takeoff factor needs a calibrated specification; a full tune has none
+    assert maiden.takeoff == 1 and "takeoff = 1," in maiden.script
+    assert prediction.takeoff == 1 and "takeoff = 1," in prediction.script
+
+
+def test_takeoff_factor_of_a_calibrated_maiden_tune(prediction):
+    """A calibrated specification with the maiden factor flies roll and pitch at the full bandwidth in the first seconds of a flight."""
+    model = surrogate.load()
+    model["spread_limit"] = -1.0
+    d = tomllib.loads(SPEC.read_text())
+    v = prediction.vehicle
+    d["motor"]["tau_s"] = float(v.min.tau_m)  # the calibration fields, at the model values
+    d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
+    maiden = predict(parse_spec(d), model, iters=ITERS)
+    assert maiden.maiden and maiden.takeoff == pytest.approx(1 / maiden.factor) and f"takeoff = {maiden.takeoff:.6g}," in maiden.script
+    assert "full bandwidth" in maiden.report
 
 
 def test_wing_prediction_has_an_airspeed_schedule():
+    pytest.importorskip("torch")
     prediction = predict(load_spec(EXAMPLES / "wing45.toml"), iters=150)
     speed = prediction.speed
     assert speed[0].airspeed == 0 and speed[-1].airspeed == pytest.approx(prediction.vehicle.spec.wing.cruise)
@@ -81,16 +99,32 @@ def test_wing_prediction_has_an_airspeed_schedule():
     assert data.count("{airspeed = ") == len(speed) - 1 and "mass_ratio = " in data
     names = export.firmware_values(prediction.vehicle, prediction.values)
     assert names["Q_A_ANGLE_MAX"] == pytest.approx(-math.degrees(speed[-1].trims[1].pitch), abs=0.5) and "Q_A_RAT_RLL_P" in names
-    assert "## Forward flight" in prediction.report and "through the stall" in prediction.report
+    assert "## Forward flight" in prediction.report and "through the stall" in prediction.report and "inf times" not in prediction.report
 
 
 def test_a_guard_cut_on_a_correct_vehicle_keeps_margin(prediction):
     """The oscillation guard can operate on noise. The smallest guard factor of ardumorph.lua must not make the vehicle oscillate."""
-    assert 'power = term == "I" and 2 or 1' in prediction.script and "GUARD_MIN = 0.4" in prediction.script
-    both = torch.cat([prediction.tuned["min"], prediction.tuned["max"]])
+    assert 'power = term == "I" and 2 or 1' in prediction.script and "GUARD_MIN = 0.25" in prediction.script
+    both = np.concatenate([prediction.tuned["min"], prediction.tuned["max"]])
     plant = surrogate.plants_of([prediction.vehicle])
-    cut = both * torch.tensor([0.4, 0.4**2, 0.4, 1.0, 1.0, 0.4])
-    cut[:, 5] = cut[:, 5].clamp(min=tune.BOUNDS_RP[5][0])
+    cut = both * np.array([0.25, 0.25**2, 0.25, 1.0, 1.0, 0.25])
+    cut[:, 5] = np.maximum(cut[:, 5], tune.BOUNDS_RP[5][0])
     assert tune.check(plant, cut).pm.min() > tune.PM_CROSS_LIMIT
-    plain = both * torch.tensor([0.4, 0.4, 0.4, 1.0, 1.0, 1.0])  # the guard of the first edition
+    plain = both * np.array([0.4, 0.4, 0.4, 1.0, 1.0, 1.0])  # the guard of the first edition
     assert tune.check(plant, plain).pm.min() < tune.PM_CROSS_LIMIT
+
+
+def test_fixed_mass_standard_frame_enables_hover_learn():
+    spec = load_spec(SPEC)
+    spec.mass_max = spec.mass_min
+    p = predict(spec, iters=50)
+    assert p.values["MOT_HOVER_LEARN"] == 2
+    assert "optional" in p.report and "fixed_mass" in p.script
+
+
+def test_stall_ignores_a_scan_with_no_stall():
+    """A scan with no stall does not add its largest normal step to the stall interval."""
+    smooth = np.radians([0.0, 1.0, 3.0, 4.0, 5.0, 6.0])  # largest step 2 deg, at index 1
+    stalled = np.radians([0.0, 1.0, 2.0, 3.0, 10.0, 11.0])  # 7 deg jump at index 3
+    assert _stall([smooth, stalled]) == (3, 4)
+    assert _stall([smooth, smooth]) is None

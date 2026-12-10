@@ -2,6 +2,7 @@
 
 This procedure is for the first flight of a vehicle with ArduMorph parameters.
 It also gives the validation flight that measures the stability margins.
+For a vehicle with a wing, refer to [wing.md](wing.md). A vehicle with a wing has no first-flight tune.
 
 > **WARNING: Remove the propellers before all bench work. A motor can start at any time.**
 
@@ -12,11 +13,12 @@ It also gives the validation flight that measures the stability margins.
 ## 1. Prepare
 
 1. Do the usual ArduCopter setup: frame, accelerometer, compass, radio, ESC calibration, failsafes.
-2. Run `ardumorph predict <spec> -o out`.
+2. Run `ardumorph predict <spec> --first-flight -o out`. This makes the first-flight tune. In the app, click **Make the first-flight tune** (refer to [guide.md](guide.md)).
 3. Read `out/report.md`.
 4. Make sure that the mass, hover throttle and thrust-to-weight values agree with the vehicle.
 5. Read the stability margin table. The last two rows are the cross cases: the gains of one mass case at the other mass.
-6. If the report shows **Maiden factor active**, the vehicle is outside the training data. The loop bandwidth is then 0.70 times the tuned value. Be more careful in section 4.
+6. Read the bandwidth factor in the report: 0.70, 0.85 or 1.0. The tune multiplies rate P and angle P by this factor, and rate I by its square. The report shows no factor when it is 1.0.
+7. If the report shows **Maiden factor active**, the vehicle is outside the training data. Be more careful in section 4.
 
 ## 2. Bench checks
 
@@ -33,36 +35,59 @@ It also gives the validation flight that measures the stability margins.
 
 ## 3. Logging
 
-1. Add 4097 to `LOG_BITMASK`. This sets bit 0 (fast attitude) and bit 12 (PID). The default 176126 becomes 180223.
+1. Make sure that `LOG_BITMASK` is 180223. The parameter file sets this value. It adds bit 0 (fast attitude) and bit 12 (PID) to the default 176126.
 2. Make sure that the SD card has free space.
 
 ## 4. Maiden hover
 
-Fly the first hover at minimum mass, without payload.
+Fly the first hover at minimum mass, without payload, with the first-flight tune of section 1.
+This tune has more margin than the final tune. Thus small errors in the specification do no harm.
 
 1. Install the propellers.
-2. Select STABILIZE or ALT_HOLD.
-3. Arm the vehicle and take off to 2 m.
-4. Hover for 30 seconds.
-5. Give small roll, pitch and yaw inputs.
-6. Land.
+2. Select ALT_HOLD.
+3. Arm the vehicle and take off to 2 m to 5 m.
+4. Hover for 15 seconds. The Lua script starts with the maximum-mass gains. After approximately 3 seconds of steady hover, it uses the minimum-mass gains.
+5. Move the roll stick quickly from side to side, approximately half way, four times. Do the same with pitch, then with yaw.
+6. Hover for a few seconds, then land.
+
+Then make the final tune from the log of this flight:
+
+```
+ardumorph calibrate my-drone.toml 00000001.BIN
+ardumorph predict my-drone_calibrated.toml
+```
+
+In the app, click **Open flight log...**, then **Make the final tune**.
+The log must have the RATE messages at the loop rate. The `LOG_BITMASK` value of section 3 gives them.
+The calibration stops with a message if the log is too short or has too little stick movement.
+It also stops if the log does not agree with the specification.
 
 If the vehicle oscillates:
 
-1. Land immediately.
-2. Read the ground station messages. The oscillation guard sends `ArduMorph: <axis> oscillation, gain factor <value>` when it decreases the gains of an axis.
+1. Land immediately and disarm.
+2. Read the ground station messages. The oscillation guard sends `ArduMorph: <axis> osc, factor <value>, land and disarm` when it decreases the gains of an axis. `<axis>` is `RLL`, `PIT` or `YAW`.
 3. Check the specification file. If you can, measure `motor.tau_s`, `mass.inertia_kgm2` and `prop.thrust_max_n`. Then run `predict` again.
 
-The oscillation guard operates after 1.5 s of oscillation. It multiplies rate P, rate D and angle P of the axis by 0.7 for each event, and rate I by 0.49.
-The minimum factor is 0.4. The factor goes back to 1 when you disarm.
+The oscillation guard compares the slew rate of each rate controller output (`SRate` in the PID messages) with its level in normal flight.
+Gyro noise and rotor vibration give a high level, but the vehicle does not move. The level starts when you arm.
+It changes only while the body rate is less than 6 deg/s RMS.
+The guard operates when the slew rate stays above 3 times the level, and above `AMRF_OSC`, for 1.5 s.
+It does not operate in the first 3 s after lift-off. Refer to [method.md](method.md), Layer 3, for the lift-off of ArduPlane.
+It multiplies rate P, rate D and angle P of the axis by 0.7 for each event, and rate I by 0.49.
+The minimum factor is 0.25. The factor goes back to 1 when you disarm.
+
+> **WARNING: Do not take off again before you disarm. With the minimum factor, some vehicles tip over at takeoff with a payload.**
 
 Do not fly again before you find the cause of a guard message:
 
-- The log shows an oscillation of the body rate at one frequency. The vehicle has more loop gain than the model. Correct the specification file.
-- The log shows no oscillation, but `SRate` in the PID messages stays near `AMRF_OSC` in hover. The cause is noise or vibration. Balance the propellers and check the notch filter. If `SRate` does not decrease, set `AMRF_OSC` to 2 times its hover value.
+- The body rate oscillated with a large amplitude, or the amplitude increased. The vehicle has more loop gain than the model.
+  This is also the cause if the oscillation continued with the minimum factor. Correct the specification file. Do not increase `AMRF_OSC`.
+- The body rate had only a small, steady signal at high frequency (some deg/s), and the gain cut changed it only a little. The cause is vibration in the gyro signal.
+  Balance or replace the propellers and check the notch filter. If the vibration does not decrease, set `AMRF_OSC` to 1.5 times the hover value of `SRate` in the PID messages.
 
 To stop all parameter changes of the Lua script, set `AMRF_ENABLE` to 0.
 The parameters then stay at their last values. A restart sets the parameter file values again.
+If you set `AMRF_ENABLE` to 1 in flight, the script does not use the takeoff gains of section 5.
 
 ## 5. Payload flight
 
@@ -72,11 +97,14 @@ The parameters then stay at their last values. A restart sets the parameter file
 4. Land.
 5. Open the log. The `AMRF` message shows the mass factor `Lam`: 0 at minimum mass, 1 at maximum mass.
 
-Each flight starts with the minimum-mass gains. The Lua script resets the mass factor when you disarm.
-In steady hover, the mass schedule moves to the gains for the payload in approximately 3 seconds.
-Keep the first seconds of a payload flight smooth.
+Each flight starts with the maximum-mass gains. The Lua script sets the mass factor to 1 when you disarm.
+In steady hover, the mass schedule moves to the gains for the measured mass in approximately 3 seconds.
+Keep the first seconds of each flight smooth.
 
-> **WARNING: Do not fly with payload if the Lua script does not run. The parameter file has the minimum-mass gains only. At maximum mass, their margins can be as low as 25 deg and 3 dB.**
+The report of a calibrated tune can show **Maiden factor active**. Then the takeoff gains apply to roll and pitch: the full loop bandwidth.
+The script uses them while the vehicle is armed on the ground and for 2 seconds after lift-off. The report then gives this in a line.
+
+> **WARNING: Do not fly with payload if the Lua script does not run. The parameter file has the minimum-mass gains only. At maximum mass, their margins can be as low as 25 deg and 3 dB. At takeoff, these gains can be too weak to hold the moment of the payload.**
 
 Optional: assign `RCx_OPTION` = 300 to a spare RC channel. This channel is the feel dial.
 Low is the gentle response. High is the tuned response.
@@ -108,7 +136,7 @@ crossover (Hz) = rate P * authority / (2 * pi)
 ### Procedure
 
 1. Record the value of `AMRF_OSC`. The default is 5.
-2. Set `AMRF_OSC` to 1000000. A chirp is an oscillation, and the oscillation guard would decrease the gains during the measurement.
+2. Set `AMRF_OSC` to 1000000. A chirp is an oscillation. Without this value, the oscillation guard decreases the gains during the measurement.
 3. Set the `SID` parameters for the first axis.
 4. Take off in STABILIZE and hover at 5 m or more.
 5. Hover for 10 seconds. The mass schedule must be steady before the chirp.
@@ -128,9 +156,9 @@ crossover (Hz) = rate P * authority / (2 * pi)
 1. Copy the dataflash log (`.BIN`) from the SD card.
 2. Run:
 
-   ```
-   ardumorph analyze <log.BIN>
-   ```
+    ```
+    ardumorph analyze <log.BIN>
+    ```
 
 3. Read the line for each axis. It shows the rate error, the command noise and the measured margins.
 

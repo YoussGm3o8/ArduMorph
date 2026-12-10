@@ -1,17 +1,34 @@
 [project]
 name = "ardumorph"
-version = "0.1.0"
-description = "Zero-shot and adaptive tuning for ArduPilot multirotors"
+version = "0.1.0b1"
+description = "Tuning parameters for ArduPilot multirotors and tailsitters, from the hardware data"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26", "torch>=2.2", "pymavlink>=2.4.40"]
+keywords = ["ardupilot", "arducopter", "arduplane", "pid", "tuning", "drone", "multirotor"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = ["numpy>=1.26", "pymavlink>=2.4.40"]
+
+[project.optional-dependencies]
+torch = ["torch>=2.2"]  # `ardumorph train`
+
+[project.urls]
+Homepage = "https://github.com/YoussGm3o8/ArduMorph"
+Documentation = "https://youssgm3o8.github.io/ArduMorph/"
+Issues = "https://github.com/YoussGm3o8/ArduMorph/issues"
 
 [project.scripts]
 ardumorph = "ardumorph.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "torch>=2.2", "ruff>=0.6"]
+docs = ["mkdocs-material>=9.5"]
 
 [build-system]
 requires = ["hatchling"]
@@ -21,3 +38,7 @@ build-backend = "hatchling.build"
 testpaths = ["tests"]
 markers = ["sitl: needs the ArduCopter SITL binary (ARDUMORPH_SITL_BIN)"]
 addopts = "-m 'not sitl'"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E731"]  # short lambdas for local formulas are the style here

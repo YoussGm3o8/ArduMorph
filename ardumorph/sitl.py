@@ -17,7 +17,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-import torch
 from pymavlink import mavutil
 
 from . import aero, export, physics, sim
@@ -26,7 +25,7 @@ from .sim import FLEX_DAMPING, FLEX_GAIN
 
 LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
 COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "AUTOTUNE": 15, "SYSTEMID": 25}
-PLANE_MODES = {"FBWA": 5, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
+PLANE_MODES = {"FBWA": 5, "FBWB": 6, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
 IMU_HZ = 1000.0  # gyro sample rate of SITL
 SENSOR_HZ = 400.0  # a vibration above this frequency would alias in the SITL gyro. A real gyro removes it.
 SYSID_SWITCH = 7  # index of RC8 in Sitl.rc; RC8_OPTION = 184 starts and stops a chirp in ArduPlane
@@ -107,8 +106,8 @@ class Airframe:
     def _flex_step(self, accel, dt):
         if self._flex_dt != dt:
             wf = 2 * math.pi * self.flex_hz
-            m = torch.tensor([[0, 1, 0], [-wf * wf, -2 * FLEX_DAMPING * wf, 2 * FLEX_DAMPING * FLEX_GAIN], [0, 0, 0]], dtype=torch.float64)
-            self._flex_matrix = torch.linalg.matrix_exp(m * dt).numpy()
+            m = np.array([[0, 1, 0], [-wf * wf, -2 * FLEX_DAMPING * wf, 2 * FLEX_DAMPING * FLEX_GAIN], [0, 0, 0]])
+            self._flex_matrix = sim.expm(m * dt)
             self._flex_dt = dt
         state = np.column_stack([self.flex, accel]) @ self._flex_matrix.T
         self.flex = state[:, :2]
@@ -235,7 +234,7 @@ class Sitl:
         for old in list(self.run_dir.glob("logs/*")) + [self.run_dir / "eeprom.bin"]:
             old.unlink(missing_ok=True)
         if script:
-            (self.run_dir / "scripts/ardumorph.lua").write_text(script)
+            (self.run_dir / "scripts/ardumorph.lua").write_text(script, encoding="utf-8")
         n = len(spec.rotors)
         sim_params = {
             "SIM_BATT_VOLTAGE": spec.cells * spec.cell_v_max,
@@ -268,6 +267,8 @@ class Sitl:
         flight = dict(params)
         if params.get("INS_HNTCH_ENABLE"):
             flight |= export.notch(vehicle, esc_telemetry=False)  # the JSON backend has no ESC telemetry
+        if plane:
+            flight.pop("LOG_BITMASK", None)  # the bits have other meanings in ArduPlane
         sim_params |= table.plane(flight) if plane else flight
         (self.run_dir / "sitl.parm").write_text("".join(f"{k} {v}\n" for k, v in sim_params.items()))
         self._command = [str(binary(plane)), "-w", "--model", "JSON:127.0.0.1", "--speedup", str(speedup), "-I", str(instance),

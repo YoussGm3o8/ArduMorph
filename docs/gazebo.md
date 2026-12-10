@@ -12,12 +12,12 @@ ArduCopter SITL flies the vehicle with the predicted parameters and the Lua scri
 - Linux or WSL2 with a display (WSLg on Windows 11).
 - Gazebo Harmonic with its Python bindings:
 
-  ```sh
-  sudo apt install gz-harmonic python3-gz-transport13 python3-gz-msgs10
-  ```
+    ```sh
+    sudo apt install gz-harmonic python3-gz-transport13 python3-gz-msgs10
+    ```
 
 - The ArduCopter SITL binary. Set `ARDUMORPH_SITL_BIN` to its path.
-- A GPU that is free. The Gazebo window does not open correctly when another job uses all GPU memory.
+- A free GPU. The Gazebo window does not open correctly when another job uses all GPU memory.
 
 ## Run the demo
 
@@ -104,7 +104,8 @@ Examples (ArduMorph / baseline):
 
 The two vehicles fly the same path: the position controller of the firmware is the same for the two.
 The differences are in the attitude control and at the payload drop.
-The default gains are good for a 10 inch quad, and in this simulation also for a 5 inch quad: the plant is rigid and has no gyro noise, so high gains fly well.
+The default gains are good for a 10 inch quad. In this simulation they are also good for a 5 inch quad.
+The reason: the plant is rigid and has no gyro noise, so high gains fly well.
 ArduMorph is better on the large vehicle and on the airframe with no standard frame.
 `tquad` is a plus quad with a long rear arm. Its baseline flies with the standard plus mixer (`--stock-frame 1,0`).
 
@@ -131,4 +132,4 @@ with gazebo.Viewer(vehicle, run_dir) as viewer:
 - The model is made from the specification: boxes, arms and discs. The rotor discs do not turn.
 - The payload falls without drag and without rotation.
 - The pose update rate is 50 Hz of wall time. At a simulation speed above 1, motion looks coarse.
-- The flight data is in the SITL dataflash log (`local/sitl/gazebo/logs`), not in Gazebo.
+- The flight data is in the SITL dataflash log, not in Gazebo. The log is in `local/sitl/gazebo/logs`, or in `local/sitl/gazebo_compare` with `--compare`.

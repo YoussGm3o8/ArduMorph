@@ -1,131 +1,201 @@
 # ArduMorph
 
-ArduMorph calculates ArduCopter tuning parameters from the hardware data of a multirotor.
-You write one specification file. ArduMorph writes a parameter file and an onboard Lua script.
-No tuning flights are necessary before the first hover.
-The onboard script then adjusts the gains in flight when the payload mass changes.
+[![ci](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/ci.yml/badge.svg)](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/ci.yml)
+[![sitl](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/sitl.yml/badge.svg)](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/sitl.yml)
+[![docs](https://img.shields.io/badge/docs-online-black)](https://youssgm3o8.github.io/ArduMorph/)
+[![license](https://img.shields.io/badge/license-GPL--3.0--or--later-black)](LICENSE)
+![status](https://img.shields.io/badge/status-beta-black)
 
-ArduMorph keeps the standard ArduCopter control loops. It sets their parameters only.
+ArduMorph calculates the tuning parameters of an ArduPilot vehicle from its hardware data.
+You give the frame, the weight, the motors, the propellers and the battery.
+ArduMorph gives a parameter file and an onboard Lua script.
+You do not need tuning flights before the first hover.
+
+- **Multirotors** on ArduCopter 4.7: quad, hexa, octa, coaxial and custom layouts.
+- **Tailsitters with a wing** on ArduPlane 4.7 (QuadPlane, motors only).
+- **Payload changes in flight**: the Lua script changes the gains when the mass changes.
+
+ArduMorph keeps the standard ArduPilot control loops. It sets their parameters only.
+
+![The ArduMorph app with a first-flight tune](docs/images/app-tune.png)
+
+> **Beta.** All results come from simulation (ArduPilot SITL). No real vehicle has flown an ArduMorph tune yet.
+> Do the first flight as [docs/flight-test.md](docs/flight-test.md) tells you. A wrong value in the specification gives wrong gains.
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Install](#install)
+- [Quick start with the app](#quick-start-with-the-app)
+- [Quick start with the command line](#quick-start-with-the-command-line)
+- [Output files](#output-files)
+- [Results in simulation](#results-in-simulation)
+- [Limits](#limits)
+- [Documentation](#documentation)
+- [Development](#development)
+- [License](#license)
 
 ## How it works
 
 | Layer | Name | Function |
 |---|---|---|
-| 1 | Physics engine | Calculates inertia, mixer factors, hover throttle, thrust lag and filter values from the specification. |
-| 2 | Meta-tuner | A trained model gives start gains. An optimizer refines them for the vehicle. Stability margins are checked. |
-| 3 | Lua adapter | Runs on the flight controller. Schedules gains with mass, stops oscillation, trims the centre of gravity. |
+| 1 | Physics model | Calculates the inertia, the mixer, the hover throttle, the motor lag and the filters from the specification. |
+| 2 | Tuner | A trained model gives the start gains. An optimizer refines them for the vehicle. It checks the stability margins at the minimum and the maximum mass. |
+| 3 | Lua adapter | Runs on the flight controller. It changes the gains with the mass and the airspeed, stops an oscillation, and trims the centre of gravity. |
 
 The method is in [docs/method.md](docs/method.md).
 
-## Requirements
+## Install
 
-- Python 3.11 or later.
-- ArduCopter 4.7 on the flight controller, with Lua scripting.
+You need Python 3.11 or later. The flight controller needs ArduCopter 4.7 or ArduPlane 4.7 with Lua scripting.
 
-## Installation
-
-```
-pip install .
-```
-
-Or, with `uv`:
+Install the Python package:
 
 ```
-uv sync
+pip install "ardumorph @ git+https://github.com/YoussGm3o8/ArduMorph"
 ```
 
-## Quick start
+The training of the model also needs PyTorch:
 
-1. Write a specification file for your airframe. Use a file in `examples/` as a start. Refer to [docs/spec.md](docs/spec.md).
-2. Run the `predict` command:
+```
+pip install "ardumorph[torch] @ git+https://github.com/YoussGm3o8/ArduMorph"
+```
+
+The app has three versions:
+
+| Version | How to get it | Limits |
+|---|---|---|
+| Browser | Open [the browser app](https://youssgm3o8.github.io/ArduMorph/app/). Install nothing. | No wing, no training. |
+| Desktop, Windows or Linux | Download the zip file from [Releases](https://github.com/YoussGm3o8/ArduMorph/releases). Unzip it and start `ArduMorph`. | Needs the Python package above. |
+| Desktop, from the source | `dotnet run --project app/desktop` (needs the .NET 10 SDK). | Needs the Python package above. |
+
+The desktop app runs `python -m ardumorph.app` (`python3` on Linux). To use a different Python, set `ARDUMORPH_PYTHON` to its path.
+
+More details are in [docs/install.md](docs/install.md).
+
+## Quick start with the app
+
+1. Fill in the ten values from the parts list, or click **Example**.
+   While you type, the app shows the motor layout, the hover throttle and the thrust-to-weight ratio.
+2. Click **Make the first-flight tune**. Save the three files.
+3. Do the steps that the app shows. Then fly one hover with stick movements.
+4. Click **Open flight log...** and select the log of that flight.
+5. Click **Make the final tune**. Save the three files again.
+
+| Custom motor layout | Vehicle with a wing |
+|---|---|
+| ![Custom layout](docs/images/app-custom.png) | ![Wing](docs/images/app-wing.png) |
+
+The app guide is in [docs/guide.md](docs/guide.md).
+
+## Quick start with the command line
+
+1. Write a specification file for your vehicle. Ten values are sufficient. Refer to [docs/spec.md](docs/spec.md) and the files in [examples/](examples/).
+2. Make the first-flight tune:
 
    ```
-   ardumorph predict examples/quad10.toml -o out
+   ardumorph predict my-drone.toml --first-flight -o first
    ```
 
-3. Read `out/report.md`. It shows the airframe model, the gains and the stability margins.
+3. Read `first/report.md`. It shows the vehicle model, the gains and the stability margins.
+4. Load the files and fly one hover. Refer to [docs/flight-test.md](docs/flight-test.md).
+5. Make the final tune from the log of that hover:
+
+   ```
+   ardumorph calibrate my-drone.toml 00000001.BIN
+   ardumorph predict my-drone_calibrated.toml -o final
+   ```
+
+All commands and options are in [docs/commands.md](docs/commands.md).
 
 ## Output files
 
 | File | Content |
 |---|---|
-| `ardumorph.param` | Parameters for the minimum mass. Format: `NAME,value  # comment`. |
-| `ardumorph.lua` | The Lua adapter with the data of this vehicle. It has the gains for minimum mass and maximum mass. |
-| `report.md` | Airframe model, tuned gains, stability margins. |
+| `ardumorph.param` | The parameters for the minimum mass. Format: `NAME,value  # comment`. |
+| `ardumorph.lua` | The Lua adapter with the data of this vehicle. |
+| `report.md` | The vehicle model, the gains and the stability margins. |
 
-### Load the files
+To load the files:
 
 1. Load `ardumorph.param` with Mission Planner, QGroundControl or ArduPilot Methodic Configurator.
 2. Copy `ardumorph.lua` to the `APM/scripts` folder on the SD card.
 3. Restart the flight controller.
 4. Make sure that the message `ArduMorph adapter loaded` shows in the ground station.
 
-The parameter file sets `SCR_ENABLE` to 1.
-An airframe without a `[frame]` section uses `FRAME_CLASS` = 17. Then `ardumorph.lua` is the motor mixer, and the vehicle cannot fly without it.
+A vehicle with a custom layout uses the Lua script as its motor mixer (`FRAME_CLASS` 17). It cannot fly without `ardumorph.lua`.
 
-### Flight without the Lua adapter
+Without the Lua script, the vehicle keeps the gains for the minimum mass at all masses.
+At the minimum mass, the margins are 45 deg and 6 dB or more. At the maximum mass, they are 25 deg and 3 dB or more.
 
-The parameter file has the gains for minimum mass only.
-Without `ardumorph.lua`, the vehicle keeps these gains at all masses.
-At minimum mass, the stability margins are 45 deg and 6 dB or more.
-At maximum mass, the limits are lower: 25 deg and 3 dB.
-Use the Lua adapter when the vehicle carries payload.
+## Results in simulation
 
-**WARNING: Do the first flight as given in [docs/flight-test.md](docs/flight-test.md). A wrong specification gives wrong gains.**
+All results come from ArduPilot 4.7.3 SITL with the ArduMorph physics plant. The details are in [docs/results.md](docs/results.md).
 
-## Commands
-
-| Command | Function |
+| Test | Result |
 |---|---|
-| `ardumorph predict <spec> [-o DIR] [--iters N]` | Writes the three output files. Default directory: `<name>_ardumorph`. Default: 300 refinement iterations. |
-| `ardumorph analyze <log>` | Shows tracking data and measured stability margins from a dataflash log. The log can have one SYSID chirp for each axis. |
-| `ardumorph sitl <spec> [-o DIR] [--mode MODE]` | Flies the standard test flight in ArduCopter SITL and shows the measurements. Default directory: `<name>_sitl`. |
-| `ardumorph view <spec>` | Shows a SITL demo flight with a payload drop in Gazebo. |
-| `ardumorph train [--vehicles N] [--seed N] [--chunk N] [--device D] [--work DIR] [--model FILE]` | Makes the dataset and trains the model. Defaults: 5000 vehicles, seed 0, chunk 84, work directory `local/train`. |
-
-The trained model is in the package. `train` is necessary only when you change the method.
-
-## Validation in simulation
-
-ArduMorph can fly a vehicle in ArduCopter SITL with its own physics model.
-Set `ARDUMORPH_SITL_BIN` to the path of the `arducopter` SITL binary before you use `sitl` or `view`.
-
-The `sitl` command has these modes:
-
-| `--mode` | Parameters |
-|---|---|
-| `ardumorph` (default) | The ArduMorph gains with the Lua adapter. |
-| `fixed` | The ArduMorph gains for the middle mass, with no mass schedule. |
-| `amc` | ArduCopter default gains with the propeller-size rules of ArduPilot Methodic Configurator. |
-| `quicktune` | As `amc`, then the gains from the ArduPilot quicktune script at maximum mass. |
-| `autotune` | As `amc`, then the gains from the ArduCopter AUTOTUNE mode at maximum mass. |
-| `quicktune_min`, `autotune_min` | The same two tuners at minimum mass. |
-
-The test flight has SYSID chirps and stick doublets at maximum mass, a payload drop, then chirps and doublets at minimum mass.
-The SITL physics model has no ESC telemetry. SITL flights use the throttle-based notch filter.
-
-To see a flight, refer to [docs/gazebo.md](docs/gazebo.md).
-
-For measured results, refer to [docs/results.md](docs/results.md).
+| 100 unseen multirotors, phase margin of 45 deg or more on all axes at both masses | 100 of 100. Lowest: 48.7 deg. |
+| Vehicles with a wing (random batch), all margin limits met | 31 of 34 flights. |
+| Model against firmware, five example frames | Gain within 0.32 dB, phase within 4.9 deg near crossover. |
+| Recovery after a 50% payload drop, target 0.2 s | Median 0.41 s. Target not met. |
+| Hover on a real vehicle | Not done yet. |
 
 ## Limits
 
-- Vehicles with a wing: new, simulation only, motors only. Refer to [docs/wing.md](docs/wing.md).
-- 400 Hz main loop only (`FSTRATE_ENABLE` = 0). Fast rate loops are planned.
-- ArduCopter 4.7 parameter names only.
-- Standard frames in the `[frame]` section: quad plus, quad X, hexa X, octa-quad X. Other layouts use the Lua mixer.
-- Without `prop.thrust_max_n`, the median thrust error is 10% (182 published static tests). Propellers of 6 inch and less read approximately 25% high. Give the measured thrust when you have it.
-- `ardumorph analyze` reads one SYSID chirp for each axis in a log. The loop crossover must be in the chirp band.
+The main limits are below. The full list is in [docs/limits.md](docs/limits.md).
+
+- No real flight has used an ArduMorph tune yet.
+- Vehicles with a wing: simulation only, motors only, one wing.
+- 400 Hz main loop only (`FSTRATE_ENABLE` = 0).
+- ArduCopter 4.7 and ArduPlane 4.7 parameter names only.
+- The browser app does not tune vehicles with a wing and does not train the model.
 
 ## Documentation
 
-- [docs/spec.md](docs/spec.md): the specification file.
-- [docs/method.md](docs/method.md): the method and its formulas.
-- [docs/flight-test.md](docs/flight-test.md): the first flight and the validation flight.
-- [docs/gazebo.md](docs/gazebo.md): the Gazebo viewer.
-- [docs/wing.md](docs/wing.md): vehicles with a wing (ArduPlane).
-- [docs/results.md](docs/results.md): measured results in simulation.
+The documentation is online at <https://youssgm3o8.github.io/ArduMorph/>. The same pages are in [docs/](docs/):
+
+| Page | Content |
+|---|---|
+| [Install](docs/install.md) | The Python package, the apps and SITL. |
+| [The app](docs/guide.md) | The functions of the app. |
+| [Command line](docs/commands.md) | All commands and options. |
+| [Specification file](docs/spec.md) | All values of the specification. |
+| [Flight test](docs/flight-test.md) | The first flight and the validation flight. |
+| [Vehicles with a wing](docs/wing.md) | Tailsitters on ArduPlane. |
+| [Gazebo](docs/gazebo.md) | Watch a SITL flight in 3D. |
+| [Results](docs/results.md) | Measured results in simulation. |
+| [Method](docs/method.md) | The method and its formulas. |
+| [Limits](docs/limits.md) | What ArduMorph does not do. |
+
+## Development
+
+Install the package with the development tools:
+
+```
+uv sync
+```
+
+Run the tests:
+
+```
+uv run pytest
+```
+
+The SITL tests fly ArduCopter and ArduPlane 4.7.3. Set `ARDUMORPH_SITL_BIN` to the `arducopter` binary first. The `arduplane` binary must be in the same folder.
+
+```
+uv run pytest -m sitl
+```
+
+Continuous integration (`.github/workflows/`):
+
+| Workflow | Jobs |
+|---|---|
+| `ci.yml` | Lint, tests (Python 3.11 to 3.13, Linux and Windows), package check, desktop apps, documentation site with the browser app. It publishes the site from `main` and makes a draft release from a `v*` tag. |
+| `sitl.yml` | Builds the SITL binaries once (cached), then flies the SITL tests. Runs on `main`, each week and on request. |
+
+Each job is separate. Run a failed job again from the Actions page.
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+GPL-3.0-or-later. Refer to [LICENSE](LICENSE).

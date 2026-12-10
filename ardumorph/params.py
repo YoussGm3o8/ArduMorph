@@ -25,13 +25,14 @@ RANGES = {
     "PSC_D_ACC_I": (0.000, 0.500),
     "FRAME_CLASS": (0, 17),
     "FRAME_TYPE": (0, 19),
+    "LOG_BITMASK": (0, 4194303),
     "SCR_ENABLE": (0, 1),
     "SCR_HEAP_SIZE": (1024, 1048576),
 }
 for _axis, _yaw in (("RLL", False), ("PIT", False), ("YAW", True)):
     RANGES |= {
         # lower limits of P and I are below the documented minimum (0.1 / 0.01): see tune.BOUNDS_*
-        f"ATC_RAT_{_axis}_P": (0.02, 2.50) if _yaw else (0.002, 0.50),
+        f"ATC_RAT_{_axis}_P": (0.002, 2.50) if _yaw else (0.002, 0.50),
         f"ATC_RAT_{_axis}_I": (0.002, 1.0) if _yaw else (0.002, 2.0),
         f"ATC_RAT_{_axis}_D": (0.0, 0.02) if _yaw else (0.0, 0.05),
         f"ATC_RAT_{_axis}_FLTT": (1.0, 50.0) if _yaw else (5.0, 100.0),  # Hz

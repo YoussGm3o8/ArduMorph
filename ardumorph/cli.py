@@ -1,11 +1,10 @@
-"""Command line: ardumorph predict | train | analyze | sitl | view."""
+"""Command line: ardumorph predict | calibrate | train | analyze | sitl | view."""
 
 import argparse
 import sys
 from pathlib import Path
 
 import numpy as np
-import torch
 
 
 def _predict(args):
@@ -13,29 +12,48 @@ def _predict(args):
     from .predict import predict
     from .spec import load_spec
 
-    result = predict(load_spec(args.spec), iters=args.iters)
+    result = predict(load_spec(args.spec), iters=args.iters, first_flight=args.first_flight)
     out = Path(args.out or f"{result.vehicle.spec.name}_ardumorph")
     export.write(out, result.vehicle, result.values, result.script, result.report)
     print(result.report)
     print(f"Wrote {out / 'ardumorph.param'}, {out / 'ardumorph.lua'}, {out / 'report.md'}")
 
 
+def _calibrate(args):
+    import tomllib
+
+    from . import calibrate, spec
+
+    path = Path(args.spec)
+    out, m = calibrate.calibrate(tomllib.loads(path.read_text(encoding="utf-8")), args.log)
+    new = Path(args.out or path.with_name(f"{path.stem}_calibrated.toml"))
+    new.write_text(spec.to_toml(out), encoding="utf-8")
+    print(f"hover throttle {m.hover:.3f}")
+    for axis, ka in zip(("roll", "pitch", "yaw"), m.ka):
+        print(f"{axis} response {ka:.2f} x the model")
+    print(f"motor time constant {m.tau:.2f} x the model")
+    print(f"Wrote {new}. Make the final tune: ardumorph predict {new}")
+
+
 def _train(args):
+    import torch
+
     from . import surrogate
 
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
-    dataset = work / f"dataset_{args.vehicles}_{args.seed}.pt"
+    dataset = work / f"dataset_{args.vehicles}_{args.seed}.npz"
     if dataset.is_file():
-        data = torch.load(dataset, weights_only=True)
+        data = dict(np.load(dataset))
         print(f"Loaded {dataset}")
     else:
         data = surrogate.make_dataset(args.vehicles, args.seed, device, chunk=args.chunk)
-        torch.save(data, dataset)
+        np.savez(dataset, **data)
     model = surrogate.train(data)
-    torch.save(model, args.model)
-    print(f"Wrote {args.model}: {model['vehicles']} vehicles, {len(data['ok']) - model['vehicles']} dropped (margin limits not met)")
+    path = args.model if args.model.endswith(".npz") else args.model + ".npz"  # np.savez_compressed adds it
+    np.savez_compressed(path, **model)
+    print(f"Wrote {path}: {model['vehicles']} vehicles, {len(data['ok']) - model['vehicles']} dropped (margin limits not met)")
 
 
 def _analyze(args):
@@ -84,15 +102,21 @@ def _view(args):
 
 
 def main(argv=None):
-    torch.set_num_threads(min(4, torch.get_num_threads()))  # small batches: more threads only add overhead
-    parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduCopter 4.7")
+    parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduCopter 4.7 and ArduPlane 4.7 tailsitters")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("predict", help="make the parameter file and the Lua script for an airframe")
     p.add_argument("spec", help="airframe specification (TOML)")
     p.add_argument("-o", "--out", help="output directory")
     p.add_argument("--iters", type=int, default=300, help="refinement iterations")
+    p.add_argument("--first-flight", action="store_true", help="a tune with more margin for a vehicle that has not flown yet")
     p.set_defaults(run=_predict)
+
+    p = sub.add_parser("calibrate", help="correct the specification with the log of one hover flight")
+    p.add_argument("spec", help="airframe specification (TOML)")
+    p.add_argument("log", help="dataflash log (.bin) of the hover flight")
+    p.add_argument("-o", "--out", help="calibrated specification; default: <spec>_calibrated.toml")
+    p.set_defaults(run=_calibrate)
 
     p = sub.add_parser("train", help="make the dataset and train the surrogate model")
     p.add_argument("--vehicles", type=int, default=5000)
@@ -100,14 +124,14 @@ def main(argv=None):
     p.add_argument("--chunk", type=int, default=84, help="vehicles tuned together; lower it if GPU memory is short")
     p.add_argument("--device")
     p.add_argument("--work", default="local/train", help="directory for the dataset")
-    p.add_argument("--model", default=str(Path(__file__).parent / "data" / "surrogate.pt"))
+    p.add_argument("--model", default=str(Path(__file__).parent / "data" / "surrogate.npz"))
     p.set_defaults(run=_train)
 
     p = sub.add_parser("analyze", help="tracking metrics and SYSID margins from a dataflash log")
     p.add_argument("log")
     p.set_defaults(run=_analyze)
 
-    p = sub.add_parser("sitl", help="fly the standard test flight in ArduCopter SITL and print the measurements")
+    p = sub.add_parser("sitl", help="fly the standard test flight in ArduCopter or ArduPlane SITL and print the measurements")
     p.add_argument("spec")
     p.add_argument("-o", "--out", help="run directory")
     p.add_argument("--mode", default="ardumorph", help="ardumorph, fixed, amc, quicktune, quicktune_min, autotune or autotune_min")
@@ -124,7 +148,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         args.run(args)
-    except (ValueError, RuntimeError, FileNotFoundError) as error:
+    except (ValueError, RuntimeError, FileNotFoundError, ImportError) as error:
         sys.exit(f"error: {error}")
 
 

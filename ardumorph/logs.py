@@ -3,15 +3,14 @@
 Works on SITL logs and on real flight logs (LOG_BITMASK must include fast attitude and PID).
 """
 
-import array
 import math
 import os
+import struct
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
-import torch
-from pymavlink import DFReader
 
 from . import tune
 
@@ -26,20 +25,44 @@ def read(path, types) -> dict:
     return _read(str(path), tuple(types), os.path.getmtime(path))  # the time keeps a new log at an old path out of the cache
 
 
+# dataflash format characters: numpy type and scale. The types without a scale are text or arrays.
+_FORMATS = {"b": ("i1", 1), "B": ("u1", 1), "M": ("u1", 1), "h": ("<i2", 1), "H": ("<u2", 1), "i": ("<i4", 1), "I": ("<u4", 1), "q": ("<i8", 1), "Q": ("<u8", 1),
+            "g": ("<f2", 1), "f": ("<f4", 1), "d": ("<f8", 1), "c": ("<i2", 0.01), "C": ("<u2", 0.01), "e": ("<i4", 0.01), "E": ("<u4", 0.01), "L": ("<i4", 1e-7),
+            "n": ("S4", None), "N": ("S16", None), "Z": ("S64", None), "a": ("S64", None)}
+_SYNC, _FMT, _FMT_SIZE = b"\xa3\x95", 128, 89
+
+
 @lru_cache(maxsize=2)
 def _read(path, types, modified) -> dict:
-    log = DFReader.DFReader_binary(path)
-    fields, rows = {}, {}
-    while (m := log.recv_match(type=list(types))) is not None:
-        row, name = m.to_dict(), m.get_type()
-        if name not in fields:
-            fields[name], rows[name] = [f for f, v in row.items() if isinstance(v, (int, float))], array.array("d")
-        rows[name].extend(row[f] for f in fields[name])  # not a list of the rows: a long log would fill the memory
+    data = Path(path).read_bytes()
+    size, layout, rows = {_FMT: _FMT_SIZE}, {}, {}  # by message number: length, (name, numpy type, scales), positions in the file
+    at = 0
+    while 0 <= at <= len(data) - 3:
+        kind = data[at + 2]
+        if data[at:at + 2] != _SYNC or kind not in size:  # bytes that are not a message
+            at = data.find(_SYNC, at + 1)
+            continue
+        if at + size[kind] > len(data):  # the log stops in a message
+            break
+        if kind == _FMT:
+            number, length, name, codes, columns = struct.unpack_from("<BB4s16s64s", data, at + 3)
+            name, codes, columns = (x.rstrip(b"\0").decode("ascii", "replace") for x in (name, codes, columns))
+            size[number] = max(length, 3)
+            columns = columns.split(",")
+            if name in types and len(columns) == len(codes) and all(c in _FORMATS for c in codes):
+                dtype = np.dtype([(column, _FORMATS[c][0]) for column, c in zip(columns, codes)])
+                if dtype.itemsize == length - 3:
+                    layout[number], rows[number] = (name, dtype, {column: _FORMATS[c][1] for column, c in zip(columns, codes)}), []
+        elif kind in rows:
+            rows[kind].append(at + 3)
+        at += size[kind]
     out = {}
-    for name in fields:
-        table = np.array(rows[name]).reshape(-1, len(fields[name]))
-        out[name] = dict(zip(fields[name], table.T))
-        out[name]["t"] = out[name].pop("TimeUS") * 1e-6
+    raw = np.frombuffer(data, dtype="u1")
+    for number, (name, dtype, scales) in layout.items():
+        if rows[number]:
+            table = raw[np.array(rows[number])[:, None] + np.arange(dtype.itemsize)].copy().view(dtype)[:, 0]
+            out[name] = {column: table[column] * float(scale) for column, scale in scales.items() if scale}
+            out[name]["t"] = out[name].pop("TimeUS") * 1e-6
     return out
 
 
@@ -135,10 +158,11 @@ def margins(loop) -> tuple[float, float]:
 
     The gain margin is infinite when the response does not cross -180 deg in the measured band.
     """
-    pm, gm, _ = tune.margins(torch.as_tensor(loop)[None])
+    with np.errstate(invalid="ignore"):  # a frequency with low coherence is NaN
+        pm, gm, _ = tune.margins(loop[None])
     if pm >= 180.0:
         raise NoCrossover("the measured band has no gain crossover: the chirp band does not cover the loop crossover")
-    return float(pm), float(gm) if gm < 60.0 else math.inf
+    return float(pm[0]), float(gm[0]) if gm[0] < 60.0 else math.inf
 
 
 RATE_BAND = np.radians(2.0)  # rad/s: smallest rate error band of settle_time

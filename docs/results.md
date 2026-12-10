@@ -1,9 +1,11 @@
 # Measured results
 
 All numbers on this page come from ArduCopter 4.7.3 SITL with the ArduMorph physics plant (`ardumorph/sitl.py`). Sections 8 and 10 use ArduPlane 4.7.3 SITL.
-No real flight is in these results. `docs/flight-test.md` gives the procedure for real flights.
-The scripts that made the numbers are in `ardumorph/validate.py`. The margins are measured with SYSID mixer chirps.
+No real flight is in these results. [flight-test.md](flight-test.md) gives the procedure for real flights.
+The scripts that made the numbers are in `ardumorph/validate.py`. SYSID mixer chirps measured the margins.
 A log lost 0.01% of its rows or less in a chirp.
+
+Sections 2 to 6 come from flights with the tuner before 2026-12-10. The new tuner finds the same cost, but some multirotor gains are slightly different. These flights will fly again.
 
 **Correction (2026-12-06).** The first edition of this page used one spectrum of the full chirp for each margin.
 Noise or a small chirp moves that estimate to a margin of zero. `logs.open_loop` now uses short windows and only frequencies with a coherence of 0.6 or more.
@@ -38,7 +40,8 @@ Frequency: open-loop response within 6 dB of crossover, roll, pitch and yaw. Tim
 | x8_coax | 0.14 | 0.6 | 0.4 |
 | deadcat7 | 0.32 | 3.1 | 2.2 |
 
-The same check on the 100 random vehicles of section 3: median gain difference 0.23 dB (90th percentile 0.39 dB), median phase difference 3.0 deg (90th percentile 6.9 deg), median step response difference 1.9% (90th percentile 4.5%).
+The same check on the 100 random vehicles of section 3 gives these medians (90th percentile in brackets):
+gain difference 0.23 dB (0.39 dB), phase difference 3.0 deg (6.9 deg), step response difference 1.9% (4.5%).
 A gain difference of 0.42 dB is 5%.
 
 ## 3. Unseen vehicles
@@ -114,8 +117,177 @@ This order of importance depends on the assumed sizes of the errors. To give the
 
 In these flights the oscillation guard is off, because a chirp is an oscillation.
 In the noise plant, 23 of 96 vehicles had a slew rate above `AMRF_OSC` for more than 1.5 s without a chirp. In the plant without noise: 0 of 100.
-Four of the 23 vehicles also flew with the guard on and no chirps. The guard operated in hover, its factor stayed at 0.49 to 0.70, and no oscillation followed.
-Section 4 shows the effect of the guard on a correct vehicle.
+Four of the 23 vehicles also flew with the earlier guard (only the fixed limit `AMRF_OSC`) and no chirps. The guard operated in hover, its factor stayed at 0.49 to 0.70, and no oscillation followed.
+The guard now compares the slew rate with its level in normal flight (refer to "Oscillation guard in noise" below). Section 4 shows the effect of a guard cut on a correct vehicle.
+
+### First-flight tune and calibration from one hover
+
+The first 50 vehicles also flew two other tunes in the plant with noise and errors:
+
+- **First-flight tune:** rate P and angle P times 0.7, rate I times 0.49 (`predict --first-flight`). Each vehicle also flew one hover with stick movements, without payload.
+- **Calibrated tune:** the tune from the specification with the values of `ardumorph calibrate`. 13 of the 49 calibrated vehicles had the maiden factor. The calibration read the hover log of the first-flight tune, in the same wrong plant.
+
+The table shows the 46 vehicles that flew all three tunes. In these flights, the Lua adapter started each flight with the minimum-mass gains.
+
+| Tune | Vehicles with >= 45 deg and >= 6 dB | Phase margin, lowest / median (deg) | Gain margin, lowest / median (dB) |
+|---|---|---|---|
+| Full tune from the specification | 37 | 35.3 / 51.4 | 7.0 / 9.6 |
+| First-flight tune | 46 | 49.8 / 65.1 | 8.2 / 10.9 |
+| Calibrated tune | 46 | 46.1 / 54.8 | 7.9 / 11.2 |
+
+- **The first-flight tune met the limits on all 46 vehicles,** with a specification that has errors.
+- **The calibrated tune also met the limits on all 46 vehicles.** Its median phase margin is 10 deg lower than the first-flight tune: a faster response.
+- **Four vehicles are not in the table.**
+    - Vehicle 0: no first-flight tune met the limits at factor 0.7. These flights used code without the fallback factors 0.85 and 1.0.
+    - Vehicle 45: in the first-flight test flight, it was on the ground after the yaw chirp. Its hover throttle at maximum mass is high.
+    - Vehicles 17 and 45: the calibration found less thrust than the specification. The hover throttle at maximum mass is then above the firmware limit of 0.6875, and ArduMorph refused the tune. This is correct: these vehicles cannot carry their payload.
+    - **Vehicle 43 lost attitude control at takeoff with the calibrated tune and full payload.** Its thrust is 54% above the specification (2.9 standard deviations).
+    The calibration read the roll and pitch response correctly (within 7%), and the yaw response 35% high. The calibrated minimum-mass gains have half of the rate P and a quarter of the rate I of the first-flight tune.
+    The loop model gives 54 deg for this tune on the true plant: the cause is not a low margin.
+    The Lua adapter started with the minimum-mass gains, and it estimates the mass only in flight. At lift-off, the moment of the payload (approximately 45 rad/s² in pitch) turned the vehicle in 0.25 s. These weak gains did not hold it.
+    The same tune took off and hovered without payload, and with payload when the adapter started with the maximum-mass gains.
+    The adapter now starts each flight with the maximum-mass gains. With this adapter, vehicle 43 completed the test flight with the calibrated tune (refer to the next section).
+- In 11 of the 49 first-flight hovers, the earlier oscillation guard decreased the gains in noise without an oscillation. The guard now does not operate in these hovers (refer to "Oscillation guard in noise" below).
+
+### Takeoff with the maximum-mass gains
+
+The Lua adapter now starts each flight with the maximum-mass gains (mass factor 1). In steady hover, the factor then moves to the measured mass.
+At lift-off, the firmware starts the rate integrators at zero. Until the integrator holds the moment of the payload, only the P and D terms oppose it.
+Without payload, the vehicle flies with the maximum-mass gains at minimum mass for a few seconds. This is a cross case: the tuner keeps 25 deg and 3 dB.
+
+Ten vehicles of the table flew again with this adapter, with the first-flight tune and with the calibrated tune. The sample has the worst cases for the new start:
+
+- The lowest gain margin of the maximum-mass gains at minimum mass: vehicles 12, 31 and 49.
+- The largest thrust errors: vehicles 43, 9 and 3.
+- The largest payload ranges: vehicles 29 and 26.
+- Vehicles 37 and 47.
+
+Each vehicle flew one hover without payload, with the oscillation guard on and stick movements. Then it flew the standard test flight.
+Peak tilt: the largest tilt in the 5 s after the motors start.
+The next section gives the flights with the takeoff bandwidth, with the full tune from the specification and with a wing.
+
+| Tune | Test flights completed, before / now | Lowest phase margin (deg), before / now | Lowest gain margin (dB), before / now | Largest peak tilt at takeoff, without / with payload (deg) | Median time to mass factor 0.1 without payload (s) |
+|---|---|---|---|---|---|
+| First-flight tune | 10 / 10 | 49.8 / 49.7 | 8.4 / 6.6 | 8.1 / 19.5 | 3.0 |
+| Calibrated tune | 9 / 10 | 50.0 / 50.1 | 10.0 / 9.1 | 11.2 / 34.1 | 3.1 |
+
+- **Vehicle 43 completed the test flight with the calibrated tune:** phase margin 57.8 deg or more, gain margin 12.0 dB or more.
+  At lift-off with payload, it tilted 34 deg in pitch. It was level again after approximately 1 s. This is the largest tilt in the sample. The second largest is 22 deg (vehicle 47, calibrated tune).
+  With the takeoff bandwidth of the next section, these tilts are 17 deg and 13 deg.
+  After the payload drop, the peak rate error was 168 deg/s. The rate error did not stay in the 2 deg/s band in the 8 s window. The first-flight tune of this vehicle had a peak of 153 deg/s.
+- **The lowest phase margin of the sample did not change.** The chirps start after the mass schedule settles. The mass factor before the payload drop was the same in all 19 pairs of flights.
+  On two vehicles, the lowest phase margin increased by more than 5 deg: vehicle 49 with the first-flight tune, and vehicle 47 with the calibrated tune.
+- **The lowest gain margin decreased by more than 0.5 dB on 4 of 19 vehicles. It increased by more than 1 dB on 3.** The gains in these chirps were the same as before.
+  The gain margin estimate does not repeat. Vehicle 12 with the first-flight tune flew again with the old adapter: 6.87 dB in roll and 5.97 dB in pitch at maximum mass.
+  In the first flight with the old adapter, these values were 14.28 dB and 12.18 dB. With the new adapter, they are 13.96 dB and 6.62 dB.
+- **Takeoff without payload: peak tilt 1.4 to 11.2 deg.** Two vehicles also flew this hover with the old adapter and the calibrated tune. Vehicle 47: 16.3 deg before, 11.2 deg now. Vehicle 43: 7.7 deg before, 5.5 deg now.
+- **Oscillation guard:** these flights used the earlier guard (only the fixed limit `AMRF_OSC`). In the hovers without payload, it decreased the gains of vehicles 3 and 9 with the first-flight tune, as before. It also decreased the gains of vehicle 9 with the calibrated tune.
+  On this vehicle, it operated 10 s and 27 s after the motors started, at the minimum-mass gains. With the old adapter, it operated after 5 s.
+- **Mass factor without payload:** in two hovers (vehicles 12 and 26, first-flight tune), it stayed above 0.1. The thrust of these plants is below the specification, thus the hover throttle is above `u_min`. The old adapter goes to the same factor.
+- **Payload drop:** the settle time changed on some vehicles. Example: vehicle 31 with the calibrated tune had 5.2 s before, and no settle in the 8 s window now. The mass factor before the drop was the same. This is the spread of the settle time (refer to section 4).
+
+### Takeoff bandwidth of a tune with the maiden factor
+
+The two largest takeoff tilts above (vehicles 43 and 47) are calibrated tunes with the maiden factor 0.70.
+With this lower bandwidth, the payload moment turns the vehicle more before the rate integrator holds it.
+The SITL plant holds the vehicle level on the ground until the thrust is more than the weight. Thus the payload moment starts as a step at lift-off.
+
+A tune with the maiden factor from a calibrated specification now flies roll and pitch at the full bandwidth.
+This applies while the vehicle is armed on the ground and for 2 s after lift-off (refer to Layer 3 of [method.md](method.md)).
+`predict` checks this set against all margin limits. All six such tunes of the sample met them.
+
+Before this change, SITL and the loop model compared other changes. The model column is the lowest phase margin of the maximum-mass sets at maximum mass.
+
+| Change in the first 2 s | Tilt of vehicle 43, calibrated tune (deg) | Lowest phase margin in the model (deg) |
+|---|---|---|
+| None | 34 | 48.2 (20 tunes) |
+| Rate I times 2 / times 4 | 25 / 18 | 24.5 / 0.6 (20 tunes) |
+| Angle P times 2 / times 3 | 29 / 29 | 30.3 for times 2 (20 tunes) |
+| Full bandwidth: rate P and angle P times 1 / 0.70, rate I times 1 / 0.49 | 17 | 45.6 (the 6 tunes with the factor 0.70) |
+
+Vehicles 43 and 47 (calibrated tune) also flew the full test flight with the takeoff set. The measured margins were 52.6 deg and 11.5 dB or more (vehicle 43), and 56.5 deg and 10.6 dB or more (vehicle 47).
+
+The 20 flights of the table above flew again with this adapter:
+
+| Tune | Test flights completed | Lowest phase margin (deg), before / now | Lowest gain margin (dB), before / now | Largest peak tilt without payload (deg), before / now | Largest peak tilt with payload (deg), before / now |
+|---|---|---|---|---|---|
+| First-flight tune | 10 / 10 | 49.7 / 48.3 | 6.6 / 7.0 | 8.1 / 8.1 | 19.5 / 19.5 |
+| Calibrated tune | 10 / 10 | 50.1 / 50.0 | 9.1 / 7.3 | 11.2 / 6.8 | 34.1 / 17.4 |
+
+| Vehicle, calibrated tune with the maiden factor | 43 | 47 | 26 | 12 | 31 | 37 |
+|---|---|---|---|---|---|---|
+| Peak tilt with payload (deg), before / now | 34.1 / 17.4 | 22.4 / 13.4 | 11.9 / 6.7 | 8.4 / 3.7 | 5.0 / 4.5 | 2.3 / 1.5 |
+| Peak tilt without payload (deg), before / now | 5.5 / 3.4 | 11.2 / 6.8 | 1.4 / 1.1 | 7.9 / 4.0 | 3.4 / 1.5 | 4.5 / 2.5 |
+
+- **The largest takeoff tilt of the sample is now 19.5 deg:** vehicle 26 with the first-flight tune. The first-flight tune has no takeoff factor, because the specification can have errors.
+  The other 13 tunes without a takeoff factor tilted as before, within 0.3 deg.
+- **The margin changes are the spread of the estimate.** The chirps start after the takeoff window. Refer to a kept log of vehicle 12 (calibrated tune). In each roll and pitch chirp, rate P was the value without the takeoff factor, within 0.5 %. The tunes without a takeoff factor changed by the same amounts: vehicle 49 (first-flight tune) had 75.9 deg before and 52.3 deg now.
+  The lowest gain margin, 7.3 dB, is vehicle 12 with the calibrated tune (9.2 dB before). Vehicle 12 with the first-flight tune gave 6.0 to 14.3 dB in repeated flights with the same gains (refer to the previous section).
+- **Oscillation guard:** it did not cut the gains in the 20 hovers without payload. These flights used the guard of the next section.
+- **Full tune from the specification:** vehicles 43, 47, 26, 12 and 9 flew it with this adapter. All completed the test flight.
+  The lowest phase margin changed by -1.0 to +3.3 deg from the flights with the old adapter.
+  Those flights are the first row of the table in "First-flight tune and calibration from one hover". The low margins of vehicles 47 (35.2 deg) and 26 (37.0 deg) are from the errors in the specification, as before.
+  Vehicle 12 has the maiden factor. In this flight, the script also used the takeoff factor. `predict` now gives it only to a calibrated specification. Its lowest gain margin was 6.2 dB (9.3 dB before). The largest takeoff tilt with payload was 10.5 deg.
+- **Vehicles with a wing:** `wing45` and the vehicles 48, 7, 52 and 10 of section 8 have the largest payload ranges. They flew the test flight of section 8 with this adapter. They reached all points.
+  The lowest margins were within 0.5 deg and 0.2 dB of section 8. A takeoff without payload tilted 0.5 to 0.8 deg, with the old start and with the new start.
+  On ArduPlane, the firmware reports flight from approximately 0.3 s after arming, also on the ground. In these flights, the script thus learned the ground throttle. At lift-off, the mass factor was near 0 (0.04 for `wing45`), and `Q_M_THST_HOVER` was at its minimum of 0.125.
+- **Lift-off on ArduPlane:** the script now counts lift-off at 1 m above home (refer to Layer 3 of [method.md](method.md)). The same five vehicles flew again with this change.
+    - Takeoff without payload to 20 m: at lift-off, the mass factor was 1 and the hover estimate was the maximum-mass value (0.15 to 0.65). The tilt was 0.4 to 0.7 deg.
+    The mass factor was below 0.1 at 15.5 to 16.9 s after lift-off. The hover estimate then was the minimum-mass value.
+    - Test flight of section 8: the vehicles reached all points. The lowest phase margin changed by -0.6 to +0.2 deg, and the lowest gain margin by less than 0.1 dB.
+
+### Oscillation guard in noise
+
+The earlier guard had one fixed limit: `AMRF_OSC` (5). With the first-flight tune, gyro noise and rotor vibration gave a slew rate of 3 to 6 in hover on some vehicles.
+A short disturbance at lift-off, in hover or in stick movements then held the slew rate above the limit for 1.5 s. The guard then cut the gains.
+The guard now compares the slew rate with its level in normal flight. The level learns only while the RMS body rate is less than 6 deg/s (refer to Layer 3, section 3 of [method.md](method.md)).
+
+Hover flights in the plant with noise and errors, as the first-flight hovers above: lift-off, 8 s of hover, stick movements on each axis.
+An oscillation is a roll or pitch body rate of more than 5 deg/s RMS without stick movement.
+The counts are from logs with the guard off. The rule of each guard was applied to the logged `SRate` at 25 Hz.
+
+| Flights | Number | Flights with an event, earlier guard | Flights with an event, guard now |
+|---|---|---|---|
+| First-flight tune, no oscillation | 49 | 12 (11 in the flights with this guard on) | 0 |
+| Rate P and D times 2 or 3, no oscillation | 31 | 21 | 0 |
+| Rate P and D times 3, oscillation from lift-off | 3 | 3 | 3 |
+| Inertia divided by 10 in hover (20 dB more loop gain) | 17 | 17 | 17 |
+| Inertia divided by 10 in 60 s (slow increase of loop gain) | 17 | 17 | 17 |
+
+- **Time to the first event, guard now:** 1.6 to 2.0 s after the inertia step. 1.5 to 4.4 s after the body rate went above 5 deg/s (slow increase). 4.5 s after lift-off (oscillation from lift-off).
+  The earlier guard operated before the oscillation (on noise) in 9 of the 17 slow-increase flights.
+- **The guard now found each roll or pitch axis that oscillated.** In some inertia tests, the yaw rate also went above 5 deg/s, from the roll and pitch motion. The yaw slew rate stayed low with the two guards.
+- **Rate P and D times 2 did not make an oscillation on the 17 vehicles. Times 3 made an oscillation on 3 of 17 (vehicles 3, 9, 42).** The first-flight tune has a gain margin of 8.2 dB or more.
+- **The ratio 3 has a margin.** With ratios from 2.5 to 4, and with level time constants from 2.5 s to 10 s, the results were the same.
+- **The guard does not count in the first 3 s after lift-off. The lift-off transient also gives a high slew rate.** With a delay of 2 s, three flights without oscillation had an event at lift-off. Thus an oscillation from lift-off gets the first cut 4.5 s after lift-off.
+- **The level must start on the ground.** If it starts at lift-off, it learns an oscillation from lift-off. The guard then did not find vehicle 9 (times 3).
+- **The body-rate limit of the level (6 deg/s) has a small margin.** With 9 deg/s, the level learned the oscillation of vehicle 9 (times 3). The guard did not find it.
+- **The level must also learn while the slew rate is above the limit.** If it stops there, a sudden increase of vibration stays above the limit. Then the guard had events in 3 vibration flights (below), not in 1.
+
+The same cases flew again in SITL with the guard on (the Lua script now):
+
+- **First-flight tune, 49 vehicles: no guard event.** This includes the 11 hovers in which the earlier guard cut the gains (vehicles 3, 6, 9, 11, 15, 20, 28, 35, 42, 45, 48).
+  The same result occurred again after the change of the hover throttle schedule (49 hovers, times 3 and 3 times vibration flown again).
+- **Rate P and D times 3, vehicles 3, 9 and 42: an event on each axis that oscillated.**
+- **Inertia divided by 10, in hover or in 60 s, on the 11 vehicles above: events on all 22 flights. The oscillation stopped in all 22 flights.**
+  At the end, the body rate was 2 to 14 deg/s. The lowest roll or pitch factor was 0.25 to 0.49.
+  With the earlier minimum factor 0.4, 7 of the 11 vehicles did not stop the oscillation (110 to 290 deg/s at the end).
+  The factor 0.4 is 8 dB, less than the 20 dB of the test. The minimum 0.25 is 12 dB. With the gain margin of the first-flight tune (8.2 dB or more), this is 20 dB.
+  A minimum of 0.2 also stopped the oscillation on the 7 vehicles that flew this test, but it gives less margin to a correct vehicle.
+- **Minimum factor and margin of a correct vehicle, loop model of the 100 vehicles.** 0.4 gives a lowest phase margin of 31 deg (median 49 deg). 0.25 gives 23 deg (median 43 deg). 0.2 gives 17 deg (median 40 deg). No vehicle is unstable.
+- **Take-off with the full payload, then a payload drop, vehicles 15 and 35: no guard event.**
+- **The factor 0.25 on a correct vehicle with the full payload, vehicles 3, 9, 20, 28, 35, 42 and 48:**
+    - Set in hover: all 7 vehicles hovered, did the stick movements and dropped the payload.
+    - Set before take-off: vehicles 9, 20 and 48 tipped over at take-off. With the factor 0.3, vehicle 9 tipped over. With 0.4, no vehicle tipped over.
+    - The factor goes back to 1 when you disarm. Thus a take-off with a low factor occurs only if you take off again without a disarm.
+- **More rotor vibration, with 6 s on the ground (armed, idle) before take-off, vehicles 15, 35 and 48:**
+    - 2 times the vibration of the noise plant: no guard event.
+    - 3 times: the guard cut the gains of vehicle 35 (roll and pitch 0.34, yaw 0.70). Vehicles 15 and 48 had no guard event.
+    - The gyro of vehicle 35 had a vibration at 19 Hz: 5.2 deg/s RMS on roll and on pitch, 9 deg/s RMS for the gyro vector. This is more than 6 deg/s, thus the level stopped.
+    Without the guard, this signal was 3.4 deg/s with 2 times the vibration and 5.2 deg/s with 3 times: it increases with the vibration.
+    The cut to 0.34 decreased it only to 3.7 to 4.0 deg/s. Thus it is mostly vibration, not an oscillation from too much loop gain.
+    - The oscillation of vehicle 9 (times 3) also gives 9 deg/s RMS, and vehicle 42 (times 3) oscillated at 18 Hz. Thus the body rate and the frequency do not separate the two cases.
+    For this case, set `AMRF_OSC` above the hover slew rate (refer to section 4 of [flight-test.md](flight-test.md)).
 
 ## 4. Payload drop and the Lua adapter
 
@@ -142,18 +314,29 @@ Adapter functions on quad10:
 Oscillation guard on the five examples, two tests:
 
 - Too much loop gain: the plant inertia is divided by 10 in flight (20 dB more gain). The guard must stop the oscillation.
-- A cut on a correct vehicle: the script sets the guard factor to 0.4 in hover. The vehicle must keep a sufficient margin, because noise can also operate the guard.
+- A cut on a correct vehicle: the script sets the guard factor to the minimum 0.25 in hover. The vehicle must keep a sufficient margin, because a sudden increase of vibration can also operate the guard.
 
-| Vehicle | Peak rate, 20 dB more gain (deg/s) | Rate at the end (deg/s) | Lowest margin after a cut to 0.4, correct vehicle | The same, guard of the first edition |
-|---|---|---|---|---|
-| quad5 | 397 | 1.4 | 54.6 deg / 14.5 dB | 20.2 deg / 5.0 dB |
-| quad10 | 132 | 0.6 | 46.1 deg / 10.3 dB | 13.3 deg / 3.0 dB |
-| hexa15 | 86 | 0.2 | 43.1 deg / 9.3 dB | 13.1 deg / 2.7 dB |
-| x8_coax | 105 | 0.3 | 46.2 deg / no crossing | 19.6 deg / 4.0 dB |
-| deadcat7 | 164 | 0.7 | 48.5 deg / 12.1 dB | 13.1 deg / 3.2 dB |
+| Vehicle | Peak rate, 20 dB more gain (deg/s) | Rate at the end (deg/s) | Lowest margin after a cut to 0.25, correct vehicle | The same, cut to 0.4 | The same, guard of the first edition (0.4) |
+|---|---|---|---|---|---|
+| quad5 | 399 | 1.2 | 48.5 deg / 25.8 dB | 54.6 deg / 14.5 dB | 20.2 deg / 5.0 dB |
+| quad10 | 128 | 0.6 | 38.2 deg / 8.8 dB | 46.1 deg / 10.3 dB | 13.3 deg / 3.0 dB |
+| hexa15 | 73 | 0.2 | 35.0 deg / 8.7 dB | 43.1 deg / 9.3 dB | 13.1 deg / 2.7 dB |
+| x8_coax | 114 | 0.5 | 36.6 deg / no crossing | 46.2 deg / no crossing | 19.6 deg / 4.0 dB |
+| deadcat7 | 192 | 0.7 | 40.4 deg / 10.1 dB | 48.5 deg / 12.1 dB | 13.1 deg / 3.2 dB |
+
+The first two columns are from the guard now (minimum factor 0.25). With the minimum factor 0.4, they were 73 to 399 deg/s and 0.2 to 1.8 deg/s.
 
 The guard of the first edition multiplied rate P, I and D by one factor. The guard now also cuts angle P, and cuts rate I by the square of the factor.
-A vehicle with the factor 0.4 on the ground must not take off: deadcat7 with its payload tipped over in this test. The script sets the factor to 1 when the vehicle is disarmed.
+A vehicle with a low factor on the ground must not take off. The table shows the largest tilt at takeoff with the full payload. The factor is set when the vehicle arms.
+
+| Vehicle | Factor 1 | Factor 0.4 | Factor 0.3 | Factor 0.25 |
+|---|---|---|---|---|
+| quad5 | 4 deg | 18 deg | 29 deg | 39 deg |
+| quad10 | 3 deg | 14 deg | 22 deg | 28 deg |
+| deadcat7 | 10 deg | 48 deg | tipped over | tipped over |
+
+hexa15 and x8_coax (payload at the centre of gravity) took off level with 0.25. The four examples that took off with 0.25 then hovered, did the stick movements and dropped the payload.
+The script sets the factor to 1 when the vehicle is disarmed.
 
 ## 5. Baselines
 
@@ -203,12 +386,12 @@ AutoTune starts from the Quicktune gains.
 - The ArduMorph case below the limit is hexa15, with 40.5 deg.
 - The firmware tuners do not have a phase margin as their target. Their rate error is similar to ArduMorph or better. Their disturbance-rejection bandwidth is 1.6 to 2.0 times larger.
 - AutoTune stopped in 5 of 20 runs, all with hexa15 or x8_coax. In four runs the vehicle reaches the lean limit of the test before its rate response is complete ("Twitch Size Determination Failed"). In one run it did not level.
-- One x8_coax case of the Fixed set flew from 40 m. From 10 m the vehicle sank to the ground in the chirps, because the stored hover throttle of this set is too low for its true thrust.
+- One x8_coax case of the Fixed set flew from 40 m. From 10 m the vehicle sank to the ground in the chirps. The stored hover throttle of this set is too low for its true thrust.
 - In some prop-size and in-flight-tuner cases, the yaw margin is not measured and does not count.
 
 ## 6. Surrogate model
 
-Training: 4999 random vehicles inside the margin limits, 1 dropped. held-out error: median 0.077, 95th percentile 0.443 (log units).
+Training: 4999 random vehicles inside the margin limits, 1 dropped. Held-out error: median 0.077, 95th percentile 0.443 (log units).
 Test: 504 unseen vehicles.
 
 | Quantity | Value |
@@ -239,10 +422,12 @@ These results test the control calculation and the firmware integration. They do
 
 100 random vehicles from the winged sampler. Propellers from 2.0 inch to 48.5 inch, mass from 0.05 kg to 60.6 kg, 4, 6 or 8 motors.
 Wing at 30 to 70 deg to the rotor plane, span from 0.26 m to 5.3 m, cruise airspeed from 9.6 m/s to 29.8 m/s.
-The sampler made 361 vehicles and rejected 261 before the tuner: no level flight at a schedule airspeed (154), hover throttle out of range (55), motor thrust demand out of range in level flight (50), not sufficient thrust (2).
+The sampler made 361 vehicles and rejected 261 before the tuner.
+Reasons: no level flight at a schedule airspeed (154), hover throttle out of range (55), motor thrust demand out of range in level flight (50), not sufficient thrust (2).
 
 Each vehicle: `predict`, then the winged test flight in QHOVER with the Lua adapter.
-The flight has five points: hover and the schedule point above the stall at maximum mass, the payload drop in hover, then hover, the point above the stall and the cruise point at minimum mass.
+The flight has five points. At maximum mass: hover and the schedule point above the stall. Then the payload drops in hover.
+At minimum mass: hover, the point above the stall and the cruise point.
 Each point has a chirp on each axis. A point is reached if the tilt is within 1.5 deg of the trim tilt.
 The pitch chirp at the point above the stall has a target peak rate of 5 deg/s. All other chirps in forward flight have 20 deg/s.
 
@@ -297,7 +482,8 @@ The three vehicles that did not meet all limits:
 
 ## 9. Wing model against wind tunnel data
 
-The wing model (`aero.py`) has an attached flow with the Helmbold lift slope, a stall at 15 deg, a flat plate of infinite span after the stall, and all forces at 25% of the chord.
+The wing model (`aero.py`) has an attached flow with the Helmbold lift slope and a stall at 15 deg.
+After the stall, it is a flat plate of infinite span. All forces act at 25% of the chord.
 This section compares the model with three published measurements. To print the model values: `local/dev/aero_data.py`.
 
 The accepted vehicles of section 8 have an aspect ratio from 4.0 to 7.9.
@@ -325,7 +511,8 @@ Most data values are readings from a figure, with an accuracy of approximately 0
 - **Attached flow.** The lift slope agrees with the data.
 - **Stall.** The model has the stall of the NACA 0012 section: the same decrease of the lift, 2 to 3 deg later.
   A flat-plate wing at a low Reynolds number stalls near 10 deg with 30% less lift and has no decrease of the lift.
-  For such a wing, the stall airspeed is approximately 20% higher than the model value, and the lift does not decrease in the unstable band of the model (refer to [wing.md](wing.md)).
+  For such a wing, the stall airspeed is approximately 20% higher than the model value.
+  The lift does not decrease in the unstable band of the model (refer to [wing.md](wing.md)).
 - **Separated flow.** The model has the forces of a plate of infinite span. For a wing with an aspect ratio of 4 to 9, the model force is 40% too high at 35 deg and 70% too high at 90 deg.
   The force acts 10% to 30% of the chord behind the model position.
 - No source has a wing with an airfoil section, an aspect ratio of 4 to 8 and angles through the stall. The stall of such a wing is between the two cases.
@@ -395,18 +582,19 @@ The flight holds the trim tilt of each point. Thus the airspeed changes when the
 Bold: below 45 deg or 6 dB.
 
 - **The stall angle.** Three cases move the stall of the plant by -5 deg or +3 deg. This puts the stall within 3.2 deg of 20 points. 18 of these points had a loss, and 12 were below the limits.
-  A point near the stall does not always lose margin: the nominal plant also has points 2 to 4 deg from its stall, and the tuner knows that stall.
+  A point near the stall does not always lose margin. The nominal plant also has points 2 to 4 deg from its stall, and the tuner knows that stall.
   The lowest values were 16 deg and 3.1 dB, in roll. The airframe with the wing at 45 deg stayed above 45 deg and 6 dB in all cases.
   The values depend on the chirp size. The roll chirp with 16 deg had a peak rate of 65 deg/s (nominal flight: 28 deg/s). A loop with less margin moves more for the same chirp, and a larger motion goes farther into the stall.
   In the same three cases, the 40 points more than 4 deg from the stall of the plant had no loss.
 - The model stall is at 15 deg and the point above the stall is 2 to 5 deg below it. A real stall 5 deg earlier puts this point in the stall. A real stall 3 deg later puts the point below the stall in it.
   These flights do not give the largest stall error that has no loss: the two errors were -5 deg and +3 deg.
-- **No decrease of the lift.** The flat-plate wing stalls at 10 deg and keeps its lift. The loss is less than with the stall at 10 deg only (32, 50, 42 and 48 deg against 19, 46, 34 and 35 deg), but it is not zero.
+- **No decrease of the lift.** The flat-plate wing stalls at 10 deg and keeps its lift. The loss is less than with the stall at 10 deg only (32, 50, 42 and 48 deg against 19, 46, 34 and 35 deg). But it is not zero.
 - **Lift slope.** An error of 20% gave no loss at hover or cruise. At the point above the stall, the wing at 36 deg with slope 0.8 had 9 deg less roll phase margin (48 deg).
   The wing at 59 deg with slope 1.2 and maximum mass flew this point with one motor at its minimum output for the full chirp (from the log). Its roll and pitch margins had no loss. Its yaw phase margin was 39 deg.
   The trim model gives a thrust demand of 0.012 on this motor with the nominal wing. `predict` accepts a level flight with 1% of thrust on one motor.
 - **Force of the separated flow.** A plate force of 1.2 changed the airspeed of the slow point by 9% to 17% and changed no margin there.
-  At the point just below the stall, two airframes had a loss (21 deg / 2.5 dB and 47 deg / 8.6 dB): the lift decreases more at the stall when the plate force is lower.
+  At the point just below the stall, two airframes had a loss (21 deg / 2.5 dB and 47 deg / 8.6 dB).
+  The cause: the lift decreases more at the stall when the plate force is lower.
 - **Centre of pressure.** No effect. The change of the wing moment is the normal force multiplied by 15% of the chord. This is 1% to 5% of the range of the pitch command.
 - **Airspeed.** With the stall at 10 deg, the airspeed at the point above the stall was 13% to 20% higher at the same tilt. The script uses the airspeed estimate, thus it used the gains for the flown airspeed.
 - **Change of airspeed through the stall.** The peak body rate was 6 to 28 deg/s in 38 flights. For the wing at 36 deg it was 80 deg/s with a lift slope of 1.2 and 142 deg/s with a plate force of 1.2. The vehicle reached the next point.
@@ -416,16 +604,19 @@ Bold: below 45 deg or 6 dB.
 
 Result:
 
-- The results of section 8 in hover, at cruise and with a fully stalled wing do not depend on the parts of the wing model that the data of section 9 does not confirm.
+- Section 8 has results in hover, at cruise and with a fully stalled wing.
+  These results do not depend on the parts of the wing model that the data of section 9 does not confirm.
 - The result at the point above the stall depends on the stall angle of the real wing. The specification does not give this angle.
   The unsafe band of airspeed is at the stall of the real wing, and it can include a schedule point.
 - A margin below the limits in a steady flight was not a loss of control in these flights. The chirps are small and the flight does not stay in the stall band between points.
 
 Limits of this test:
 
-- Each wrong wing has the structure of the model: strips, forces from the local angle of attack, no delay of the stall, no hysteresis, no rotor airflow on the wing.
+- Each wrong wing has the structure of the model: strips and forces from the local angle of attack.
+  It has no delay of the stall, no hysteresis and no rotor airflow on the wing.
 - One change in each case, but for the flat plate. Four airframes. QHOVER only.
-- Three flights of the airframe with the wing at 59 deg stopped in the first run: the test waited for a ground speed below 1.5 m/s before the payload drop, and the vehicle stayed at 1.5 to 1.6 m/s.
+- Three flights of the airframe with the wing at 59 deg stopped in the first run.
+  Before the payload drop, the test waited for a ground speed below 1.5 m/s. The vehicle stayed at 1.5 to 1.6 m/s.
   QHOVER does not hold the position, and the speed in hover was 0.6 to 1.6 m/s in the flights of this airframe. The limit in `validate.py` is now 2.5 m/s. The three flights flew again.
 
 ## 11. Not validated

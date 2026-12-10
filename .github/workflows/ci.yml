@@ -1,0 +1,152 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff check ardumorph tests
+
+  test:
+    name: test (${{ matrix.os }}, python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e . pytest
+      - run: pytest -ra --durations=10
+
+  package:
+    # The wheel without torch, installed outside the repository: the model and the Lua script must be in it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build
+      - run: uvx twine check dist/*
+      - name: Install the wheel in a new environment and tune an example
+        run: |
+          uv venv /tmp/env
+          VIRTUAL_ENV=/tmp/env uv pip install dist/*.whl
+          cp examples/quad5.toml /tmp/
+          cd /tmp
+          /tmp/env/bin/ardumorph predict quad5.toml --iters 30 -o out
+          test -s out/ardumorph.param && test -s out/ardumorph.lua && test -s out/report.md
+          cp $GITHUB_WORKSPACE/examples/wing45.toml /tmp/
+          /tmp/env/bin/ardumorph predict wing45.toml --iters 10 -o wing  # a wing without torch
+          test -s wing/ardumorph.param
+          /tmp/env/bin/python -c "import tomllib, json; print(json.dumps([tomllib.load(open('quad5.toml', 'rb'))]))" \
+            | /tmp/env/bin/python -m ardumorph.app check | grep '"result"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package
+          path: dist/
+
+  desktop:
+    name: desktop (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-latest
+            rid: linux-x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish one self-contained executable
+        shell: bash
+        run: |
+          dotnet publish app/desktop -c Release -r ${{ matrix.rid }} --self-contained -warnaserror -o publish \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
+          rm -f publish/*.pdb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ardumorph-desktop-${{ matrix.rid }}
+          path: publish/
+
+  site:
+    # The documentation at the root of the site, the browser app in app/.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: uvx --with mkdocs-material mkdocs build --strict
+      - run: dotnet workload install wasm-tools
+      - run: dotnet publish app/browser -c Release -warnaserror
+      - run: cp -r app/browser/bin/Release/net10.0-browser/publish/wwwroot site/app
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test, package, desktop, site]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  release:
+    # A tag v* makes a draft release with the Python package and the desktop apps.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [lint, test, package, desktop, site]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Zip the desktop apps
+        run: |
+          cd artifacts
+          for d in ardumorph-desktop-*; do (cd "$d" && zip -qr "../$d.zip" .); done
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, 'b') || contains(github.ref_name, 'rc') }}
+          files: |
+            artifacts/python-package/*
+            artifacts/ardumorph-desktop-*.zip

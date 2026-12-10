@@ -8,7 +8,7 @@ Layer 3 is a Lua script that adjusts the parameters in flight.
 Terms:
 
 - **Mass case:** the vehicle at one takeoff mass. There are two: minimum mass and maximum mass.
-- **Axis:** roll, pitch or yaw. Each axis is tuned as a separate loop.
+- **Axis:** roll, pitch or yaw. ArduMorph tunes each axis as a separate loop.
 - **Authority (`ka`):** angular acceleration for one unit of mixer command, in rad/s^2.
 - **Cross case:** the gains of one mass case on the vehicle at the other mass case.
 
@@ -53,7 +53,7 @@ The derate changes thrust only. A rotor in a wake takes the same shaft torque, s
 
 Mixer factors:
 
-- **No `[frame]` section:** `F = pinv(B)`. Each of the roll, pitch and yaw columns is scaled to a maximum of 0.5. The throttle column is scaled to a maximum of 1.
+- **No `[frame]` section:** `F = pinv(B)`. ArduMorph scales each of the roll, pitch and yaw columns to a maximum of 0.5, and the throttle column to a maximum of 1.
 - **Standard frame:** the factors are those of the firmware table. ArduMorph makes sure that each motor in the specification agrees with them.
 
 The factors use the centre of gravity at minimum mass.
@@ -81,7 +81,7 @@ Rotor speed `w` at ESC duty `u` is the solution of:
 u * V = R * (Kv * k_q * w^2 + I0) + w / Kv        (Kv in rad/s per V)
 ```
 
-If `prop.thrust_max_n` is given, `k_t` is multiplied by a scale. Thrust at full duty is then equal to the measured value.
+If you give `prop.thrust_max_n`, ArduMorph multiplies `k_t` by a scale. Thrust at full duty is then equal to the measured value.
 `k_q` does not change, so the rotor speed stays as modelled.
 A scale below 0.5 or above 2 is an error.
 
@@ -104,18 +104,18 @@ authority   ka_axis = sum_i B[axis, i] * (dT/dx)_i * factor[i, axis] / I_axis
 saturation  sat_axis = min_i  min(x_i, 1 - x_i) / |factor[i, axis]|      (maximum 1)
 ```
 
-`w_h` is the rotor speed in hover. `motor.tau_s` replaces `tau_m` if it is given.
+`w_h` is the rotor speed in hover. `motor.tau_s` replaces `tau_m` if you give it.
 `sat` is the mixer command that is available in hover before a motor saturates.
 
 ### Filter seeds
 
 | Parameter | Value |
 |---|---|
-| `INS_GYRO_FILTER` | Half of the hover rotor frequency at minimum mass, as an integer. Minimum 20 Hz. |
+| `INS_GYRO_FILTER` | Half of the hover rotor frequency at minimum mass, as an integer. 20 to 256 Hz. |
 | `ATC_RAT_x_FLTT` | Half of `INS_GYRO_FILTER`. Maximum 100 Hz for roll and pitch, 50 Hz for yaw. |
 | `INS_HNTCH_ENABLE` | 1. |
 | `INS_HNTCH_MODE` | 3 with ESC telemetry, 1 without. |
-| `INS_HNTCH_FREQ` | Mode 1: hover rotor frequency at minimum mass. Mode 3: half of it, minimum 10 Hz. |
+| `INS_HNTCH_FREQ` | Mode 1: hover rotor frequency at minimum mass. Mode 3: half of it. 10 to 495 Hz. |
 | `INS_HNTCH_REF` | Mode 1: hover throttle at minimum mass. Mode 3: 1. |
 | `INS_HNTCH_BW` | Half of `INS_HNTCH_FREQ`. |
 | `INS_HNTCH_ATT` | 40 dB. |
@@ -129,8 +129,8 @@ The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 
 | Parameter | Value |
 |---|---|
 | `MOT_THST_HOVER` | `x_h`, limited to 0.125 to 0.6875 as in the firmware. The report tells you when the value is at the minimum. |
-| `MOT_THST_EXPO` | See Propulsion. |
-| `MOT_HOVER_LEARN` | 0. The Lua adapter sets the hover throttle. |
+| `MOT_THST_EXPO` | Refer to Propulsion. |
+| `MOT_HOVER_LEARN` | 2 for a fixed-mass multirotor without a wing: the firmware learns the hover throttle. 0 for a payload range or a wing: the Lua adapter sets the hover throttle. |
 | `MOT_SPIN_MIN`, `MOT_SPIN_MAX` | 0.15, 0.95. |
 | `MOT_BAT_VOLT_MAX`, `MOT_BAT_VOLT_MIN` | `cells * cell_v_max`, `cells * cell_v_min`. |
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |
@@ -182,11 +182,11 @@ yaw only: torque lead (1 + tau_z s)
 gyro = rate + arm bending mode -> harmonic notch -> 2-pole low-pass (INS_GYRO_FILTER)
 ```
 
-The plant is linear between loop steps. The discrete model is exact.
+The plant is linear between loop steps. Thus the discrete model is exact.
 
 ### Robust plant variants
 
-Each axis is checked with four plant variants:
+ArduMorph checks each axis with four plant variants:
 
 | Variant | Change |
 |---|---|
@@ -202,7 +202,7 @@ Its peak is 3 times the rigid response, out of phase.
 
 | Parameter | Roll and pitch | Yaw |
 |---|---|---|
-| Rate P | 0.002 to 0.5 | 0.02 to 2.5 |
+| Rate P | 0.002 to 0.5 | 0.002 to 2.5 |
 | Rate I | 0.002 to 2.0 | 0.002 to 1.0 |
 | Rate D | 0.00002 to 0.05 | 0 (fixed) |
 | FLTD (Hz) | 5 to 100 | Not tuned |
@@ -228,19 +228,19 @@ cost = 1.0 * mean( (angle error / 20 deg)^2 )
 ```
 
 The command step is the change of the mixer command in one loop step.
-The cost is calculated from the frequency response of the closed loop (Parseval).
+ArduMorph calculates the cost from the frequency response of the closed loop (Parseval).
 It is equal to the cost of a time simulation of the same loop.
 
 ### Stability margins
 
-The margins use the open-loop response `L`. The loop is broken at the mixer input, and the angle loop is closed.
+The margins use the open-loop response `L`. The loop opens at the mixer input, and the angle loop stays closed.
 A SYSID mixer chirp (`SID_AXIS` 10, 11, 12) measures the same response.
 
 - **Phase margin:** the phase distance of `L` from -180 deg where `|L|` = 1.
 - **Gain margin:** the gain distance of `L` from 1 where the phase is -180 deg, in the two directions.
 - **Stability:** a Nyquist count on `1 + L`.
 
-`L` is calculated at 384 frequencies from 0.05 Hz to 200 Hz.
+ArduMorph calculates `L` at 384 frequencies from 0.01 Hz to 200 Hz.
 The margin of an axis is the smallest margin of the four plant variants.
 
 | | Phase margin | Gain margin |
@@ -252,11 +252,11 @@ The margin of an axis is the smallest margin of the four plant variants.
 
 ### Joint tuning and cross cases
 
-The two mass cases of a vehicle are tuned together.
+The optimizer tunes the two mass cases of a vehicle together.
 The vehicle is in a cross case in these conditions:
 
 - For some seconds after a payload change, until the mass schedule follows.
-- At takeoff with payload. Each flight starts with the minimum-mass gains.
+- At takeoff without payload. Each flight starts with the maximum-mass gains.
 - At all times if the Lua adapter is off.
 
 Each gain set must thus be stable on the vehicle at the other mass.
@@ -277,7 +277,7 @@ The margins in the penalty are soft minimums (LogSumExp, temperature 2).
 - Variables: the logarithm of each parameter.
 - Adam, learning rate 0.1 with cosine decay to 0.005.
 - 400 iterations for the dataset. 300 iterations in `predict`.
-- After each step, the variables are set back inside the bounds.
+- After each step, the optimizer moves the variables back inside the bounds.
 - A parameter set is inside the limits if it is stable and meets all acceptance limits.
 - The result is the iteration inside the limits that has the lowest cost. An iteration inside the limits always replaces one outside.
 - If no iteration is inside the limits, the result is the last iteration. `predict` then stops and shows its margins.
@@ -298,7 +298,7 @@ This start point has integral gain. The optimizer then stays in the solution wit
 The dataset has random airframes: propellers from 2 to 50 inch, quad, hexa, octa, coaxial X8 and asymmetric quad layouts.
 The sampler uses the propulsion constants of Layer 1.
 It selects the motor resistance so that 15% to 45% of the battery voltage is lost at full current.
-Each airframe goes through Layer 1 and the joint optimizer. Airframes that are not inside the limits are removed.
+Each airframe goes through Layer 1 and the joint optimizer. The dataset does not keep airframes that are not inside the limits.
 
 The model learns the logarithm of these dimensionless groups:
 
@@ -307,7 +307,7 @@ P * ka * tau_m,   (I / P) * tau_m,   D / (P * tau_m),   FLTD * tau_m,   FLTE * t
 ```
 
 The model is an ensemble of 5 networks (7 inputs, two hidden layers of 64, 14 outputs).
-Each network is trained on a bootstrap sample. The output is the mean of the 5 networks.
+Each network learns from a bootstrap sample. The output is the mean of the 5 networks.
 
 ### Out-of-distribution rule and maiden factor
 
@@ -316,7 +316,8 @@ A vehicle is out of distribution if one of these is true:
 - A morphology invariant is outside the range of the training data.
 - The spread of the 5 networks is more than the 99th percentile of the spread on held-out data.
 
-Then the **maiden factor** applies. It is a bandwidth factor of 0.70:
+Then the **maiden factor** applies. It tries the bandwidth factors 0.70, 0.85 and 1.0 in order. It uses the first factor that meets the margin limits (0.70 on most airframes).
+The table shows the factor 0.70:
 
 | Parameter | Factor |
 |---|---|
@@ -327,7 +328,7 @@ Then the **maiden factor** applies. It is a bandwidth factor of 0.70:
 
 No value goes below its lower limit.
 This scaling moves the full loop down in frequency and keeps its shape.
-A cut of rate P, I and D by the same factor decreases the phase margin. Thus ArduMorph does not use it.
+A cut of rate P, I and D by the same factor decreases the phase margin. Thus ArduMorph does not use this cut.
 The report shows when the maiden factor is active.
 
 ### The `predict` sequence
@@ -335,8 +336,8 @@ The report shows when the maiden factor is active.
 1. Layer 1 makes the model of the two mass cases.
 2. The surrogate model gives start parameters.
 3. The joint optimizer refines them.
-4. The maiden factor is applied if the vehicle is out of distribution.
-5. Seven margin checks are made:
+4. If the vehicle is out of distribution, `predict` applies the maiden factor.
+5. `predict` makes seven margin checks:
 
    | Check | Plant | Parameters | Limits |
    |---|---|---|---|
@@ -350,7 +351,7 @@ The report shows when the maiden factor is active.
 
    The gentle sets must also meet the cross-case limits.
 
-6. If a check fails, `predict` stops with an error. No files are written.
+6. If a check fails, `predict` stops with an error. It writes no files.
    The error shows all margins. A smaller payload range (`mass.max_kg`) makes the two mass cases closer.
 7. The parameter file gets the minimum-mass set. The Lua script gets the two sets.
 
@@ -367,8 +368,26 @@ Use the Lua adapter when the vehicle carries payload.
 Source: `ardumorph/lua/ardumorph.lua`. The script runs at 25 Hz.
 All parameter changes are in RAM. A restart sets the parameter file values again.
 
-When the vehicle is disarmed, the script resets the mass factor, the hover estimate, the oscillation guard and the CG trim.
-Each flight thus starts with the minimum-mass gains.
+When the vehicle is disarmed, the script sets the mass factor to 1 and the hover estimate to `u_max`. It also resets the oscillation guard and the CG trim.
+Each flight thus starts with the maximum-mass gains.
+The script estimates the mass only in flight. At lift-off with payload, the minimum-mass gains can be too weak to hold the moment of the payload.
+Without payload, the maximum-mass gains are a cross case: they meet the cross-case limits of 25 deg and 3 dB.
+
+A tune with the maiden factor from a calibrated specification also has a takeoff factor (`takeoff` in the DATA table).
+The takeoff factor is 1 / (bandwidth factor), for example 1 / 0.70.
+A calibrated specification has the three fields of `ardumorph calibrate`: `prop.thrust_max_n`, `motor.tau_s` and `mass.inertia_kgm2`.
+The script uses this factor while the vehicle is armed on the ground and for 2 s after lift-off.
+It multiplies roll and pitch rate P and angle P by this factor, and rate I by its square.
+The loop thus has its full bandwidth at lift-off. The rate integrators start at zero.
+With the maiden factor only, the P and D terms let an off-centre payload tilt the vehicle by up to 34 deg in SITL.
+`predict` checks this set against all the margin limits. If it does not meet them, the takeoff factor is 1.
+The first-flight tune, a specification without the three fields and vehicles with a wing have a takeoff factor of 1.
+If you set `AMRF_ENABLE` to 1 in flight, the script did not see the lift-off. It then does not use the takeoff factor.
+
+On ArduPlane, the firmware reports flight from approximately 0.3 s after arming, also on the ground.
+Thus, on ArduPlane, the script counts lift-off when the vehicle is 1 m above home.
+After that, the vehicle is in flight for the script while it is above 1 m or the firmware reports flight.
+The mass estimate, the takeoff window, the CG trim and the 3 s delay of the oscillation guard use this lift-off.
 
 ### 1. Mixer
 
@@ -390,20 +409,45 @@ value   = low + lambda * (high - low)
 `u_min` and `u_max` are the hover throttles of the two mass cases.
 `low` and `high` are the parameter values of the two mass cases.
 
-Scheduled parameters: rate P, I, D, FLTD, FLTE and angle P of each axis, `ATC_ACC_x_MAX`, `MOT_THST_HOVER`, `PSC_D_ACC_P`, `PSC_D_ACC_I`.
+Scheduled parameters: rate P, I, D, FLTD, FLTE and angle P of each axis, and `ATC_ACC_x_MAX`.
+For a payload range or a wing, three more parameters follow the measured hover throttle directly:
+
+- `MOT_THST_HOVER`: the hover throttle, limited to 0.125 to 0.6875.
+- `PSC_D_ACC_P`: 0.1 times the hover throttle.
+- `PSC_D_ACC_I`: 0.2 times the hover throttle.
+
+For a fixed-mass multirotor, the script does not change these three parameters. The firmware learns `MOT_THST_HOVER` with `MOT_HOVER_LEARN` = 2.
 
 ### 3. Oscillation guard
 
 The firmware calculates the slew rate of each rate controller output.
-If the slew rate of an axis is more than `AMRF_OSC` for 1.5 s, the script cuts the gains of that axis.
-The guard factor is 0.7 after the first event. Each new event multiplies it by 0.7 again. The minimum is 0.4.
+For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level starts when the motors arm.
+The limit is 3 times the level, or `AMRF_OSC` if `AMRF_OSC` is higher.
+The level does not change while the RMS body rate is 6 deg/s or more. The RMS body rate is the norm of the gyro vector, with a 1 s low-pass.
+If the slew rate of an axis is above the limit for 1.5 s, the script cuts the gains of that axis. In the first 3 s after lift-off, the script does not count this time.
+The guard factor is 0.7 after the first event. Each new event multiplies it by 0.7 again. The minimum is 0.25.
 The script multiplies rate P, rate D and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
-The script sends a message for each event. The factor stays until disarm.
+The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each event. `<axis>` is `RLL`, `PIT` or `YAW`.
+The factor stays until disarm.
 
 The guard is for a vehicle that has more loop gain than the model, for example from wrong specification data.
-The guard can also operate on a correct vehicle with much gyro noise or vibration (refer to sections 3 and 4 of [results.md](results.md)).
-Thus the cut must not make a correct vehicle oscillate. One factor on P, I and D does not agree with this: it leaves 10 to 20 deg of phase margin.
-The cut above moves the full loop down in frequency. On the 100 vehicles of results.md, the lowest model phase margin after a full cut is 31 deg.
+Gyro noise and rotor vibration give a high slew rate, but the body rate stays low. Thus they go into the level, and the guard does not operate.
+An oscillation from too much loop gain moves the vehicle. Thus the level stops and the slew rate goes above the limit. Stick movements also stop the level.
+The level starts on the ground because a vehicle can oscillate from lift-off. The delay of 3 s after takeoff is for the lift-off transient.
+The level also learns while the slew rate is above the limit, if the vehicle does not move. Thus a sudden increase of vibration at lift-off goes into the level.
+Limit: if the vibration in the gyro signal is 6 deg/s RMS or more, the level stops, and the guard operates.
+In SITL, this occurred on 1 of 3 vehicles with 3 times the vibration of the noise plant (refer to section 3 of [results.md](results.md)).
+Set `AMRF_OSC` above the hover slew rate for such a vehicle.
+The body rate cannot separate this vibration from an oscillation: an oscillation from too much loop gain gave the same RMS body rate.
+The earlier guard had only the fixed limit `AMRF_OSC`. It operated on correct vehicles with much gyro noise or vibration (refer to sections 3 and 4 of [results.md](results.md)).
+The guard can still operate on a correct vehicle if the vibration increases suddenly. Thus the cut must not make a correct vehicle oscillate.
+One factor on P, I and D does not obey this rule: it leaves 10 to 20 deg of phase margin.
+The cut above moves the full loop down in frequency.
+Refer to the 100 vehicles of [results.md](results.md). After a full cut to 0.25, their lowest model phase margin is 23 deg (31 deg after a cut to 0.4).
+The minimum 0.25 (12 dB) and the gain margin of the first-flight tune (8.2 dB or more) are together 20 dB.
+With the minimum 0.4, the oscillation from an inertia error of 10 times did not stop on 7 of 11 vehicles.
+A vehicle with the minimum factor can hover and drop its payload. Some vehicles tip over if they take off with the full payload and this factor.
+Thus the factor goes back to 1 when you disarm.
 
 The hold time is 1.5 s because the firmware slew-rate signal stays high for approximately 1 s after one large step.
 
@@ -441,11 +485,12 @@ Without this channel, the dial is 1.
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `AMRF_ENABLE` | 1 | 0 stops all parameter changes. The mixer stays loaded. |
-| `AMRF_OSC` | 5 | Slew rate limit of the oscillation guard. Compare with `SRate` in the PID log messages. |
+| `AMRF_ENABLE` | 1 | 0 stops all parameter changes. The mixer stays loaded. A change to 1 in flight gives no takeoff factor. |
+| `AMRF_OSC` | 5 | Lowest slew rate limit of the oscillation guard. The limit is also 3 times the slew rate level in normal flight. Compare with `SRate` in the PID log messages. |
 | `AMRF_CG` | 1 | 1 enables CG trim. |
 
-The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`, `CgR`, `CgP`, `Dial`.
+The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`, `CgR`, `CgP`, `Dial`, `Spd`.
+`Spd` is the airspeed of the schedule. It is 0 for a vehicle without a wing.
 
 ## Differences from the research plan
 
@@ -454,7 +499,7 @@ The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`
 | Loss from backpropagation through time rollouts. | The same loss, calculated in the frequency domain. A test compares it with the time simulation. |
 | Each mass case tuned separately. | The two mass cases are tuned together, with cross-case limits of 25 deg and 3 dB. |
 | Maiden factor of 0.70 on the gains. | A bandwidth factor of 0.70: rate P and angle P times 0.70, rate I times 0.49, rate D unchanged. |
-| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard uses the firmware slew-rate signal. A 25 Hz script cannot measure fast oscillation. It holds for 1.5 s, then cuts the rate gains and angle P. The cut stays until disarm. |
+| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard uses the firmware slew-rate signal, relative to its level in normal flight. A 25 Hz script cannot measure fast oscillation in the gyro signal: it uses the gyro only to stop the level. It holds for 1.5 s, then cuts the rate gains and angle P. The cut stays until disarm. |
 | Frame stiffness class in the specification. | Not in the specification. Each tune is checked with a soft and a stiff arm mode. |
 | Slew limit `ATC_RAT_x_SMAX` set. | Stays at 0, the firmware default. |
 | Numbered Methodic Configurator files. | One parameter file in the same line format. |

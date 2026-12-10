@@ -6,11 +6,12 @@ import numpy as np
 
 from . import params as table
 from . import tune
-from .physics import HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, vertical_gains
+from .physics import HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, vertical_gains, warnings
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
 ACC = ("R", "P", "Y")
+LOG_BITMASK = 180223  # ArduCopter default + fast attitude + PID: `ardumorph calibrate` and `analyze` can read the log
 BANK_RATE_LOW = 30.0  # deg/s: below this, the report tells the user that the vehicle banks slowly
 
 
@@ -38,12 +39,12 @@ def notch(vehicle: Vehicle, esc_telemetry: bool) -> dict:
     Mode 1 scales FREQ with sqrt(throttle / REF), so FREQ and REF are the hover values at minimum mass.
     """
     lo = vehicle.min
-    hz = max(0.5 * lo.hover_hz, 10.0) if esc_telemetry else lo.hover_hz
+    hz = min(max(0.5 * lo.hover_hz if esc_telemetry else lo.hover_hz, 10.0), 495.0)
     return {
         "INS_HNTCH_ENABLE": 1,
         "INS_HNTCH_MODE": 3 if esc_telemetry else 1,
         "INS_HNTCH_FREQ": _round(hz),
-        "INS_HNTCH_BW": _round(hz / 2),
+        "INS_HNTCH_BW": _round(min(max(hz / 2, 5.0), 250.0)),
         "INS_HNTCH_ATT": 40,
         "INS_HNTCH_REF": 1.0 if esc_telemetry else _round(lo.hover),
         "INS_HNTCH_HMNCS": 1 | 1 << (vehicle.spec.prop_blades - 1),  # rotation frequency and blade-pass frequency
@@ -59,7 +60,7 @@ def fixed(vehicle: Vehicle) -> dict:
         "ATC_INPUT_TC": INPUT_TC,
         "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
         "MOT_THST_EXPO": vehicle.prop.expo,
-        "MOT_HOVER_LEARN": 0,
+        "MOT_HOVER_LEARN": 2 if spec.mass_max == spec.mass_min and spec.wing is None else 0,
         "MOT_SPIN_MIN": SPIN_MIN,
         "MOT_SPIN_MAX": SPIN_MAX,
         "MOT_BAT_VOLT_MAX": spec.cells * spec.cell_v_max,
@@ -71,6 +72,8 @@ def fixed(vehicle: Vehicle) -> dict:
         out |= {"FRAME_CLASS": spec.frame_class, "FRAME_TYPE": spec.frame_type}
     else:
         out |= {"FRAME_CLASS": 17}  # dynamic scripting matrix: ardumorph.lua is the mixer
+    if spec.wing is None:
+        out["LOG_BITMASK"] = LOG_BITMASK
     return {k: _round(v) for k, v in out.items()}
 
 
@@ -111,25 +114,38 @@ def param_file(values: dict, comment: str) -> str:
     return "".join(f"{name},{_number(values[name])}  # {comment}\n" for name in sorted(values, key=lambda n: n.split("_")))
 
 
+def files(vehicle: Vehicle, values: dict, script: str, report: str) -> dict:
+    """The output files: name -> text."""
+    return {"ardumorph.param": param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set"), "ardumorph.lua": script, "report.md": report}
+
+
 def write(out_dir, vehicle: Vehicle, values: dict, script: str, report: str):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "ardumorph.param").write_text(param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set"))
-    (out / "report.md").write_text(report)
-    (out / "ardumorph.lua").write_text(script)
+    for name, text in files(vehicle, values, script, report).items():
+        (out / name).write_text(text, encoding="utf-8")
 
 
-def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None, hover_limit=None) -> str:
-    """Markdown summary of one prediction. start: surrogate output [6, 6]. result: tune.Tuned of the refinement.
+def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None, hover_limit=None, factor=1.0, takeoff=1.0) -> str:
+    """Markdown summary of one prediction. start: the start parameters of the tune that gave result. result: tune.Tuned of the refinement.
 
-    speed: predict.SpeedPoint list of a vehicle with a wing; start is then the analytic start of the tuner.
+    speed: predict.SpeedPoint list of a vehicle with a wing.
     hover_limit: m/s on the airspeed sensor, the highest schedule airspeed where the hover gains meet their limits. None: all airspeeds.
     """
     spec = vehicle.spec
     lines = [f"# ArduMorph report: {spec.name}", ""]
+    bandwidth = f"The loop bandwidth is lower: rate P and angle P x {factor:.2f}, rate I x {factor**2:.2f}."
     if maiden:
-        lines += ["**Maiden factor active.** The vehicle is outside the training cohort.",
-                  "The loop bandwidth is lower: rate P and angle P x 0.70, rate I x 0.49. Do a careful first hover.", ""]
+        lines += ["**Maiden factor active.** The vehicle is outside the training cohort.", (f"{bandwidth} " if factor < 1 else "") + "Do a careful first hover.", ""]
+        if takeoff > 1:
+            lines += ["For 2 s after lift-off, the script flies roll and pitch at the full bandwidth. This keeps the tilt from an off-centre payload small.", ""]
+    elif factor < 1:
+        lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth,
+                  "Use the log of the first hover to make the full tune (`ardumorph calibrate`).", ""]
+    for text in warnings(vehicle):
+        lines += [f"**Check:** {text}", ""]
+    if spec.estimated:
+        lines += ["**Estimated values:** " + ", ".join(f"`{name}`" for name in spec.estimated) + ". Give the measured values if you have them.", ""]
     lines += ["## Airframe model", "",
               "| | Minimum mass | Maximum mass |", "|---|---|---|"]
     rows = [
@@ -171,6 +187,11 @@ def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, res
         if slow < BANK_RATE_LOW:
             lines += [f"**Low bank rate: {slow:.0f} deg/s.** The vehicle banks slowly in forward flight, and the yaw output can be at its limit. "
                       "Rotors with a cant angle (`axis` in `[[motors]]`) increase the bank rate."]
+        demands = [vehicle.demand(t.command, t.throttle) for p in speed[1:] for t in p.trims]
+        lo_d, hi_d = min(float(d.min()) for d in demands), max(float(d.max()) for d in demands)
+        if lo_d < 0.05 or hi_d > 0.95:
+            lines += ["", f"**Low motor headroom in forward flight:** level trim uses motor thrust demand from {lo_d:.2f} to {hi_d:.2f}. "
+                      "A small wing or CG error can saturate a motor."]
         if hover_limit is not None:
             limit = f"stay below {hover_limit:.1f} m/s" if hover_limit > 0 else "hover only"
             lines += ["", f"**No airspeed estimate: {limit}.** The script then uses the hover gains, and at a higher airspeed they do not meet "
@@ -191,7 +212,17 @@ def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, res
     for name, (pm, gm) in checks.items():
         lines.append(f"| {name} | " + ", ".join(f"{x:.1f}" for x in pm.tolist()) + " | " + ", ".join(f"{x:.1f}" for x in gm.tolist()) + " |")
 
-    change = (result.params / start.clamp(min=1e-9))[start > 0]
+    if spec.frame_class is None:
+        lua_note = "`ardumorph.lua` is **required**: it provides the motor mixer (`FRAME_CLASS` = 17)."
+    elif speed:
+        lua_note = "`ardumorph.lua` is **required** for airspeed gain scheduling in forward flight."
+    elif spec.mass_max > spec.mass_min:
+        lua_note = "`ardumorph.lua` schedules the gains with payload mass and runs the oscillation guard."
+    else:
+        lua_note = "`ardumorph.lua` is **optional** for this fixed-mass standard frame (`MOT_HOVER_LEARN` is enabled in `.param`); the script adds the oscillation guard and feel dial."
+    lines += [lua_note, ""]
+
+    change = np.log((result.params / np.maximum(start, 1e-9))[(start > 0) & (result.params > 0)])
     lines += ["", "## Surrogate and refinement", "",
-              f"Largest change from the {'analytic' if speed else 'surrogate'} start to the refined value: {float((change.log().abs()).max().exp()):.2f} times.", ""]
+              f"Largest change from the start of the tuner to the refined value: {np.exp(np.abs(change).max()):.2f} times.", ""]
     return "\n".join(lines)

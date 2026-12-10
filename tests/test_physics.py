@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ardumorph.physics import G, analyze, effectiveness, mass_properties, mixer_factors
+from ardumorph.physics import G, analyze, effectiveness, mass_properties
 from ardumorph.spec import SpecError, load_spec, parse_spec
 
 EXAMPLES = sorted(Path(__file__).parent.parent.glob("examples/*.toml"))
@@ -127,3 +127,52 @@ def test_measured_inertia():
     d = tomllib.loads(EXAMPLES[0].read_text(encoding="utf8"))
     d["mass"]["inertia_kgm2"] = (np.diag(model) * 1.2).tolist()
     np.testing.assert_allclose(np.diag(mass_properties(parse_spec(d), 0.0)[2]), np.diag(model) * 1.2)
+
+
+def test_short_spec_and_extreme_rpm_bounds():
+    from ardumorph import export, params
+
+    # Partial motor spec: resistance given, mass omitted -> uses stator_height_mm when given, clear error when omitted
+    base = {
+        "frame": {"class": 1, "type": 1, "size_m": 0.5}, "mass": {"min_kg": 1.1, "max_kg": 1.5},
+        "motor": {"kv": 920, "stator_diameter_mm": 22, "resistance_ohm": 0.12},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5}, "battery": {"cells": 4},
+    }
+    with pytest.raises(SpecError, match="stator_height_mm"):
+        parse_spec(base)
+    with_height = copy.deepcopy(base)
+    with_height["motor"]["stator_height_mm"] = 16
+    assert analyze(parse_spec(with_height)).min.hover > 0
+
+    # Short spec with a heavy wing leaves positive body mass when estimating battery mass
+    winged = copy.deepcopy(with_height)
+    winged["mass"] = {"min_kg": 1.2, "max_kg": 1.5}
+    winged["wing"] = {"span_m": 1.2, "area_m2": 0.24, "incidence_deg": 45, "position_m": [-0.03, 0, -0.03], "mass_kg": 0.45, "cruise_ms": 18}
+    assert analyze(parse_spec(winged)).min.hover > 0
+
+    # Zero arm length and zero full-throttle rotor speed give SpecError (not ZeroDivisionError)
+    centred = copy.deepcopy(with_height)
+    del centred["frame"]
+    centred["motors"] = [{"position_m": [0, 0, z], "spin": s} for z, s in [(0, "ccw"), (0.05, "cw"), (0.1, "ccw"), (0.15, "cw")]]
+    with pytest.raises(SpecError, match="centre"):
+        parse_spec(centred)
+    stalled = copy.deepcopy(with_height)
+    stalled["motor"] |= {"resistance_ohm": 50.0, "no_load_current_a": 10.0}
+    with pytest.raises(SpecError, match="battery voltage"):
+        analyze(parse_spec(stalled))
+
+    # High-RPM micro (>512 Hz) and slow heavy lifter (<10 Hz) clamp filter params inside firmware limits
+    micro = {
+        "frame": {"class": 1, "type": 1, "size_m": 0.08}, "mass": {"min_kg": 0.085, "max_kg": 0.095},
+        "motor": {"kv": 16000, "stator_diameter_mm": 11, "stator_height_mm": 3},
+        "prop": {"diameter_in": 1.6, "pitch_in": 1.2, "blades": 3}, "battery": {"cells": 3},
+    }
+    giant = {
+        "frame": {"class": 3, "type": 1, "size_m": 3.5}, "mass": {"min_kg": 45.0, "max_kg": 65.0},
+        "motor": {"kv": 30, "stator_diameter_mm": 140, "stator_height_mm": 20},
+        "prop": {"diameter_in": 70.0, "pitch_in": 22.0, "blades": 2}, "battery": {"cells": 14},
+    }
+    for d in (micro, giant):
+        v = analyze(parse_spec(d))
+        params.check(export.fixed(v))
+        assert 20 <= v.gyro_filter_hz <= 256

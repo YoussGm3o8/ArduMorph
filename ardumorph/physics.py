@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .spec import Spec, SpecError, wing_axes
+from .spec import STANDARD_FRAMES, Spec, SpecError, wing_axes
 
 G = 9.80665
 RHO = 1.225
@@ -27,18 +27,10 @@ COAX_LOWER_THRUST = 0.70  # thrust of a rotor in the wake of the rotor above it
 FIGURE_OF_MERIT = 0.75
 CT_COEF = 0.22  # static C_T = CT_COEF * pitch/diameter * (blades/2)^0.8
 DRIVE_RESISTANCE = 3.0  # hot winding + ESC + wiring, as a multiple of the motor resistance (bench value, no battery sag)
-GYRO_FILTER_MIN = 20.0  # Hz
+GYRO_FILTER_MIN, GYRO_FILTER_MAX = 20.0, 256.0  # Hz, firmware range of INS_GYRO_FILTER
 TAU_LOOP = 1.5 / LOOP_HZ  # sample-and-hold plus computation
 FLEX_HZ_M = 15.0  # first arm bending mode of a soft frame = value / arm length; a stiff frame has twice this
 FLTT_MAX = (100.0, 100.0, 50.0)  # upper range of ATC_RAT_x_FLTT for roll, pitch, yaw
-
-# ArduPilot AP_MotorsMatrix tables: (FRAME_CLASS, FRAME_TYPE) -> [(angle deg, yaw factor)] in motor order
-STANDARD_FRAMES = {
-    (1, 0): [(90, 1), (-90, 1), (0, -1), (180, -1)],
-    (1, 1): [(45, 1), (-135, 1), (-45, -1), (135, -1)],
-    (2, 1): [(90, -1), (-90, 1), (-30, -1), (150, 1), (30, 1), (-150, -1)],
-    (4, 1): [(45, 1), (-45, -1), (-135, 1), (135, -1), (-45, 1), (45, -1), (135, 1), (-135, -1)],
-}
 
 
 @dataclass
@@ -127,6 +119,8 @@ def propulsion(spec: Spec) -> Propulsion:
     k_t = c_t * RHO * d**4 / (2 * np.pi) ** 2
     k_q = c_p * RHO * d**5 / (2 * np.pi) ** 3
     prop = Propulsion(k_t, k_q, volts, kv, DRIVE_RESISTANCE * spec.resistance, spec.no_load_current, rotor_inertia)
+    if float(prop.omega(1.0)) <= 0:
+        raise SpecError("the battery voltage cannot overcome motor.resistance_ohm and motor.no_load_current_a")
     if spec.thrust_max is not None:
         # calibrate thrust to the measured full-throttle value; the shaft load stays as modelled
         scale = spec.thrust_max / (prop.k_t * prop.omega(1.0) ** 2)
@@ -250,11 +244,6 @@ def headroom(factors, demand):
     return (np.minimum(demand, 1 - demand)[:, None] / np.maximum(np.abs(factors[:, :3]), 1e-9)).min(axis=0)
 
 
-def thrust_tau(spec, prop, omega) -> float:
-    """Thrust time constant (s): the measured value, or the model at a rotor speed."""
-    return spec.tau_motor if spec.tau_motor is not None else float(prop.tau(omega))
-
-
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz) -> MassCase:
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate)
@@ -272,9 +261,10 @@ def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz) -> MassCase
 
     x = hover * factors[:, 3]
     h = 1e-3
-    slope = (prop.thrust(x + h) - prop.thrust(x - h)) / (2 * h)  # N per unit thrust demand, per motor
+    xc = np.clip(x, h, 1 - h)
+    slope = (prop.thrust(xc + h) - prop.thrust(xc - h)) / (2 * h)  # N per unit thrust demand, per motor
     omega = float(np.mean(prop.omega(prop.duty(x))))
-    tau_m = thrust_tau(spec, prop, omega)
+    tau_m = float(prop.tau(omega))
     j = np.diag(inertia)
     ka = np.array([b[a] @ (slope * factors[:, a]) for a in range(3)]) / j
     if np.any(ka <= 0):
@@ -299,12 +289,34 @@ def analyze(spec: Spec) -> Vehicle:
     _, cg, _ = mass_properties(spec, 0.0)
     factors = mixer_factors(spec, effectiveness(spec, prop, cg, derate))
     lo = _mass_case(spec, prop, factors, derate, 0.0, GYRO_FILTER_MIN)
-    # half of the lowest hover rotor frequency, not below 20 Hz; INS_GYRO_FILTER is an integer parameter
-    gyro_filter_hz = float(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)))
+    if spec.tau_motor is not None:  # measured in hover without payload: the rotor inertia of the model has the largest error
+        prop.rotor_inertia *= spec.tau_motor / lo.tau_m
+    # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
+    gyro_filter_hz = float(min(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)), GYRO_FILTER_MAX))
     lo = _mass_case(spec, prop, factors, derate, 0.0, gyro_filter_hz)
     hi = _mass_case(spec, prop, factors, derate, spec.mass_max - spec.mass_min, gyro_filter_hz)
     arm = float(np.mean([np.linalg.norm(r.position[:2]) for r in spec.rotors]))
     return Vehicle(spec, prop, factors, derate, arm, gyro_filter_hz, lo, hi)
+
+
+def warnings(vehicle: Vehicle) -> list[str]:
+    """Signs of a wrong value in the specification. The vehicle can be correct: these are not errors."""
+    spec, out = vehicle.spec, []
+    for i, a in enumerate(spec.rotors):
+        for j, b in enumerate(spec.rotors[:i]):
+            gap = float(np.linalg.norm(a.position - b.position))
+            if abs(a.position[2] - b.position[2]) < 0.02 and gap < spec.prop_diameter:
+                out.append(f"The propellers of motors {j + 1} and {i + 1} touch: the motors are {1000 * gap:.0f} mm apart, "
+                           f"and the propeller diameter is {1000 * spec.prop_diameter:.0f} mm. Check the frame size and the propeller.")
+    out = out[:1]  # one pair tells the user
+    if vehicle.max.twr < 1.6:
+        out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
+    if vehicle.min.twr > 18:
+        out.append(f"Very high thrust: {vehicle.min.twr:.0f} times the takeoff weight. Check the weight, the motor and the battery.")
+    tip = float(vehicle.prop.omega(1.0)) * spec.prop_diameter / 2
+    if tip > 260:
+        out.append(f"Very high propeller speed: {tip:.0f} m/s at the tip. Check the KV, the number of cells and the propeller diameter.")
+    return out
 
 
 ACC_MAX_RANGE = np.radians([1800.0, 1800.0, 720.0])  # upper range of ATC_ACC_R/P/Y_MAX

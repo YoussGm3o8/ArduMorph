@@ -4,8 +4,8 @@ import math
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
-import torch
 
 from ardumorph import export, params
 from ardumorph.physics import analyze
@@ -13,7 +13,7 @@ from ardumorph.spec import load_spec
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 # rate P, I, D, FLTD, FLTE, angle P for roll, pitch, yaw
-TUNED = torch.tensor([[0.08, 0.6, 0.007, 22.0, 0.0, 4.5], [0.08, 0.6, 0.007, 22.0, 0.0, 4.5], [0.6, 0.5, 0.0, 0.0, 15.0, 9.0]])
+TUNED = np.array([[0.08, 0.6, 0.007, 22.0, 0.0, 4.5], [0.08, 0.6, 0.007, 22.0, 0.0, 4.5], [0.6, 0.5, 0.0, 0.0, 15.0, 9.0]])
 
 
 @pytest.fixture(scope="module", params=["quad10.toml", "deadcat7.toml"])

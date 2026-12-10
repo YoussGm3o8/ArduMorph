@@ -9,18 +9,22 @@ frequency response of the sampled loop (Parseval). It is exact, differentiable
 and much faster than backpropagation through a rollout. test_tune.py checks it
 against sim.rollout.
 
+The gradient is by hand in numpy: _step for uncoupled loops (multirotors), coupled.Coupling._step for a vehicle with a wing.
+The tests check the two against PyTorch. PyTorch gives the gradient in the training on a GPU.
+The loss formulas are the same code for the two libraries.
+
 Margins use the loop broken at the mixer input with the angle loop closed.
 That is what a SYSID mixer chirp (SID_AXIS 10 to 12) measures.
 """
 
 import math
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
-import torch
+import numpy as np
 
 from . import sim
 from .physics import FLEX_HZ_M, accel_limits
-from .sim import DT, Plant
+from .sim import DT, Plant, library, like
 
 PM_LIMIT, GM_LIMIT = 45.0, 6.0  # deg, dB: acceptance limits
 PM_TARGET, GM_TARGET = 50.0, 7.0  # the optimizer aims above the limits
@@ -35,6 +39,7 @@ W_ANGLE, W_RATE, W_JITTER, W_MARGIN = 1.0, 0.1, 500.0, 100.0
 EXTRA_DELAY = DT  # robustness case: one more loop of delay
 NOMINAL_DELAY = 0.002  # s: output latency of the flight controller and ESC
 LEARNING_RATE = 0.1  # Adam, on the log of each parameter
+SOFT = 2.0  # deg and dB: temperature of the soft minimum of the margins in the loss
 STEPS = 4096  # scenario length in loop steps; long enough for slow integrators to settle
 REF_STEPS = 800  # costs are means over 2 s
 
@@ -42,91 +47,102 @@ REF_STEPS = 800  # costs are means over 2 s
 # ArduCopter 4.7 documented ranges, but with lower limits of rate P, I, D extended:
 # small airframes with high authority need gains below the documented minimum.
 BOUNDS_RP = ((0.002, 0.5), (0.002, 2.0), (2e-5, 0.05), (5.0, 100.0), 0, (3.0, 12.0))
-BOUNDS_YAW = ((0.02, 2.5), (0.002, 1.0), 0, 0, (1.0, 20.0), (3.0, 12.0))
+BOUNDS_YAW = ((0.002, 2.5), (0.002, 1.0), 0, 0, (1.0, 20.0), (3.0, 12.0))
 
-# margins: log grid from 0.05 Hz to the Nyquist frequency
-_w = 2 * math.pi * torch.logspace(math.log10(0.05), math.log10(0.999 / (2 * DT)), 384, dtype=torch.float64)
-Z = torch.exp(1j * _w * DT).to(torch.complex64)
-FREQ_HZ = (_w / (2 * math.pi)).float()
+# margins: log grid from 0.01 Hz to the Nyquist frequency
+FREQ_HZ = np.geomspace(0.01, 0.999 / (2 * DT), 384)
+Z = np.exp(2j * math.pi * FREQ_HZ * DT)
 # cost: the FFT bins 0 to Nyquist of a STEPS-long signal. The loop has poles at z = 1, so the DC bin is moved off it.
-_bins = torch.arange(STEPS // 2 + 1, dtype=torch.float64)
+_bins = np.arange(STEPS // 2 + 1.0)
 _bins[0] = 0.1
-Z_FFT = torch.exp(2j * math.pi * _bins / STEPS).to(torch.complex128)
-_BIN_WEIGHT = torch.full((STEPS // 2 + 1,), 2.0)
+Z_FFT = np.exp(2j * math.pi * _bins / STEPS)
+_BIN_WEIGHT = np.full(STEPS // 2 + 1, 2.0)
 _BIN_WEIGHT[0] = _BIN_WEIGHT[-1] = 1.0  # DC and Nyquist have no mirror bin
 
 
 def bounds(yaw):
-    """Lower and upper bound tensors [B, 6]; a fixed parameter has lo = hi = 0."""
-    table = lambda b: torch.tensor([(0.0, 0.0) if x == 0 else x for x in b], device=yaw.device)
-    both = torch.where(yaw[:, None, None], table(BOUNDS_YAW), table(BOUNDS_RP))
+    """Lower and upper bound arrays [B, 6]; a fixed parameter has lo = hi = 0."""
+    table = lambda b: np.array([(0.0, 0.0) if x == 0 else x for x in b])
+    both = np.where(yaw[:, None, None], table(BOUNDS_YAW), table(BOUNDS_RP))
     return both[..., 0], both[..., 1]
 
 
 def decode(z, hi):
     """Optimizer variables (log of the parameter) to parameters; a fixed parameter stays 0."""
-    return torch.where(hi > 0, torch.exp(z), 0.0)
+    xp = library(z)
+    return xp.where(like(hi > 0, z), xp.exp(z), 0.0)
 
 
 def encode(params, lo, hi):
-    return torch.where(hi > 0, torch.log(torch.maximum(torch.minimum(params, hi), lo).clamp(min=1e-9)), 0.0)
+    return np.where(hi > 0, np.log(np.maximum(np.clip(params, lo, hi), 1e-9)), 0.0)
 
 
-def margins(loop, soft=None):
+def _soft_min(x, soft):
+    """Soft minimum (LogSumExp) over the last axis, with the temperature soft."""
+    xp = library(x)
+    low = xp.amin(x, -1)
+    return low - soft * xp.log(xp.exp((low[..., None] - x) / soft).sum(-1))
+
+
+def margins(loop, soft=None, signed=False):
     """Phase margin (deg), gain margin (dB) and closed-loop stability from the open-loop response [B, M].
 
     soft: temperature of a LogSumExp soft minimum over the crossings; None gives the exact minimum.
+    signed: for open-loop-stable plants during optimization, make unstable-side gain crossings negative so the optimizer escapes them.
     """
-    a, b = loop[:, :-1], loop[:, 1:]
-    log_mag = torch.log(loop.abs().clamp(min=1e-12))
-    la, lb = log_mag[:, :-1], log_mag[:, 1:]
-    cross = la * lb < 0
-    t = (la / (la - lb + 1e-12)).clamp(0, 1)
-    at = a + t * (b - a)
-    pm = torch.where(cross, torch.rad2deg(torch.angle(-at)).abs(), 180.0)
-
-    cross = a.imag * b.imag < 0
-    t = (a.imag / (a.imag - b.imag + 1e-12)).clamp(0, 1)
-    real = a.real + t * (b.real - a.real)
-    gm = torch.where(cross & (real < 0), (20 * torch.log10((-real).clamp(min=1e-9))).abs(), 60.0)
-
-    if soft is None:
-        pm, gm = pm.min(1).values, gm.min(1).values
+    xp = library(loop)
+    size = loop.real**2 + loop.imag**2
+    pm, gm = xp.full_like(size[:, 1:], 180.0), xp.full_like(size[:, 1:], 60.0)
+    # gain crossings: |L| goes through 1 between two points. Only these points need the logarithm and the angle.
+    cross = (size[:, :-1] - 1) * (size[:, 1:] - 1) < 0
+    a, b, la, lb = loop[:, :-1][cross], loop[:, 1:][cross], xp.log(size[:, :-1][cross] + 1e-24), xp.log(size[:, 1:][cross] + 1e-24)
+    pm[cross] = abs(xp.rad2deg(xp.angle(-(a + la / (la - lb) * (b - a)))))
+    # phase crossings: L goes through the negative real axis
+    cross = (loop.imag[:, :-1] * loop.imag[:, 1:] < 0) & ((loop.real[:, :-1] < 0) | (loop.real[:, 1:] < 0))
+    a, b = loop[:, :-1][cross], loop[:, 1:][cross]
+    real = a.real + a.imag / (a.imag - b.imag) * (b.real - a.real)
+    db = 20 * xp.log10(xp.clip(-real, 1e-9, None))
+    if signed:  # first upward crossing from -270 deg needs |real| > 1 (+db); later crossings need |real| < 1 (-db)
+        lower = (cross.cumsum(1) == 1) & (loop[:, :-1].imag > 0) & (size[:, :1] > 1)
+        db = xp.where(lower[cross], db, -db)
     else:
-        pm, gm = (-soft * torch.logsumexp(-x / soft, dim=1) for x in (pm, gm))
+        db = abs(db)
+    gm[cross] = xp.where(real < 0, db, 60.0)
+    pm, gm = (xp.amin(x, -1) if soft is None else _soft_min(x, soft) for x in (pm, gm))
+    if soft is not None:  # the optimizer does not use the soft margins to find if the loop is stable
+        return pm, gm, pm > 0
 
     # Nyquist: the loop has three integrators, so arg(1 + L) starts near -270 deg and must end at 0
     one = 1 + loop
-    start = torch.angle(one[:, 0])
-    start = torch.where(start > 0, start - 2 * math.pi, start)
-    end = start + torch.angle(one[:, 1:] / one[:, :-1]).sum(1)
-    return pm, gm, end.abs() < math.pi / 2
+    start = xp.angle(one[:, 0])
+    start = xp.where(start > 0, start - 2 * math.pi, start)
+    end = start + xp.angle(one[:, 1:] / one[:, :-1]).sum(1)
+    return pm, gm, abs(end) < math.pi / 2
 
 
 def robust_cases(p: Plant):
     """Each plant with: no bending mode, a soft mode, a stiff mode, extra delay. Shape [4B], case-major."""
     return Plant.cat([
         p,
-        p.replace(flex_gain=torch.full_like(p.ka, sim.FLEX_GAIN)),
-        p.replace(flex_gain=torch.full_like(p.ka, sim.FLEX_GAIN), flex_hz=2 * p.flex_hz),  # stiff frame
+        p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN)),
+        p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN), flex_hz=2 * p.flex_hz),  # stiff frame
         p.replace(delay=p.delay + EXTRA_DELAY),
     ])
 
 
-def worst_margins(p: Plant, params, robust: sim.Response, soft=None):
+def worst_margins(p: Plant, params, robust: sim.Response, soft=None, signed=False):
     """Margins over the robust cases. robust: plant response of robust_cases(p) on Z."""
-    cases = len(robust.u_gyro) // len(p)
-    loop = sim.loop_gain(Plant.cat([p] * cases), params.repeat(cases, 1), robust, Z.to(params.device))
-    pm, gm, stable = (m.view(cases, len(p)) for m in margins(loop, soft))
-    if soft is None:
-        return pm.min(0).values, gm.min(0).values, stable.all(0)
-    return -soft * torch.logsumexp(-pm / soft, 0), -soft * torch.logsumexp(-gm / soft, 0), stable.all(0)
+    by_case = robust.map(lambda x: x.reshape(-1, len(p), x.shape[-1]))
+    loop = sim.loop_gain(p, params, by_case, Z)  # [cases, B, M]
+    pm, gm, stable = (m.reshape(-1, len(p)).T for m in margins(loop.reshape(-1, loop.shape[-1]), soft, signed))
+    low = (lambda x: library(x).amin(x, -1)) if soft is None else (lambda x: _soft_min(x, soft))
+    return low(pm), low(gm), stable.all(1)
 
 
 def scenarios(p: Plant):
     """Angle step and return (through the input shaping) and a torque step held for 2.5 s (gust, CG offset). Returns shaped angle, shaped rate, disturbance, each [B, STEPS]."""
-    t = torch.arange(STEPS, device=p.ka.device) * DT
-    command = (ANGLE_STEP * ((t > 0.05) & (t < 1.0))).expand(len(p), -1)
+    t = np.arange(STEPS) * DT
+    command = np.broadcast_to(ANGLE_STEP * ((t > 0.05) & (t < 1.0)), (len(p), STEPS))
     shaped_angle, shaped_rate = sim.shape(p, command)
     disturbance = (GUST * p.sat * p.ka)[:, None] * ((t > 0.05) & (t < 2.5))
     return shaped_angle, shaped_rate, disturbance
@@ -144,11 +160,12 @@ class Problem:
     robust: sim.Response  # robust cases on Z, for margins
     cross: sim.Response | None  # robust cases of the other mass case
     nominal: sim.Response  # nominal plant on Z_FFT, for the cost
-    angle: torch.Tensor  # FFT of the scenario signals on Z_FFT
-    rate: torch.Tensor
-    gust: torch.Tensor
+    angle: np.ndarray  # FFT of the scenario signals on Z_FFT
+    rate: np.ndarray
+    gust: np.ndarray
     stable: object = None  # function: parameters -> [B] bool
     together: int = 1  # plants in a row that are one flight condition: their parameters come from the same iteration
+    step: object = None  # function (z, hi) -> Tuned (without stable), loss [B], gradient [B, 6]; None: _step or PyTorch
 
 
 def _at(response, params):
@@ -157,46 +174,34 @@ def _at(response, params):
 
 def problem(p: Plant, pair=None) -> Problem:
     """pair: [B] index of the plant of the same axis at the other mass case, or None for no cross-case limits."""
-    with torch.no_grad():
-        dev = p.ka.device
-        fft = lambda x: torch.fft.rfft(x.double(), dim=1)
-        robust = sim.plant_response(sim.discretize(robust_cases(p)), Z.to(dev))
-        cross = None
-        if pair is not None:
-            cases = len(robust.u_gyro) // len(p)
-            index = torch.cat([pair.to(dev) + k * len(p) for k in range(cases)])
-            cross = sim.Response(*(getattr(robust, f.name)[index] for f in fields(sim.Response)))
-        return Problem(p, robust, cross, sim.plant_response(sim.discretize(p), Z_FFT.to(dev)), *(fft(x) for x in scenarios(p)))
+    robust = sim.plant_response(sim.discretize(robust_cases(p)), Z)
+    cross = None
+    if pair is not None:
+        cases = len(robust.u_gyro) // len(p)
+        index = np.concatenate([pair + k * len(p) for k in range(cases)])
+        cross = robust.map(lambda x: x[index])
+    return Problem(p, robust, cross, sim.plant_response(sim.discretize(p), Z_FFT), *(np.fft.rfft(x, axis=1) for x in scenarios(p)))
 
 
 def performance(q: Problem, params):
     """Tracking and jitter cost per plant [B] (paper Eq. 5 without the margin terms)."""
-    p, r = q.plant, _at(q.nominal, params)
-    z = Z_FFT.to(params.device)
-    pid, path, ang_p = sim.controller(p, params, z)
-    closed = pid / (1 + pid * (r.u_gyro + path * ang_p * r.u_angle))  # command per unit of rate error at the PID input
+    p, r = q.plant, _at(q.nominal, params).map(lambda x: like(x, params))
+    z, w, q_angle, q_rate, q_gust = (like(x, params) for x in (Z_FFT, _BIN_WEIGHT, q.angle, q.rate, q.gust))
+    pid, path, ang_p = sim.controller(p, params, Z_FFT)
+    ratio = 1 / (1 + pid * (r.u_gyro + path * ang_p * r.u_angle))  # rate error over the rate error of the open loop
+    angle = r.u_angle * pid * ratio
+    power = lambda x: x.real**2 + x.imag**2
 
-    def signals(u, angle_in, rate_in, d, n):
-        """Angle error, rate error and command step for a command u and the external inputs."""
-        angle = r.u_angle * u + r.d_angle * d
-        gyro = r.u_gyro * u + r.d_gyro * d + r.n_gyro * n
-        angle_error = angle_in - angle
-        return angle_error, path * (ang_p * angle_error + rate_in) - gyro, (1 - 1 / z) * u
-
-    zero = torch.zeros((), device=params.device, dtype=torch.float64)
-    doublet = signals(closed * path * (ang_p * q.angle + q.rate), q.angle, q.rate, zero, zero)
-    gust = signals(-closed * (path * ang_p * r.d_angle + r.d_gyro) * q.gust, zero, zero, q.gust, zero)
-    noise = signals(-closed * r.n_gyro, zero, zero, zero, 1.0)
-
-    w = _BIN_WEIGHT.to(params.device)
-    energy = lambda x: (w * (x.real**2 + x.imag**2)).sum(1)
-    weights = (W_ANGLE / ANGLE_STEP**2, W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2, W_JITTER)
-    cost = 0.0
-    for weight, a, b, c in zip(weights, doublet, gust, noise):
-        transient = (energy(a) + energy(b)) / (STEPS * REF_STEPS)  # mean square over the reference time
-        steady = 2 * GYRO_NOISE**2 * energy(c) / STEPS  # white noise in both scenarios
-        cost = cost + weight * (transient + steady)
-    return cost.float()
+    # rate error of the open loop in the three scenarios: angle step, torque step, gyro noise (r.n_gyro)
+    step = path * (ang_p * q_angle + q_rate)
+    gust = (path * ang_p * r.d_angle + r.d_gyro) * q_gust
+    transient = 1 / (STEPS * REF_STEPS)  # mean square over the reference time
+    steady = 2 * GYRO_NOISE**2 / STEPS  # white noise in both scenarios
+    angle_error = transient * (power(q_angle - angle * step) + power(r.d_angle * q_gust - angle * gust)) + steady * power(angle * r.n_gyro)
+    rate_error = power(ratio) * (transient * (power(step) + power(gust)) + steady * power(r.n_gyro))
+    command_step = rate_error * power(pid) * power(1 - 1 / z)
+    cost = W_ANGLE / ANGLE_STEP**2 * angle_error + W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2 * rate_error + W_JITTER * command_step
+    return (w * cost).sum(1)
 
 
 def initial_guess(p: Plant):
@@ -205,33 +210,34 @@ def initial_guess(p: Plant):
     Roll and pitch: the D term cancels the thrust lag. Crossover = 0.2 / remaining lag.
     The integrator corner and the angle P are 1/5 of the crossover.
     """
-    fltd = torch.minimum(p.gyro_hz / 2, torch.full_like(p.ka, 100.0))
+    fltd = np.minimum(p.gyro_hz / 2, 100.0)
     dead = p.delay + 1.5 * DT + 1 / (2 * math.pi * p.gyro_hz)
-    lag = torch.where(p.yaw, dead + p.tau_m, dead + 1 / (2 * math.pi * fltd))
+    lag = np.where(p.yaw, dead + p.tau_m, dead + 1 / (2 * math.pi * fltd))
     wc = 0.2 / lag
     kp = wc / p.ka
-    return torch.stack([kp, kp * wc / 5, kp * p.tau_m, fltd, torch.full_like(kp, 10.0), wc / 5], dim=1)
+    return np.stack([kp, kp * wc / 5, kp * p.tau_m, fltd, np.full_like(kp, 10.0), wc / 5], axis=1)
 
 
 @dataclass
 class Tuned:
-    params: torch.Tensor  # [B, 6] rate P, I, D, FLTD, FLTE, angle P
-    pm: torch.Tensor  # deg, worst robust case
-    gm: torch.Tensor  # dB, worst robust case
-    pm_cross: torch.Tensor  # the same for the cross case; 180 / 60 when there is no pair
-    gm_cross: torch.Tensor
-    ok: torch.Tensor  # stable and inside all limits
-    cost: torch.Tensor
+    params: np.ndarray  # [B, 6] rate P, I, D, FLTD, FLTE, angle P
+    pm: np.ndarray  # deg, worst robust case
+    gm: np.ndarray  # dB, worst robust case
+    pm_cross: np.ndarray  # the same for the cross case; 180 / 60 when there is no pair
+    gm_cross: np.ndarray
+    ok: np.ndarray  # stable and inside all limits
+    cost: np.ndarray
 
 
-def _evaluate(q: Problem, params, soft=None):
-    """Margins of the own case and of the cross case, and the stability of both."""
-    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft)
-    if q.stable is not None:
-        stable = q.stable(params) if soft is None else stable  # the soft margins do not use it
+def _evaluate(q: Problem, params, soft=None, contour=True):
+    """Margins of the own case and of the cross case, and the stability of both. contour=False: q.stable is not run (all stable)."""
+    signed = soft is not None and q.stable is None
+    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft, signed)
+    if q.stable is not None and soft is None:  # the soft margins do not use it
+        stable = q.stable(params) if contour else np.ones(len(stable), bool)
     if q.cross is None:
-        return pm, gm, torch.full_like(pm, 180.0), torch.full_like(gm, 60.0), stable
-    pm_c, gm_c, stable_c = worst_margins(q.plant, params, _at(q.cross, params), soft)
+        return pm, gm, library(pm).full_like(pm, 180.0), library(gm).full_like(gm, 60.0), stable
+    pm_c, gm_c, stable_c = worst_margins(q.plant, params, _at(q.cross, params), soft, signed)
     return pm, gm, pm_c, gm_c, stable & stable_c if q.stable is None else stable
 
 
@@ -239,65 +245,289 @@ def _inside(pm, gm, pm_c, gm_c, stable):
     return stable & (pm >= PM_LIMIT) & (gm >= GM_LIMIT) & (pm_c >= PM_CROSS_LIMIT) & (gm_c >= GM_CROSS_LIMIT)
 
 
-def check(p: Plant, params, pair=None, q: Problem | None = None) -> Tuned:
-    """Exact margins and cost of given parameters. q: a prepared problem for p (coupled.Coupling.problem)."""
-    with torch.no_grad():
-        q = problem(p, pair) if q is None else q
-        m = _evaluate(q, params)
-        return Tuned(params, *m[:4], _inside(*m), performance(q, params))
+def check(p: Plant, params, pair=None, q: Problem | None = None, contour=True) -> Tuned:
+    """Exact margins and cost of given parameters. q: a prepared problem for p (coupled.Coupling.problem).
+    contour=False: ok does not include q.stable."""
+    q = problem(p, pair) if q is None else q
+    if q.step is not None:  # the fast exact margins and cost of the tuner
+        now = q.step(params, np.ones_like(params))[0]
+        now.ok = now.ok & (q.stable(params) if contour and q.stable is not None else True)
+        return now
+    m = _evaluate(q, params, contour=contour)
+    return Tuned(params, *m[:4], _inside(*m), performance(q, params))
 
 
-def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None) -> Tuned:
+def _loss(q: Problem, params):
+    """Cost and margin penalty of each plant [B]."""
+    pm, gm, pm_c, gm_c, _ = _evaluate(q, params, soft=SOFT)
+    short = lambda value, target: library(value).clip((target - value) / target, 0, None) ** 2
+    penalty = short(pm, PM_TARGET) + short(gm, GM_TARGET) + short(pm_c, PM_CROSS_TARGET) + short(gm_c, GM_CROSS_TARGET)
+    return performance(q, params) + W_MARGIN * penalty
+
+
+def _backward(q: Problem, z, hi, device):
+    """Gradient of the loss from PyTorch."""
+    import torch
+
+    v = torch.tensor(z, device=device, requires_grad=True)
+    _loss(q, decode(v, hi)).sum().backward()
+    return v.grad.cpu().numpy()
+
+
+def _on_device(q: Problem, device) -> Problem:
+    """The problem with its large arrays on a PyTorch device."""
+    import torch
+
+    put = lambda x: torch.as_tensor(x, device=device)
+    return replace(q, robust=q.robust.map(put), cross=q.cross and q.cross.map(put), nominal=q.nominal.map(put), angle=put(q.angle), rate=put(q.rate), gust=put(q.gust))
+
+
+# The gradient of the loss by hand, for plants with no coupling (multirotors). Finite differences need 7 losses for each step.
+# G of a real function f of a complex x is df/d(re x) + i df/d(im x): then df = Re(conj(G) dx).
+power = lambda x: x.real**2 + x.imag**2
+
+
+def _pid(params, z):
+    """PID response C [B, M] at z (sim.controller), and its terms for _pid_gradient."""
+    kp, ki, kd, fltd, flte = (params[:, k:k + 1] for k in range(5))
+    zi = 1 / z
+    lowpass = lambda hz: (a := sim.alpha(hz)) / (1 - (1 - a) * zi)  # hz * d(lowpass)/d(hz) = lowpass * (1 - lowpass)
+    lp_d, lp_e = lowpass(fltd), lowpass(flte)
+    i, d = ki * (DT / (1 - zi)), kd * lp_d * ((1 - zi) / DT)
+    c = (kp + i + d) * lp_e
+    return c, (kp, i, d, lp_d, lp_e)
+
+
+def _pid_gradient(g, c, terms, total=lambda x: x.real.sum(-1)):
+    """G of a real function by the log of P, I, D, FLTD and FLTE [B, 5], from its G by C (g, [B, M]) and _pid(): the sum
+    of Re(conj(g) dC/dlog(x)). total: the sum over the points. The slopes of C: kp lp_e, i lp_e, d lp_e, d (1 - lp_d) lp_e, c (1 - lp_e)."""
+    kp, i, d, lp_d, lp_e = terms
+    h = g.conj() * lp_e
+    hd = h * d
+    return np.stack([total(h * kp), total(h * i), total(hd), total(hd * (1 - lp_d)), total(g.conj() * c * (1 - lp_e))], -1)
+
+
+def _fold(q: Problem):
+    """performance() in a form with the angle P (k) and C apart. The cost of each frequency bin is
+
+        (n0 + n1 k + n2 k^2 + 2 Re(C d) + |C|^2 (m0 + m1 k + m2 k^2)) / |1 + C (Gg + k Ga)|^2.
+
+    Returns Gg, Ga, (n0, n1, n2), (m0, m1, m2), d, each [B, M] on Z_FFT, with the bin weights in n, m and d,
+    and the target filter on Z.
+    """
+    r, w = q.nominal, _BIN_WEIGHT
+    path = sim.controller(q.plant, np.zeros((len(q.plant), 6)), Z_FFT)[1]
+    ga = path * r.u_angle
+    transient, steady = 1 / (STEPS * REF_STEPS), 2 * GYRO_NOISE**2 / STEPS
+    w_angle, w_rate, w_jitter = W_ANGLE / ANGLE_STEP**2, W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2, W_JITTER * power(1 - 1 / Z_FFT)
+    # rate error times |1 + C H|^2: step = k a1 + a0 and gust = k b1 + b0 (performance), and the noise
+    a1, a0, b1, b0 = path * q.angle, path * q.rate, path * r.d_angle * q.gust, r.d_gyro * q.gust
+    rate = (transient * (power(a0) + power(b0)) + steady * power(r.n_gyro), 2 * transient * (a1 * a0.conj() + b1 * b0.conj()).real,
+            transient * (power(a1) + power(b1)))
+    # angle error times |1 + C H|^2: |p0 + C p1|^2 + |q0 + C q1|^2 + |C Ua Ng|^2. The angle P cancels.
+    p0, p1 = q.angle, r.u_gyro * q.angle - ga * q.rate
+    q0, q1 = r.d_angle * q.gust, (r.u_gyro * r.d_angle - r.u_angle * r.d_gyro) * q.gust
+    n = (w * (w_angle * transient * (power(p0) + power(q0)) + w_rate * rate[0]), w * w_rate * rate[1], w * w_rate * rate[2])
+    m = (w * (w_angle * (transient * (power(p1) + power(q1)) + steady * power(r.u_angle * r.n_gyro)) + w_jitter * rate[0]),
+         w * w_jitter * rate[1], w * w_jitter * rate[2])
+    return (r.u_gyro, ga, n, m, w * w_angle * transient * (p1 * p0.conj() + q1 * q0.conj()),
+            sim.controller(q.plant, np.zeros((len(q.plant), 6)), Z)[1])
+
+
+def _soft_sparse(row, value, rows, size, constant):
+    """_soft_min over rows of `size` entries: `value` at the entries of `row`, `constant` at all others.
+
+    Returns the minimum, the soft minimum and the weight of each value (the slope of the soft minimum by it).
+    """
+    others = size - np.bincount(row, minlength=rows)
+    low = np.where(others > 0, constant, np.inf)
+    np.minimum.at(low, row, value)
+    e = np.exp((low[row] - value) / SOFT)
+    total = others * np.exp((low - constant) / SOFT) + np.bincount(row, e, rows)
+    return low, low - SOFT * np.log(total), e / total[row]
+
+
+def _margins_with_slopes(loop, signed):
+    """margins(loop) and margins(loop, SOFT, signed) together, and G of the two soft margins by the loop [R, M].
+
+    Only the samples at the crossings have a G: it is (row, column, G at the column, G at the next column) of each crossing.
+    Returns the exact pm, gm (unsigned) and stability, the soft pm, gm, and their G.
+    """
+    rows, size = len(loop), loop.shape[1] - 1
+    a, b, power_l = loop[:, :-1], loop[:, 1:], power(loop)
+    # phase margin at the gain crossings: c is -L where |L| = 1, by interpolation of log |L|^2
+    r_pm, m_pm = np.nonzero((power_l[:, :-1] - 1) * (power_l[:, 1:] - 1) < 0)
+    ca, cb, sa, sb = a[r_pm, m_pm], b[r_pm, m_pm], power_l[r_pm, m_pm] + 1e-24, power_l[r_pm, m_pm + 1] + 1e-24
+    la, lb = np.log(sa), np.log(sb)
+    t = la / (la - lb)
+    c = -(ca + t * (cb - ca))
+    pm = abs(np.rad2deg(np.angle(c)))
+    kappa = -1j * np.rad2deg(np.sign(np.angle(c))) / c  # d pm = Re(kappa dc)
+    dt = (kappa * (ca - cb)).real / (la - lb) ** 2  # d pm / dt, over (la - lb)^2
+    pm_a, pm_b = np.conj(kappa * (t - 1)) - 2 * dt * lb / sa * ca, np.conj(-kappa * t) + 2 * dt * la / sb * cb
+    # gain margin at the phase crossings: L on the negative real axis
+    phase = (a.imag * b.imag < 0) & ((a.real < 0) | (b.real < 0))
+    r_gm, m_gm = np.nonzero(phase)
+    pa, pb = a[r_gm, m_gm], b[r_gm, m_gm]
+    u = pa.imag / (pa.imag - pb.imag)
+    real = pa.real + u * (pb.real - pa.real)
+    db = 20 * np.log10(np.clip(-real, 1e-9, None))
+    if signed:
+        sign = np.where(((phase.cumsum(1) == 1) & (a.imag > 0) & (power_l[:, :1] > 1))[r_gm, m_gm], 1.0, -1.0)
+    else:
+        sign = np.where(db < 0, -1.0, 1.0)
+    d_real = np.where(-real > 1e-9, sign * 20 / (math.log(10) * real), 0.0)  # d gm_signed / d real
+    du = (pb.real - pa.real) / (pa.imag - pb.imag) ** 2
+    gm_a, gm_b = d_real * ((1 - u) - 1j * du * pb.imag), d_real * (u + 1j * du * pa.imag)
+
+    pm_min, soft_pm, w_pm = _soft_sparse(r_pm, pm, rows, size, 180.0)
+    gm_min = _soft_sparse(r_gm, np.where(real < 0, abs(db), 60.0), rows, size, 60.0)[0]
+    _, soft_gm, w_gm = _soft_sparse(r_gm, np.where(real < 0, sign * db, 60.0), rows, size, 60.0)
+    one = 1 + loop  # Nyquist, as in margins()
+    start = np.angle(one[:, 0])
+    start = np.where(start > 0, start - 2 * math.pi, start)
+    stable = abs(start + np.angle(one[:, 1:] / one[:, :-1]).sum(1)) < math.pi / 2
+    return pm_min, gm_min, stable, soft_pm, soft_gm, (r_pm, m_pm, w_pm * pm_a, w_pm * pm_b), (r_gm, m_gm, w_gm * gm_a, w_gm * gm_b)
+
+
+def _step(q: Problem, fold, params, hi):
+    """Exact margins and cost (check, without q.stable), the loss and its gradient by the optimizer variables (log of
+    the parameters, a zero where hi is zero), for plants with no coupling. fold: _fold(q). Returns Tuned, loss [B], gradient [B, 6]."""
+    k = params[:, 5:6]
+    gg, ga, n, m, d, path = fold
+    # cost
+    c, terms = _pid(params, Z_FFT)
+    h = gg + k * ga
+    one = 1 + c * h
+    den, size = power(one), power(c)
+    m_k = m[0] + k * (m[1] + k * m[2])
+    num = n[0] + k * (n[1] + k * n[2]) + 2 * (c * d).real + size * m_k
+    cost = (num / den).sum(1)
+    g_c = 2 * (d.conj() + c * m_k) / den - 2 * num / den**2 * one * h.conj()
+    g_k = ((n[1] + 2 * k * n[2] + size * (m[1] + 2 * k * m[2])) / den - 2 * num / den**2 * (one.conj() * c * ga).real).sum(1)
+    gradient = np.concatenate([_pid_gradient(g_c, c, terms), (k[:, 0] * g_k)[:, None]], 1)
+    # margins of the robust cases, then of the cross cases
+    responses = [q.robust] + ([q.cross] if q.cross is not None else [])
+    gyro, angle = (np.concatenate([getattr(r, name) for r in responses]).reshape(len(responses), -1, len(params), len(Z))
+                   for name in ("u_gyro", "u_angle"))
+    c, terms = _pid(params, Z)
+    ga = path * angle
+    h = gyro + k * ga  # [groups, cases, B, M]
+    *margins, stable, penalty, (row, col, g_l) = _penalty(c * h, signed=True)
+    now = Tuned(params, *margins, _inside(*margins, stable), cost)
+    at = np.unravel_index(row, h.shape[:3])  # group, case, plant of each G
+    b = at[2]
+    kp, i, d, lp_d, lp_e = terms
+    gradient[:, :5] += _pid_gradient(g_l * h[(*at, col)].conj(), c[b, col], (kp[b, 0], i[b, col], d[b, col], lp_d[b, col], lp_e[b, col]),
+                                     lambda x: np.bincount(b, x.real, len(params)))
+    gradient[:, 5] += k[:, 0] * np.bincount(b, (g_l.conj() * ga[(*at, col)] * c[b, col]).real, len(params))
+    return now, cost + penalty, np.where(hi > 0, gradient, 0.0)
+
+
+def _penalty(loops, signed):
+    """Margins of loops [groups, cases, B, M] (the robust cases, then the cross cases), the margin penalty of the loss, and its G.
+
+    Returns the exact pm, gm, pm_cross, gm_cross and stability [B] (as check), the penalty [B] and G by the loops
+    as (row of loops.reshape(-1, M), column, G): the entries that are not zero.
+    """
+    groups, cases, b, m = loops.shape
+    pm, gm, stable, soft_pm, soft_gm, g_pm, g_gm = _margins_with_slopes(loops.reshape(-1, m), signed)
+    pm, gm, stable, soft_pm, soft_gm = (x.reshape(groups, cases, b) for x in (pm, gm, stable, soft_pm, soft_gm))
+    pm, gm = pm.min(1), gm.min(1)
+    pm_c, gm_c = (pm[1], gm[1]) if groups > 1 else (np.full(b, 180.0), np.full(b, 60.0))
+    penalty = np.zeros(b)
+    targets = ((PM_TARGET, GM_TARGET), (PM_CROSS_TARGET, GM_CROSS_TARGET))
+    rows, cols, values = [], [], []
+    for k, (value, (r, col, g_a, g_b)) in enumerate(((soft_pm, g_pm), (soft_gm, g_gm))):
+        weight = np.zeros((groups, cases, b))  # G of the penalty by each soft margin
+        for group in range(groups):
+            target = targets[group][k]
+            low = _soft_min(value[group].T, SOFT)  # soft minimum over the cases, as worst_margins
+            short = np.clip((target - low) / target, 0, None)
+            penalty += W_MARGIN * short**2
+            w = np.exp((low - value[group]) / SOFT)
+            weight[group] = -2 * W_MARGIN * short / target * w / w.sum(0)
+        f = weight.ravel()[r]
+        rows += [r, r]
+        cols += [col, col + 1]
+        values += [f * g_a, f * g_b]
+    return pm[0], gm[0], pm_c, gm_c, stable.all((0, 1)), penalty, tuple(np.concatenate(x) for x in (rows, cols, values))
+
+
+def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, device=None, progress=None) -> Tuned:
     """Optimize every plant in the batch.
 
     init: [B, 6] start parameters, default initial_guess.
     pair: [B] index of the same axis at the other mass case; then the cross-case limits also apply.
     q: a prepared problem for p (coupled.Coupling.problem); pair is then not used.
+    device: a PyTorch device for the gradients of a large batch (a GPU). progress: a function that gets the completed fraction.
     """
     q = problem(p, pair) if q is None else q
+    step = q.step
+    if device and device != "cpu":
+        q_device = _on_device(q, device)
+        gradient = lambda z: _backward(q_device, z, hi, device)
+        step = None
+    elif step is None:
+        fold = _fold(q)
+        step = lambda params, hi: _step(q, fold, params, hi)
     lo, hi = bounds(p.yaw)
-    z = encode(initial_guess(p) if init is None else init, lo, hi).requires_grad_()
-    opt = torch.optim.Adam([z], lr=LEARNING_RATE)
-    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, iters, eta_min=LEARNING_RATE / 20)
+    z = encode(initial_guess(p) if init is None else init, lo, hi)
     z_lo, z_hi = encode(lo, lo, hi), encode(hi, lo, hi)
-    short = lambda value, target: torch.relu((target - value) / target) ** 2
+    mean, square = np.zeros_like(z), np.zeros_like(z)  # Adam
 
-    best = None
+    history = []
     for it in range(iters + 1):
-        params = decode(z, hi)
-        cost = performance(q, params)
-        pm, gm, pm_c, gm_c, _ = _evaluate(q, params, soft=2.0)
-        penalty = short(pm, PM_TARGET) + short(gm, GM_TARGET) + short(pm_c, PM_CROSS_TARGET) + short(gm_c, GM_CROSS_TARGET)
-        with torch.no_grad():
-            m = _evaluate(q, params)
-            now = Tuned(params.detach(), *m[:4], _inside(*m) & torch.isfinite(cost), cost.detach())
-            if best is None:
-                best = now
-            else:  # inside the limits: the lowest cost. No point inside the limits yet: the newest point.
-                group = lambda x: x.view(-1, q.together)
-                now_ok, best_ok = group(now.ok).all(1), group(best.ok).all(1)
-                lower = group(now.cost).sum(1) < group(best.cost).sum(1)
-                better = ((now_ok & (~best_ok | lower)) | ~(now_ok | best_ok)).repeat_interleave(q.together)
-                for f in fields(Tuned):
-                    old, new = getattr(best, f.name), getattr(now, f.name)
-                    setattr(best, f.name, torch.where(better.view(-1, *[1] * (old.dim() - 1)), new, old))
+        if step is None:
+            now = check(p, decode(z, hi), q=q, contour=False)
+        else:
+            now, _, g = step(decode(z, hi), hi)
+        now.ok = now.ok & np.isfinite(now.cost)
+        history.append(now)
         if it == iters:
             break
-        opt.zero_grad()
-        (cost + W_MARGIN * penalty).sum().backward()
-        opt.step()
-        schedule.step()
-        with torch.no_grad():  # keep the variables inside the bounds
-            z.copy_(torch.maximum(torch.minimum(z, z_hi), z_lo))
+        if progress:
+            progress(it / iters)
+        g = gradient(z) if step is None else g
+        g = np.where(np.isfinite(g), g, 0.0)
+        mean, square = 0.9 * mean + 0.1 * g, 0.999 * square + 0.001 * g**2
+        rate = LEARNING_RATE / 20 + (LEARNING_RATE - LEARNING_RATE / 20) * (1 + math.cos(math.pi * it / iters)) / 2  # cosine decay
+        move = rate * (mean / (1 - 0.9 ** (it + 1))) / (np.sqrt(square / (1 - 0.999 ** (it + 1))) + 1e-8)
+        z = np.clip(z - move, z_lo, z_hi)  # inside the bounds
+    return _best(history, q)
+
+
+def _best(history: list[Tuned], q: Problem) -> Tuned:
+    """For each flight condition (q.together plants): the iteration inside the limits with the lowest cost, else the last one.
+
+    q.stable is the slowest check, so it runs on the candidates only, lowest cost first: one call if the best candidate is stable.
+    """
+    k = q.together
+    group = lambda x: x.reshape(-1, k)
+    ok = np.array([group(h.ok).all(1) for h in history])  # [iterations, conditions]
+    cost = np.array([group(h.cost).sum(1) for h in history])
+    queues = [sorted(np.flatnonzero(ok[:, g]), key=lambda t: cost[t, g]) for g in range(ok.shape[1])]  # stable sort: the first of equal costs
+    chosen, found = np.full(ok.shape[1], len(history) - 1), np.zeros(ok.shape[1], bool)
+    while tries := {g: queue.pop(0) for g, queue in enumerate(queues) if queue and not found[g]}:
+        params = history[-1].params.copy()
+        for g, t in tries.items():
+            params[g * k:(g + 1) * k] = history[t].params[g * k:(g + 1) * k]
+        stable = np.ones(len(tries), bool) if q.stable is None else group(q.stable(params)).all(1)[list(tries)]
+        for (g, t), good in zip(tries.items(), stable):
+            chosen[g], found[g] = (t, True) if good else (chosen[g], False)
+    rows = chosen.repeat(k)
+    best = Tuned(*(np.array([getattr(history[t], f.name)[r] for r, t in enumerate(rows)]) for f in fields(Tuned)))
+    if q.stable is not None and not found.all():  # the last iteration with its own stability
+        best.ok = np.where(found.repeat(k), True, history[-1].ok & q.stable(history[-1].params))
     return best
 
 
 def axis_plants(vehicle, case, delay=NOMINAL_DELAY) -> Plant:
     """Roll, pitch and yaw plants [3] of a physics.Vehicle at one physics.MassCase."""
-    t = lambda x: torch.as_tensor(x, dtype=torch.float32).expand(3).clone()
+    t = lambda x: np.broadcast_to(np.asarray(x, dtype=float), 3).copy()
     return Plant(
         ka=t(case.ka), tau_m=t(case.tau_m), tau_z=t([0.0, 0.0, case.tau_z]), delay=t(delay), sat=t(case.sat),
-        gyro_hz=t(vehicle.gyro_filter_hz), notch_hz=t(case.hover_hz), fltt_hz=t(vehicle.target_filter_hz()),
+        gyro_hz=t(vehicle.gyro_filter_hz), notch_hz=t(np.clip(case.hover_hz, 10.0, 495.0)), fltt_hz=t(vehicle.target_filter_hz()),
         acc_max=t(accel_limits(case)), flex_hz=t(FLEX_HZ_M / vehicle.arm_length), flex_gain=t(0.0),
-        yaw=torch.tensor([False, False, True]),
+        yaw=np.array([False, False, True]),
     )
