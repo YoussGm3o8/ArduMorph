@@ -109,7 +109,7 @@ def sample_wing_spec(rng: np.random.Generator) -> dict:
     try:
         for _ in range(4):  # the wing mass moves the CG
             spec = parse_spec(d)
-            forward, _ = wing_axes(spec.wing)
+            forward, _ = wing_axes(spec.wings[0])
             rear = min(float(mass_properties(spec, payload)[1] @ forward) for payload in (0.0, spec.mass_max - spec.mass_min))
             d["wing"]["position_m"] = ((rear - aft) * forward).tolist()
     except SpecError:

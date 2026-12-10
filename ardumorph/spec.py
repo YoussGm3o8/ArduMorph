@@ -7,7 +7,7 @@ import json
 import math
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -50,9 +50,6 @@ class Wing:
     incidence: float  # rad, chord angle from the rotor plane: 90 deg = tailsitter, 45 deg = the vehicle cruises tilted 45 deg forward
     position: np.ndarray  # m, quarter-chord point at mid span
     mass: float  # kg
-    cruise: float  # m/s, highest airspeed of the gain schedule
-    cd0: float  # profile drag coefficient
-    body_drag_area: float  # m^2, drag area (Cd * A) of all parts but the wing
 
 
 def wing_axes(wing: Wing):
@@ -97,8 +94,16 @@ class Spec:
     frame_class: int | None = None
     frame_type: int | None = None
     inertia: np.ndarray | None = None  # kg m^2, measured Ixx, Iyy, Izz about the CG at mass_min
-    wing: Wing | None = None  # a wing selects ArduPlane (QuadPlane tailsitter) as firmware
+    wings: list[Wing] = field(default_factory=list)  # one or more wings select ArduPlane (QuadPlane tailsitter) as firmware
+    cruise: float | None = None  # m/s, highest airspeed of the gain schedule; a vehicle with wings only
+    cd0: float = 0.03  # profile drag coefficient of each wing
+    body_drag_area: float = 0.02  # m^2, drag area (Cd * A) of all parts but the wings
     estimated: tuple = ()  # names of the fields that the specification does not have: complete() made an estimate
+
+    @property
+    def incidence(self) -> float:
+        """Incidence of the reference wing, the first wing: it sets the fixed-wing frame of the firmware and the airspeed sensor axis."""
+        return self.wings[0].incidence
 
 
 def _is_number(value):
@@ -144,8 +149,10 @@ def load_spec(path) -> Spec:
 
 # every key the spec can have; an unknown key is an error, so a typing mistake does not pass
 KEYS = {
-    "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing"},
-    "wing": {"span_m", "area_m2", "incidence_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
+    "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero"},
+    "wing": {"span_m", "area_m2", "incidence_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},  # one wing: wings + aero in one table
+    "wings": {"span_m", "area_m2", "incidence_deg", "position_m", "mass_kg"},
+    "aero": {"cruise_ms", "cd0", "body_drag_area_m2"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m"},
@@ -228,6 +235,8 @@ def complete(d: dict) -> tuple[dict, list]:
         estimate("motor", "no_load_current_a", 0.65 * shape(2.85, 0.68) * (kv / 1000) ** 1.37)
     estimate("mass", "arm_kg", 0.1 * low / len(motors))
     wing_mass = _positive(_num(d["wing"], "mass_kg", "wing"), "wing.mass_kg") if "wing" in d and "mass_kg" in d["wing"] else 0.0
+    wings = d.get("wings") if isinstance(d.get("wings"), list) else []
+    wing_mass += sum(_positive(_num(w, "mass_kg", f"wings[{i}]"), f"wings[{i}].mass_kg") for i, w in enumerate(wings) if isinstance(w, dict) and "mass_kg" in w)
     parts = len(motors) * sum(_num(*x) for x in ((prop, "mass_kg", "prop"), (motor, "mass_kg", "motor"), (mass, "arm_kg", "mass"))) + wing_mass
     free = low - parts
     estimate("battery", "mass_kg", min(0.3 * low, 0.6 * free) if free > 0 else 0.01 * low)
@@ -250,16 +259,53 @@ def to_toml(d: dict) -> str:
             return str(x).lower()
         return "[" + ", ".join(value(y) for y in x) + "]" if isinstance(x, list) else json.dumps(x) if isinstance(x, str) else repr(x)
 
-    lines = [f"{k} = {value(x)}" for k, x in d.items() if not isinstance(x, dict) and k != "motors"]
-    tables = [(f"[{k}]", x) for k, x in d.items() if isinstance(x, dict)] + [("[[motors]]", m) for m in d.get("motors", [])]
+    array = lambda x: isinstance(x, list) and x and all(isinstance(t, dict) for t in x)  # [[motors]], [[wings]]
+    lines = [f"{k} = {value(x)}" for k, x in d.items() if not isinstance(x, dict) and not array(x)]
+    tables = [(f"[{k}]", x) for k, x in d.items() if isinstance(x, dict)] + [(f"[[{k}]]", t) for k, x in d.items() if array(x) for t in x]
     for head, table in tables:
         lines += ["", head] + [f"{k} = {value(x)}" for k, x in table.items()]
     return "\n".join(lines) + "\n"
 
 
+def _wings(d):
+    """The wings and the vehicle-wide aero fields: from one [wing] table, or from [[wings]] and [aero]."""
+    if "wing" in d and ("wings" in d or "aero" in d):
+        raise SpecError("give one wing as [wing], or the wings as [[wings]] with [aero]; not both")
+    if "wing" in d:
+        tables, where, a, a_where = [d["wing"]], ["wing"], d["wing"], "wing"
+    elif "wings" in d:
+        tables, a, a_where = d["wings"], _get(d, "aero", "spec"), "aero"
+        if not (isinstance(tables, list) and tables):
+            raise SpecError("wings must be a list of [[wings]] tables")
+        where = [f"wings[{i}]" for i in range(len(tables))]
+        for t, w in zip(tables, where):
+            _check_keys(t, w)
+    elif "aero" in d:
+        raise SpecError("[aero] needs [[wings]]")
+    else:
+        return [], {}
+    wings = []
+    for t, w in zip(tables, where):
+        wing = Wing(
+            span=_positive(_num(t, "span_m", w), f"{w}.span_m"),
+            area=_positive(_num(t, "area_m2", w), f"{w}.area_m2"),
+            incidence=math.radians(_num(t, "incidence_deg", w)),
+            position=_vec(t, "position_m", w),
+            mass=_positive(_num(t, "mass_kg", w), f"{w}.mass_kg"),
+        )
+        if not math.radians(20) <= wing.incidence <= math.radians(90):
+            raise SpecError(f"{w}.incidence_deg must be from 20 to 90")
+        wings.append(wing)
+    aero = {"cruise": _positive(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms"),
+            "cd0": _num(a, "cd0", a_where, default=0.03), "body_drag_area": _num(a, "body_drag_area_m2", a_where, default=0.02)}
+    if aero["cd0"] < 0 or aero["body_drag_area"] < 0:
+        raise SpecError(f"{a_where}.cd0 and {a_where}.body_drag_area_m2 must be >= 0")
+    return wings, aero
+
+
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     _check_keys(d, "spec")
-    for section in ("frame", "mass", "battery", "motor", "prop", "esc", "wing"):
+    for section in ("frame", "mass", "battery", "motor", "prop", "esc", "wing", "aero"):
         _check_keys(d.get(section, {}), section)
     d, estimated = complete(d)
     prop, motor, batt, mass, motors = (d[k] for k in ("prop", "motor", "battery", "mass", "motors"))
@@ -278,23 +324,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
             raise SpecError(f"{where}.axis must not be zero")
         rotors.append(Rotor(_vec(m, "position_m", where), 1 if spin == "ccw" else -1, axis / np.linalg.norm(axis)))
 
-    wing = None
-    if "wing" in d:
-        w = d["wing"]
-        wing = Wing(
-            span=_positive(_num(w, "span_m", "wing"), "wing.span_m"),
-            area=_positive(_num(w, "area_m2", "wing"), "wing.area_m2"),
-            incidence=math.radians(_num(w, "incidence_deg", "wing")),
-            position=_vec(w, "position_m", "wing"),
-            mass=_positive(_num(w, "mass_kg", "wing"), "wing.mass_kg"),
-            cruise=_positive(_num(w, "cruise_ms", "wing"), "wing.cruise_ms"),
-            cd0=_num(w, "cd0", "wing", default=0.03),
-            body_drag_area=_num(w, "body_drag_area_m2", "wing", default=0.02),
-        )
-        if not math.radians(20) <= wing.incidence <= math.radians(90):
-            raise SpecError("wing.incidence_deg must be from 20 to 90")
-        if wing.cd0 < 0 or wing.body_drag_area < 0:
-            raise SpecError("wing.cd0 and wing.body_drag_area_m2 must be >= 0")
+    wings, aero = _wings(d)
 
     inch = 0.0254
     frame = d.get("frame", {})
@@ -328,7 +358,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         frame_class=frame.get("class"),
         frame_type=frame.get("type"),
         inertia=_vec(mass, "inertia_kgm2", "mass") if "inertia_kgm2" in mass else None,
-        wing=wing,
+        wings=wings,
+        **aero,
         estimated=tuple(estimated),
     )
 

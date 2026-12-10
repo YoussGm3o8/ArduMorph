@@ -106,7 +106,7 @@ def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | 
     hover = np.array([0.0, 0.0, case.hover, 0.0, 0.0, 0.0])
     starts = [hover] if start is None else [np.array([start.roll, start.pitch, start.throttle, *start.command])]
     throttles = [case.hover] if start is None else [case.hover, start.throttle]
-    starts += [np.array([0.0, -vehicle.spec.wing.incidence + angle, throttle, 0.0, 0.0, 0.0])
+    starts += [np.array([0.0, -vehicle.spec.incidence + angle, throttle, 0.0, 0.0, 0.0])
                for throttle in throttles for angle in np.radians([4.0, 10.0, 7.0, 13.0, 1.0])] + [hover]
     for z in map(solve, starts):
         if z is not None:
@@ -114,7 +114,7 @@ def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | 
     else:
         raise SpecError(f"no level trim at {airspeed:.1f} m/s: the motors cannot give the necessary thrust and pitching moment. "
                         "Possible causes: the propeller pitch is too low for this airspeed, or the wing is too far from the centre of gravity. "
-                        "A lower wing.cruise_ms can also correct this")
+                        "A lower cruise airspeed can also correct this")
     x, u = state(z)
     demand = body.demand(u)
     if demand.min() < 0 or demand.max() > 1:
@@ -169,26 +169,26 @@ def mass_scans(vehicle: Vehicle) -> dict:
     The heavy vehicle goes to an airspeed higher by sqrt(mass ratio): the wing then has the same angle of attack at each step.
     """
     spec = vehicle.spec
-    steps = int(np.ceil(spec.wing.cruise / STEP))
+    steps = int(np.ceil(spec.cruise / STEP))
     cases = (("minimum mass", 0.0), ("maximum mass", spec.mass_max - spec.mass_min))
-    return {name: scan(vehicle, payload, spec.wing.cruise * np.sqrt((spec.mass_min + payload) / spec.mass_min), steps) for name, payload in cases}
+    return {name: scan(vehicle, payload, spec.cruise * np.sqrt((spec.mass_min + payload) / spec.mass_min), steps) for name, payload in cases}
 
 
 def schedule(vehicle: Vehicle, payload: float, points: int = 6, cruise: float | None = None) -> list[Trim]:
-    """`points` trims from hover to the cruise airspeed (default wing.cruise_ms), in equal steps."""
-    cruise = vehicle.spec.wing.cruise if cruise is None else cruise
+    """`points` trims from hover to the cruise airspeed (default cruise_ms), in equal steps."""
+    cruise = vehicle.spec.cruise if cruise is None else cruise
     fine = int(np.ceil(cruise / (STEP * (points - 1))))  # small airspeed steps between the points: the trim follows one branch through the stall
     return scan(vehicle, payload, cruise, (points - 1) * fine)[::fine]
 
 
 def roll_rate(vehicle: Vehicle, t: Trim) -> float:
-    """Largest steady rate (rad/s) of a roll about the wing chord with no other rotation, inside the motor headroom at the trim.
+    """Largest steady rate (rad/s) of a roll about the chord of the reference wing (the first wing) with no other rotation, inside the motor headroom at the trim.
 
     This is the bank rate of fixed-wing flight. The wing damps this rotation, and rotors in one plane give
     little torque about their thrust axis.
     """
     room = headroom(vehicle.factors, vehicle.demand(t.command, t.throttle))
-    chord, _ = aero.wing_axes(vehicle.spec.wing)
+    chord, _ = aero.wing_axes(vehicle.spec.wings[0])
     command = np.linalg.solve(t.b[3:6, :3], -t.a[3:6, 3:6] @ chord)  # mixer command for 1 rad/s
     return float((room / np.maximum(np.abs(command), 1e-12)).min())
 

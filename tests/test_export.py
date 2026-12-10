@@ -74,4 +74,4 @@ def test_a_vehicle_with_a_wing_gets_arduplane_names(tmp_path):
     assert all(len(n) <= 16 for n in names)
     script = (tmp_path / "ardumorph.lua").read_text()
     assert "Q_A_RAT_RLL_P = " in script and 'input_tc = "Q_A_INPUT_TC"' in script and "ATC_" not in script.split("local UPDATE_HZ")[0]
-    assert f"view = {v.spec.wing.incidence:.6g}" in script
+    assert f"view = {v.spec.incidence:.6g}" in script

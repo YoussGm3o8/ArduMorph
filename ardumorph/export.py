@@ -60,7 +60,7 @@ def fixed(vehicle: Vehicle) -> dict:
         "ATC_INPUT_TC": INPUT_TC,
         "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
         "MOT_THST_EXPO": vehicle.prop.expo,
-        "MOT_HOVER_LEARN": 2 if spec.mass_max == spec.mass_min and spec.wing is None else 0,
+        "MOT_HOVER_LEARN": 2 if spec.mass_max == spec.mass_min and not spec.wings else 0,
         "MOT_SPIN_MIN": SPIN_MIN,
         "MOT_SPIN_MAX": SPIN_MAX,
         "MOT_BAT_VOLT_MAX": spec.cells * spec.cell_v_max,
@@ -72,7 +72,7 @@ def fixed(vehicle: Vehicle) -> dict:
         out |= {"FRAME_CLASS": spec.frame_class, "FRAME_TYPE": spec.frame_type}
     else:
         out |= {"FRAME_CLASS": 17}  # dynamic scripting matrix: ardumorph.lua is the mixer
-    if spec.wing is None:
+    if not spec.wings:
         out["LOG_BITMASK"] = LOG_BITMASK
     return {k: _round(v) for k, v in out.items()}
 
@@ -94,10 +94,10 @@ def plane_setup(motors: int, view_deg: float) -> dict:
 def firmware_values(vehicle: Vehicle, values: dict) -> dict:
     """The parameter file content for the firmware of this vehicle: ArduPlane names and setup for a vehicle with a wing."""
     table.check(values)
-    wing = vehicle.spec.wing
-    if wing is None:
+    spec = vehicle.spec
+    if not spec.wings:
         return values
-    return table.plane(values) | plane_setup(len(vehicle.spec.rotors), float(np.degrees(wing.incidence)))
+    return table.plane(values) | plane_setup(len(spec.rotors), float(np.degrees(spec.incidence)))
 
 
 def _round(value):
@@ -171,9 +171,9 @@ def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, res
             lines.append(f"| {label} | {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
 
     if speed:
-        wing = spec.wing
+        wings = "; ".join(f"{w.area:.3g} m^2, span {w.span:.3g} m, at {np.degrees(w.incidence):.0f} deg to the rotor plane" for w in spec.wings)
         lines += ["", "## Forward flight", "",
-                  f"Wing: {wing.area:.3g} m^2, span {wing.span:.3g} m, at {np.degrees(wing.incidence):.0f} deg to the rotor plane. Firmware: ArduPlane QuadPlane tailsitter, motors only.",
+                  f"Wing{'s' if len(spec.wings) > 1 else ''}: {wings}. Firmware: ArduPlane QuadPlane tailsitter, motors only.",
                   "The script interpolates the gains on the airspeed that the sensor shows and on the mass.", "",
                   "A heavier vehicle is at the same schedule point at a higher airspeed (factor: square root of the mass ratio).", "",
                   "| Airspeed, min / max mass (m/s) | Sensor airspeed at min mass (m/s) | Tilt forward, min / max mass (deg) | Throttle, min / max mass | Roll, pitch, yaw rate P at min mass | Bank rate (deg/s) |", "|---|---|---|---|---|---|"]

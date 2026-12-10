@@ -27,9 +27,9 @@ def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | 
 
     plane: ArduPlane QuadPlane parameter names; the default is ArduPlane for a vehicle with a wing.
     """
-    wing = vehicle.spec.wing
-    plane = wing is not None if plane is None else plane
-    view = (wing.incidence if wing else math.pi / 2) if plane else 0.0  # rad, pitch of the hover frame from the body frame of the firmware
+    spec = vehicle.spec
+    plane = bool(spec.wings) if plane is None else plane
+    view = (spec.incidence if spec.wings else math.pi / 2) if plane else 0.0  # rad, pitch of the hover frame from the body frame of the firmware
     floor = {name: BOUNDS_RP[5][0] for name in low if name.startswith("ATC_ANG_")}  # lower range of the angle P parameters
     names = {"input_tc": "ATC_INPUT_TC", "frame_class": "FRAME_CLASS"}
     if plane:

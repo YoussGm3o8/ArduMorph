@@ -58,7 +58,7 @@ def _gentle(params):
 def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_flight: bool = False, progress=None) -> Prediction:
     """first_flight: a lower loop bandwidth. It keeps more margin when the specification has errors. progress: refer to tune.tune."""
     vehicle = analyze(spec)
-    if spec.wing:
+    if spec.wings:
         if first_flight:
             raise ValueError("the first-flight tune is not available for a vehicle with a wing")
         return _predict_wing(vehicle, iters, progress)
@@ -255,7 +255,7 @@ def _predict_wing(vehicle: Vehicle, iters: int, progress=None) -> Prediction:
         acc = np.degrees(plant.acc_max)  # acceleration limits from the authority and headroom at this airspeed
         return out | {f"ATC_ACC_{name}_MAX": float(f"{x:.4g}") for name, x in zip(export.ACC, acc)}
 
-    incidence = spec.wing.incidence
+    incidence = spec.incidence
     speed = []
     for k in range(n):
         t = trims["minimum mass"][k]

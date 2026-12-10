@@ -86,12 +86,13 @@ def test_random_wing_spec_is_a_valid_spec():
     for _ in range(20):
         d = surrogate.sample_wing_spec(rng)
         spec = parse_spec(d)
-        assert spec.wing is not None and 30 <= np.degrees(spec.wing.incidence) <= 70
-        assert spec.wing.mass < spec.mass_min and spec.wing.cruise > 0
+        wing, = spec.wings
+        assert 30 <= np.degrees(wing.incidence) <= 70
+        assert wing.mass < spec.mass_min and spec.cruise > 0
         try:
             cgs = [mass_properties(spec, payload)[1] for payload in (0.0, spec.mass_max - spec.mass_min)]
         except SpecError:
             continue
-        chord = spec.wing.area / spec.wing.span
-        behind = [(cg - spec.wing.position) @ aero.wing_axes(spec.wing)[0] / chord for cg in cgs]
+        chord = wing.area / wing.span
+        behind = [(cg - wing.position) @ aero.wing_axes(wing)[0] / chord for cg in cgs]
         assert 0.049 < min(behind) < 0.201  # the wing is behind the centre of gravity at the two masses

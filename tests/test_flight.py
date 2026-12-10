@@ -42,7 +42,7 @@ def test_trim_from_hover_to_cruise(wing45):
     trims = flight.schedule(wing45, 0.0, points=5)
     assert trims[0].throttle == pytest.approx(wing45.min.hover, abs=2e-3) and abs(trims[0].pitch) < 1e-6
     cruise = trims[-1]
-    incidence = wing45.spec.wing.incidence
+    incidence = wing45.spec.incidence
     assert 0 < cruise.pitch + incidence < np.radians(8)  # the wing flies at a small positive angle of attack
     assert trims[2].throttle < trims[0].throttle  # the wing carries a part of the weight
     assert -cruise.a[3, 3] > 5 * -trims[0].a[3, 3]  # the wing damps roll at cruise
@@ -67,7 +67,7 @@ def test_sitl_plant_stays_in_trim(wing45):
 
 def test_no_trim_gives_a_clear_error(wing45):
     spec = load_spec(EXAMPLES / "wing45.toml")
-    spec.wing.cruise = 45.0
+    spec.cruise = 45.0
     with pytest.raises(SpecError, match="no level trim"):
         flight.schedule(analyze(spec), 0.0, points=4)
 
@@ -75,7 +75,7 @@ def test_no_trim_gives_a_clear_error(wing45):
 def test_wing_spec_errors():
     import tomllib
     d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
-    assert parse_spec(d).wing.incidence == pytest.approx(np.radians(45))
+    assert parse_spec(d).incidence == pytest.approx(np.radians(45))
     with pytest.raises(SpecError, match="incidence_deg"):
         parse_spec(d | {"wing": d["wing"] | {"incidence_deg": 5}})
     with pytest.raises(SpecError, match="unknown field in wing"):
@@ -102,9 +102,9 @@ def test_altitude_hold_holds_the_altitude_and_keeps_the_rate_response(wing45):
 
 def test_tailsitter_90_deg_trim_has_no_gimbal_lock():
     spec = load_spec(EXAMPLES / "wing45.toml")
-    spec.wing.incidence = np.radians(90.0)
-    spec.wing.position = np.array([0.0, 0.0, 0.012])
-    spec.wing.cruise = 16.0
+    spec.wings[0].incidence = np.radians(90.0)
+    spec.wings[0].position = np.array([0.0, 0.0, 0.012])
+    spec.cruise = 16.0
     v = analyze(spec)
     cruise = flight.schedule(v, 0.0, points=5)[-1]
     assert np.degrees(-cruise.pitch) > 80.0

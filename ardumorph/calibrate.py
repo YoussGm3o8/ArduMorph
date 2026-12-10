@@ -115,7 +115,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
 def calibrate(d: dict, log) -> tuple[dict, Measured]:
     """The specification dictionary d with the calibration fields from a log, and the measured values."""
     vehicle = analyze(parse_spec(d))
-    if vehicle.spec.wing:
+    if vehicle.spec.wings:
         raise LogError("the calibration is not available for a vehicle with a wing")
     m = measure(vehicle, log)
     out = copy.deepcopy(d)

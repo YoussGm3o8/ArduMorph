@@ -425,7 +425,7 @@ def compare(spec_path, baseline="amc", follow=False, flex=False, stock_frame=Non
         raise ValueError(f"the baseline must be one of {tuple(BASELINES)}")
     prediction = predict(load_spec(spec_path))
     vehicle = prediction.vehicle
-    if vehicle.spec.wing:
+    if vehicle.spec.wings:
         raise RuntimeError("the comparison is for vehicles without a wing: the baselines are ArduCopter parameter sets")
     run_dir = Path("local/sitl/gazebo_compare")
     if baseline == "quicktune":

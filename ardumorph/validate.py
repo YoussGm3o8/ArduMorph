@@ -119,7 +119,7 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
     rough: sitl.Rough, a plant with noise and model errors.
     """
     vehicle = prediction.vehicle
-    if vehicle.spec.wing:
+    if vehicle.spec.wings:
         if mode != "ardumorph":
             raise ValueError("a vehicle with a wing flies in the ardumorph mode only: the baselines are ArduCopter parameter sets")
         if plane is not None or rough is not None:
@@ -140,7 +140,7 @@ def parameter_set(prediction: Prediction, mode: str, run_dir, instance=0, plane=
     vehicle = prediction.vehicle
     values = dict(prediction.values)
     script = prediction.script
-    if plane is not None and plane != (vehicle.spec.wing is not None):  # a firmware that is not the default of this vehicle
+    if plane is not None and plane != bool(vehicle.spec.wings):  # a firmware that is not the default of this vehicle
         script = lua.render(vehicle, prediction.low, prediction.high, GENTLE, plane=plane)
     rate_p = prediction.tuned["max"][:, 0]
     if mode != "ardumorph":
@@ -332,7 +332,7 @@ def fly_transitions(s, prediction: Prediction) -> list:
     the throttle stick (centre: AIRSPEED_CRUISE = the cruise airspeed of the specification). QHOVER holds the altitude.
     The altitude is plant truth, against the altitude at the mode change."""
     a = s.airframe
-    cruise = prediction.vehicle.spec.wing.cruise
+    cruise = prediction.vehicle.spec.cruise
     above = prediction.above_stall
     stall = prediction.speed[above].trims[0].airspeed if above is not None else 0.0
     low = min(max(0.7 * cruise, 1.1 * stall), 0.9 * cruise)

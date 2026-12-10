@@ -84,7 +84,7 @@ def test_wing_prediction_has_an_airspeed_schedule():
     pytest.importorskip("torch")
     prediction = predict(load_spec(EXAMPLES / "wing45.toml"), iters=150)
     speed = prediction.speed
-    assert speed[0].airspeed == 0 and speed[-1].airspeed == pytest.approx(prediction.vehicle.spec.wing.cruise)
+    assert speed[0].airspeed == 0 and speed[-1].airspeed == pytest.approx(prediction.vehicle.spec.cruise)
     sensors = [p.sensor for p in speed]
     assert all(b > a for a, b in zip(sensors, sensors[1:]))
     assert any(b.airspeed - a.airspeed < 1.0 for a, b in zip(speed, speed[1:]))  # two points close together: one on each side of the stall

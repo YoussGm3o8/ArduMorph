@@ -159,14 +159,13 @@ def mass_properties(spec: Spec, payload: float):
     """Mass, CG and inertia tensor about the CG, with a payload mass (kg)."""
     n = len(spec.rotors)
     rotor_mass = spec.motor_mass + spec.prop_mass
-    wing = spec.wing
-    body = spec.mass_min - n * (rotor_mass + spec.arm_mass) - spec.battery_mass - (wing.mass if wing else 0.0)
+    body = spec.mass_min - n * (rotor_mass + spec.arm_mass) - spec.battery_mass - sum(w.mass for w in spec.wings)
     if body <= 0:
-        raise SpecError(f"mass.min_kg is less than motors + props + arms + battery + wing by {-body:.3f} kg")
+        raise SpecError(f"mass.min_kg is less than motors + props + arms + battery + wings by {-body:.3f} kg")
     # (mass, centre, inertia about own centre)
     parts = [(body, np.zeros(3), _box_inertia(body, spec.body_size)),
              (spec.battery_mass, spec.battery_position, _box_inertia(spec.battery_mass, spec.battery_size))]
-    if wing:  # a thin plate: chord, span, normal
+    for wing in spec.wings:  # a thin plate: chord, span, normal
         chord = wing.area / wing.span
         along, normal = wing_axes(wing)
         axes = np.column_stack([along, [0, 1, 0], normal])

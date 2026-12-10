@@ -122,7 +122,7 @@ class Airframe:
         rot = _rotation(self.quat)
         force_body, moment = aero.loads(self.vehicle, self.cg, rot.T @ self.vel, self.omega, self.rotor, rotor_accel)
         accel = rot @ force_body / self.mass
-        if self.spec.wing is None:
+        if not self.spec.wings:
             accel = accel - LINEAR_DRAG * self.vel
         accel_total = accel + np.array([0.0, 0.0, physics.G])
         on_ground = self.pos[2] >= 0 and accel_total[2] >= 0
@@ -210,12 +210,12 @@ class Sitl:
         """params: ArduCopter names. plane: fly ArduPlane as a motor-only QuadPlane tailsitter; the names are translated.
         The default is ArduPlane for a vehicle with a wing.
 
-        view_deg: pitch of the hover frame from the fixed-wing frame of the firmware. The default is the wing incidence, or 90.
+        view_deg: pitch of the hover frame from the fixed-wing frame of the firmware. The default is the incidence of the reference wing, or 90.
         """
-        wing = vehicle.spec.wing
-        plane = wing is not None if plane is None else plane
+        wings = vehicle.spec.wings
+        plane = bool(wings) if plane is None else plane
         if view_deg is None:
-            view_deg = math.degrees(wing.incidence) if wing else 90.0
+            view_deg = math.degrees(vehicle.spec.incidence) if wings else 90.0
         autotest = binary(plane).parents[3] / "Tools/autotest"
         defaults = [autotest / "models/plane.parm", autotest / "default_params/quadplane.parm"] if plane else [autotest / "default_params/copter.parm"]
         for file in defaults:
