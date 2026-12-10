@@ -112,6 +112,7 @@ def test_tailsitter_90_deg_trim_has_no_gimbal_lock():
     hold = flight.altitude_hold(v, cruise)
     assert hold.a.shape == (14, 14) and np.isfinite(hold.a).all()
 
+
 def test_wings_and_aero_tables_give_the_same_vehicle_as_one_wing_table(wing45):
     import tomllib
     d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())

@@ -65,3 +65,11 @@ def test_a_custom_layout_uses_the_scripting_mixer_and_estimates_show():
 def test_a_wing_does_not_need_torch():
     d = tomllib.loads((Path(__file__).parent.parent / "examples" / "wing45.toml").read_text())
     assert call("check", d)["result"]["wing"]
+
+
+def test_a_tandem_round_trips_and_a_wing_error_names_the_wing():
+    d = tomllib.loads((Path(__file__).parent.parent / "examples" / "tandem.toml").read_text())
+    assert call("read", call("write", d)["result"])["result"] == d
+    assert call("check", d)["result"]["wing"]
+    d["wings"][1]["span_m"] = 0
+    assert call("check", d) == {"error": "The wing span (wing 2) must be > 0, got 0.0"}

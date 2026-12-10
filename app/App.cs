@@ -66,13 +66,11 @@ public class MainView : UserControl
         ("more", "Thrust of one motor at full throttle (g)", "prop.thrust_max_n", 101.97162, 1),
         ("more", "Payload centre: forward, right, down (mm)", "mass.payload_position_m", 1000, 3),
         ("more", "Inertia Ixx, Iyy, Izz from CAD (kg m²)", "mass.inertia_kgm2", 1, 3),
-        ("wing", "Wing span (mm)", "wing.span_m", 1000, 1),
-        ("wing", "Wing area (dm²)", "wing.area_m2", 100, 1),
-        ("wing", "Wing angle to the rotor plane (deg)", "wing.incidence_deg", 1, 1),
-        ("wing", "Wing weight (g)", "wing.mass_kg", 1000, 1),
-        ("wing", "Cruise airspeed (m/s)", "wing.cruise_ms", 1, 1),
-        ("wing", "Wing centre: forward, right, down (mm)", "wing.position_m", 1000, 3),
+        ("wing", "Cruise airspeed (m/s)", "aero.cruise_ms", 1, 1),
     ];
+    // the wing table: span (mm), area (dm²), angle to the rotor plane (deg), weight (g), centre forward, right, down (mm)
+    static readonly (string Key, double Scale)[] WingColumns =
+        [("span_m", 1000), ("area_m2", 100), ("incidence_deg", 1), ("mass_kg", 1000), ("position_m", 1000), ("position_m", 1000), ("position_m", 1000)];
     static readonly (string Name, int Class, int Type)[] Frames =
         [("Quad X", 1, 1), ("Quad X, Betaflight order", 1, 12), ("Quad +", 1, 0), ("Hexa X", 2, 1), ("Hexa +", 2, 0),
          ("Octa X", 3, 1), ("Octa +", 3, 0), ("X8, coaxial", 4, 1), ("Custom layout", 0, 0)];
@@ -96,6 +94,8 @@ public class MainView : UserControl
     readonly CheckBox telemetry = new() { Content = "My ESCs report motor RPM (bidirectional DShot or telemetry)" };
     readonly CheckBox hasWing = new() { Content = "This drone has a wing (QuadPlane tailsitter, ArduPlane)" };
     readonly List<MotorRow> rows = [];
+    readonly List<TextBox[]> wingRows = [];
+    readonly StackPanel wingTable = new();
     readonly StackPanel table = new();
     readonly StackPanel custom = new() { Spacing = 4, IsVisible = false };
     readonly Canvas drawing = new() { Width = 280, Height = 290, Background = Brushes.White };
@@ -116,7 +116,7 @@ public class MainView : UserControl
     (double X, double Y, bool Cw)[] shown = [];
     double shownProp = 0.254, k = 1;
     bool shownLetters, shownLua;
-    JsonObject? shownWing;
+    JsonArray? shownWings;
     double yaw = 1.0, tilt = 0.5; // rad, the angles of the 3D view
     Point? dragged;
 
@@ -165,6 +165,10 @@ public class MainView : UserControl
                     Text("Empty boxes show the estimate. Inertia: take it from the mass properties of a CAD model with all parts and their real masses, about the centre of gravity with the battery and without payload, x forward, y right, z down. 1 kg m² = 1 000 000 kg mm²."),
                 } } },
                 new Expander { Header = "Wing", HorizontalAlignment = HorizontalAlignment.Stretch, Content = new StackPanel { Children = { hasWing, Form("wing"),
+                    Text("One row for each wing. The first wing is the reference wing: its angle sets the fixed-wing frame of ArduPlane."),
+                    WingHeader(),
+                    wingTable,
+                    Button("Add a wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
                     Text("A vehicle with a wing has no first-flight tune and no calibration from a flight log. The tune takes up to 10 minutes. Refer to docs/wing.md.") } } },
                 new Expander { Header = "Train the model (advanced)", IsVisible = Desktop, HorizontalAlignment = HorizontalAlignment.Stretch, Content = new StackPanel { Children = {
                     Text("The model gives the start gains of each tune. Train it again only when you change the method. 5000 vehicles take hours without a GPU."),
@@ -200,7 +204,11 @@ public class MainView : UserControl
         };
         foreach (var box in boxes.SelectMany(b => b)) box.TextChanging += (_, _) => Changed(box); // TextChanged comes later, after Load
         telemetry.IsCheckedChanged += (_, _) => Changed();
-        hasWing.IsCheckedChanged += (_, _) => Changed();
+        hasWing.IsCheckedChanged += (_, _) =>
+        {
+            if (hasWing.IsChecked == true && wingRows.Count == 0 && !loading) AddWing();
+            Changed();
+        };
         tune.Click += async (_, _) => await Safe(Tune);
         stop.Click += (_, _) => stopping.Cancel();
         drawing.PointerPressed += (_, e) => Click(e.GetPosition(drawing));
@@ -263,7 +271,26 @@ public class MainView : UserControl
             else if (x.Any(v => v == null)) return (null, size == 1 ? $"{label}: enter a number." : $"{label}: enter the {size} numbers, or none.");
             else Set(d, path, size == 1 ? x[0] : new JsonArray([.. x.Select(v => JsonValue.Create(v!.Value))]));
         }
-        if (!wing) d.Remove("wing");
+        d.Remove("wing"); // Load changed a [wing] table to [[wings]] and [aero]
+        if (wing)
+        {
+            var wings = new JsonArray();
+            for (var i = 0; i < wingRows.Count; i++)
+            {
+                var x = wingRows[i].Select((b, j) => Number(b.Text, WingColumns[j].Scale)).ToArray();
+                if (x.Any(v => v == null)) return (null, $"Wing {i + 1}: enter the span, area, angle, weight and the forward, right and down positions.");
+                var t = new JsonObject();
+                for (var j = 0; j < 4; j++) t[WingColumns[j].Key] = x[j];
+                t["position_m"] = new JsonArray([.. x.Skip(4).Select(v => JsonValue.Create(v!.Value))]);
+                wings.Add((JsonNode)t);
+            }
+            d["wings"] = wings;
+        }
+        else
+        {
+            d.Remove("wings");
+            d.Remove("aero");
+        }
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
         if (d["esc"] is JsonObject { Count: 0 }) d.Remove("esc");
         var payload = (double?)d["payload"];
@@ -305,9 +332,21 @@ public class MainView : UserControl
         }
         edits++;
         loading = true;
+        if (d["wing"] is JsonObject one) // one [wing] table: the app shows it as a wing table, and writes [[wings]] with [aero]
+        {
+            var aero = new JsonObject();
+            foreach (var key in new[] { "cruise_ms", "cd0", "body_drag_area_m2" })
+                if (one[key] is JsonNode v) aero[key] = v.DeepClone();
+            d["aero"] = aero;
+            d["wings"] = new JsonArray(one.DeepClone());
+            d.Remove("wing");
+        }
         spec = d;
         table.Children.Clear();
         rows.Clear();
+        wingTable.Children.Clear();
+        wingRows.Clear();
+        foreach (var w in (d["wings"] as JsonArray ?? []).OfType<JsonObject>()) AddWing(w);
         foreach (var m in (d["motors"] as JsonArray ?? []).OfType<JsonObject>())
         {
             var extra = m.DeepClone().AsObject();
@@ -325,7 +364,7 @@ public class MainView : UserControl
             for (var j = 0; j < size; j++) boxes[i][j].Text = x[j] is double v ? Show(v * scale) : "";
         }
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
-        hasWing.IsChecked = d["wing"] != null;
+        hasWing.IsChecked = wingRows.Count > 0;
         loading = false;
         selected = -1;
         tune.Content = Get(d, "motor.tau_s") == null ? "Make the first-flight tune" : "Make the final tune";
@@ -381,6 +420,33 @@ public class MainView : UserControl
         spin.SelectionChanged += (_, _) => MotorsChanged();
         rows.Add(row);
         table.Children.Add(row.Row);
+    }
+
+    // --- the wing table ---
+
+    static StackPanel WingHeader()
+    {
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        header.Children.AddRange(new[] { "Span mm", "Area dm²", "Angle °", "Weight g", "Fwd mm", "Right mm", "Down mm" }.Select(t => new TextBlock { Text = t, Width = 50, FontSize = 11 }));
+        return header;
+    }
+
+    void AddWing(JsonObject? w = null)
+    {
+        double?[] x = w == null ? new double?[7] : [.. WingColumns.Take(4).Select(c => (double?)w[c.Key]), .. (w["position_m"] as JsonArray ?? [null, null, null]).Select(v => (double?)v)];
+        var boxes = WingColumns.Select((c, j) => new TextBox { Width = 50, Text = x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : "" }).ToArray();
+        var remove = new Button { Content = "Remove" };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 1) };
+        row.Children.AddRange([.. boxes, remove]);
+        remove.Click += (_, _) =>
+        {
+            wingTable.Children.Remove(row);
+            wingRows.Remove(boxes);
+            Changed();
+        };
+        foreach (var box in boxes) box.TextChanging += (_, _) => Changed();
+        wingRows.Add(boxes);
+        wingTable.Children.Add(row);
     }
 
     void MotorsChanged()
@@ -458,7 +524,7 @@ public class MainView : UserControl
         var (d, error) = Read();
         var (c, problem) = d == null ? (null, error) : await Call("check", [d]);
         if (mine != round) return;
-        shownWing = d?["wing"] as JsonObject;
+        shownWings = d?["wings"] as JsonArray;
         if (c == null)
         {
             facts.Text = problem;
@@ -486,7 +552,7 @@ public class MainView : UserControl
             result.Text = error;
             return;
         }
-        var wing = d["wing"] != null;
+        var wing = d["wings"] != null;
         var first = Get(d, "motor.tau_s") == null && !wing;
         var mine = edits;
         files.Children.Clear();
@@ -661,25 +727,27 @@ public class MainView : UserControl
         }
     }
 
-    /// <summary>3D wireframe of a vehicle with a wing: rotor discs, arms, the wing (thick line: leading edge) and the front.
+    /// <summary>3D wireframe of a vehicle with wings: rotor discs, arms, each wing (thick line: leading edge) and the front.
     /// Drag the view to turn it. The motors are drawn in the rotor plane.</summary>
     void DrawWing()
     {
         view.Children.Clear();
-        viewBorder.IsVisible = shownWing != null;
-        if (shownWing is not JsonObject w) return;
-        double N(string key) => w[key] is JsonValue v && v.TryGetValue(out double x) ? x : 0;
-        double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6), a = N("incidence_deg") * Math.PI / 180;
-        double[] c = w["position_m"] is JsonArray { Count: 3 } p ? [.. p.Select(x => x is JsonValue v && v.TryGetValue(out double d) ? d : 0)] : [0, 0, 0];
-        var (ux, uz) = (Math.Cos(a), -Math.Sin(a)); // the chord, to the leading edge
-        (double X, double Y, double Z) Wing(double along, double side) => (c[0] + along * chord / 2 * ux, c[1] + side * span / 2, c[2] + along * chord / 2 * uz);
+        viewBorder.IsVisible = shownWings is { Count: > 0 };
+        if (shownWings is not { Count: > 0 } wings) return;
         var reach = shown.Select(m => Math.Sqrt(m.X * m.X + m.Y * m.Y)).DefaultIfEmpty(0.1).Max() + shownProp / 2;
-        var lines = new List<((double X, double Y, double Z)[] Points, double Width)>
+        var lines = new List<((double X, double Y, double Z)[] Points, double Width)> { ([(0, 0, 0), (reach, 0, 0)], 1) };
+        var plates = new List<(double X, double Y, double Z)[]>();
+        foreach (var w in wings.OfType<JsonObject>())
         {
-            ([Wing(1, -1), Wing(1, 1)], 3),
-            ([Wing(1, 1), Wing(-1, 1), Wing(-1, -1), Wing(1, -1)], 1),
-            ([(0, 0, 0), (reach, 0, 0)], 1),
-        };
+            double N(string key) => w[key] is JsonValue v && v.TryGetValue(out double x) ? x : 0;
+            double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6), a = N("incidence_deg") * Math.PI / 180;
+            double[] c = w["position_m"] is JsonArray { Count: 3 } p ? [.. p.Select(x => x is JsonValue v && v.TryGetValue(out double d) ? d : 0)] : [0, 0, 0];
+            var (ux, uz) = (Math.Cos(a), -Math.Sin(a)); // the chord, to the leading edge
+            (double X, double Y, double Z) Wing(double along, double side) => (c[0] + along * chord / 2 * ux, c[1] + side * span / 2, c[2] + along * chord / 2 * uz);
+            plates.Add([Wing(1, 1), Wing(-1, 1), Wing(-1, -1), Wing(1, -1)]);
+            lines.Add(([Wing(1, -1), Wing(1, 1)], 3));
+            lines.Add((plates[^1], 1));
+        }
         foreach (var m in shown)
         {
             lines.Add(([(0, 0, 0), (m.X, m.Y, 0)], 1));
@@ -697,7 +765,8 @@ public class MainView : UserControl
             var (x, y) = Project((q.X - mid.X, q.Y - mid.Y, q.Z - mid.Z));
             return new Point(140 + x * scale, 134 + y * scale);
         }
-        view.Children.Add(new Polygon { Points = [.. lines[1].Points.Select(Screen)], Fill = Brushes.LightGray, Opacity = 0.6 });
+        foreach (var plate in plates)
+            view.Children.Add(new Polygon { Points = [.. plate.Select(Screen)], Fill = Brushes.LightGray, Opacity = 0.6 });
         foreach (var (points, width) in lines)
             view.Children.Add(new Polyline { Points = [.. points.Select(Screen)], Stroke = Brushes.Black, StrokeThickness = width });
         var front = Screen((reach, 0, 0));
