@@ -99,13 +99,14 @@ def test_tune_in_forward_flight(wing45):
     assert result.params[3, 0] > result.params[0, 0]
 
 
-@pytest.fixture(scope="module", params=["symmetric", "all axes"])
+@pytest.fixture(scope="module", params=["symmetric", "all axes", "tandem"])
 def forward_flight(wing45, request):
     """A symmetric wing: the step works on roll-yaw and pitch apart. With a small roll-pitch coupling: on all three axes,
-    on one flight condition at a time, in threads."""
-    points = [(case, flight.trim(wing45, speed, payload)) for case, payload in ((wing45.min, 0.0), (wing45.max, wing45.spec.mass_max - wing45.spec.mass_min))
+    on one flight condition at a time, in threads. Tandem: two wings in a row, symmetric, with the downwash of the front wing."""
+    v = analyze(load_spec(EXAMPLES / "tandem.toml")) if request.param == "tandem" else wing45
+    points = [(case, flight.trim(v, speed, payload)) for case, payload in ((v.min, 0.0), (v.max, v.spec.mass_max - v.spec.mass_min))
               for speed in (0.0, 14.0)]
-    coupling = coupled.Coupling(wing45, points, pair=[2, 3, 0, 1])
+    coupling = coupled.Coupling(v, points, pair=[2, 3, 0, 1])
     if request.param == "all axes":
         for c in (coupling.nominal, coupling.robust):
             for x in (c.u_gyro, c.u_angle, c.d_gyro, c.d_angle):

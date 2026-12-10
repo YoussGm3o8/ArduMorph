@@ -154,6 +154,11 @@ def test_tandem_sums_the_wings_with_the_downwash_of_the_front_wing():
     f_rear, m_rear, wake = aero.wing_loads(rear, cg, v, omega, spec.cd0)
     f_front, m_front, _ = aero.wing_loads(front, cg, v, omega, spec.cd0, wake)
     assert aero.loads(tandem, cg, v, omega, rotor)[0] == pytest.approx(f_front + f_rear + drag(v))
+    # a batch of states with the airflow from the two directions gives the loads of each state
+    states = np.array([15.0 * chord, -15.0 * chord, [9.0, 1.0, -6.0]])
+    batch = np.concatenate(aero.loads(tandem, cg, states, np.zeros((3, 3)), np.full((3, 4), 600.0)), -1)
+    for state, row in zip(states, batch):
+        assert row == pytest.approx(np.concatenate(aero.loads(tandem, cg, state, omega, np.full(4, 600.0))), rel=1e-12)
 
 
 def test_tandem_trims_from_hover_to_cruise():
