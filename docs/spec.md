@@ -166,6 +166,19 @@ Refer to [wing.md](wing.md).
 `incidence_deg = 45` is a vehicle that cruises tilted 45 deg forward.
 The leading edge points forward and up in the hover attitude.
 
+## `[[wings]]` and `[aero]` (optional)
+
+Use these sections for a vehicle with two or more wings, for example a tandem with a front wing and a rear wing.
+Do not use them together with `[wing]`.
+
+Each `[[wings]]` table is one wing. It has these fields of `[wing]`: `span_m`, `area_m2`, `incidence_deg`, `position_m`, `mass_kg`.
+The `[aero]` section has the fields for the full vehicle: `cruise_ms` (necessary), `cd0` and `body_drag_area_m2`. `cd0` applies to each wing.
+
+The first wing is the reference wing. Its `incidence_deg` sets the fixed-wing frame of ArduPlane (`Q_TRIM_PITCH`) and the airspeed sensor axis.
+Refer to `examples/tandem.toml` and to [wing.md](wing.md).
+
+A `[wing]` file and the same wing as one `[[wings]]` table with `[aero]` give the same tune.
+
 ## Calibration fields
 
 The model is an estimate. Three measured values replace model values.

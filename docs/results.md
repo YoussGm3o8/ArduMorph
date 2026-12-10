@@ -480,6 +480,33 @@ The three vehicles that did not meet all limits:
 - 4 of the 34 have a bank rate below 5 deg/s: the motors have little roll authority in forward flight.
 - 8 flights ran at a low computer load and 26 at a high load. The hover phase difference was the same in the two groups (first edition: -3.4 deg and -3.3 deg).
 
+### Tandem: two wings
+
+Example `examples/tandem.toml`: the 10 inch quad of `wing45` with a front and a rear wing, each 0.14 m^2, both at 45 deg. Refer to [wing.md](wing.md#two-or-more-wings).
+The tuner and the SITL plant use the same downwash model. Thus these flights test the control calculation with two wings, not the downwash model.
+
+`predict` met all limits. The schedule is hover, 6.0, 8.5, 9.0, 12.0 and 18.0 m/s at minimum mass. The stall is between 8.5 and 9.0 m/s.
+The test flight of this section (`ardumorph sitl examples/tandem.toml`) reached all points. Measured margins:
+
+| Mass | Airspeed (m/s) | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) | Model phase margin roll, pitch, yaw (deg) |
+|---|---|---|---|---|
+| maximum | hover | 55.7, 55.0, 55.0 | 11.3, 11.8, 18.8 | 54.7, 55.9, 55.4 |
+| maximum | 10.2 (above the stall) | 47.1, 56.8, 51.2 | 15.9, 20.3, 17.9 | 52.3, 46.7, 57.0 |
+| minimum | hover | 55.3, 55.1, 55.1 | 11.3, 12.2, none in band | 54.2, 55.4, 54.7 |
+| minimum | 8.9 (above the stall) | **38.0**, 52.4, **33.8** | 15.6, 21.1, 15.5 | 58.7, 47.1, 43.5 |
+| minimum | 18.0 (cruise) | 56.8, 55.6, 55.0 | 21.5, 20.1, 15.9 | 53.3, 51.5, 53.9 |
+
+- Payload drop in hover: climb 0.13 m.
+- Transition QHOVER to FBWB: the firmware completed it ("Transition FW done"). Airspeed at the end 17.9 m/s, largest altitude loss 4.9 m.
+  Transition FBWB to QHOVER: completed ("Transition VTOL done"), altitude loss 0.02 m.
+- The roll and yaw margins above the stall at minimum mass are below the limit of 45 deg. A flight before the tuner change of 2026-12-10 gave 38.6 deg and 34.0 deg there.
+- Cause, from the model: at the schedule point above the stall (9.0 m/s), the front wing is still 30 % in separated flow (angle of attack 14.0 deg). The rear wing is in attached flow (10.0 deg, downwash 4.0 deg).
+  The margins of the 9.0 m/s gains decrease quickly below this airspeed: at 8.9 m/s the model gives 44, 41 and 40 deg; at 8.7 m/s 37, 13 and 42 deg.
+  The flight point was at 8.9 m/s.
+- `wing45` has the same decrease below its point above the stall (9.5 m/s, 7 % separated flow): 30 deg roll at 9.2 m/s in the model.
+  The schedule puts the point above the stall at the first trim after the jump, in steps of 0.5 m/s. On the tandem, this trim is deeper in the stall band.
+- No loss of control.
+
 ## 9. Wing model against wind tunnel data
 
 The wing model (`aero.py`) has an attached flow with the Helmbold lift slope and a stall at 15 deg.

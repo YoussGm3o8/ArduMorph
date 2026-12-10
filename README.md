@@ -145,7 +145,7 @@ All results come from ArduPilot 4.7.3 SITL with the ArduMorph physics plant. The
 The main limits are below. The full list is in [docs/limits.md](docs/limits.md).
 
 - No real flight has used an ArduMorph tune yet.
-- Vehicles with a wing: simulation only, motors only, one wing.
+- Vehicles with a wing: simulation only, motors only. Two or more wings (tandem) use an approximate downwash model.
 - 400 Hz main loop only (`FSTRATE_ENABLE` = 0).
 - ArduCopter 4.7 and ArduPlane 4.7 parameter names only.
 - The browser app does not tune vehicles with a wing and does not train the model.

@@ -19,7 +19,7 @@
 ## Vehicles with a wing
 
 - Simulation only. Motors only: no control surfaces.
-- One wing only. A tandem layout with two wings is not supported.
+- Two or more wings: the downwash of a front wing on a rear wing is an approximation. Refer to [Two or more wings](wing.md#two-or-more-wings).
 - No first-flight tune and no calibration from a flight log.
 
 Refer to [Vehicles with a wing](wing.md).

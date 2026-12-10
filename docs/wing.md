@@ -2,7 +2,7 @@
 
 ArduMorph can tune a multirotor that has a fixed wing and no control surfaces.
 The motors control the attitude in hover and in forward flight.
-Examples: a tailsitter, and a vehicle with the wing at 45 deg to the rotor plane that cruises tilted forward.
+Examples: a tailsitter, a vehicle with the wing at 45 deg to the rotor plane that cruises tilted forward, and a tandem with two wings (`examples/tandem.toml`).
 
 This function is new. All results are from simulation. Read [Status and limits](#status-and-limits) before you use it.
 
@@ -47,16 +47,18 @@ ArduMorph does not write the fixed-wing parameters. Set these parameters for you
 
 ## Specification
 
-Add a `[wing]` section to the specification. Refer to [spec.md](spec.md).
+Add a `[wing]` section to the specification. For two or more wings, add one `[[wings]]` table for each wing and an `[aero]` section. Refer to [spec.md](spec.md).
 The other sections describe the vehicle in its hover attitude, as for a multirotor.
 
-In the desktop app, open **Wing**, select **This drone has a wing** and fill in the wing values.
+In the desktop app, open **Wing** and select **This drone has a wing**. Enter the cruise airspeed and one row for each wing. Click **Add a wing** for one more wing.
+The app saves the wings as `[[wings]]` and `[aero]`. The first row is the reference wing.
 The browser app does not tune a vehicle with a wing.
 A vehicle with a wing has no first-flight tune and no calibration from a flight log.
 
 ## Method
 
 1. **Aerodynamic model** (`aero.py`). The wing is a row of strips. Each strip has lift and drag for an angle of attack from -180 to 180 deg. Below the stall the flow is attached. Above the stall the strip is a flat plate. An airflow along the rotor axis decreases the rotor thrust.
+   With two or more wings, the model adds the forces and moments of all wings. Refer to [Two or more wings](#two-or-more-wings).
 2. **Trim** (`flight.py`). For each airspeed, ArduMorph calculates the tilt, the throttle and the motor commands of level flight. If the motors cannot hold level flight, `predict` stops with an error.
 3. **Linear model.** At each trim, ArduMorph calculates how the body rates change with the motor commands, the rates, the velocity and the attitude.
    The tuner uses this model with a fixed throttle. The checks add the altitude hold of the firmware (QHOVER, QLOITER): the throttle then acts against a climb or sink motion.
@@ -77,6 +79,27 @@ The script estimates the mass only below 3 m/s. At a higher airspeed the wing ca
 Release a payload in hover. After a release at a higher airspeed, the script uses the old mass until the vehicle is in hover again. `predict` does not check this condition.
 
 `report.md` shows a bank rate for each airspeed: the largest steady roll rate about the wing chord that the motors can hold.
+
+## Two or more wings
+
+The model adds the strip forces and moments of each wing. The mass and inertia of each wing add to the vehicle.
+
+A wing behind another wing is in its downwash. The model turns the airflow at the rear wing down by the angle 2 CL / (pi AR).
+CL is the lift coefficient of the front wing and AR is its aspect ratio. This is the downwash far behind a wing in lifting-line theory.
+"Behind" is along the airflow: when the airflow comes from the other direction, the rear wing is the front wing.
+
+This downwash is an approximation:
+
+- The angle is the same along the full span of the rear wing.
+- The angle does not decrease with a vertical gap or a lateral offset between the wings.
+- The angle changes at once with the front wing. The model has no delay for the time that the air takes to go from one wing to the other.
+- The downwash decreases to zero when the front wing stalls. The formula is not correct for a stalled wing.
+- The model has no upwash ahead of a wing. With three or more wings in a row, the downwash of a middle wing does not include the downwash that it gets.
+
+Without the decrease in the stall, `predict` refuses `examples/tandem.toml`: the schedule points near the stall do not meet the margin limits.
+
+Put the neutral point of the wings behind the centre of gravity at all payloads. In `examples/tandem.toml` it is 10 % of the chord behind the rear-most centre of gravity.
+The rear wing then gets less lift for an increase of the angle of attack than the front wing, by a factor of (1 - 2 a / (pi AR)), with a the lift slope.
 
 ## Airspeed
 
@@ -168,6 +191,8 @@ Limits:
 - A tailsitter (`incidence_deg = 90`) with rotors in one plane has almost no roll control in forward flight. Only the rotor reaction torque acts against the roll damping of the wing.
   The bank rate in `report.md` shows this (approximately 9 deg/s for a 10 inch quad tailsitter at 16 m/s). Such a vehicle needs rotors with a cant angle.
 - No surrogate model for winged vehicles. The tune takes up to 10 minutes.
+- The downwash between two wings is an approximation. Refer to [Two or more wings](#two-or-more-wings). No measurement or published data confirms it for a vehicle with rotors.
+- The schedule point above the stall can be in the stall band of one wing. On `examples/tandem.toml` the front wing is 30 % in separated flow there, and the roll and yaw phase margins were 38 deg and 34 deg in SITL. Refer to [results.md](results.md#tandem-two-wings).
 - The model of the altitude hold has the default vertical controller parameters of ArduPlane (`Q_P_D_POS_P`, `Q_P_D_VEL_P`, filters). Keep these parameters at their default values.
 - Near the stall airspeed, the pitch loop has less margin for large motions than the linear model shows (refer to the results above).
 - The pitch loop has a mode near 1.4 Hz with low damping at 12 m/s. The linear model shows a smaller peak.
