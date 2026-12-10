@@ -111,3 +111,51 @@ def test_tailsitter_90_deg_trim_has_no_gimbal_lock():
     assert np.isfinite(cruise.a).all() and np.abs(cruise.a[6]).max() < 2.0  # bounded bank_dot row (no tan(pitch) blowup)
     hold = flight.altitude_hold(v, cruise)
     assert hold.a.shape == (14, 14) and np.isfinite(hold.a).all()
+
+def test_wings_and_aero_tables_give_the_same_vehicle_as_one_wing_table(wing45):
+    import tomllib
+    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    w = d.pop("wing")
+    geometry = {k: w[k] for k in ("span_m", "area_m2", "incidence_deg", "position_m", "mass_kg")}
+    listed = analyze(parse_spec(d | {"wings": [geometry], "aero": {"cruise_ms": w["cruise_ms"]}}))
+    args = (np.array([0.0, 0.0, 0.01]), np.array([9.0, 1.0, -6.0]), np.array([0.2, -0.3, 0.1]), np.full(4, 600.0))
+    assert np.array_equal(np.concatenate(aero.loads(listed, *args)), np.concatenate(aero.loads(wing45, *args)))
+    for bad, match in (({"wing": w, "wings": [geometry]}, "not both"), ({"aero": {"cruise_ms": 18}}, "needs"),
+                       ({"wings": [geometry]}, "missing field spec.aero"), ({"wings": [], "aero": {"cruise_ms": 18}}, "list"),
+                       ({"wings": [geometry | {"cruise_ms": 18}], "aero": {"cruise_ms": 18}}, r"unknown field in wings\[0\]")):
+        with pytest.raises(SpecError, match=match):
+            parse_spec(d | bad)
+
+
+def test_tandem_sums_the_wings_with_the_downwash_of_the_front_wing():
+    tandem = analyze(load_spec(EXAMPLES / "tandem.toml"))
+    spec = tandem.spec
+    front, rear = spec.wings
+    chord, normal = aero.wing_axes(front)
+    cg, omega, rotor = np.zeros(3), np.zeros(3), np.zeros(4)
+    drag = lambda v: -0.5 * aero.RHO * spec.body_drag_area * np.linalg.norm(v) * v
+    for alpha, attached in ((5.0, True), (60.0, False)):
+        a = np.radians(alpha)
+        v = 15.0 * (np.cos(a) * chord - np.sin(a) * normal)  # airflow from the front wing to the rear wing
+        f_front, m_front, wake = aero.wing_loads(front, cg, v, omega, spec.cd0)
+        f_rear, m_rear, _ = aero.wing_loads(rear, cg, v, omega, spec.cd0, wake)
+        force, moment = aero.loads(tandem, cg, v, omega, rotor)
+        assert force == pytest.approx(f_front + f_rear + drag(v)) and moment == pytest.approx(m_front + m_rear)
+        if attached:  # the lifting-line angle 2 CL / (pi AR) lowers the lift of the rear wing
+            cl, _ = aero.coefficients(a, front.span**2 / front.area, spec.cd0)
+            assert wake == pytest.approx(2 * cl / (np.pi * front.span**2 / front.area), rel=0.02) and wake > 0
+            alone, _, _ = aero.wing_loads(rear, cg, v, omega, spec.cd0)
+            assert f_rear @ normal < alone @ normal
+        else:  # no downwash from a front wing in stall
+            assert abs(wake) < 1e-3
+    # in reverse flow the rear wing is ahead: the front wing gets the downwash
+    v = -15.0 * chord
+    f_rear, m_rear, wake = aero.wing_loads(rear, cg, v, omega, spec.cd0)
+    f_front, m_front, _ = aero.wing_loads(front, cg, v, omega, spec.cd0, wake)
+    assert aero.loads(tandem, cg, v, omega, rotor)[0] == pytest.approx(f_front + f_rear + drag(v))
+
+
+def test_tandem_trims_from_hover_to_cruise():
+    tandem = analyze(load_spec(EXAMPLES / "tandem.toml"))
+    trims = flight.schedule(tandem, tandem.spec.mass_max - tandem.spec.mass_min, points=4)
+    assert trims[-1].airspeed == pytest.approx(tandem.spec.cruise) and 0 < trims[-1].throttle < 0.9

@@ -1,0 +1,71 @@
+# Tandem: the 10-inch quad of wing45.toml with two wings, a front and a rear wing, between the motor rows and at or below the rotor plane.
+# Both wings are at 45 deg to the rotor plane. The rear wing is in the downwash of the front wing in forward flight.
+# The neutral point is 10 % of the chord behind the rear-most CG. Motors only: no control surfaces. Firmware: ArduPlane QuadPlane tailsitter.
+name = "tandem"
+
+[frame]
+class = 1
+type = 1
+
+[mass]
+min_kg = 1.65
+max_kg = 2.15
+arm_kg = 0.035
+body_size_m = [0.16, 0.10, 0.05]
+payload_position_m = [0.0, 0.0, 0.06]
+payload_size_m = [0.10, 0.10, 0.06]
+
+[battery]
+cells = 4
+mass_kg = 0.47
+position_m = [0.02, 0.0, -0.03]
+size_m = [0.14, 0.045, 0.035]
+
+[motor]
+kv = 920
+resistance_ohm = 0.117
+no_load_current_a = 0.5
+mass_kg = 0.075
+stator_diameter_mm = 22
+
+[prop]
+diameter_in = 10
+pitch_in = 5.5
+blades = 2
+mass_kg = 0.012
+
+[esc]
+telemetry = false
+
+[aero]
+cruise_ms = 18
+
+[[wings]]  # front wing; the first wing is the reference wing
+span_m = 0.9
+area_m2 = 0.14
+incidence_deg = 45
+position_m = [0.135, 0.0, 0.01]
+mass_kg = 0.15
+
+[[wings]]  # rear wing
+span_m = 0.9
+area_m2 = 0.14
+incidence_deg = 45
+position_m = [-0.12, 0.0, 0.26]
+mass_kg = 0.15
+
+[[motors]]
+position_m = [0.177, 0.177, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.177, -0.177, 0.0]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.177, -0.177, 0.0]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.177, 0.177, 0.0]
+spin = "cw"
