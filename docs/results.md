@@ -500,11 +500,10 @@ The test flight of this section (`ardumorph sitl examples/tandem.toml`) reached 
 - Transition QHOVER to FBWB: the firmware completed it ("Transition FW done"). Airspeed at the end 17.9 m/s, largest altitude loss 4.9 m.
   Transition FBWB to QHOVER: completed ("Transition VTOL done"), altitude loss 0.02 m.
 - The roll and yaw margins above the stall at minimum mass are below the limit of 45 deg. A flight before the tuner change of 2026-12-10 gave 38.6 deg and 34.0 deg there.
-- Cause, from the model: at the schedule point above the stall (9.0 m/s), the front wing is still 30 % in separated flow (angle of attack 14.0 deg). The rear wing is in attached flow (10.0 deg, downwash 4.0 deg).
-  The margins of the 9.0 m/s gains decrease quickly below this airspeed: at 8.9 m/s the model gives 44, 41 and 40 deg; at 8.7 m/s 37, 13 and 42 deg.
-  The flight point was at 8.9 m/s.
-- `wing45` has the same decrease below its point above the stall (9.5 m/s, 7 % separated flow): 30 deg roll at 9.2 m/s in the model.
-  The schedule puts the point above the stall at the first trim after the jump, in steps of 0.5 m/s. On the tandem, this trim is deeper in the stall band.
+- At the schedule point above the stall (9.0 m/s, minimum mass), the front wing is still 30 % in separated flow (angle of attack 14.0 deg). The rear wing is in attached flow (10.0 deg, downwash 4.0 deg).
+  The schedule puts this point at the first trim after the jump, in steps of 0.5 m/s. `wing45` has 7 % separated flow at its point.
+- The linear model at the flown point gives 58.7 deg roll and 43.5 deg yaw. It does not explain the low measured roll margin.
+  A possible cause, not tested: the roll and yaw chirps (peak rate 20 deg/s) move the front wing through its stall band. Refer to the chirp size effect in [wing.md](wing.md#the-wing-stall).
 - No loss of control.
 
 ## 9. Wing model against wind tunnel data

@@ -278,8 +278,11 @@ More examples are in `examples/`.
 | `mass.payload_size_m must have values >= 0` | A payload size is negative. | Correct the size. |
 | `mass.inertia_kgm2 must have values > 0` | An inertia value is zero or negative. | Correct the value. |
 | `wing.cd0 and wing.body_drag_area_m2 must be >= 0` | A drag value is negative. | Correct the value. |
-| `wing.incidence_deg must be from 20 to 90` | The wing angle is out of range. | Correct the value. |
-| `no level trim at X m/s: ...` | The motors cannot hold level flight at this airspeed. | Decrease `wing.cruise_ms`, increase the propeller pitch, or move the wing nearer to the centre of gravity. |
+| `wing.incidence_deg must be from 20 to 90` | The wing angle is out of range. `wings[i].incidence_deg` for a wing of a list. | Correct the value. |
+| `give one wing as [wing], or the wings as [[wings]] with [aero]; not both` | The file has `[wing]` and `[[wings]]` or `[aero]`. | Keep one of the two forms. |
+| `missing field spec.aero` | The file has `[[wings]]` and no `[aero]`. | Add `[aero]` with `cruise_ms`. |
+| `[aero] needs [[wings]]` | The file has `[aero]` and no wing. | Add the wings or remove `[aero]`. |
+| `no level trim at X m/s: ...` | The motors cannot hold level flight at this airspeed. | Decrease the cruise airspeed (`wing.cruise_ms` or `aero.cruise_ms`), increase the propeller pitch, or move the wing nearer to the centre of gravity. |
 | `mass.max_kg must be >= mass.min_kg` | The mass values are in the wrong order. | Correct the masses. |
 | `prop pitch/diameter ... is outside the model range` | The propeller is outside the thrust model. | Use a propeller with a ratio of 0.25 to 1.0. |
 | `frame.class and frame.type must be given together` | Only one of the two fields is given. | Give the two fields, or remove `[frame]`. |
