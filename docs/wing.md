@@ -192,7 +192,7 @@ Limits:
   The bank rate in `report.md` shows this (approximately 9 deg/s for a 10 inch quad tailsitter at 16 m/s). Such a vehicle needs rotors with a cant angle.
 - No surrogate model for winged vehicles. The tune takes up to 10 minutes.
 - The downwash between two wings is an approximation. Refer to [Two or more wings](#two-or-more-wings). No measurement or published data confirms it for a vehicle with rotors.
-- The schedule point above the stall can be in the stall band of one wing. On `examples/tandem.toml` the front wing is 30 % in separated flow there, and the roll and yaw phase margins were 38 deg and 34 deg in SITL. Refer to [results.md](results.md#tandem-two-wings).
+- A large distance between two wings can make the rear motors almost idle just above the stall. On the first version of `examples/tandem.toml` the roll and yaw phase margins there were 38 deg and 34 deg in SITL. Decrease the distance between the wings. Refer to [results.md](results.md#tandem-two-wings).
 - The model of the altitude hold has the default vertical controller parameters of ArduPlane (`Q_P_D_POS_P`, `Q_P_D_VEL_P`, filters). Keep these parameters at their default values.
 - Near the stall airspeed, the pitch loop has less margin for large motions than the linear model shows (refer to the results above).
 - The pitch loop has a mode near 1.4 Hz with low damping at 12 m/s. The linear model shows a smaller peak.

@@ -482,7 +482,7 @@ The three vehicles that did not meet all limits:
 
 ### Tandem: two wings
 
-Example `examples/tandem.toml`: the 10 inch quad of `wing45` with a front and a rear wing, each 0.14 m^2, both at 45 deg. Refer to [wing.md](wing.md#two-or-more-wings).
+Example `examples/tandem.toml`: the 10 inch quad of `wing45` with a front and a rear wing, each 0.14 m^2, both at 45 deg, 0.25 m apart along the chord. Refer to [wing.md](wing.md#two-or-more-wings).
 The tuner and the SITL plant use the same downwash model. Thus these flights test the control calculation with two wings, not the downwash model.
 
 `predict` met all limits. The schedule is hover, 6.0, 8.5, 9.0, 12.0 and 18.0 m/s at minimum mass. The stall is between 8.5 and 9.0 m/s.
@@ -490,21 +490,25 @@ The test flight of this section (`ardumorph sitl examples/tandem.toml`) reached 
 
 | Mass | Airspeed (m/s) | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) | Model phase margin roll, pitch, yaw (deg) |
 |---|---|---|---|---|
-| maximum | hover | 55.7, 55.0, 55.0 | 11.3, 11.8, 18.8 | 54.7, 55.9, 55.4 |
-| maximum | 10.2 (above the stall) | 47.1, 56.8, 51.2 | 15.9, 20.3, 17.9 | 52.3, 46.7, 57.0 |
-| minimum | hover | 55.3, 55.1, 55.1 | 11.3, 12.2, none in band | 54.2, 55.4, 54.7 |
-| minimum | 8.9 (above the stall) | **38.0**, 52.4, **33.8** | 15.6, 21.1, 15.5 | 58.7, 47.1, 43.5 |
-| minimum | 18.0 (cruise) | 56.8, 55.6, 55.0 | 21.5, 20.1, 15.9 | 53.3, 51.5, 53.9 |
+| maximum | hover | 55.5, 55.6, 55.3 | 11.2, 12.0, none in band | 54.7, 55.1, 55.7 |
+| maximum | 10.2 (above the stall) | 51.7, 59.1, 55.3 | 14.9, 24.2, 17.4 | 50.2, 50.2, 54.8 |
+| minimum | hover | 55.2, 55.8, 55.6 | 11.0, 12.1, none in band | 54.2, 54.7, 55.1 |
+| minimum | 8.9 (above the stall) | 48.9, 56.0, 48.9 | 16.5, 22.3, none in band | 51.9, 50.3, 49.3 |
+| minimum | 18.0 (cruise) | 56.7, 54.3, 55.8 | 21.4, 20.1, 15.9 | 53.2, 52.0, 54.0 |
 
-- Payload drop in hover: climb 0.13 m.
-- Transition QHOVER to FBWB: the firmware completed it ("Transition FW done"). Airspeed at the end 17.9 m/s, largest altitude loss 4.9 m.
+- All margins meet the limits of 45 deg and 6 dB. Four more flights on a different computer gave the same phase margins within 0.5 deg.
+- Payload drop in hover: climb 0.12 m.
+- Transition QHOVER to FBWB: the firmware completed it ("Transition FW done"). Airspeed at the end 17.8 m/s, largest altitude loss 4.9 m.
   Transition FBWB to QHOVER: completed ("Transition VTOL done"), altitude loss 0.02 m.
-- The roll and yaw margins above the stall at minimum mass are below the limit of 45 deg. A flight before the tuner change of 2026-12-10 gave 38.6 deg and 34.0 deg there.
-- At the schedule point above the stall (9.0 m/s, minimum mass), the front wing is still 30 % in separated flow (angle of attack 14.0 deg). The rear wing is in attached flow (10.0 deg, downwash 4.0 deg).
-  The schedule puts this point at the first trim after the jump, in steps of 0.5 m/s. `wing45` has 7 % separated flow at its point.
-- The linear model at the flown point gives 58.7 deg roll and 43.5 deg yaw. It does not explain the low measured roll margin.
-  A possible cause, not tested: the roll and yaw chirps (peak rate 20 deg/s) move the front wing through its stall band. Refer to the chirp size effect in [wing.md](wing.md#the-wing-stall).
 - No loss of control.
+
+**Wings 0.36 m apart.** The first version of the example had this distance. Its roll and yaw phase margins above the stall at minimum mass were 38.0 deg and 33.8 deg, below the limit. Two more flights gave 38.5 deg and 34.2 deg.
+
+- The probable cause is the low thrust of the rear motors. At 9.0 m/s and minimum mass, each rear motor had a thrust demand of 0.04, and each front motor 0.27.
+  With the wings 0.25 m apart, the rear motors have 0.07.
+- Near this point, a small decrease of the airspeed lowers the model margins much. At 8.8 m/s with the gains of 9.0 m/s, the model gives 27 deg in roll and 23 deg in yaw. With the wings 0.25 m apart, it gives 46 deg and 40 deg.
+
+Between 8.5 and 9.0 m/s, the vehicle goes through the stall. Only the cross-case limits apply there.
 
 ## 9. Wing model against wind tunnel data
 
