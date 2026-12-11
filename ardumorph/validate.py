@@ -336,7 +336,8 @@ def fly_transitions(s, prediction: Prediction) -> list:
     above = prediction.above_stall
     stall = prediction.speed[above].trims[0].airspeed if above is not None else 0.0
     low = min(max(0.7 * cruise, 1.1 * stall), 0.9 * cruise)
-    s.set_params({"AIRSPEED_MIN": low, "AIRSPEED_CRUISE": cruise, "AIRSPEED_MAX": 2 * cruise - low})
+    # AIRSPEED_MIN and AIRSPEED_MAX are integers in the firmware
+    s.set_params({"AIRSPEED_MIN": float(round(low)), "AIRSPEED_CRUISE": cruise, "AIRSPEED_MAX": float(round(2 * cruise - low))})
     s.rc[1] = s.rc[2] = 1500
     out = []
     for mode in ("FBWB", "QHOVER"):

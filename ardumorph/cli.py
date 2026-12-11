@@ -86,6 +86,8 @@ def _sitl(args):
         for c in out["chirps"]:
             print(f"{c['mass']:4s} {c['airspeed']:8.1f}  {c['axis']:5s} {c['pm']:19.1f} {c['gm']:17.1f} {c['model_pm']:25.1f}")
         out = {k: v for k, v in out.items() if k not in ("chirps", "points")}
+    for t in out.pop("transitions", []):  # vehicle with a wing
+        print(f"transition to {t['to']}: altitude loss {t['loss_m']:.2f} m, gain {t['gain_m']:.2f} m, end speed {t['speed_end_ms']:.1f} m/s, {'; '.join(t['messages'])}")
     for name, value in out.items():
         print(f"{name}: {value:.3f}")
 
