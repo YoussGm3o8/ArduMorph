@@ -8,7 +8,7 @@
   <ItemGroup>
     <Compile Include="../App*.cs" />
     <PackageReference Include="Avalonia.Browser" Version="12.2.1" />
-    <PackageReference Include="Avalonia.Themes.Simple" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
   </ItemGroup>
 
