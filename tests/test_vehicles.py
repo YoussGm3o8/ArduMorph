@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ardumorph import app, calibrate, export, physics, predict, tune
+from ardumorph import app, calibrate, export, params, physics, predict, spec, tune
 from ardumorph.spec import STANDARD_FRAMES, load_spec, parse_spec
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -209,3 +209,36 @@ def test_winged_first_flight_and_hover_calibration(monkeypatch):
     plane_raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
     with pytest.raises(calibrate.LogError, match="lift rotors"):
         calibrate.calibrate(plane_raw, "unused.bin")
+
+
+def test_tricopter_tiltrotor_heterogeneous_rear_motor():
+    s = spec.load_spec(EXAMPLES / "tricopter_tiltrotor.toml")
+    assert len(s.rotors) == 3
+    assert s.rotors[0].prop_diameter is None
+    assert s.rotors[2].prop_diameter == pytest.approx(14 * 0.0254)
+    assert s.rotors[2].motor_mass != s.rotors[2].prop_mass
+    v = physics.analyze(s)
+    assert v.props is not None
+    # Larger rear motor slows pitch lag relative to roll (front motors only)
+    assert v.min.tau_axes is not None and v.min.tau_axes[1] > v.min.tau_axes[0]
+    p = predict.predict(s, iters=120)
+    params.check(p.values)
+    assert p.values["Q_TILT_ENABLE"] == 1 and p.values["Q_TILT_MASK"] == 3
+    for name, (pm, gm) in p.checks.items():
+        if "gains at" not in name:
+            assert (pm >= 45.0).all() and (gm >= 6.0).all(), (name, pm, gm)
+
+
+def test_frame_motor_override_validation():
+    base = {
+        "name": "bad_ov",
+        "frame": {"class": 7, "type": 0, "size_m": 0.6},
+        "mass": {"min_kg": 1.2, "max_kg": 1.4},
+        "battery": {"cells": 4},
+        "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+    }
+    with pytest.raises(spec.SpecError, match="index"):
+        spec.parse_spec({**base, "motors": [{"index": 4, "diameter_in": 12}]})
+    with pytest.raises(spec.SpecError, match="position_m"):
+        spec.parse_spec({**base, "motors": [{"index": 3, "position_m": [-0.3, 0.0, 0.0], "spin": "cw"}]})

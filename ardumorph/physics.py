@@ -329,50 +329,44 @@ def _thrust_vec(prop, props, x):
     return np.array([pr.thrust(xi) for pr, xi in zip(props, x)])
 
 
+def _rotor_dynamics(spec: Spec, prop: Propulsion, props, x: np.ndarray, b: np.ndarray, slope: np.ndarray, factors: np.ndarray):
+    """Mean hover omega, scalar tau_m/tau_z, and authority-weighted per-axis tau_axes."""
+    if props is None and not any(r.tau_motor is not None for r in spec.rotors):
+        omega = float(np.mean(prop.omega(prop.duty(x))))
+        tau_m = float(prop.tau(omega))
+        tau_z = prop.rotor_inertia / (2 * prop.k_q * omega)
+        return omega, tau_m, tau_z, None
+    plist = [prop] * len(spec.rotors) if props is None else props
+    omegas = np.array([float(pr.omega(pr.duty(xi))) for pr, xi in zip(plist, x)])
+    taus = np.array([float(r.tau_motor) if r.tau_motor is not None else float(pr.tau(w)) for r, pr, w in zip(spec.rotors, plist, omegas)])
+    tau_zs = np.array([pr.rotor_inertia / (2 * pr.k_q * w) for pr, w in zip(plist, omegas)])
+    tau_m = float(np.mean(taus))
+    tau_axes = np.full(3, tau_m)
+    for a in range(3):
+        w = np.abs(b[a] * slope * factors[:, a])
+        if w.sum() > 0:
+            tau_axes[a] = float((w @ taus) / w.sum())
+    distinct = float(tau_axes.max() - tau_axes.min()) > 1e-4 or any(r.tau_motor is not None for r in spec.rotors)
+    return float(np.mean(omegas)), tau_m, float(np.mean(tau_zs)), (tau_axes if distinct else None)
+
+
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate, props)
-    up = b[3]  # vertical force per newton, per motor
-    lift = lambda x: float(up @ _thrust_vec(prop, props, x * factors[:, 3]))
-    if lift(1.0) <= mass * G:
-        raise SpecError(f"the vehicle cannot lift {mass:.2f} kg: maximum thrust is {lift(1.0) / G:.2f} kg")
-    lo, hi = 0.0, 1.0
-    for _ in range(50):
-        mid = 0.5 * (lo + hi)
-        lo, hi = (mid, hi) if lift(mid) < mass * G else (lo, mid)
-    hover = 0.5 * (lo + hi)
-    if hover > HOVER_MAX:
-        raise SpecError(f"hover throttle at {mass:.2f} kg is {hover:.2f}; the firmware limit is {HOVER_MAX}")
+    hover, twr = _solve_hover_throttle(mass, b[3], factors, prop, props)
 
     x = hover * factors[:, 3]
     h = 1e-3
     xc = np.clip(x, h, 1 - h)
     slope = (_thrust_vec(prop, props, xc + h) - _thrust_vec(prop, props, xc - h)) / (2 * h)
-    if props is None:
-        omega = float(np.mean(prop.omega(prop.duty(x))))
-        tau_m = float(prop.tau(omega))
-        tau_z = prop.rotor_inertia / (2 * prop.k_q * omega)
-    else:
-        omegas = np.array([float(pr.omega(pr.duty(xi))) for pr, xi in zip(props, x)])
-        omega = float(np.mean(omegas))
-        tau_m = float(np.mean([float(pr.tau(w)) for pr, w in zip(props, omegas)]))
-        tau_z = float(np.mean([pr.rotor_inertia / (2 * pr.k_q * w) for pr, w in zip(props, omegas)]))
+    omega, tau_m, tau_z, tau_axes = _rotor_dynamics(spec, prop, props, x, b, slope, factors)
     j = np.diag(inertia)
     ka = np.array([b[a] @ (slope * factors[:, a]) for a in range(3)]) / j
     if np.any(ka <= 0):
         raise SpecError("a mixer axis has no control authority")
     sat = np.minimum(headroom(factors, x), 1.0)
-
-    tau_filt = np.sqrt(2) / (2 * np.pi * gyro_filter_hz)  # low-frequency delay of a 2-pole Butterworth
-    tau_loop = 1.5 * dt
-    invariants = np.array([
-        *(ka * tau_m**2),  # authority against actuator bandwidth, per axis (omega_c0 = 1 / tau_m)
-        j[0] / j[1],
-        j[2] / np.sqrt(j[0] * j[1]),
-        lift(1.0) / (mass * G),
-        (tau_m + tau_loop + tau_filt) / tau_m,
-    ])
-    return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_m, tau_z, ka, sat, lift(1.0) / (mass * G), invariants)
+    invariants = _invariants(ka, tau_axes if tau_axes is not None else np.full(3, tau_m), j, twr, tau_m, gyro_filter_hz, dt)
+    return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_m, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes)
 
 
 def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop: Propulsion, props) -> tuple[float, float]:
@@ -397,7 +391,7 @@ def _invariants(ka, tau_axes, j, twr, tau_m, gyro_filter_hz, dt):
     return np.array([*(ka * tau_axes**2), j[0] / j[1], j[2] / np.sqrt(j[0] * j[1]), twr, (tau_m + tau_loop + tau_filt) / tau_m])
 
 
-def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m):
+def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=None):
     ys = spec.yaw_servo
     max_deg, tau_s, idx = (ys.max_deflection, ys.tau_servo, ys.motor_index) if ys else (math.radians(30.0), 0.04, 2)
     tail_arm = abs(float(spec.rotors[idx].position[0] - cg[0]))
@@ -405,7 +399,9 @@ def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m):
     ka_y = float(t_hover[idx]) * math.sin(max_deg) * max(tail_arm, 0.05) / j[2]
     room_rp = (np.minimum(x, 1 - x)[:, None] / np.maximum(np.abs(factors[:, :2]), 1e-9)).min(axis=0)
     sat = np.array([min(float(room_rp[0]), 1.0), min(float(room_rp[1]), 1.0), 1.0])
-    return np.array([ka_rp[0], ka_rp[1], ka_y]), np.array([tau_m, tau_m, tau_s]), sat, tau_m
+    tr = tau_axes[0] if tau_axes is not None else tau_m
+    tp = tau_axes[1] if tau_axes is not None else tau_m
+    return np.array([ka_rp[0], ka_rp[1], ka_y]), np.array([tr, tp, tau_s]), sat, tau_m
 
 
 def _vane_copter_case(spec, t_hover, j):
@@ -422,7 +418,7 @@ def _vane_copter_case(spec, t_hover, j):
     return ka, np.array([tau_s, tau_s, tau_s]), np.ones(3), tau_s
 
 
-def _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m):
+def _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=None):
     tl = spec.tilt
     max_deg, tau_s = (tl.max_deflection, tl.tau_servo) if tl else (math.radians(35.0), 0.04)
     ka_r = float(b[0] @ (slope * factors[:, 0])) / j[0]
@@ -430,7 +426,8 @@ def _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m):
     arm_y = max(float(np.mean([abs(r.position[1] - cg[1]) for r in spec.rotors])), 0.08)
     ka = np.array([ka_r, float(t_hover.sum()) * math.sin(max_deg) * arm_z / j[1], float(t_hover.sum()) * math.sin(max_deg) * arm_y / j[2]])
     room_r = float((np.minimum(x, 1 - x) / np.maximum(np.abs(factors[:, 0]), 1e-9)).min())
-    return ka, np.array([tau_m, tau_s, tau_s]), np.array([min(room_r, 1.0), 1.0, 1.0]), tau_m
+    tr = tau_axes[0] if tau_axes is not None else tau_m
+    return ka, np.array([tr, tau_s, tau_s]), np.array([min(room_r, 1.0), 1.0, 1.0]), tau_m
 
 
 def _non_matrix_mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
@@ -442,15 +439,14 @@ def _non_matrix_mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, 
     xc = np.clip(x, 1e-3, 1 - 1e-3)
     slope = (_thrust_vec(prop, props, xc + 1e-3) - _thrust_vec(prop, props, xc - 1e-3)) / 2e-3
     t_hover = _thrust_vec(prop, props, x) * derate
-    omega = float(np.mean(prop.omega(prop.duty(x))))
-    tau_m = float(prop.tau(omega))
+    omega, tau_m, _, dyn_tau_axes = _rotor_dynamics(spec, prop, props, x, b, slope, factors)
     j = np.diag(inertia)
     if spec.frame_class == 7:
-        ka, tau_axes, sat, tau_ref = _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m)
+        ka, tau_axes, sat, tau_ref = _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, dyn_tau_axes)
     elif spec.frame_class in (8, 9):
         ka, tau_axes, sat, tau_ref = _vane_copter_case(spec, t_hover, j)
     else:
-        ka, tau_axes, sat, tau_ref = _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m)
+        ka, tau_axes, sat, tau_ref = _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, dyn_tau_axes)
     if np.any(ka <= 0):
         raise SpecError("a control axis has no control authority")
     invariants = _invariants(ka, tau_axes, j, twr, tau_ref, gyro_filter_hz, dt)

@@ -31,6 +31,7 @@ class Rotor:
     no_load_current: float | None = None
     motor_mass: float | None = None
     stator_diameter: float | None = None
+    stator_height: float | None = None
     prop_diameter: float | None = None
     prop_pitch: float | None = None
     prop_blades: int | None = None
@@ -238,7 +239,8 @@ KEYS = {
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n"},
     "esc": {"telemetry"},
-    "motors": {"position_m", "spin", "axis", "kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm",
+    "motors": {"index", "position_m", "spin", "axis", "kv", "resistance_ohm", "no_load_current_a",
+               "mass_kg", "motor_mass_kg", "prop_mass_kg", "stator_diameter_mm", "stator_height_mm",
                "diameter_in", "pitch_in", "blades", "thrust_max_n", "tau_s"},
     "surfaces": {"type", "wing", "span_fraction", "chord_fraction", "max_deg", "tau_s"},
     "vtol": {"type", "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "assist_speed_ms", "cruise_motor_thrust_n"},
@@ -293,6 +295,31 @@ def _reference_arm(d: dict, motors: list, diameter_in: float, has_heli: bool, is
     return arm
 
 
+def _merge_frame_motors(frame: dict, overrides: list, diameter_m: float) -> list:
+    """Merge per-motor [[motors]] overrides (by 1-based index or positionally) onto a standard frame."""
+    if not isinstance(overrides, list):
+        raise SpecError("motors must be a list of [[motors]] tables")
+    for i, m in enumerate(overrides):
+        _check_keys(m, f"motors[{i}]")
+        if "position_m" in m:
+            raise SpecError("give frame.size_m or motors[].position_m, not both")
+    base = _frame_motors(frame, diameter_m)
+    if any("index" in m for m in overrides):
+        seen = set()
+        for i, m in enumerate(overrides):
+            idx = _num(m, "index", f"motors[{i}]", integer=True)
+            if not 1 <= idx <= len(base):
+                raise SpecError(f"motors[{i}].index must be from 1 to {len(base)}, got {idx}")
+            if idx in seen:
+                raise SpecError(f"duplicate motor index {idx} in [[motors]]")
+            seen.add(idx)
+            base[idx - 1] = {**base[idx - 1], **{k: v for k, v in m.items() if k != "index"}}
+        return base
+    if len(overrides) != len(base):
+        raise SpecError(f"with frame.size_m, give index = 1..{len(base)} on each [[motors]] override or provide all {len(base)} motors")
+    return [{**b, **o} for b, o in zip(base, overrides)]
+
+
 def _estimate_motor_and_prop(prop: dict, motor: dict, diameter: float, estimate):
     estimate("prop", "mass_kg", 0.012 * (diameter / 10) ** 2.3 * _num(prop, "blades", "prop") / 2)
     if any(k not in motor for k in ("mass_kg", "resistance_ohm", "no_load_current_a")) or "stator_height_mm" in motor:
@@ -327,9 +354,7 @@ def complete(d: dict) -> tuple[dict, list]:
     frame = d.get("frame", {})
     frame_class = frame.get("class")
     if "size_m" in frame:
-        if "motors" in d:
-            raise SpecError("give frame.size_m or [[motors]], not the two")
-        d["motors"] = _frame_motors(frame, diameter * 0.0254)
+        d["motors"] = _merge_frame_motors(frame, d["motors"], diameter * 0.0254) if "motors" in d else _frame_motors(frame, diameter * 0.0254)
     motors = d.get("motors", []) if (has_heli or is_plane) else _get(d, "motors", "spec")
     if not isinstance(motors, list):
         raise SpecError("motors must be a list of [[motors]] tables")
@@ -466,8 +491,14 @@ def _surfaces(d, n_wings: int) -> list[Surface]:
     return out
 
 
-def _parse_rotors(motors: list) -> list[Rotor]:
+def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
     inch = 0.0254
+    default_prop_in = _positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in")
+    default_pitch_ratio = _positive(_num(prop, "pitch_in", "prop"), "prop.pitch_in") / default_prop_in
+    default_blades = _num(prop, "blades", "prop", integer=True)
+    default_stator_d_mm = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm")
+    default_stator_h_mm = _optional(motor, "stator_height_mm", "motor")
+    default_kv = _positive(_num(motor, "kv", "motor"), "motor.kv")
     rotors = []
     for i, m in enumerate(motors):
         where = f"motors[{i}]"
@@ -477,19 +508,45 @@ def _parse_rotors(motors: list) -> list[Rotor]:
         axis = _vec(m, "axis", where) if "axis" in m else np.array([0.0, 0.0, -1.0])
         if not np.linalg.norm(axis) > 0:
             raise SpecError(f"{where}.axis must not be zero")
+        d_in = _optional(m, "diameter_in", where)
+        p_in = _optional(m, "pitch_in", where)
+        blades = _num(m, "blades", where, integer=True) if "blades" in m else None
+        stator_d_mm = _optional(m, "stator_diameter_mm", where)
+        stator_h_mm = _optional(m, "stator_height_mm", where)
+        kv_val = _optional(m, "kv", where)
+        m_mass = _optional(m, "motor_mass_kg", where) if "motor_mass_kg" in m else _optional(m, "mass_kg", where)
+        p_mass = _optional(m, "prop_mass_kg", where)
+        res = _optional(m, "resistance_ohm", where)
+        i0 = _num(m, "no_load_current_a", where) if "no_load_current_a" in m else None
+        if p_mass is None and (d_in is not None or blades is not None):
+            d_eff = d_in if d_in is not None else default_prop_in
+            b_eff = blades if blades is not None else default_blades
+            p_mass = 0.012 * (d_eff / 10.0) ** 2.3 * b_eff / 2.0
+        if p_in is None and d_in is not None:
+            p_in = d_in * default_pitch_ratio
+        if stator_d_mm is not None or stator_h_mm is not None or kv_val is not None:
+            w_mm = stator_d_mm if stator_d_mm is not None else default_stator_d_mm
+            h_mm = stator_h_mm if stator_h_mm is not None else default_stator_h_mm
+            kv_eff = kv_val if kv_val is not None else default_kv
+            if h_mm is not None:
+                shape = lambda a, b: (w_mm / 25.0) ** a * (h_mm / 10.0) ** b
+                m_mass = m_mass if m_mass is not None else 0.058 * shape(1.49, 0.89)
+                res = res if res is not None else 1116.0 * shape(-3.85, -1.09) / (kv_eff * 2 * math.pi / 60.0) ** 2
+                i0 = i0 if i0 is not None else 0.65 * shape(2.85, 0.68) * (kv_eff / 1000.0) ** 1.37
         rotors.append(Rotor(
             position=_vec(m, "position_m", where),
             spin=1 if spin == "ccw" else -1,
             axis=axis / np.linalg.norm(axis),
-            kv=_optional(m, "kv", where),
-            resistance=_optional(m, "resistance_ohm", where),
-            no_load_current=_num(m, "no_load_current_a", where) if "no_load_current_a" in m else None,
-            motor_mass=_optional(m, "mass_kg", where),
-            stator_diameter=_optional(m, "stator_diameter_mm", where) * 1e-3 if "stator_diameter_mm" in m else None,
-            prop_diameter=_optional(m, "diameter_in", where) * inch if "diameter_in" in m else None,
-            prop_pitch=_optional(m, "pitch_in", where) * inch if "pitch_in" in m else None,
-            prop_blades=_num(m, "blades", where, integer=True) if "blades" in m else None,
-            prop_mass=_optional(m, "mass_kg", where),
+            kv=kv_val,
+            resistance=res,
+            no_load_current=i0,
+            motor_mass=m_mass,
+            stator_diameter=stator_d_mm * 1e-3 if stator_d_mm is not None else None,
+            stator_height=stator_h_mm * 1e-3 if stator_h_mm is not None else None,
+            prop_diameter=d_in * inch if d_in is not None else None,
+            prop_pitch=p_in * inch if p_in is not None else None,
+            prop_blades=blades,
+            prop_mass=p_mass,
             thrust_max=_optional(m, "thrust_max_n", where),
             tau_motor=_optional(m, "tau_s", where),
         ))
@@ -629,7 +686,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         raise SpecError("esc.telemetry must be true or false")
 
     inch = 0.0254
-    rotors = _parse_rotors(motors)
+    rotors = _parse_rotors(motors, prop, motor)
     wings, aero = _wings(d, allow_low_incidence=("surfaces" in d or "vtol" in d))
     surfaces = _surfaces(d, len(wings))
     vtol = _parse_vtol(d, len(rotors), bool(wings))

@@ -23,19 +23,45 @@ type = 1        # ArduCopter FRAME_TYPE (e.g. 0 +, 1 X, 2 V, 3 H, 10 Y6B, 12 BF_
 size_m = 0.55   # Distance between opposite motors (matrix frames)
 ```
 
-Custom motor layout (`[[motors]]`):
+### Per-motor overrides (heterogeneous propulsion)
+
+Combine `[frame]` (`size_m`) with `[[motors]]` overrides to give individual motors different propellers, KV, stator sizes, masses, or lag without specifying motor coordinates. Use 1-based `index` to override selected motors, or list all `N` motors in firmware order. Omitted fields (`motor_mass_kg`, `prop_mass_kg`, `resistance_ohm`, `no_load_current_a`, `pitch_in`) are estimated from each motor's own stator and propeller dimensions.
+
+```toml
+# Example: tricopter tiltrotor with two 10 in front motors and a larger 14 in rear motor
+# (see examples/tricopter_tiltrotor.toml)
+[frame]
+class = 7
+type = 0
+size_m = 0.78
+
+[[motors]]
+index = 3
+diameter_in = 14
+pitch_in = 6.0
+blades = 2
+kv = 420
+stator_diameter_mm = 35
+stator_height_mm = 12
+```
+
+### Custom motor layouts
+
+Omit `[frame]` and list `[[motors]]` with `position_m` for arbitrary asymmetric or canted frames (`FRAME_CLASS = 17` Lua mixer):
 
 ```toml
 [[motors]]
 position_m = [0.18, 0.18, 0.0]
 spin = "ccw"                    # "cw" or "ccw" viewed from above
 axis = [0.0, 0.0, -1.0]         # Optional unit thrust vector (default up)
-# Optional per-motor overrides for heterogeneous propulsion:
+# Optional per-motor overrides:
 kv = 920
 resistance_ohm = 0.12
 no_load_current_a = 0.5
-mass_kg = 0.06
+motor_mass_kg = 0.06            # Separate motor mass (mass_kg also accepted)
+prop_mass_kg = 0.012            # Separate propeller mass
 stator_diameter_mm = 22
+stator_height_mm = 16
 diameter_in = 10.0
 pitch_in = 4.5
 blades = 2
