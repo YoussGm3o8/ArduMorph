@@ -58,16 +58,24 @@ class Plant:
     flex_hz: np.ndarray  # bending mode, used when flex_gain != 0
     flex_gain: np.ndarray
     yaw: np.ndarray  # bool
+    damping: np.ndarray | None = None  # 1/s, natural rate damping (helicopters and fixed-wing)
 
     def __getitem__(self, idx):
-        return Plant(*(getattr(self, f.name)[idx] for f in fields(self)))
+        return Plant(*(None if f.name == "damping" and self.damping is None else getattr(self, f.name)[idx] for f in fields(self)))
 
     def __len__(self):
         return len(self.ka)
 
     @staticmethod
     def cat(plants):
-        return Plant(*(np.concatenate([getattr(p, f.name) for p in plants]) for f in fields(Plant)))
+        has_damp = any(p.damping is not None for p in plants)
+        vals = []
+        for f in fields(Plant):
+            if f.name == "damping":
+                vals.append(np.concatenate([np.zeros(len(p)) if p.damping is None else p.damping for p in plants]) if has_damp else None)
+            else:
+                vals.append(np.concatenate([getattr(p, f.name) for p in plants]))
+        return Plant(*vals)
 
     replace = replace  # plant.replace(field=value) is a changed copy
 
@@ -97,7 +105,7 @@ def expm(a):
     return out
 
 
-def discretize(p: Plant) -> Discrete:
+def discretize(p: Plant, dt: float = DT) -> Discrete:
     b = len(p)
     a = np.zeros((b, 12, 12))  # 9 states + 3 held inputs (u, d, n)
     u, d, n = 9, 10, 11
@@ -113,6 +121,8 @@ def discretize(p: Plant) -> Discrete:
     for col, val in accel.items():
         a[:, W_, col] = val
         a[:, QD_, col] = gf * val
+    if p.damping is not None:
+        a[:, W_, W_] = -p.damping
     a[:, W_, d] = 1.0
     a[:, TH_, W_] = 1.0
     a[:, Q_, QD_] = 1.0
@@ -128,29 +138,29 @@ def discretize(p: Plant) -> Discrete:
         a[:, LD_, col] = a[:, LD_, col] + wc**2 * val
     a[:, LD_, VD_] = a[:, LD_, VD_] + wc**2 * notch_gain
 
-    steps = np.floor(p.delay / DT)
-    frac = p.delay - steps * DT
-    full = expm(a * DT)
-    late = expm(a * (DT - frac)[:, None, None])  # part of the step that sees the new command
+    steps = np.floor(p.delay / dt)
+    frac = p.delay - steps * dt
+    full = expm(a * dt)
+    late = expm(a * (dt - frac)[:, None, None])  # part of the step that sees the new command
     early = expm(a * frac[:, None, None])
     b_new = late[:, :9, u]
     b_old = np.einsum("bij,bj->bi", late[:, :9, :9], early[:, :9, u])
     return Discrete(full[:, :9, :9], b_old, b_new, full[:, :9, d], full[:, :9, n], steps.astype(int))
 
 
-def alpha(hz):
+def alpha(hz, dt: float = DT):
     """AC_PID low-pass coefficient; 0 Hz disables the filter."""
-    x = 2 * math.pi * DT * hz
+    x = 2 * math.pi * dt * hz
     return x / (1 + x) + (hz <= 0)
 
 
-def sqrt_controller(error, p, second_ord_lim):
+def sqrt_controller(error, p, second_ord_lim, dt: float = DT):
     """AP_Math sqrt_controller with p > 0 and second_ord_lim > 0."""
     linear_dist = second_ord_lim / p**2
     size = np.abs(error)
     root = np.sqrt(np.maximum(2 * second_ord_lim * (size - linear_dist / 2), 1e-12))
     rate = np.where(size > linear_dist, np.sign(error) * root, error * p)
-    return np.clip(rate, -size / DT, size / DT)
+    return np.clip(rate, -size / dt, size / dt)
 
 
 def angle_accel_limit(p: Plant):
@@ -159,42 +169,44 @@ def angle_accel_limit(p: Plant):
     return np.clip(p.acc_max / 2, lo, hi)
 
 
-def shape(p: Plant, command):
+def shape(p: Plant, command, dt: float = DT):
     """Stabilize-mode input shaping of an angle demand [B, T]. Returns target angle and feedforward rate [B, T]."""
-    out = np.stack([_shape(acc, row.tobytes()) for acc, row in zip(p.acc_max.tolist(), np.asarray(command, float))], 1)
+    out = np.stack([_shape(acc, row.tobytes(), dt) for acc, row in zip(p.acc_max.tolist(), np.asarray(command, float))], 1)
     return out[0], out[1]
 
 
 @functools.lru_cache(maxsize=64)
-def _shape(acc, command: bytes):
+def _shape(acc, command: bytes, dt: float = DT):
     """shape() of one plant, with Python floats: a loop over time steps, faster than numpy on one value. Same steps as sqrt_controller."""
     p, angle, rate, out = 1 / INPUT_TC, 0.0, 0.0, []
     linear_dist = acc / p**2
     for c in np.frombuffer(command).tolist():
-        angle = angle + rate * DT
+        angle = angle + rate * dt
         error = c - angle
         size = abs(error)
         desired = math.copysign(math.sqrt(max(2 * acc * (size - linear_dist / 2), 1e-12)), error) if size > linear_dist else error * p
-        desired = min(max(desired, -size / DT), size / DT)
-        rate = min(max(desired, rate - acc * DT), rate + acc * DT)
+        desired = min(max(desired, -size / dt), size / dt)
+        rate = min(max(desired, rate - acc * dt), rate + acc * dt)
         out.append((angle, rate))
     return np.array(out).T
 
 
-def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbance, noise):
+def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbance, noise, dt: float = DT):
     """Run the closed loop in time.
 
-    params: [B, 6] = rate P, I, D, FLTD (Hz), FLTE (Hz), angle P.
+    params: [B, 6] = rate P, I, D, FLTD (Hz), FLTE (Hz), angle P (optional 7th col: rate FF).
     shaped_angle, shaped_rate: output of shape(). disturbance: [B, T] rad/s^2. noise: [B, T] rad/s on the raw gyro.
     Returns angle error, rate error, command and filtered gyro rate, each [B, T].
     """
-    kp, ki, kd, fltd, flte, ang_p = params.T
-    a_t, a_e, a_d = alpha(p.fltt_hz), alpha(flte), alpha(fltd)
+    kp, ki, kd, fltd, flte, ang_p = params[:, :6].T
+    ff = params[:, 6] if params.shape[1] > 6 else 0.0
+    a_t, a_e, a_d = alpha(p.fltt_hz, dt), alpha(flte, dt), alpha(fltd, dt)
     acc_ctl = angle_accel_limit(p)
     b, steps = shaped_angle.shape
     target_f = error_f = deriv = integ = rate_target = np.zeros(b)
     x = np.zeros((b, 9))
-    hist = np.zeros((b, HISTORY))
+    hist_len = max(HISTORY, int(d.steps.max()) + 2)
+    hist = np.zeros((b, hist_len))
     rows = np.arange(b)
     out = np.empty((4, b, steps))
     for k in range(steps):
@@ -204,17 +216,17 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
         target_f = target_f + a_t * (rate_target - target_f)
         error_last = error_f
         error_f = error_f + a_e * (target_f - gyro - error_f)
-        deriv = deriv + a_d * ((error_f - error_last) / DT - deriv)
-        pd = error_f * kp + deriv * kd
+        deriv = deriv + a_d * ((error_f - error_last) / dt - deriv)
+        pd = error_f * kp + deriv * kd + target_f * ff
         limited = np.abs(pd + integ) >= p.sat
         grow = ~limited | (integ * error_f < 0)
-        integ = np.where(grow, np.clip(integ + error_f * ki * DT, -0.5, 0.5), integ)  # IMAX = 0.5
+        integ = np.where(grow, np.clip(integ + error_f * ki * dt, -0.5, 0.5), integ)  # IMAX = 0.5
         u = np.clip(pd + integ, -p.sat, p.sat)
 
         # angle P loop
         angle_error = shaped_angle[:, k] - angle
         out[:, :, k] = angle_error, target_f - gyro, u, gyro
-        rate_target = sqrt_controller(angle_error, ang_p, acc_ctl) + shaped_rate[:, k]
+        rate_target = sqrt_controller(angle_error, ang_p, acc_ctl, dt) + shaped_rate[:, k]
 
         hist = np.concatenate([u[:, None], hist[:, :-1]], axis=1)
         x = (np.einsum("bij,bj->bi", d.a, x)
@@ -268,16 +280,17 @@ def plant_response(d: Discrete, z, disturbance=True) -> Response:
     return Response(x[0, 0], x[1, 0], *((x[0, 1], x[1, 1], x[0, 2]) if disturbance else (None,) * 3))
 
 
-def controller(p: Plant, params, z):
+def controller(p: Plant, params, z, dt: float = DT):
     """Terms of the control law at z [M]: PID with error filter, target path (FLTT and one loop of delay), angle P. Each [B, M] or [B, 1]."""
     kp, ki, kd, fltd, flte, ang_p = (params[:, k:k + 1] for k in range(6))
     zi = like(1 / z[None, :], params)
     lowpass = lambda al: al / (1 - (1 - al) * zi)
-    pid = (kp + ki * DT / (1 - zi) + kd * lowpass(alpha(fltd)) * (1 - zi) / DT) * lowpass(alpha(flte))
-    return pid, lowpass(like(alpha(p.fltt_hz)[:, None], params)) * zi, ang_p
+    pid = (kp + ki * dt / (1 - zi) + kd * lowpass(alpha(fltd, dt)) * (1 - zi) / dt) * lowpass(alpha(flte, dt))
+    return pid, lowpass(like(alpha(p.fltt_hz, dt)[:, None], params)) * zi, ang_p
 
 
-def loop_gain(p: Plant, params, r: Response, z):
+def loop_gain(p: Plant, params, r: Response, z, dt: float = DT):
     """Open-loop response with the loop broken at the mixer input and the angle loop closed. [..., B, M]."""
-    pid, target_path, ang_p = controller(p, params, z)
-    return pid * (like(r.u_gyro, params) + target_path * ang_p * like(r.u_angle, params))
+    pid, target_path, ang_p = controller(p, params, z, dt)
+    ff = params[:, 6:7] if params.shape[1] > 6 else 0.0
+    return pid * like(r.u_gyro, params) + (pid + ff) * target_path * ang_p * like(r.u_angle, params)

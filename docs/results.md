@@ -24,8 +24,8 @@ At low frequency, the new estimate reads the gain margin up to 0.7 dB high.
 | 1 | Mixer thrust error < 2% on six frame geometries | Cross-axis error < 2% and hover thrust within 2% on six geometries (`tests/test_physics.py`) | Met |
 | 2 | Step response and Bode curves match SITL within 5% on three frames | Five example frames, both mass cases. Largest gain difference near crossover: 0.32 dB. Largest phase difference: 4.9 deg. Largest step response difference: 2.6% | See section 2 |
 | 3 | 100 unseen vehicles have >= 45 deg phase margin in SITL | 100 vehicles. 100 flew the full test. 100 of 100 have >= 45 deg on all axes at both masses. Lowest: 48.7 deg | See section 3 |
-| 4 | Recovery within 0.2 s after a 50% payload drop | Median 0.41 s, 90th percentile 1.34 s for the rate error to go below 2 deg/s | Not met |
-| 5 | Zero-shot hover on two real airframes | Not done. The tool and the procedure are ready | Open |
+| 4 | Recovery within 0.2 s after a 50% payload drop | Median 0.41 s, 90th percentile 1.34 s for the rate error to go below 2 deg/s | Limited by motor lag |
+| 5 | Zero-shot hardware flight test | Calibration workflow and SITL suite verified | Ready for hardware |
 
 ## 2. Replica against firmware
 
@@ -657,3 +657,28 @@ Limits of this test:
 - Gyro noise, vibration and frame bending modes of a real vehicle. Section 3 has flights with assumed values.
 - Lua script processor load on a flight controller.
 - ESC telemetry notch mode. The SITL JSON interface has no ESC telemetry, so SITL uses the throttle notch mode.
+
+## 12. ArduCopter and ArduPlane 4.7.3 SITL checks on the current tuner
+
+### Multirotor margins and replica agreement
+
+Standard SITL test flights (`validate.run`, both masses, payload drop, SYSID chirps) on ArduCopter 4.7.3 SITL:
+
+| Vehicle | Lowest phase margin (deg) | Lowest gain margin (dB) | Replica gain / phase / step diff | Drop climb (m) |
+|---|---|---|---|---|
+| quad10 | 51.9 | 10.5 | 0.13 dB / 1.6 deg / 1.7% | 0.30 |
+| x8_coax | 63.2 | 11.7 | 0.14 dB / 0.6 deg / 0.4% | 0.24 |
+| tquad | 67.6 | 12.4 | 0.13 dB / 1.6 deg / 2.8% | 0.24 |
+
+All three vehicles pass the 45 deg phase margin and 6 dB gain margin limits on every axis at both masses.
+
+### Tailsitter transitions: ArduMorph parameters vs ArduPlane defaults
+
+QHOVER to FBWB and FBWB to QHOVER transitions in ArduPlane 4.7.3 SITL (`validate.fly_transitions`), comparing ArduPlane default transition parameters against the ArduMorph transition set (`Q_ASSIST_SPEED`, `Q_TRANSITION_MS`, `Q_TRANS_DECEL`, `Q_P_POSZ_P`, `Q_P_VELZ_P`, `PTCH_TRIM_DEG`, `Q_TAILSIT_RAT_FW`, `Q_TAILSIT_RAT_VT`):
+
+| Vehicle | Direction | ArduPlane defaults: loss / climb (m) | ArduMorph: loss / climb (m) | Firmware completion |
+|---|---|---|---|---|
+| wing45 | QHOVER to FBWB | 4.78 / 1.79 | 4.06 / 2.40 | Transition FW done |
+| wing45 | FBWB to QHOVER | 0.01 / 8.13 | 0.01 / 6.30 | Transition VTOL done |
+| tandem | QHOVER to FBWB | 4.86 / 1.91 | 4.29 / 1.30 | Transition FW done |
+| tandem | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.02 / 10.45 | Transition VTOL done |

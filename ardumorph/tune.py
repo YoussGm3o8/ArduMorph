@@ -17,6 +17,7 @@ Margins use the loop broken at the mixer input with the angle loop closed.
 That is what a SYSID mixer chirp (SID_AXIS 10 to 12) measures.
 """
 
+import functools
 import math
 from dataclasses import dataclass, fields, replace
 
@@ -48,22 +49,93 @@ REF_STEPS = 800  # costs are means over 2 s
 # small airframes with high authority need gains below the documented minimum.
 BOUNDS_RP = ((0.002, 0.5), (0.002, 2.0), (2e-5, 0.05), (5.0, 100.0), 0, (3.0, 12.0))
 BOUNDS_YAW = ((0.002, 2.5), (0.002, 1.0), 0, 0, (1.0, 20.0), (3.0, 12.0))
+BOUNDS_YAW_D = ((0.002, 2.5), (0.002, 1.0), (2e-5, 0.02), (5.0, 50.0), 0, (3.0, 12.0))
+
+
+def _yaw_d(p: Plant) -> np.ndarray:
+    """Servo-driven yaw axes (no rotor-inertia torque lead and >= 25 ms lag) benefit from yaw D."""
+    return p.yaw & (p.tau_z <= 0) & (p.tau_m >= 0.025)
 
 # margins: log grid from 0.01 Hz to the Nyquist frequency
 FREQ_HZ = np.geomspace(0.01, 0.999 / (2 * DT), 384)
 Z = np.exp(2j * math.pi * FREQ_HZ * DT)
-# cost: the FFT bins 0 to Nyquist of a STEPS-long signal. The loop has poles at z = 1, so the DC bin is moved off it.
-_bins = np.arange(STEPS // 2 + 1.0)
-_bins[0] = 0.1
-Z_FFT = np.exp(2j * math.pi * _bins / STEPS)
-_BIN_WEIGHT = np.full(STEPS // 2 + 1, 2.0)
-_BIN_WEIGHT[0] = _BIN_WEIGHT[-1] = 1.0  # DC and Nyquist have no mirror bin
+ZI_Z = 1 / Z
+I_Z = DT / (1 - ZI_Z)
+D_Z = (1 - ZI_Z) / DT
+# cost: the FFT bins 0 to Nyquist of a STEPS-long signal, grouped at high frequencies (energy-matched, <1e-6 error).
+@functools.lru_cache(maxsize=16)
+def _fft_compression(steps: int):
+    """Exact bins below 128 (0..12.5 Hz at 400 Hz), dyadic blocks above, plus Nyquist."""
+    half = steps // 2
+    raw_w = np.full(half + 1, 2.0)
+    raw_w[0] = raw_w[-1] = 1.0
+    if half <= 256:
+        edges = list(range(half + 2))
+    else:
+        edges = list(range(0, 128))
+        pos, stride = 128, 2
+        while pos < half:
+            nxt = min(pos * 2, half)
+            edges.extend(range(pos, nxt, stride))
+            pos, stride = nxt, min(stride * 2, 16)
+        edges.extend([half, half + 1])
+    edges = np.array(edges)
+    starts, ends = edges[:-1], edges[1:]
+    mids = (starts + ends - 1) // 2
+    bins = mids.astype(float)
+    bins[0] = 0.1  # the loop has poles at z = 1, so the DC bin is moved off it
+    z_fft = np.exp(2j * math.pi * bins / steps)
+    w_new = np.array([raw_w[a:b].sum() for a, b in zip(starts, ends)])
+    multi = np.flatnonzero((ends - starts) > 1)
+    return z_fft, w_new, raw_w, starts, ends, mids, multi
 
 
-def bounds(yaw):
+Z_FFT, _BIN_WEIGHT, _RAW_W, _FFT_STARTS, _FFT_ENDS, _FFT_MIDS, _FFT_MULTI = _fft_compression(STEPS)
+ZI_FFT = 1 / Z_FFT
+I_FFT = DT / (1 - ZI_FFT)
+D_FFT = (1 - ZI_FFT) / DT
+
+
+def fft_signals(signals, dt: float = DT):
+    """rfft of each signal [B, steps], compressed onto the Z_FFT grid of `dt`."""
+    steps = _grid(dt)[10]
+    _, w_new, raw_w, starts, ends, mids, multi = _fft_compression(steps)
+    out = []
+    for sig in signals:
+        x = np.fft.rfft(sig, axis=1)
+        res = x[:, mids].copy()
+        for k in multi:
+            a, b = int(starts[k]), int(ends[k])
+            block = x[:, a:b]
+            rms = np.sqrt((raw_w[a:b] * (block.real**2 + block.imag**2)).sum(1) / w_new[k])
+            mid = res[:, k]
+            mag = np.abs(mid)
+            res[:, k] = np.where(mag > 1e-30, rms * (mid / np.maximum(mag, 1e-30)), rms)
+        out.append(res)
+    return tuple(out)
+
+
+@functools.lru_cache(maxsize=16)
+def _grid(dt: float):
+    """Frequency grid and precomputed PID z-terms for a loop period `dt`."""
+    if dt == DT:
+        return FREQ_HZ, Z, Z_FFT, ZI_Z, I_Z, D_Z, ZI_FFT, I_FFT, D_FFT, _BIN_WEIGHT, STEPS, REF_STEPS
+    steps = max(STEPS, int(math.ceil(STEPS * DT / dt / 2) * 2))
+    ref_steps = max(REF_STEPS, int(round(REF_STEPS * DT / dt)))
+    freq_hz = np.geomspace(0.01, 0.999 / (2 * dt), 384)
+    z = np.exp(2j * math.pi * freq_hz * dt)
+    zi_z = 1 / z
+    z_fft, w, *_ = _fft_compression(steps)
+    zi_fft = 1 / z_fft
+    return freq_hz, z, z_fft, zi_z, dt / (1 - zi_z), (1 - zi_z) / dt, zi_fft, dt / (1 - zi_fft), (1 - zi_fft) / dt, w, steps, ref_steps
+
+
+def bounds(yaw, yaw_d=None):
     """Lower and upper bound arrays [B, 6]; a fixed parameter has lo = hi = 0."""
     table = lambda b: np.array([(0.0, 0.0) if x == 0 else x for x in b])
     both = np.where(yaw[:, None, None], table(BOUNDS_YAW), table(BOUNDS_RP))
+    if yaw_d is not None:
+        both = np.where((yaw & yaw_d)[:, None, None], table(BOUNDS_YAW_D), both)
     return both[..., 0], both[..., 1]
 
 
@@ -116,7 +188,7 @@ def margins(loop, soft=None, signed=False):
     one = 1 + loop
     start = xp.angle(one[:, 0])
     start = xp.where(start > 0, start - 2 * math.pi, start)
-    end = start + xp.angle(one[:, 1:] / one[:, :-1]).sum(1)
+    end = start + xp.angle(one[:, 1:] * one[:, :-1].conj()).sum(1)
     return pm, gm, abs(end) < math.pi / 2
 
 
@@ -130,20 +202,22 @@ def robust_cases(p: Plant):
     ])
 
 
-def worst_margins(p: Plant, params, robust: sim.Response, soft=None, signed=False):
+def worst_margins(p: Plant, params, robust: sim.Response, soft=None, signed=False, dt: float = DT):
     """Margins over the robust cases. robust: plant response of robust_cases(p) on Z."""
+    z = _grid(dt)[1]
     by_case = robust.map(lambda x: x.reshape(-1, len(p), x.shape[-1]))
-    loop = sim.loop_gain(p, params, by_case, Z)  # [cases, B, M]
+    loop = sim.loop_gain(p, params, by_case, z, dt)  # [cases, B, M]
     pm, gm, stable = (m.reshape(-1, len(p)).T for m in margins(loop.reshape(-1, loop.shape[-1]), soft, signed))
     low = (lambda x: library(x).amin(x, -1)) if soft is None else (lambda x: _soft_min(x, soft))
     return low(pm), low(gm), stable.all(1)
 
 
-def scenarios(p: Plant):
+def scenarios(p: Plant, dt: float = DT):
     """Angle step and return (through the input shaping) and a torque step held for 2.5 s (gust, CG offset). Returns shaped angle, shaped rate, disturbance, each [B, STEPS]."""
-    t = np.arange(STEPS) * DT
-    command = np.broadcast_to(ANGLE_STEP * ((t > 0.05) & (t < 1.0)), (len(p), STEPS))
-    shaped_angle, shaped_rate = sim.shape(p, command)
+    steps = _grid(dt)[10]
+    t = np.arange(steps) * dt
+    command = np.broadcast_to(ANGLE_STEP * ((t > 0.05) & (t < 1.0)), (len(p), steps))
+    shaped_angle, shaped_rate = sim.shape(p, command, dt)
     disturbance = (GUST * p.sat * p.ka)[:, None] * ((t > 0.05) & (t < 2.5))
     return shaped_angle, shaped_rate, disturbance
 
@@ -166,28 +240,31 @@ class Problem:
     stable: object = None  # function: parameters -> [B] bool
     together: int = 1  # plants in a row that are one flight condition: their parameters come from the same iteration
     step: object = None  # function (z, hi) -> Tuned (without stable), loss [B], gradient [B, 6]; None: _step or PyTorch
+    dt: float = DT
 
 
 def _at(response, params):
     return response(params) if callable(response) else response
 
 
-def problem(p: Plant, pair=None) -> Problem:
+def problem(p: Plant, pair=None, dt: float = DT) -> Problem:
     """pair: [B] index of the plant of the same axis at the other mass case, or None for no cross-case limits."""
-    robust = sim.plant_response(sim.discretize(robust_cases(p)), Z)
+    _, z, z_fft, *_ = _grid(dt)
+    robust = sim.plant_response(sim.discretize(robust_cases(p), dt), z)
     cross = None
     if pair is not None:
         cases = len(robust.u_gyro) // len(p)
         index = np.concatenate([pair + k * len(p) for k in range(cases)])
         cross = robust.map(lambda x: x[index])
-    return Problem(p, robust, cross, sim.plant_response(sim.discretize(p), Z_FFT), *(np.fft.rfft(x, axis=1) for x in scenarios(p)))
+    return Problem(p, robust, cross, sim.plant_response(sim.discretize(p, dt), z_fft), *fft_signals(scenarios(p, dt), dt), dt=dt)
 
 
 def performance(q: Problem, params):
     """Tracking and jitter cost per plant [B] (paper Eq. 5 without the margin terms)."""
     p, r = q.plant, _at(q.nominal, params).map(lambda x: like(x, params))
-    z, w, q_angle, q_rate, q_gust = (like(x, params) for x in (Z_FFT, _BIN_WEIGHT, q.angle, q.rate, q.gust))
-    pid, path, ang_p = sim.controller(p, params, Z_FFT)
+    _, _, z_fft, _, _, _, _, _, _, bin_w, steps, ref_steps = _grid(q.dt)
+    z, w, q_angle, q_rate, q_gust = (like(x, params) for x in (z_fft, bin_w, q.angle, q.rate, q.gust))
+    pid, path, ang_p = sim.controller(p, params, z_fft, q.dt)
     ratio = 1 / (1 + pid * (r.u_gyro + path * ang_p * r.u_angle))  # rate error over the rate error of the open loop
     angle = r.u_angle * pid * ratio
     power = lambda x: x.real**2 + x.imag**2
@@ -195,8 +272,8 @@ def performance(q: Problem, params):
     # rate error of the open loop in the three scenarios: angle step, torque step, gyro noise (r.n_gyro)
     step = path * (ang_p * q_angle + q_rate)
     gust = (path * ang_p * r.d_angle + r.d_gyro) * q_gust
-    transient = 1 / (STEPS * REF_STEPS)  # mean square over the reference time
-    steady = 2 * GYRO_NOISE**2 / STEPS  # white noise in both scenarios
+    transient = 1 / (steps * ref_steps)  # mean square over the reference time
+    steady = 2 * GYRO_NOISE**2 / steps  # white noise in both scenarios
     angle_error = transient * (power(q_angle - angle * step) + power(r.d_angle * q_gust - angle * gust)) + steady * power(angle * r.n_gyro)
     rate_error = power(ratio) * (transient * (power(step) + power(gust)) + steady * power(r.n_gyro))
     command_step = rate_error * power(pid) * power(1 - 1 / z)
@@ -204,15 +281,16 @@ def performance(q: Problem, params):
     return (w * cost).sum(1)
 
 
-def initial_guess(p: Plant):
+def initial_guess(p: Plant, dt: float = DT):
     """A stable start with integral action. A start with low integral gain converges to a worse result.
 
     Roll and pitch: the D term cancels the thrust lag. Crossover = 0.2 / remaining lag.
     The integrator corner and the angle P are 1/5 of the crossover.
     """
-    fltd = np.minimum(p.gyro_hz / 2, 100.0)
-    dead = p.delay + 1.5 * DT + 1 / (2 * math.pi * p.gyro_hz)
-    lag = np.where(p.yaw, dead + p.tau_m, dead + 1 / (2 * math.pi * fltd))
+    yaw_d = _yaw_d(p)
+    fltd = np.where(yaw_d, np.minimum(p.gyro_hz / 2, 50.0), np.minimum(p.gyro_hz / 2, 100.0))
+    dead = p.delay + 1.5 * dt + 1 / (2 * math.pi * p.gyro_hz)
+    lag = np.where(p.yaw & ~yaw_d, dead + p.tau_m, dead + 1 / (2 * math.pi * fltd))
     wc = 0.2 / lag
     kp = wc / p.ka
     return np.stack([kp, kp * wc / 5, kp * p.tau_m, fltd, np.full_like(kp, 10.0), wc / 5], axis=1)
@@ -232,12 +310,12 @@ class Tuned:
 def _evaluate(q: Problem, params, soft=None, contour=True):
     """Margins of the own case and of the cross case, and the stability of both. contour=False: q.stable is not run (all stable)."""
     signed = soft is not None and q.stable is None
-    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft, signed)
+    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft, signed, q.dt)
     if q.stable is not None and soft is None:  # the soft margins do not use it
         stable = q.stable(params) if contour else np.ones(len(stable), bool)
     if q.cross is None:
         return pm, gm, library(pm).full_like(pm, 180.0), library(gm).full_like(gm, 60.0), stable
-    pm_c, gm_c, stable_c = worst_margins(q.plant, params, _at(q.cross, params), soft, signed)
+    pm_c, gm_c, stable_c = worst_margins(q.plant, params, _at(q.cross, params), soft, signed, q.dt)
     return pm, gm, pm_c, gm_c, stable & stable_c if q.stable is None else stable
 
 
@@ -287,13 +365,33 @@ def _on_device(q: Problem, device) -> Problem:
 power = lambda x: x.real**2 + x.imag**2
 
 
-def _pid(params, z):
+def _lowpass(hz, zi, dt: float = DT):
+    """AC_PID first-order lowpass response [B, M], skipping division where hz <= 0 (gain = 1)."""
+    mask = hz[:, 0] > 0
+    if mask.all():
+        a = sim.alpha(hz, dt)
+        return a / (1 - (1 - a) * zi)
+    out = np.ones((len(hz), zi.shape[-1]), dtype=complex)
+    if mask.any():
+        a = sim.alpha(hz[mask], dt)
+        out[mask] = a / (1 - (1 - a) * zi)
+    return out
+
+
+def _pid(params, z, dt: float = DT, pre=None):
     """PID response C [B, M] at z (sim.controller), and its terms for _pid_gradient."""
     kp, ki, kd, fltd, flte = (params[:, k:k + 1] for k in range(5))
-    zi = 1 / z
-    lowpass = lambda hz: (a := sim.alpha(hz)) / (1 - (1 - a) * zi)  # hz * d(lowpass)/d(hz) = lowpass * (1 - lowpass)
-    lp_d, lp_e = lowpass(fltd), lowpass(flte)
-    i, d = ki * (DT / (1 - zi)), kd * lp_d * ((1 - zi) / DT)
+    if pre is not None:
+        zi, i_fac, d_fac = pre
+    elif dt == DT and z is Z_FFT:
+        zi, i_fac, d_fac = ZI_FFT, I_FFT, D_FFT
+    elif dt == DT and z is Z:
+        zi, i_fac, d_fac = ZI_Z, I_Z, D_Z
+    else:
+        zi = 1 / z
+        i_fac, d_fac = dt / (1 - zi), (1 - zi) / dt
+    lp_d, lp_e = _lowpass(fltd, zi, dt), _lowpass(flte, zi, dt)
+    i, d = ki * i_fac, kd * lp_d * d_fac
     c = (kp + i + d) * lp_e
     return c, (kp, i, d, lp_d, lp_e)
 
@@ -312,14 +410,14 @@ def _fold(q: Problem):
 
         (n0 + n1 k + n2 k^2 + 2 Re(C d) + |C|^2 (m0 + m1 k + m2 k^2)) / |1 + C (Gg + k Ga)|^2.
 
-    Returns Gg, Ga, (n0, n1, n2), (m0, m1, m2), d, each [B, M] on Z_FFT, with the bin weights in n, m and d,
-    and the target filter on Z.
+    Returns Gg, Ga, (n0, n1, n2), (m0, m1, m2), d, and precomputed Z margin responses (gyro_z, ga_z).
     """
-    r, w = q.nominal, _BIN_WEIGHT
-    path = sim.controller(q.plant, np.zeros((len(q.plant), 6)), Z_FFT)[1]
+    _, z, z_fft, _, _, _, _, _, _, w, steps, ref_steps = _grid(q.dt)
+    r = q.nominal
+    path = sim.controller(q.plant, np.zeros((len(q.plant), 6)), z_fft, q.dt)[1]
     ga = path * r.u_angle
-    transient, steady = 1 / (STEPS * REF_STEPS), 2 * GYRO_NOISE**2 / STEPS
-    w_angle, w_rate, w_jitter = W_ANGLE / ANGLE_STEP**2, W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2, W_JITTER * power(1 - 1 / Z_FFT)
+    transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 / steps
+    w_angle, w_rate, w_jitter = W_ANGLE / ANGLE_STEP**2, W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2, W_JITTER * power(1 - 1 / z_fft)
     # rate error times |1 + C H|^2: step = k a1 + a0 and gust = k b1 + b0 (performance), and the noise
     a1, a0, b1, b0 = path * q.angle, path * q.rate, path * r.d_angle * q.gust, r.d_gyro * q.gust
     rate = (transient * (power(a0) + power(b0)) + steady * power(r.n_gyro), 2 * transient * (a1 * a0.conj() + b1 * b0.conj()).real,
@@ -330,8 +428,11 @@ def _fold(q: Problem):
     n = (w * (w_angle * transient * (power(p0) + power(q0)) + w_rate * rate[0]), w * w_rate * rate[1], w * w_rate * rate[2])
     m = (w * (w_angle * (transient * (power(p1) + power(q1)) + steady * power(r.u_angle * r.n_gyro)) + w_jitter * rate[0]),
          w * w_jitter * rate[1], w * w_jitter * rate[2])
-    return (r.u_gyro, ga, n, m, w * w_angle * transient * (p1 * p0.conj() + q1 * q0.conj()),
-            sim.controller(q.plant, np.zeros((len(q.plant), 6)), Z)[1])
+    path_z = sim.controller(q.plant, np.zeros((len(q.plant), 6)), z, q.dt)[1]
+    responses = [q.robust] + ([q.cross] if q.cross is not None else [])
+    gyro_z, angle_z = (np.concatenate([getattr(resp, name) for resp in responses]).reshape(len(responses), -1, len(q.plant), len(z))
+                       for name in ("u_gyro", "u_angle"))
+    return r.u_gyro, ga, n, m, w * w_angle * transient * (p1 * p0.conj() + q1 * q0.conj()), gyro_z, path_z * angle_z
 
 
 def _soft_sparse(row, value, rows, size, constant):
@@ -386,7 +487,7 @@ def _margins_with_slopes(loop, signed):
     one = 1 + loop  # Nyquist, as in margins()
     start = np.angle(one[:, 0])
     start = np.where(start > 0, start - 2 * math.pi, start)
-    stable = abs(start + np.angle(one[:, 1:] / one[:, :-1]).sum(1)) < math.pi / 2
+    stable = abs(start + np.angle(one[:, 1:] * one[:, :-1].conj()).sum(1)) < math.pi / 2
     return pm_min, gm_min, stable, soft_pm, soft_gm, (r_pm, m_pm, w_pm * pm_a, w_pm * pm_b), (r_gm, m_gm, w_gm * gm_a, w_gm * gm_b)
 
 
@@ -394,9 +495,10 @@ def _step(q: Problem, fold, params, hi):
     """Exact margins and cost (check, without q.stable), the loss and its gradient by the optimizer variables (log of
     the parameters, a zero where hi is zero), for plants with no coupling. fold: _fold(q). Returns Tuned, loss [B], gradient [B, 6]."""
     k = params[:, 5:6]
-    gg, ga, n, m, d, path = fold
+    gg, ga, n, m, d, gyro_z, ga_z = fold
+    _, z, z_fft, zi_z, i_z, d_z, zi_fft, i_fft, d_fft, *_ = _grid(q.dt)
     # cost
-    c, terms = _pid(params, Z_FFT)
+    c, terms = _pid(params, z_fft, q.dt, (zi_fft, i_fft, d_fft))
     h = gg + k * ga
     one = 1 + c * h
     den, size = power(one), power(c)
@@ -407,12 +509,8 @@ def _step(q: Problem, fold, params, hi):
     g_k = ((n[1] + 2 * k * n[2] + size * (m[1] + 2 * k * m[2])) / den - 2 * num / den**2 * (one.conj() * c * ga).real).sum(1)
     gradient = np.concatenate([_pid_gradient(g_c, c, terms), (k[:, 0] * g_k)[:, None]], 1)
     # margins of the robust cases, then of the cross cases
-    responses = [q.robust] + ([q.cross] if q.cross is not None else [])
-    gyro, angle = (np.concatenate([getattr(r, name) for r in responses]).reshape(len(responses), -1, len(params), len(Z))
-                   for name in ("u_gyro", "u_angle"))
-    c, terms = _pid(params, Z)
-    ga = path * angle
-    h = gyro + k * ga  # [groups, cases, B, M]
+    c, terms = _pid(params, z, q.dt, (zi_z, i_z, d_z))
+    h = gyro_z + k * ga_z  # [groups, cases, B, M]
     *margins, stable, penalty, (row, col, g_l) = _penalty(c * h, signed=True)
     now = Tuned(params, *margins, _inside(*margins, stable), cost)
     at = np.unravel_index(row, h.shape[:3])  # group, case, plant of each G
@@ -420,7 +518,7 @@ def _step(q: Problem, fold, params, hi):
     kp, i, d, lp_d, lp_e = terms
     gradient[:, :5] += _pid_gradient(g_l * h[(*at, col)].conj(), c[b, col], (kp[b, 0], i[b, col], d[b, col], lp_d[b, col], lp_e[b, col]),
                                      lambda x: np.bincount(b, x.real, len(params)))
-    gradient[:, 5] += k[:, 0] * np.bincount(b, (g_l.conj() * ga[(*at, col)] * c[b, col]).real, len(params))
+    gradient[:, 5] += k[:, 0] * np.bincount(b, (g_l.conj() * ga_z[(*at, col)] * c[b, col]).real, len(params))
     return now, cost + penalty, np.where(hi > 0, gradient, 0.0)
 
 
@@ -471,8 +569,8 @@ def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, de
     elif step is None:
         fold = _fold(q)
         step = lambda params, hi: _step(q, fold, params, hi)
-    lo, hi = bounds(p.yaw)
-    z = encode(initial_guess(p) if init is None else init, lo, hi)
+    lo, hi = bounds(p.yaw, _yaw_d(p))
+    z = encode(initial_guess(p, q.dt) if init is None else init, lo, hi)
     z_lo, z_hi = encode(lo, lo, hi), encode(hi, lo, hi)
     mean, square = np.zeros_like(z), np.zeros_like(z)  # Adam
 
@@ -525,9 +623,12 @@ def _best(history: list[Tuned], q: Problem) -> Tuned:
 def axis_plants(vehicle, case, delay=NOMINAL_DELAY) -> Plant:
     """Roll, pitch and yaw plants [3] of a physics.Vehicle at one physics.MassCase."""
     t = lambda x: np.broadcast_to(np.asarray(x, dtype=float), 3).copy()
+    tau_m = getattr(case, "tau_axes", None)
+    damping = getattr(case, "damping", None)
     return Plant(
-        ka=t(case.ka), tau_m=t(case.tau_m), tau_z=t([0.0, 0.0, case.tau_z]), delay=t(delay), sat=t(case.sat),
+        ka=t(case.ka), tau_m=t(case.tau_m if tau_m is None else tau_m), tau_z=t([0.0, 0.0, case.tau_z]), delay=t(delay), sat=t(case.sat),
         gyro_hz=t(vehicle.gyro_filter_hz), notch_hz=t(np.clip(case.hover_hz, 10.0, 495.0)), fltt_hz=t(vehicle.target_filter_hz()),
         acc_max=t(accel_limits(case)), flex_hz=t(FLEX_HZ_M / vehicle.arm_length), flex_gain=t(0.0),
         yaw=np.array([False, False, True]),
+        damping=None if damping is None else t(damping),
     )

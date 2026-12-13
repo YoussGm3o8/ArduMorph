@@ -1,0 +1,27 @@
+name = "tricopter"
+
+[frame]
+class = 7
+type = 0
+size_m = 0.55
+
+[yaw_servo]
+max_deg = 30
+tau_s = 0.05
+
+[mass]
+min_kg = 1.2
+max_kg = 1.6
+
+[motor]
+kv = 920
+stator_diameter_mm = 22
+stator_height_mm = 16
+
+[prop]
+diameter_in = 10
+pitch_in = 4.5
+blades = 2
+
+[battery]
+cells = 4

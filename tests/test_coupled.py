@@ -85,7 +85,6 @@ def test_rigid_body_rates_equal_the_direct_solve(wing45):
 
 
 def test_tune_in_forward_flight(wing45):
-    pytest.importorskip("torch")
     points = [(case, flight.trim(wing45, speed, payload)) for case, payload in ((wing45.min, 0.0), (wing45.max, wing45.spec.mass_max - wing45.spec.mass_min))
               for speed in (0.0, 14.0)]
     coupling = coupled.Coupling(wing45, points, pair=[2, 3, 0, 1])

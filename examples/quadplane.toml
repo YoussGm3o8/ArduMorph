@@ -1,0 +1,79 @@
+name = "quadplane"
+
+[frame]
+class = 1
+type = 1
+size_m = 0.72
+
+[vtol]
+type = "quadplane"
+assist_speed_ms = 13.5
+
+[mass]
+min_kg = 2.6
+max_kg = 3.2
+
+[motor]
+kv = 750
+stator_diameter_mm = 28
+stator_height_mm = 10
+
+[prop]
+diameter_in = 11
+pitch_in = 4.5
+blades = 2
+
+[battery]
+cells = 4
+
+[aero]
+cruise_ms = 19.0
+airspeed_min_ms = 13.0
+airspeed_max_ms = 28.0
+cd0 = 0.032
+
+[[wings]]  # main wing
+span_m = 2.0
+area_m2 = 0.48
+incidence_deg = 2.5
+position_m = [0.02, 0.0, -0.02]
+mass_kg = 0.55
+
+[[wings]]  # horizontal tail
+span_m = 0.60
+area_m2 = 0.09
+incidence_deg = 0.0
+position_m = [-0.72, 0.0, 0.0]
+mass_kg = 0.09
+
+[[wings]]  # vertical tail
+span_m = 0.28
+area_m2 = 0.045
+incidence_deg = 0.0
+dihedral_deg = 90.0
+position_m = [-0.74, 0.0, -0.10]
+mass_kg = 0.06
+
+[[surfaces]]
+type = "aileron"
+wing = 0
+span_fraction = [0.45, 0.90]
+chord_fraction = 0.25
+max_deg = 20.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "elevator"
+wing = 1
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 22.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "rudder"
+wing = 2
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 25.0
+tau_s = 0.04

@@ -105,7 +105,10 @@ def test_vehicle_that_cannot_hover_is_rejected():
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.stem)
 def test_examples_load(path):
     v = analyze(load_spec(path))
-    assert 0 < v.min.hover < v.max.hover
+    if v.spec.rotors and v.spec.mass_max > v.spec.mass_min:
+        assert 0 < v.min.hover < v.max.hover
+    else:
+        assert 0 < v.min.hover <= v.max.hover
     assert np.all(v.min.invariants > 0)
 
 

@@ -1,0 +1,84 @@
+name = "tiltrotor"
+
+[frame]
+class = 1
+type = 1
+size_m = 0.72
+
+[vtol]
+type = "tiltrotor"
+tilt_mask = 3
+tilt_type = 2
+tilt_max_deg = 45
+tilt_rate_dps = 60
+assist_speed_ms = 13.5
+
+[mass]
+min_kg = 2.5
+max_kg = 3.1
+
+[motor]
+kv = 750
+stator_diameter_mm = 28
+stator_height_mm = 10
+
+[prop]
+diameter_in = 11
+pitch_in = 4.5
+blades = 2
+
+[battery]
+cells = 4
+
+[aero]
+cruise_ms = 20.0
+airspeed_min_ms = 13.0
+airspeed_max_ms = 29.0
+cd0 = 0.03
+
+[[wings]]  # main wing
+span_m = 1.9
+area_m2 = 0.44
+incidence_deg = 2.0
+position_m = [0.02, 0.0, -0.02]
+mass_kg = 0.50
+
+[[wings]]  # right V-tail panel
+span_m = 0.36
+area_m2 = 0.055
+incidence_deg = 0.0
+dihedral_deg = 35.0
+position_m = [-0.68, 0.14, -0.08]
+mass_kg = 0.05
+
+[[wings]]  # left V-tail panel
+span_m = 0.36
+area_m2 = 0.055
+incidence_deg = 0.0
+dihedral_deg = -35.0
+position_m = [-0.68, -0.14, -0.08]
+mass_kg = 0.05
+
+[[surfaces]]
+type = "aileron"
+wing = 0
+span_fraction = [0.45, 0.90]
+chord_fraction = 0.25
+max_deg = 20.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "ruddervator"
+wing = 1
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 22.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "ruddervator"
+wing = 2
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 22.0
+tau_s = 0.04

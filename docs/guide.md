@@ -1,76 +1,58 @@
-# The app
+# User guide
 
-The app has one window. The left side has the form. The right side has the drawing, the results and the buttons.
-The desktop app and the browser app are the same, but the browser app has no **Train the model** section.
+## 1. Write the specification
 
-## Make a tune
+Start from an example in `examples/` or create a new `.toml` file. See [Specification](spec.md) for all sections.
 
-![First-flight tune](images/app-tune.png)
+Examples included in the repository:
 
-1. Fill in the ten values from the parts list, or click **Example**.
-2. Read the line below the drawing. It shows the hover throttle and the thrust-to-weight ratio at the minimum and the maximum mass.
-   A warning shows if a value is not possible, for example if two propellers touch.
-3. Click **Make the first-flight tune**. A tune takes some seconds.
-4. Click each **Save** button and save the three files.
-5. Do the steps that the app shows.
+- `examples/tquad.toml`: Asymmetric quadcopter with custom motor positions.
+- `examples/x8_coax.toml`: Coaxial X8 octocopter.
+- `examples/y6.toml`: Coaxial Y6B hexacopter.
+- `examples/tricopter.toml`: Tricopter with tail yaw servo.
+- `examples/heli500.toml`: 500-class collective-pitch helicopter.
+- `examples/plane.toml`: Conventional 3-axis fixed-wing plane.
+- `examples/flying_wing.toml`: Tailless elevon flying wing.
+- `examples/quadplane.toml`: Lift+cruise QuadPlane.
+- `examples/tiltrotor.toml`: Dual-front tiltrotor with V-tail.
+- `examples/wing45.toml`: Motors-only QuadPlane tailsitter.
 
-The letters in the drawing are the letters of the Mission Planner motor test. Each letter must turn the motor at that position.
+## 2. Generate the first-flight tune
 
-To keep the values, click **Save...**. The app writes a specification file (`.toml`). Click **Open...** to load it again.
+Run `predict` with `--first-flight` when motor lag, thrust, or inertia values come from estimates:
 
-## Make the final tune
+```sh
+uv run ardumorph predict my_drone.toml --first-flight -o out/
+```
 
-1. Fly one hover with stick movements. The app shows the steps after the first-flight tune.
-2. Click **Open flight log...** and select the `.bin` file of that flight.
-3. Read the result: the measured hover throttle, the response of each axis and the motor lag.
-4. Click **Make the final tune**. Save the three files again.
+Review `out/report.md` for warnings, estimated parameters, and stability margins.
 
-If you change a value after you open the log, the app removes the measured values. Then open the log again.
+## 3. Load parameters and script
 
-## More details
+1. Remove all propellers before bench testing.
+2. In Mission Planner, open **Config > Full Parameter List**.
+3. Load `out/ardumorph.param` and click **Write Params**.
+4. For QuadPlanes or tailsitters, reboot the flight controller and write `ardumorph.param` a second time so `Q_` parameters apply.
+5. Copy `out/ardumorph.lua` to `APM/scripts` on the SD card, then reboot.
+6. Confirm `"ArduMorph"` messages appear in **Messages** and verify motor spin directions in **Motor Test**.
 
-Click **More details** to give more values:
+## 4. Calibrate from a flight log
 
-- the weight of a propeller, a motor and the battery;
-- the thrust of one motor;
-- the payload position;
-- the inertia from a CAD model;
-- ESC telemetry.
+For rotorcraft and VTOLs with lift rotors, fly a 20–30 s hover in AltHold or QLoiter without payload. Apply four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
 
-These values are optional. An empty box shows the estimate in grey.
+```sh
+uv run ardumorph calibrate my_drone.toml flight.bin
+uv run ardumorph predict my_drone_calibrated.toml -o out/
+```
 
-## Custom layout
+Write the updated `out/ardumorph.param` and `out/ardumorph.lua` to the vehicle.
 
-![Custom layout](images/app-custom.png)
+## 5. Onboard controls
 
-Select **Custom layout** in **Frame**. The table then shows one row for each motor.
+`ardumorph.lua` exposes four `AMRF_*` parameters on the flight controller:
 
-- Click the drawing to add a motor at that position. The position snaps to 10 mm.
-- Click a motor to select it. Its row becomes grey, and the line below the drawing shows its position and spin.
-- Type the positions in mm from the centre of gravity: forward, right and down.
-- Select the spin of each motor: CW or CCW, seen from above.
-- Click **Remove** to delete a motor.
-
-Motor 1 is output 1 of the flight controller. A custom layout uses the Lua script as its motor mixer (`FRAME_CLASS` 17).
-
-## Wing
-
-![Vehicle with a wing](images/app-wing.png)
-
-1. Click **Wing**, then select **This drone has a wing**.
-2. Fill in the span, the area, the angle to the rotor plane, the weight, the cruise airspeed and the position of the wing.
-3. Look at the 3D view below the drawing. Drag it to turn it. The thick line is the leading edge.
-4. Click **Make the tune**. The tune takes about 10 s in the desktop app and about 15 s in the browser app.
-
-A vehicle with a wing has no first-flight tune and no calibration from a flight log. Refer to [Vehicles with a wing](wing.md).
-
-## Train the model (desktop app only)
-
-The model gives the start gains of each tune. Train it again only when you change the method.
-
-1. Click **Train the model**.
-2. Set the number of vehicles and the seed. 5000 vehicles take hours without a GPU.
-3. Click **Train...** and select the file for the model.
-4. After the training, the tunes use the new model. Click **Use a model...** to select a model file later.
-
-Click **Stop** to end a long tune or a training.
+- `AMRF_ENABLE`: Set to `1` to schedule gains by mass and airspeed, or `0` to keep only the mixer active.
+- `AMRF_FEEL`: Blend between `0` (gentle, higher margin) and `1` (full tuned bandwidth).
+- `AMRF_GUARD`: Enable (`1`) or disable (`0`) the oscillation guard.
+- `AMRF_MODE`: Set to `1` to enforce `AMRF_MASS` instead of estimating payload from hover throttle.
+- `AMRF_MASS`: Manual mass ratio (`1.0` to `mass_max / mass_min`) when `AMRF_MODE = 1`.

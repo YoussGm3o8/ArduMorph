@@ -1,0 +1,23 @@
+name = "y6"
+
+[frame]
+class = 5
+type = 10  # Y6B
+size_m = 0.60
+
+[mass]
+min_kg = 2.4
+max_kg = 3.4
+
+[motor]
+kv = 620
+stator_diameter_mm = 35
+stator_height_mm = 10
+
+[prop]
+diameter_in = 12
+pitch_in = 4.5
+blades = 2
+
+[battery]
+cells = 6

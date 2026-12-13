@@ -178,7 +178,7 @@ def _matrices(c: Coupled, axes):
     return [[[np.ascontiguousarray(x[..., i, j]) for j in axes] for i in axes] for x in (c.u_gyro, c.u_angle, c.d_gyro, c.d_angle)]
 
 
-CHUNK = 4  # flight conditions in one part of the tuner step (Coupling.problem)
+CHUNK = 6  # flight conditions in one part of the tuner step (Coupling.problem)
 _THREADS = None if sys.platform == "emscripten" else ThreadPoolExecutor(os.cpu_count())  # the browser (Pyodide) has no threads
 
 
@@ -195,17 +195,34 @@ class Coupling:
         self.plant = Plant.cat([point_plants(vehicle, case, t) for case, t in points])  # [N * 3]
         cases = tune.robust_cases(self.plant)
         self.cases = len(cases) // len(self.plant)
-        d = sim.discretize(cases)
-        self.single = like.single if like else (sim.plant_response(d, tune.Z), sim.plant_response(sim.discretize(self.plant), tune.Z_FFT),
-                                                sim.plant_response(d, ZS, disturbance=False))
+        self._trims = trims
+        self._cases = cases
+        self._like = like
+        self._contour = None
+        if like:
+            self.single = like.single
+        else:
+            d = sim.discretize(cases)
+            self.single = (sim.plant_response(d, tune.Z), sim.plant_response(sim.discretize(self.plant), tune.Z_FFT), None)
         self.robust = coupled(cases, trims, tune.Z, self.single[0])
         self.nominal = coupled(self.plant, trims, tune.Z_FFT, self.single[1])
-        contour = coupled(cases, trims, ZS, self.single[2], disturbance=False)  # stability is for each robust case
-        # the same arrays [N, M, 3, 3], in memory as [3, 3, N, M]: stable() then reads each entry as one contiguous array
-        entries = lambda x: np.moveaxis(np.ascontiguousarray(np.moveaxis(x, (-2, -1), (0, 1))), (0, 1), (-2, -1))
-        self.contour = Coupled(entries(contour.u_gyro), entries(contour.u_angle), None, None, None)
         self.poles = unstable_poles(trims)
         self.pair = None if pair is None else np.asarray(pair)
+
+    @property
+    def contour(self):
+        if self._contour is None:
+            single_zs = self._like.single[2] if (self._like and self._like.single[2] is not None) else None
+            if single_zs is None:
+                single_zs = sim.plant_response(sim.discretize(self._cases), ZS, disturbance=False)
+                if self._like is not None:
+                    self._like.single = (self._like.single[0], self._like.single[1], single_zs)
+                self.single = (self.single[0], self.single[1], single_zs)
+            c = coupled(self._cases, self._trims, ZS, single_zs, disturbance=False)
+            # the same arrays [N, M, 3, 3], in memory as [3, 3, N, M]: stable() then reads each entry as one contiguous array
+            entries = lambda x: np.moveaxis(np.ascontiguousarray(np.moveaxis(x, (-2, -1), (0, 1))), (0, 1), (-2, -1))
+            self._contour = Coupled(entries(c.u_gyro), entries(c.u_angle), None, None, None)
+        return self._contour
 
     def _many(self, plant_like, params):
         return Plant.cat([plant_like] * self.cases), library(params).tile(params, (self.cases, 1))
@@ -228,7 +245,7 @@ class Coupling:
         return ok.repeat(3)
 
     def problem(self) -> tune.Problem:
-        signals = [np.fft.rfft(x, axis=1) for x in tune.scenarios(self.plant)]
+        signals = tune.fft_signals(tune.scenarios(self.plant))
         cross = None if self.pair is None else (lambda params: self._robust(params, self.pair))
         q = tune.Problem(self.plant, self._robust, cross, lambda params: effective(self.nominal, self.plant, params, tune.Z_FFT),
                          *signals, stable=self._stable, together=3)
@@ -241,15 +258,22 @@ class Coupling:
         # the robust cases [group, case, N, M]: group 1 is the cross cases, on the airframe of the other mass
         groups = lambda x: np.stack([x, x[:, self.pair]]) if self.pair is not None else x[None]
         for axes in ([0, 2], [1]) if apart else ([0, 1, 2],):
-            robust = [[[groups(x.reshape(self.cases, n, -1)) for x in row] for row in m] for m in _matrices(self.robust, axes)[:2]]
+            ab = range(len(axes))
+            nom = _matrices(self.nominal, axes)
             index = lambda x: x.reshape(n, 3, -1)[:, axes].swapaxes(0, 1)  # [3N, M] -> [b, N, M]
-            blocks.append((np.array(axes), _matrices(self.nominal, axes), robust, index(path[0]), index(path[1]),
+            p_fft, p_z = index(path[0]), index(path[1])
+            ug, ua, dg, da = nom
+            ua_p = [[ua[i][j] * p_fft[i] for j in ab] for i in ab]
+            da_p = [[da[i][j] * p_fft[i] for j in ab] for i in ab]
+            ug_z, ua_z = [[[groups(x.reshape(self.cases, n, -1)) for x in row] for row in m] for m in _matrices(self.robust, axes)[:2]]
+            ua_pz = [[ua_z[i][j] * p_z[i] for j in ab] for i in ab]
+            blocks.append((np.array(axes), (ug, ua, dg, da, ua_p, da_p), (ug_z, ua_pz), p_fft,
                            *(index(x) for x in (q.angle, q.rate, q.gust)), self.nominal.n_gyro[:, axes].swapaxes(0, 1)))
         # The loss of a condition depends on its gains only: the step works on chunks of CHUNK conditions, small enough
         # for the processor cache, in threads (numpy works without the global lock).
         chunks = [np.arange(i, min(i + CHUNK, n)) for i in range(0, n, CHUNK)]
-        part = lambda x, conds: [part(y, conds) for y in x] if isinstance(x, list) else np.ascontiguousarray(x[..., conds, :])
-        chunked = [(conds, [(axes, *(part(x, conds) for x in data)) for axes, *data in blocks]) for conds in chunks]
+        part = lambda x, conds: [part(y, conds) for y in x] if isinstance(x, (list, tuple)) else np.ascontiguousarray(x[..., conds, :])
+        chunked = [(conds, [(axes, part(nom, conds), part(rob, conds), *(part(x, conds) for x in rest)) for axes, nom, rob, *rest in blocks]) for conds in chunks]
         q.step = lambda params, hi: self._chunked(chunked, params, hi)
         return q
 
@@ -276,17 +300,29 @@ class Coupling:
         cost, g_c_fft, g_c_z, g_k = np.zeros(3 * n), np.zeros_like(c_fft), np.zeros_like(c_z), np.zeros(3 * n)
         transient, steady = 1 / (tune.STEPS * tune.REF_STEPS), 2 * tune.GYRO_NOISE**2 / tune.STEPS
         bin_w, w_angle, jitter = tune._BIN_WEIGHT, tune.W_ANGLE / tune.ANGLE_STEP**2, tune.W_JITTER * power(1 - 1 / tune.Z_FFT)
+        w_rate_base = tune.W_RATE * (sim.INPUT_TC / tune.ANGLE_STEP) ** 2
         loops, saved = None, []
-        for axes, nominal, robust, path, path_z, qa, qr, qg, ng in blocks:
+        for axes, nominal, robust, path, qa, qr, qg, ng in blocks:
             rows = 3 * np.arange(n)[None] + axes[:, None]  # [b, N]: the parameter row of each axis
+            ug, ua, dg, da, ua_p, da_p = nominal
+            ug_z, ua_pz = robust
+            loops = np.zeros((*ug_z[0][0].shape[:2], 3 * n, ug_z[0][0].shape[-1]), complex) if loops is None else loops
+            if len(axes) == 1:  # a 1 x 1 block: scalar arithmetic, no matrix inverse
+                r0, kk = rows[0], k[rows[0]][:, None]
+                signals = (qa[0], qr[0], qg[0], ng[0])
+                weights = (transient, steady, bin_w, w_angle, jitter, w_rate_base)
+                cost[r0], g_c_fft[r0], g_k[r0] = _siso_cost(c_fft[r0], kk, path[0], nominal, signals, weights)
+                cz, sz = c_z[r0], ug_z[0][0] + kk * ua_pz[0][0]
+                loops[:, :, r0] = cz * sz
+                saved.append((r0, cz, sz, ua_pz[0][0], axes[0], True))
+                continue
+
             ab = range(len(axes))
             each = lambda f: [[f(i, j) for j in ab] for i in ab]
             diagonal = lambda f: np.array([f(i) for i in ab])  # [b, N, M]
             # cost: performance() of each axis, from the closed loops of the axes of the block
-            ug, ua, dg, da = nominal
             c, kk = c_fft[rows], k[rows][..., None]
-            gain = path * kk
-            s, sd = each(lambda i, j: ug[i][j] + gain[i] * ua[i][j]), each(lambda i, j: dg[i][j] + gain[i] * da[i][j])
+            s, sd = each(lambda i, j: ug[i][j] + kk[i] * ua_p[i][j]), each(lambda i, j: dg[i][j] + kk[i] * da_p[i][j])
             t = _inv(each(lambda i, j: c[i] * s[i][j] + (i == j)))
             w = each(lambda i, j: t[i][j] * c[j])  # T K: an input at a controller -> the commands
             x = _mul(w, sd)
@@ -294,7 +330,7 @@ class Coupling:
             gust_rate = diagonal(lambda i: sd[i][i] - sum(s[i][j] * x[j][i] for j in ab))
             gust_angle = diagonal(lambda i: da[i][i] - sum(ua[i][j] * x[j][i] for j in ab))
             step = path * (kk * qa + qr)
-            w_rate = bin_w * (tune.W_RATE * (sim.INPUT_TC / tune.ANGLE_STEP) ** 2 + jitter * power(c))
+            w_rate = bin_w * (w_rate_base + jitter * power(c))
             error = qa - theta * step
             rate = transient * (power(ratio * step) + power(gust_rate * qg)) + steady * power(ratio * ng)
             cost[rows] = (bin_w * w_angle * (transient * (power(error) + power(gust_angle * qg)) + steady * power(theta * ng)) + w_rate * rate).sum(-1)
@@ -321,18 +357,24 @@ class Coupling:
                 g_k[rows[i]] = ((a_gain * path[i]).real + (a_step[i] * path[i] * qa[i]).real).sum(-1)
 
             # margins of the robust cases and the cross cases: the loop of axis i is 1 / T_ii - 1
-            ug, ua = robust  # entries [group, case, N, M]
             c = c_z[rows]
-            s = each(lambda i, j: ug[i][j] + (path_z[i] * kk[i]) * ua[i][j])
+            s = each(lambda i, j: ug_z[i][j] + kk[i] * ua_pz[i][j])
             t = _inv(each(lambda i, j: c[i] * s[i][j] + (i == j)))
-            loops = np.zeros((*ug[0][0].shape[:2], 3 * n, ug[0][0].shape[-1]), complex) if loops is None else loops
             for i in ab:
                 loops[:, :, rows[i]] = 1 / t[i][i] - 1
-            saved.append((rows, ab, c, s, t, ua, path_z, axes))
+            saved.append((rows, ab, c, s, t, ua_pz, axes, False))
         *margins, _, penalty, (row, m, g_l) = tune._penalty(loops, signed=False)
         group, case, r = np.unravel_index(row, loops.shape[:3])  # only these samples have a G
         cond, axis = np.divmod(r, 3)
-        for rows, ab, c, s, t, ua, path_z, axes in saved:
+        for item in saved:
+            if item[-1]:  # 1 x 1 SISO block
+                r0, cz, sz, uapz, ax, _ = item
+                e = axis == ax
+                at = (group[e], case[e], cond[e], m[e])
+                np.add.at(g_c_z, (r0[cond[e]], m[e]), g_l[e] * sz[at].conj())
+                g_k += np.bincount(r0[cond[e]], (g_l[e].conj() * uapz[at] * cz[cond[e], m[e]]).real, len(g_k))
+                continue
+            rows, ab, c, s, t, ua_pz, axes, _ = item
             for i in ab:  # the G of loops of axis i: back through T_ii = 1 / (1 + L_i), then G of M = -T^H G_T T^H
                 e = axis == axes[i]
                 at = (group[e], case[e], cond[e], m[e])
@@ -340,8 +382,40 @@ class Coupling:
                 for a in ab:
                     g_m = [-t[i][a][at].conj() * g_t * t[b][i][at].conj() for b in ab]  # row a of G of M
                     np.add.at(g_c_z, (rows[a][cond[e]], m[e]), sum(s[a][b][at].conj() * g_m[b] for b in ab))
-                    inner = sum(ua[a][b][at].conj() * g_m[b] for b in ab) * c[a][cond[e], m[e]].conj()
-                    g_k += np.bincount(rows[a][cond[e]], (inner.conj() * path_z[a][cond[e], m[e]]).real, len(g_k))
+                    inner = sum(ua_pz[a][b][at].conj() * g_m[b] for b in ab) * c[a][cond[e], m[e]].conj()
+                    g_k += np.bincount(rows[a][cond[e]], inner.conj().real, len(g_k))
         gradient = np.concatenate([tune._pid_gradient(g_c_fft, c_fft, terms_fft) + tune._pid_gradient(g_c_z, c_z, terms_z), (k * g_k)[:, None]], 1)
         now = tune.Tuned(params, *margins, tune._inside(*margins, np.ones(len(params), bool)), cost)
         return now, cost + penalty, np.where(hi > 0, gradient, 0.0)
+
+
+def _siso_cost(c, kk, path, nominal, signals, weights):
+    """Cost of a 1 x 1 block and its gradient by C and by the angle P: the scalar case of the matrix step in CoupledProblem._step."""
+    ug, ua, dg, da, ua_p, da_p = (m[0][0] for m in nominal)
+    qa, qr, qg, ng = signals
+    transient, steady, bin_w, w_angle, jitter, w_rate_base = weights
+    power = tune.power
+    s, sd = ug + kk * ua_p, dg + kk * da_p
+    t = 1 / (1 + c * s)
+    w = t * c
+    x = w * sd
+    theta = ua * w
+    gust_rate, gust_angle = sd - s * x, da - ua * x
+    step = path * (kk * qa + qr)
+    w_rate = bin_w * (w_rate_base + jitter * power(c))
+    error = qa - theta * step
+    rate = transient * (power(t * step) + power(gust_rate * qg)) + steady * power(t * ng)
+    cost = (bin_w * w_angle * (transient * (power(error) + power(gust_angle * qg)) + steady * power(theta * ng)) + w_rate * rate).sum(-1)
+    a_ratio = 2 * w_rate * t.conj() * (transient * power(step) + steady * power(ng))
+    a_theta = 2 * bin_w * w_angle * (steady * theta.conj() * power(ng) - transient * error.conj() * step)
+    a_gust_rate = 2 * transient * w_rate * gust_rate.conj() * power(qg)
+    a_gust_angle = 2 * transient * bin_w * w_angle * gust_angle.conj() * power(qg)
+    a_step = 2 * transient * (w_rate * power(t) * step.conj() - bin_w * w_angle * error.conj() * theta)
+    a_x = -s * a_gust_rate - ua * a_gust_angle
+    a_sd = w * a_x + a_gust_rate
+    a_w = a_x * sd + ua * a_theta
+    a_m = t * (a_w * c + a_ratio) * t
+    a_c = 2 * bin_w * jitter * c.conj() * rate + t * a_w - s * a_m
+    a_gain = -ua * (x * a_gust_rate + c * a_m) + da * a_sd
+    g_k = ((a_gain * path).real + (a_step * path * qa).real).sum(-1)
+    return cost, a_c.conj(), g_k

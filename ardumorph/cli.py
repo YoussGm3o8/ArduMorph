@@ -104,7 +104,7 @@ def _view(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduCopter 4.7 and ArduPlane 4.7 tailsitters")
+    parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("predict", help="make the parameter file and the Lua script for an airframe")

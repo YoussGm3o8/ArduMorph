@@ -10,12 +10,16 @@ The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same
 #   With 3 or more wings in a row, the downwash of a middle wing does not include the downwash that it gets.
 """
 
+import functools
+import math
+
 import numpy as np
 
 from .physics import RHO
-from .spec import wing_axes
+from .spec import wing_axes as wing_axes
 
 STRIPS = 12  # wing strips along the span: they give the roll and yaw damping
+_STRIP_FRAC = (np.arange(STRIPS) + 0.5) / STRIPS - 0.5
 STALL = np.radians(15.0)  # change from attached flow to flat-plate flow
 BLEND = 50.0  # sharpness of that change
 OSWALD = 0.8
@@ -25,7 +29,6 @@ PLATE_90 = None  # normal force coefficient of the separated flow at 90 deg for 
 PLATEAU = None  # lift coefficient that the wing keeps after the stall, up to 45 deg. None: the lift decreases at the stall
 SEPARATED_CP = 0.25  # centre of pressure of the separated flow, as a fraction of the chord from the leading edge
 ZERO_THRUST_ADVANCE = 1.1  # the rotor thrust is zero at this axial speed / (pitch * rotation frequency)
-
 
 
 def cross(a, b):
@@ -56,14 +59,45 @@ def coefficients(alpha, aspect, cd0):
     return cl, cd
 
 
-def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
+@functools.lru_cache(maxsize=64)
+def _wing_geom(span: float, area: float, incidence: float, dihedral: float, px: float, py: float, pz: float):
+    """Cached static strip geometry for one wing."""
+    c, s = math.cos(incidence), math.sin(incidence)
+    chord = np.array([c, 0.0, -s])
+    normal_0 = np.array([-s, 0.0, -c])
+    if dihedral == 0.0:
+        span_dir = np.array([0.0, 1.0, 0.0])
+        normal = normal_0
+    else:
+        cd, sd = math.cos(dihedral), math.sin(dihedral)
+        span_dir = cd * np.array([0.0, 1.0, 0.0]) + sd * normal_0
+        normal = -sd * np.array([0.0, 1.0, 0.0]) + cd * normal_0
+    aspect = span**2 / area
+    pos = np.array([px, py, pz]) + np.outer(_STRIP_FRAC * span, span_dir)
+    return chord, span_dir, normal, aspect, pos
+
+
+def wing_frame(wing):
+    """Unit vectors: chord (to the leading edge), span (to the right tip) and normal (to the upper side)."""
+    p = wing.position
+    chord, span_dir, normal, _, _ = _wing_geom(
+        float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
+        float(p[0]), float(p[1]), float(p[2]),
+    )
+    return chord, span_dir, normal
+
+
+def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, surface_cl=None):
     """Force and moment about the CG from the wing, for the velocity of the CG through the air and the body rate.
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
+    surface_cl: optional [STRIPS] or [..., STRIPS] delta-CL from control surfaces.
     Also returns the downwash [...] of this wing on the wings behind it."""
-    chord, normal = wing_axes(wing)
-    aspect = wing.span**2 / wing.area
-    y = (np.arange(STRIPS) + 0.5) / STRIPS * wing.span - wing.span / 2
-    r = wing.position + np.outer(y, [0.0, 1.0, 0.0]) - cg  # [strips, 3]
+    p = wing.position
+    chord, _, normal, aspect, strip_pos = _wing_geom(
+        float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
+        float(p[0]), float(p[1]), float(p[2]),
+    )
+    r = strip_pos - cg  # [strips, 3]
     v = v_body[..., None, :] + cross(omega[..., None, :], r)
     vc, vn = v @ chord, v @ normal
     speed = np.hypot(vc, vn)
@@ -72,6 +106,8 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
         alpha = alpha - np.asarray(downwash)[..., None]
         vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
     cl, cd = coefficients(alpha, aspect, cd0)
+    if surface_cl is not None:
+        cl = cl + (1 - separated(alpha)) * surface_cl
     q_area = 0.5 * RHO * speed * wing.area / STRIPS  # dynamic pressure * strip area / speed
     lift = -vn[..., None] * chord + vc[..., None] * normal  # speed * unit vector at 90 deg to the airflow
     drag = -(vc[..., None] * chord + vn[..., None] * normal)
@@ -86,16 +122,30 @@ def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0):
     v_body, omega [..., 3] and rotor [..., rotors]: for a batch of states."""
     spec, p = vehicle.spec, vehicle.prop
     v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
-    r = np.array([x.position for x in spec.rotors]) - cg
-    axis = np.array([x.axis for x in spec.rotors])
-    spin = np.array([x.spin for x in spec.rotors], dtype=float)
-    thrust = vehicle.derate * p.k_t * rotor**2
-    if spec.wings:  # axial airflow lowers the thrust. Vehicles without a wing keep the static thrust (the stage 1 plant).
-        axial = ((v_body[..., None, :] + cross(omega[..., None, :], r)) * axis).sum(-1)
-        thrust = np.maximum(thrust - vehicle.derate * p.k_t * rotor * axial * 2 * np.pi / (ZERO_THRUST_ADVANCE * spec.prop_pitch), 0.0)
-    reaction = spin * (p.k_q * rotor**2 + p.rotor_inertia * rotor_accel)
-    force = (thrust[..., None] * axis).sum(-2)
-    moment = (cross(r, thrust[..., None] * axis) - reaction[..., None] * axis).sum(-2)
+    rotors = spec.rotors
+    if rotors:
+        r = np.array([x.position for x in rotors]) - cg
+        axis = np.array([x.axis for x in rotors])
+        spin = np.array([x.spin for x in rotors], dtype=float)
+        props = getattr(vehicle, "props", None)
+        if props is None:
+            k_t, k_q, j_r = p.k_t, p.k_q, p.rotor_inertia
+        else:
+            k_t = np.array([pr.k_t for pr in props])
+            k_q = np.array([pr.k_q for pr in props])
+            j_r = np.array([pr.rotor_inertia for pr in props])
+        thrust = vehicle.derate * k_t * rotor**2
+        if spec.wings:  # axial airflow lowers the thrust. Vehicles without a wing keep the static thrust (the stage 1 plant).
+            axial = ((v_body[..., None, :] + cross(omega[..., None, :], r)) * axis).sum(-1)
+            pitch = np.array([pr.pitch for pr in props]) if props is not None and hasattr(props[0], "pitch") else spec.prop_pitch
+            thrust = np.maximum(thrust - vehicle.derate * k_t * rotor * axial * 2 * np.pi / (ZERO_THRUST_ADVANCE * pitch), 0.0)
+        reaction = spin * (k_q * rotor**2 + j_r * rotor_accel)
+        force = (thrust[..., None] * axis).sum(-2)
+        moment = (cross(r, thrust[..., None] * axis) - reaction[..., None] * axis).sum(-2)
+    else:
+        shape = np.broadcast_shapes(v_body.shape[:-1], omega.shape[:-1])
+        force = np.zeros((*shape, 3))
+        moment = np.zeros((*shape, 3))
     if spec.wings:
         downwash = [0.0] * len(spec.wings)
         if len(spec.wings) > 1:  # each wing gets the downwash of the wings ahead of it in the airflow

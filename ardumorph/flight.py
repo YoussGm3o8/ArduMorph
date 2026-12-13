@@ -10,7 +10,7 @@ import numpy as np
 
 from . import aero
 from .physics import G, Vehicle, headroom, mass_properties, vertical_gains
-from .spec import SpecError
+from .spec import SpecError, wing_axes
 
 
 STEP = 0.5  # m/s, airspeed step of the trim continuation
@@ -188,7 +188,7 @@ def roll_rate(vehicle: Vehicle, t: Trim) -> float:
     little torque about their thrust axis.
     """
     room = headroom(vehicle.factors, vehicle.demand(t.command, t.throttle))
-    chord, _ = aero.wing_axes(vehicle.spec.wings[0])
+    chord, _ = wing_axes(vehicle.spec.wings[0])
     command = np.linalg.solve(t.b[3:6, :3], -t.a[3:6, 3:6] @ chord)  # mixer command for 1 rad/s
     return float((room / np.maximum(np.abs(command), 1e-12)).min())
 

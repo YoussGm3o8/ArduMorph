@@ -1,0 +1,57 @@
+name = "plane"
+
+[mass]
+min_kg = 1.8
+max_kg = 2.4
+
+[aero]
+cruise_ms = 18.0
+airspeed_min_ms = 12.0
+airspeed_max_ms = 28.0
+cd0 = 0.03
+
+[[wings]]  # main wing
+span_m = 1.8
+area_m2 = 0.42
+incidence_deg = 2.0
+position_m = [0.02, 0.0, 0.0]
+mass_kg = 0.45
+
+[[wings]]  # horizontal tail
+span_m = 0.56
+area_m2 = 0.08
+incidence_deg = 0.0
+position_m = [-0.68, 0.0, 0.0]
+mass_kg = 0.08
+
+[[wings]]  # vertical tail
+span_m = 0.26
+area_m2 = 0.04
+incidence_deg = 0.0
+dihedral_deg = 90.0
+position_m = [-0.70, 0.0, -0.10]
+mass_kg = 0.05
+
+[[surfaces]]
+type = "aileron"
+wing = 0
+span_fraction = [0.45, 0.90]
+chord_fraction = 0.25
+max_deg = 20.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "elevator"
+wing = 1
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 22.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "rudder"
+wing = 2
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 25.0
+tau_s = 0.04

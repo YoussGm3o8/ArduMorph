@@ -30,22 +30,23 @@ def check(d: dict) -> dict:
     s = spec.parse_spec(d)
     v = analyze(s)
     full, estimated = spec.complete(d)
-    motors = [{"x": m["position_m"][0], "y": m["position_m"][1], "spin": m["spin"]} for m in full["motors"]]
+    motors = [{"x": m["position_m"][0], "y": m["position_m"][1], "spin": m["spin"]} for m in full.get("motors", [])]
+    prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
-            "prop_m": s.prop_diameter, "lua_mixer": s.frame_class is None, "wing": bool(s.wings),
+            "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings),
             "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated}}
 
 
 def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> dict:
-    """model: path of a surrogate model file; None is the model of the package. A vehicle with a wing has no first-flight tune."""
+    """model: path of a surrogate model file; None is the model of the package."""
     from . import export, surrogate
     from .predict import predict
 
     s = spec.parse_spec(d)
     checked = check(d)
-    p = predict(s, surrogate.load(model) if model else None, iters, first_flight and not s.wings, progress)
+    p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
     # each mass, and each airspeed of a wing; not the cross checks, which have lower limits
-    cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")]
+    cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")] or list(p.checks)
     worst = lambda k: [min(float(p.checks[case][k][axis]) for case in cases) for axis in range(3)]
     return checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "phase_margin": worst(0), "gain_margin": worst(1)}
 

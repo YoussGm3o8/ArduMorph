@@ -1,50 +1,27 @@
 # ArduMorph
 
-ArduMorph calculates the tuning parameters of an ArduPilot vehicle from its hardware data.
-You give the frame, the weight, the motors, the propellers and the battery.
-ArduMorph gives a parameter file and an onboard Lua script.
-You do not need tuning flights before the first hover.
+ArduMorph computes PID rate gains, angle gains, filter settings, and onboard Lua scripts for ArduPilot 4.7 vehicles directly from physical specifications.
 
-- **Multirotors** on ArduCopter 4.7: quad, hexa, octa, coaxial and custom layouts.
-- **Tailsitters with a wing** on ArduPlane 4.7 (QuadPlane, motors only).
-- **Payload changes in flight**: the Lua script changes the gains when the mass changes.
+## Workflow
 
-ArduMorph keeps the standard ArduPilot control loops. It sets their parameters only.
+1. Describe the airframe geometry, motors, propellers, battery, and optional wings or control surfaces in a TOML file.
+2. Run `ardumorph predict` to optimize gains across nominal, flexible-frame, delay, and payload extremes.
+3. Load `ardumorph.param` onto the flight controller and copy `ardumorph.lua` to `APM/scripts`.
+4. After a short hover flight on rotorcraft or VTOLs, run `ardumorph calibrate` with the `.bin` log to refine thrust, lag, and inertia estimates, then re-run `ardumorph predict`.
 
-[Open the browser app](https://youssgm3o8.github.io/ArduMorph/app/){ .md-button .md-button--primary }
-[Install](install.md){ .md-button }
+## Supported ArduPilot 4.7 firmware modes
 
-![The ArduMorph app with a first-flight tune](images/app-tune.png)
-
-!!! warning "Beta"
-    All results come from simulation (ArduPilot SITL). No real vehicle has flown an ArduMorph tune yet.
-    Do the first flight as the [flight test](flight-test.md) page tells you. A wrong value in the specification gives wrong gains.
-
-## How it works
-
-| Layer | Name | Function |
+| Vehicle class | ArduPilot firmware | Output highlights |
 |---|---|---|
-| 1 | Physics model | Calculates the inertia, the mixer, the hover throttle, the motor lag and the filters from the specification. |
-| 2 | Tuner | A trained model gives the start gains. An optimizer refines them for the vehicle. It checks the stability margins at the minimum and the maximum mass. |
-| 3 | Lua adapter | Runs on the flight controller. It changes the gains with the mass and the airspeed, stops an oscillation, and trims the centre of gravity. |
+| Standard and custom multirotors | ArduCopter 4.7 | `ATC_RAT_*`, `ATC_ANG_*`, `MOT_*`, `INS_HNTCH_*`, optional `FRAME_CLASS = 17` Lua mixer |
+| Tricopter, SingleCopter, CoaxCopter, Bicopter | ArduCopter 4.7 | Servo/vane lag-aware rate P/I/D, `MOT_YAW_SV_ANGLE`, notch filters |
+| Traditional and tandem helicopters | ArduCopter 4.7 | Cyclic flapping model, rate feedforward `ATC_RAT_*_FF`, blade-pass notch |
+| Fixed-wing planes and flying wings | ArduPlane 4.7 | `RLL_RATE_*`, `PTCH_RATE_*`, `RLL2SRV_TCONST`, `PTCH2SRV_TCONST`, `YAW2SRV_DAMP`, airspeed bounds |
+| QuadPlanes, tiltrotors, tailsitters | ArduPlane 4.7 | Hover Q-gains, forward-flight gains, `Q_TILT_*` or `Q_TAILSIT_*`, Lua airspeed scheduling |
 
-## The procedure
+## Next steps
 
-1. Describe the vehicle in [the app](guide.md) or in a [specification file](spec.md).
-2. Make the first-flight tune. Load the parameter file and the Lua script.
-3. Fly one hover with stick movements. Refer to [Flight test](flight-test.md).
-4. Give the log of that hover to ArduMorph. It corrects the specification with the measured values.
-5. Make the final tune and load it.
-
-A vehicle with a wing has no first-flight tune and no calibration. Refer to [Vehicles with a wing](wing.md).
-
-## Results in simulation
-
-| Test | Result |
-|---|---|
-| 100 unseen multirotors, phase margin of 45 deg or more on all axes at both masses | 100 of 100. Lowest: 48.7 deg. |
-| Random vehicles with a wing: accepted, flown, and all margin limits met | 31 of 34 flights. |
-| Model against firmware, five example frames | Gain within 0.32 dB, phase within 4.9 deg near crossover. |
-| Recovery after a 50% payload drop, target 0.2 s | Median 0.41 s. Target not met. |
-
-The details are in [Measured results](results.md).
+- [Install ArduMorph](install.md)
+- [Follow the user guide](guide.md)
+- [Write an airframe specification](spec.md)
+- [Configure wings, planes, and VTOLs](wing.md)

@@ -1,0 +1,26 @@
+name = "flying_wing"
+
+[mass]
+min_kg = 1.1
+max_kg = 1.5
+
+[aero]
+cruise_ms = 19.0
+airspeed_min_ms = 13.0
+airspeed_max_ms = 28.0
+cd0 = 0.028
+
+[[wings]]
+span_m = 1.2
+area_m2 = 0.32
+incidence_deg = 2.0
+position_m = [0.0, 0.0, 0.0]
+mass_kg = 0.35
+
+[[surfaces]]
+type = "elevon"
+wing = 0
+span_fraction = [0.30, 0.90]
+chord_fraction = 0.25
+max_deg = 22.0
+tau_s = 0.035

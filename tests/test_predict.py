@@ -81,7 +81,6 @@ def test_takeoff_factor_of_a_calibrated_maiden_tune(prediction):
 
 
 def test_wing_prediction_has_an_airspeed_schedule():
-    pytest.importorskip("torch")
     prediction = predict(load_spec(EXAMPLES / "wing45.toml"), iters=150)
     speed = prediction.speed
     assert speed[0].airspeed == 0 and speed[-1].airspeed == pytest.approx(prediction.vehicle.spec.cruise)
