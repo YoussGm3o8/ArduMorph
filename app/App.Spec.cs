@@ -275,27 +275,31 @@ public partial class MainView
         var kv = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("kv"), "KV");
         var sd = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("stator_diameter_mm"), "mm");
         var sh = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("stator_height_mm"), "mm");
-        var remove = new Button { Content = "×", Padding = new Thickness(6, 2), MinHeight = 24, FontSize = 11, VerticalAlignment = VerticalAlignment.Bottom };
+        var remove = UiTheme.RemoveButton("Remove");
 
-        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,6,*,6,*,6,Auto") };
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        head.Children.Add(new TextBlock { Text = "Motor Override", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(remove, 1); head.Children.Add(remove);
+
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("64,8,*,8,*") };
         var i1 = LabeledInput("Motor #", idx, "1-based ArduPilot motor output number to override (e.g. 3 for the rear motor of a tricopter).");
         var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
         var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
-        Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(remove, 6);
-        r1.Children.AddRange([i1, i2, i3, remove]);
+        Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4);
+        r1.Children.AddRange([i1, i2, i3]);
 
-        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*") };
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         var j1 = LabeledInput("KV", kv, "Override motor KV (RPM/V) for this motor.");
         var j2 = LabeledInput("Stator D (mm)", sd, "Override motor stator diameter (mm). Used to estimate resistance and motor mass.");
         var j3 = LabeledInput("Stator H (mm)", sh, "Override motor stator height (mm). Used to estimate resistance and motor mass.");
         Grid.SetColumn(j1, 0); Grid.SetColumn(j2, 2); Grid.SetColumn(j3, 4);
         r2.Children.AddRange([j1, j2, j3]);
 
-        var content = new StackPanel { Spacing = 6, Children = { r1, r2 } };
+        var content = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2 } };
         var box = new Border
         {
-            Classes = { "subpanel" }, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1),
-            Padding = new Thickness(8, 6), Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
+            Classes = { "subpanel" }, CornerRadius = UiTheme.Radius, BorderThickness = new Thickness(1),
+            Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
             Child = content,
         };
         var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh);
@@ -311,13 +315,13 @@ public partial class MainView
         NumericKind[] kinds = [NumericKind.UnsignedFloat, NumericKind.UnsignedFloat, NumericKind.SignedFloat, NumericKind.UnsignedFloat,
                                NumericKind.SignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat];
         var wingBoxes = WingColumns.Select((c, j) => UiTheme.NumericBox(kinds[j], x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : "")).ToArray();
-        var remove = new Button { Content = "×", Padding = new Thickness(6, 2), MinHeight = 22, FontSize = 11 };
+        var remove = UiTheme.RemoveButton("Remove");
 
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         head.Children.Add(new TextBlock { Text = $"Wing {wingRows.Count + 1}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
-        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*,6,*") };
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*,8,*") };
         (string Label, string Tip)[] l1 =
         [
             ("Span (mm)", "Tip-to-tip wingspan (mm)."),
@@ -327,7 +331,7 @@ public partial class MainView
         ];
         for (var j = 0; j < 4; j++) { var c = LabeledInput(l1[j].Label, wingBoxes[j], l1[j].Tip); Grid.SetColumn(c, j * 2); r1.Children.Add(c); }
 
-        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*") };
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         (string Label, string Tip)[] l2 =
         [
             ("Fwd (mm)", "Quarter-chord mid-span forward offset from empty CG (+X forward, mm)."),
@@ -338,9 +342,9 @@ public partial class MainView
 
         var box = new Border
         {
-            Classes = { "subpanel" }, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1),
-            Padding = new Thickness(8, 6), Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
-            Child = new StackPanel { Spacing = 6, Children = { head, r1, r2 } },
+            Classes = { "subpanel" }, CornerRadius = UiTheme.Radius, BorderThickness = new Thickness(1),
+            Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
+            Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2 } },
         };
         remove.Click += (_, _) => { wingTable.Children.Remove(box); wingRows.Remove(wingBoxes); Changed(); };
         foreach (var b in wingBoxes) b.TextChanging += (_, _) => Changed();

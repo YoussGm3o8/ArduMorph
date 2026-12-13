@@ -82,8 +82,8 @@ public partial class MainView : UserControl
     int round, edits, selected = -1;
     CancellationTokenSource stopping = new();
 
-    readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 185, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 3) };
-    readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 3) };
+    readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
@@ -91,33 +91,33 @@ public partial class MainView : UserControl
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
     readonly List<TextBox[]> wingRows = [];
-    readonly StackPanel wingTable = new() { Spacing = 4 }, table = new() { Spacing = 4 }, overrideTable = new() { Spacing = 4 };
-    readonly StackPanel custom = new() { Spacing = 6, IsVisible = false };
-    readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 4), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
-    readonly Expander wingCard = new() { Header = "Wing & VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 4), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+    readonly StackPanel wingTable = new() { Spacing = UiTheme.SpaceSm }, table = new() { Spacing = UiTheme.SpaceXs }, overrideTable = new() { Spacing = UiTheme.SpaceSm };
+    readonly StackPanel custom = new() { Spacing = UiTheme.SpaceSm, IsVisible = false };
+    readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
+    readonly Expander wingCard = new() { Header = "Wing & VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
     readonly Canvas drawing = new() { Width = 420, Height = 360, Background = Brushes.Transparent };
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
     readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock hudText = new() { FontFamily = UiTheme.Mono, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock facts = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-    readonly Border factsBanner = new() { Padding = new Thickness(14, 7), IsVisible = false };
+    readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false };
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
-    readonly Button tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 5), MinHeight = 28 };
-    readonly Button themeBtn = new() { Content = "Dark", FontSize = 12, CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 5), MinHeight = 28 };
+    readonly Button tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
+    readonly Button themeBtn = new() { Content = "Dark", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
     readonly WrapPanel files = new() { Orientation = Orientation.Horizontal };
-    readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(18, 12), IsVisible = false };
+    readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceMd), IsVisible = false };
     readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
     readonly TextBox seed = UiTheme.NumericBox(NumericKind.UnsignedInt, "0", width: 56);
     readonly TextBlock trained = new() { Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, Text = "Using bundled surrogate model." };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
-    readonly Border toolbarBorder = new() { BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(14, 8) };
+    readonly Border toolbarBorder = new() { BorderThickness = new Thickness(0, 0, 0, 1), Padding = UiTheme.PadBar };
     readonly Border sidebarBorder = new() { BorderThickness = new Thickness(0) };
     readonly GridSplitter splitter = new() { Width = 4, ResizeDirection = GridResizeDirection.Columns };
-    readonly Border hudBar = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 7) };
+    readonly Border hudBar = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = UiTheme.PadBar };
     readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
 
     (double X, double Y, bool Cw)[] shown = [];
@@ -135,15 +135,14 @@ public partial class MainView : UserControl
         Load(JsonNode.Parse(Presets[0].Json)!.AsObject());
     }
 
-    static Border Divider() => new() { Classes = { "hairline" }, Height = 1, Margin = new Thickness(0, 8, 0, 2) };
+    static Border Divider() => new() { Classes = { "hairline" }, Height = 1, Margin = new Thickness(0, UiTheme.SpaceMd, 0, UiTheme.SpaceXs) };
 
     static Expander FlatSection(string header, Control content) => new()
     {
         Header = header,
         HorizontalAlignment = HorizontalAlignment.Stretch,
-        Padding = new Thickness(0, 6, 0, 4),
-        BorderThickness = new Thickness(0),
-        Background = Brushes.Transparent,
+        Padding = UiTheme.PadSection,
+        CornerRadius = UiTheme.Radius,
         Content = content,
     };
 
@@ -243,7 +242,7 @@ public partial class MainView : UserControl
 
         overrideCard.Content = new StackPanel
         {
-            Spacing = 6,
+            Spacing = UiTheme.SpaceSm,
             Children =
             {
                 UiTheme.Hint("Override individual motors on a standard frame (e.g. larger rear motor on a tricopter tiltrotor)."),
@@ -254,7 +253,7 @@ public partial class MainView : UserControl
 
         wingCard.Content = new StackPanel
         {
-            Spacing = 6,
+            Spacing = UiTheme.SpaceSm,
             Children =
             {
                 hasWing, BuildForm("wing"),
@@ -266,7 +265,7 @@ public partial class MainView : UserControl
 
         var inspector = new StackPanel
         {
-            Margin = new Thickness(16, 4, 16, 20),
+            Margin = UiTheme.PadPage,
             Children =
             {
                 UiTheme.SectionLabel("Frame & Mass"),
@@ -278,14 +277,14 @@ public partial class MainView : UserControl
                 UiTheme.Hint("Stator dimensions from datasheet (e.g. 2212 = 22×12 mm)."),
                 new StackPanel
                 {
-                    Spacing = 6, Margin = new Thickness(0, 10, 0, 0),
+                    Spacing = UiTheme.SpaceSm, Margin = new Thickness(0, UiTheme.SpaceMd, 0, 0),
                     Children =
                     {
                         overrideCard,
                         wingCard,
                         FlatSection("Controller & Measured Data", new StackPanel
                         {
-                            Spacing = 6,
+                            Spacing = UiTheme.SpaceSm,
                             Children =
                             {
                                 BuildForm("more"), fastRate, telemetry,
@@ -298,19 +297,21 @@ public partial class MainView : UserControl
         };
         if (Desktop)
         {
-            inspector.Children.Add(FlatSection("Surrogate Model (Advanced)", new StackPanel
+            var adv = FlatSection("Surrogate Model (Advanced)", new StackPanel
             {
-                Spacing = 6,
+                Spacing = UiTheme.SpaceSm,
                 Children =
                 {
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = {
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm, Children = {
                         new TextBlock { Text = "Vehicles", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, vehicles,
                         new TextBlock { Text = "Seed", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, seed } },
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = {
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm, Children = {
                         UiTheme.ToolButton("Train…", () => Safe(Train)), UiTheme.ToolButton("Load model…", () => Safe(UseModel)) } },
                     trained,
                 },
-            }));
+            });
+            adv.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
+            inspector.Children.Add(adv);
         }
         sidebarBorder.Child = new ScrollViewer { Content = inspector };
 

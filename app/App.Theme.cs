@@ -17,6 +17,20 @@ enum NumericKind { UnsignedInt, UnsignedFloat, SignedFloat }
 
 static class UiTheme
 {
+    public const double SpaceXs = 4;
+    public const double SpaceSm = 8;
+    public const double SpaceMd = 12;
+    public const double SpaceLg = 16;
+
+    public static readonly Thickness PadPage = new(SpaceLg);
+    public static readonly Thickness PadBar = new(SpaceLg, SpaceSm);
+    public static readonly Thickness PadSection = new(SpaceMd);
+    public static readonly Thickness PadSubPanel = new(SpaceMd, 10);
+    public static readonly Thickness PadInput = new(SpaceSm, SpaceXs);
+    public static readonly Thickness PadBtn = new(SpaceMd, 5);
+    public static readonly Thickness PadBtnSm = new(SpaceSm, 3);
+    public static readonly CornerRadius Radius = new(6);
+
     public static readonly FontFamily Mono = new("Cascadia Mono, JetBrains Mono, Consolas, ui-monospace, monospace");
 
     public static readonly IBrush Ccw = new SolidColorBrush(Color.Parse("#2563EB"));
@@ -52,7 +66,7 @@ static class UiTheme
         FontSize = 10.5,
         FontWeight = FontWeight.SemiBold,
         LetterSpacing = 0.8,
-        Margin = new Thickness(0, 12, 0, 6),
+        Margin = new Thickness(0, SpaceSm, 0, SpaceSm),
     };
 
     public static TextBlock Hint(string text) => new()
@@ -61,7 +75,7 @@ static class UiTheme
         Text = text,
         FontSize = 11,
         TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 2, 0, 4),
+        Margin = new Thickness(0, SpaceXs, 0, SpaceXs),
     };
 
     public static Button ToolButton(string text, Func<Task> click, bool primary = false)
@@ -70,8 +84,8 @@ static class UiTheme
         {
             Content = text,
             FontSize = 12,
-            CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(11, 5),
+            CornerRadius = Radius,
+            Padding = PadBtn,
             MinHeight = 28,
             FontWeight = primary ? FontWeight.SemiBold : FontWeight.Normal,
         };
@@ -80,16 +94,27 @@ static class UiTheme
         return b;
     }
 
+    public static Button RemoveButton(string text = "Remove") => new()
+    {
+        Content = text,
+        FontSize = 11,
+        CornerRadius = Radius,
+        Padding = PadBtnSm,
+        MinHeight = 24,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
     public static TextBox NumericBox(NumericKind kind, string? text = null, string? placeholder = null, double width = double.NaN)
     {
         var box = new TextBox
         {
             Width = width,
-            MinHeight = 26,
-            Height = 26,
+            MinHeight = 28,
+            Height = 28,
             FontSize = 12,
             FontFamily = Mono,
-            Padding = new Thickness(6, 3),
+            CornerRadius = Radius,
+            Padding = PadInput,
             HorizontalContentAlignment = HorizontalAlignment.Right,
             VerticalContentAlignment = VerticalAlignment.Center,
             Text = text,
