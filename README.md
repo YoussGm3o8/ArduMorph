@@ -1,61 +1,108 @@
+<div align="center">
+
 # ArduMorph
 
-ArduMorph computes ready-to-fly PID tunes, notch filters, and Lua scripts for ArduPilot 4.7 vehicles directly from physical specifications.
+**Zero-shot PID tuning, notch filters, and adaptive Lua scheduling for ArduPilot 4.7 vehicles**
 
-## Supported vehicles
+[![CI](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/ci.yml/badge.svg)](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/ci.yml)
+[![SITL](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/sitl.yml/badge.svg)](https://github.com/YoussGm3o8/ArduMorph/actions/workflows/sitl.yml)
+[![ArduPilot 4.7](https://img.shields.io/badge/ArduPilot-4.7-0284c7.svg)](https://ardupilot.org)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](https://www.python.org)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-16a34a.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/Docs-Online-6366f1.svg)](https://youssgm3o8.github.io/ArduMorph/)
 
-- **Multirotors (ArduCopter 4.7)**: All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) and custom `[[motors]]` layouts with canted or heterogeneous motors.
-- **Non-matrix rotorcraft (ArduCopter 4.7)**: Tricopter (`class = 7`), SingleCopter (`class = 8`), CoaxCopter (`class = 9`), and Bicopter (`class = 10`).
-- **Helicopters (ArduCopter 4.7)**: Traditional single-rotor (`class = 6`) and tandem dual-rotor (`class = 11`) helicopters.
-- **Fixed-wing planes (ArduPlane 4.7)**: Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]`.
-- **VTOL aircraft (ArduPlane 4.7)**: Lift+cruise QuadPlanes, tiltrotors, control-surface tailsitters, and motors-only tailsitters.
-- **Fast rate loops**: Supports custom loop rates (`50–4000 Hz`) and `FSTRATE_ENABLE` fast rate loops.
+[Quick Start](#quick-start) · [Supported Vehicles](#supported-vehicles) · [Desktop & Browser App](#desktop-and-browser-app) · [Measured Results](#measured-results) · [Documentation](#documentation)
 
-## Quick start
+</div>
 
-Install Python 3.12 or newer and `uv`, then install ArduMorph:
+---
+
+ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transition parameters, and an onboard Lua adapter directly from an airframe specification. Every output meets `>= 45 deg` phase margin and `>= 6 dB` gain margin across payload extremes, frame flex, and loop delay.
+
+<div align="center">
+  <img src="docs/images/app-tune.png" alt="ArduMorph GUI showing frame layout, hover throttle, stability margins, and parameter export" width="880" />
+  <br />
+  <sub><em>ArduMorph desktop and WebAssembly browser interface: airframe inputs, motor test diagram, stability margins, and one-click export.</em></sub>
+</div>
+
+## Supported Vehicles
+
+| Firmware | Vehicle class | Support |
+|---|---|---|
+| **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) |
+| **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer |
+| **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) |
+| **ArduCopter 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) |
+| **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` |
+| **ArduPlane 4.7** | VTOL aircraft | Lift+cruise QuadPlanes, tiltrotors, control-surface tailsitters, and motors-only tailsitters |
+| **Both** | Fast rate loops | Custom loop rates (`50–4000 Hz`) and `FSTRATE_ENABLE` fast rate loops |
+
+<div align="center">
+  <img src="docs/images/random-airframes.png" alt="Randomized airframes verified across all ArduPilot 4.7 vehicle classes" width="880" />
+  <br />
+  <sub><em>Randomized airframes across ArduPilot 4.7 classes with computed worst-case phase and gain margins.</em></sub>
+</div>
+
+## Quick Start
+
+Install Python 3.11 or newer and [`uv`](https://docs.astral.sh/uv/), then clone and sync:
 
 ```sh
-git clone https://github.com/ArduMorph/ArduMorph
+git clone https://github.com/YoussGm3o8/ArduMorph.git
 cd ArduMorph
 uv sync
 ```
 
-Create a parameter file, Lua script, and margin report from an airframe TOML file:
+Generate a first-flight parameter file, Lua script, and margin report from a TOML specification:
 
 ```sh
 uv run ardumorph predict examples/tquad.toml --first-flight
 ```
 
-Load `ardumorph.param` in Mission Planner, copy `ardumorph.lua` to `APM/scripts` on the SD card, and reboot the flight controller.
-
-Calibrate the airframe specification after a short hover flight:
+1. Load `ardumorph.param` in Mission Planner (`Config` -> `Full Parameter List` -> `Load from file` -> `Write Params`).
+2. Copy `ardumorph.lua` to `APM/scripts` on the flight controller SD card and reboot.
+3. Fly a 15-second hover with short roll, pitch, and yaw stick inputs, then calibrate from the `.bin` log:
 
 ```sh
 uv run ardumorph calibrate examples/tquad.toml flight.bin
 uv run ardumorph predict examples/tquad_calibrated.toml
 ```
 
-## Outputs
+### Generated Outputs
 
-- `ardumorph.param`: ArduPilot 4.7 parameters validated against firmware bounds.
-- `ardumorph.lua`: Onboard 25 Hz script for dynamic payload scheduling, airspeed gain scheduling, custom motor mixing (`FRAME_CLASS = 17`), feel dial, and oscillation guard.
-- `report.md`: Model properties, tuned gains, and worst-case stability margins across all flight cases.
+| File | Purpose |
+|---|---|
+| `ardumorph.param` | ArduPilot 4.7 parameters checked against firmware limits (`ATC_*`, `MOT_*`, `INS_HNTCH_*`, `Q_*`, `RLL_*`/`PTCH_*`). |
+| `ardumorph.lua` | 25 Hz onboard script for payload mass scheduling, airspeed gain scheduling, custom motor mixing, feel dial, and oscillation guard. |
+| `report.md` | Model summary, tuned gains, and worst-case phase and gain margins across all flight cases. |
 
-## Desktop and browser apps
+## Desktop and Browser App
 
-Run the desktop app from the repository root (`uv sync` and .NET 10 SDK required):
+Run the desktop app from the repository root (`.NET 10 SDK` and `uv sync` required):
 
 ```sh
 dotnet run --project app/desktop
 ```
 
-See [Install](docs/install.md) for standalone binaries and WebAssembly browser builds.
+See [Install](docs/install.md) for standalone binaries and the self-contained WebAssembly browser build (`app/browser`).
+
+## Measured Results
+
+All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (see [Measured results](docs/results.md) for full tables):
+
+| Check | Scope | Result |
+|---|---|---|
+| **Unseen multirotors** | 100 random frames (`2.4–50 in` props, `0.04–75.4 kg`, 4–8 motors) | **100 / 100** meet `>= 45 deg` PM and `>= 6 dB` GM at both masses (lowest: `48.7 deg`, `8.4 dB`) |
+| **Firmware replica** | 5 example frames across both masses | Largest error near crossover: `0.32 dB`, `4.9 deg`, `2.6%` RMS step rate |
+| **Baselines with noise & errors** | 10 noisy SITL cases per tuner | ArduMorph **9 / 10** pass limits; Prop-size rules, QuickTune, and AutoTune **0 / 10** |
+| **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45`: **-15%** forward altitude loss (`4.06 m` vs `4.78 m`), **-22%** back climb (`6.30 m` vs `8.13 m`); zero timeouts |
 
 ## Documentation
 
-- [Getting started](docs/index.md) and [User guide](docs/guide.md)
-- [Airframe specification (TOML)](docs/spec.md)
-- [Fixed-wing and VTOL aircraft](docs/wing.md)
-- [CLI commands](docs/commands.md) and [Scope and limits](docs/limits.md)
-- [Validation results](docs/results.md) and [Method](docs/method.md)
+| Guide | Contents |
+|---|---|
+| [Getting Started](docs/index.md) & [User Guide](docs/guide.md) | End-to-end workflow from airframe measurements to flight |
+| [Airframe Spec (TOML)](docs/spec.md) | All TOML sections for multirotors, helis, planes, and VTOLs |
+| [Fixed-Wing & VTOL](docs/wing.md) | Wings, control surfaces, tandem wings, and VTOL transitions |
+| [CLI Commands](docs/commands.md) & [Limits](docs/limits.md) | Full command reference and validated operating envelope |
+| [Results](docs/results.md) & [Method](docs/method.md) | SITL validation tables and physics/control derivation |
