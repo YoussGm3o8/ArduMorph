@@ -56,25 +56,39 @@ public partial class MainView : UserControl
         ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),
         ("more", "CAD inertia (Ixx, Iyy, Izz)", "kg·m²", "mass.inertia_kgm2", 1, 3, NumericKind.UnsignedFloat, "Principal moments of inertia about CG with battery and no payload (kg·m²; 1 kg·m² = 10⁶ kg·mm²)."),
         ("wing", "Cruise airspeed", "m/s", "aero.cruise_ms", 1, 1, NumericKind.UnsignedFloat, "Target fixed-wing level cruise airspeed (m/s). Sets AIRSPEED_CRUISE and airspeed gain schedule."),
+        ("tri", "Yaw servo max angle", "°", "yaw_servo.max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum tail motor tilt angle of the yaw servo (deg, default 30°). Exports MOT_YAW_SV_ANGLE."),
+        ("tri", "Yaw servo lag", "ms", "yaw_servo.tau_s", 1000, 1, NumericKind.UnsignedFloat, "Yaw servo response time constant (ms, typically 30–60 ms)."),
+        ("bi", "Tilt servo max angle", "°", "tilt.max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum rotor tilt angle of the bicopter tilt servos (deg, default 35°)."),
+        ("bi", "Tilt servo lag", "ms", "tilt.tau_s", 1000, 1, NumericKind.UnsignedFloat, "Bicopter tilt servo time constant (ms, typically 30–60 ms)."),
+        ("vane", "Vane area (each)", "cm²", "vanes.area_m2", 10000, 1, NumericKind.UnsignedFloat, "Area of one control vane in the rotor slipstream (cm²)."),
+        ("vane", "Vane moment arm", "mm", "vanes.arm_m", 1000, 1, NumericKind.UnsignedFloat, "Distance from CG to the vane center of pressure (mm)."),
+        ("vane", "Vane max deflection", "°", "vanes.max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum vane deflection angle (deg, default 30°)."),
+        ("vane", "Vane servo lag", "ms", "vanes.tau_s", 1000, 1, NumericKind.UnsignedFloat, "Control vane servo time constant (ms, typically 30–60 ms)."),
+        ("vtol", "Tilt motor mask", "", "vtol.tilt_mask", 1, 1, NumericKind.UnsignedInt, "Bitmask of motors that tilt forward (e.g. 3 = motors 1 & 2, 15 = motors 1–4). Exports Q_TILT_MASK."),
+        ("vtol", "Max tilt in hover", "°", "vtol.tilt_max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum tilt angle during forward transition wait (deg, default 45°). Exports Q_TILT_MAX."),
+        ("vtol", "VTOL assist speed", "m/s", "vtol.assist_speed_ms", 1, 1, NumericKind.UnsignedFloat, "Airspeed below which hover motors assist fixed-wing flight (m/s). Leave blank for automatic."),
     ];
     static readonly (string Key, double Scale)[] WingColumns =
         [("span_m", 1000), ("area_m2", 100), ("incidence_deg", 1), ("mass_kg", 1000), ("position_m", 1000), ("position_m", 1000), ("position_m", 1000)];
     static readonly (string Name, int Class, int Type)[] Frames =
-        [("Quad X", 1, 1), ("Quad X (Betaflight)", 1, 12), ("Quad X (BF Rev)", 1, 18), ("Quad +", 1, 0),
-         ("Quad H", 1, 3), ("Quad V", 1, 2), ("Quad DJI X", 1, 13), ("Quad CW X", 1, 14), ("Quad Y4", 1, 19),
+        [("Quad X", 1, 1), ("Quad X (Betaflight)", 1, 12), ("Quad X (BF Rev)", 1, 18), ("Quad +", 1, 0), ("Quad + Reversed", 1, 6),
+         ("Quad H", 1, 3), ("Quad V", 1, 2), ("Quad V-Tail", 1, 4), ("Quad A-Tail", 1, 5), ("Quad DJI X", 1, 13), ("Quad CW X", 1, 14), ("Quad Y4", 1, 19),
          ("Hexa X", 2, 1), ("Hexa +", 2, 0), ("Hexa H", 2, 3), ("Hexa DJI X", 2, 13), ("Hexa CW X", 2, 14),
          ("Octa X", 3, 1), ("Octa +", 3, 0), ("Octa H", 3, 3), ("Octa V", 3, 2), ("Octa I", 3, 15), ("Octa DJI X", 3, 13), ("Octa CW X", 3, 14),
-         ("X8 Coaxial", 4, 1), ("OctaQuad +", 4, 0), ("OctaQuad H", 4, 3), ("OctaQuad BF X", 4, 12), ("OctaQuad BF X Rev", 4, 18),
+         ("X8 Coaxial", 4, 1), ("OctaQuad +", 4, 0), ("OctaQuad V", 4, 2), ("OctaQuad H", 4, 3), ("OctaQuad BF X", 4, 12),
+         ("OctaQuad CW X", 4, 14), ("OctaQuad BF X Rev", 4, 18), ("OctaQuad X Co-Rot", 4, 20), ("OctaQuad CW-X Co-Rot", 4, 21),
          ("Y6A", 5, 0), ("Y6B", 5, 10), ("Y6F", 5, 11),
          ("DodecaHexa +", 12, 0), ("DodecaHexa X", 12, 1), ("Deca +", 14, 0), ("Deca X", 14, 1),
          ("Tricopter", 7, 0), ("SingleCopter", 8, 0), ("CoaxCopter", 9, 0), ("Bicopter", 10, 0),
          ("Custom layout", 0, 0)];
+    static readonly (string Label, string? Kind)[] VtolModes =
+        [("Motors-only tailsitter", null), ("QuadPlane (lift + cruise)", "quadplane"), ("Tiltrotor", "tiltrotor"), ("Surface tailsitter", "tailsitter")];
     static readonly string[] Measured = ["motor.tau_s", "mass.inertia_kgm2", "prop.thrust_max_n"];
     static readonly int Prop = Array.FindIndex(Fields, f => f.Path == "prop.diameter_in");
     static readonly bool Desktop = !OperatingSystem.IsBrowser();
 
     record MotorRow(Border Row, TextBlock Number, TextBox[] Position, ComboBox Spin, JsonObject Extra);
-    record OverrideRow(Panel Row, TextBox Index, TextBox PropIn, TextBox PitchIn, TextBox Kv, TextBox StatorD, TextBox StatorH);
+    record OverrideRow(Panel Row, TextBox Index, TextBox PropIn, TextBox PitchIn, TextBox Kv, TextBox StatorD, TextBox StatorH, TextBox CantDeg, JsonObject Extra);
 
     JsonObject spec = new();
     string? model;
@@ -84,6 +98,8 @@ public partial class MainView : UserControl
 
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false };
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
@@ -251,12 +267,23 @@ public partial class MainView : UserControl
             },
         };
 
+        triPanel.Children.AddRange([UiTheme.SectionLabel("Yaw Servo (Tricopter)"), BuildForm("tri")]);
+        biPanel.Children.AddRange([UiTheme.SectionLabel("Tilt Servos (Bicopter)"), BuildForm("bi")]);
+        vanePanel.Children.AddRange([UiTheme.SectionLabel("Control Vanes"), BuildForm("vane")]);
+        vtolPanel.Children.Add(BuildForm("vtol"));
+
+        var vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,185") };
+        var vtolLbl = new TextBlock { Text = "VTOL type", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        const string vtolTip = "ArduPlane 4.7 VTOL architecture: motors-only tailsitter (coupled hover+wing), lift+cruise QuadPlane, tiltrotor, or control-surface tailsitter.";
+        ToolTip.SetTip(vtolLbl, vtolTip); ToolTip.SetTip(vtolMode, vtolTip);
+        vtolRow.Children.Add(vtolLbl); Grid.SetColumn(vtolMode, 1); vtolRow.Children.Add(vtolMode);
+
         wingCard.Content = new StackPanel
         {
             Spacing = UiTheme.SpaceSm,
             Children =
             {
-                hasWing, BuildForm("wing"),
+                hasWing, vtolRow, vtolPanel, BuildForm("wing"),
                 UiTheme.Hint("First wing sets the fixed-wing reference frame."),
                 wingTable,
                 UiTheme.ToolButton("+ Add wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
@@ -270,6 +297,7 @@ public partial class MainView : UserControl
             {
                 UiTheme.SectionLabel("Frame & Mass"),
                 BuildForm("frame"),
+                triPanel, biPanel, vanePanel,
                 custom,
                 Divider(),
                 UiTheme.SectionLabel("Propulsion & Battery"),
@@ -416,10 +444,14 @@ public partial class MainView : UserControl
         };
         frame.SelectionChanged += (_, _) =>
         {
-            var isCustom = Frames[frame.SelectedIndex].Class == 0;
+            var cls = Frames[frame.SelectedIndex].Class;
+            var isCustom = cls == 0;
             boxes[0][0].IsEnabled = !isCustom;
             custom.IsVisible = isCustom;
             overrideCard.IsVisible = !isCustom;
+            triPanel.IsVisible = cls == 7;
+            biPanel.IsVisible = cls == 10;
+            vanePanel.IsVisible = cls is 8 or 9;
             if (isCustom && !loading)
             {
                 table.Children.Clear();
@@ -427,6 +459,11 @@ public partial class MainView : UserControl
                 foreach (var m in shown) AddRow([m.X * 1000, m.Y * 1000, 0], m.Cw);
                 spec.Remove("frame");
             }
+            Changed();
+        };
+        vtolMode.SelectionChanged += (_, _) =>
+        {
+            vtolPanel.IsVisible = VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind == "tiltrotor";
             Changed();
         };
         foreach (var box in boxes.SelectMany(b => b)) box.TextChanging += (_, _) => Changed(box);

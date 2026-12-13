@@ -22,6 +22,10 @@ public partial class MainView
             {"name": "hexa15", "frame": {"class": 2, "type": 1, "size_m": 0.85}, "mass": {"min_kg": 4.2, "max_kg": 6.8},
              "motor": {"kv": 380, "stator_diameter_mm": 40, "stator_height_mm": 10}, "prop": {"diameter_in": 15, "pitch_in": 5.5, "blades": 2}, "battery": {"cells": 6}}
             """),
+        ("Quad V-Tail (40° cant)", """
+            {"name": "quad_vtail", "frame": {"class": 1, "type": 4, "size_m": 0.65}, "mass": {"min_kg": 1.1, "max_kg": 1.4},
+             "motor": {"kv": 980, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 8, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 4}}
+            """),
         ("Tricopter", """
             {"name": "tricopter", "frame": {"class": 7, "type": 0, "size_m": 0.58}, "mass": {"min_kg": 1.1, "max_kg": 1.4},
              "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
@@ -63,16 +67,27 @@ public partial class MainView
     {
         var d = spec.DeepClone().AsObject();
         var wing = hasWing.IsChecked == true;
+        var cls = Frames[frame.SelectedIndex].Class;
+        var vtolKind = wing ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
         for (var i = 0; i < Fields.Length; i++)
         {
             var (group, label, _, path, scale, size, _, _) = Fields[i];
             if (group == "wing" && !wing) continue;
+            if (group == "tri" && cls != 7) continue;
+            if (group == "bi" && cls != 10) continue;
+            if (group == "vane" && cls is not (8 or 9)) continue;
+            if (group == "vtol" && vtolKind != "tiltrotor") continue;
             var text = boxes[i].Select(b => (b.Text ?? "").Trim()).ToArray();
             var x = text.Select(t => Number(t, scale)).ToArray();
             if (text.All(t => t == "")) Set(d, path, null);
             else if (x.Any(v => v == null)) return (null, size == 1 ? $"{label}: enter a number." : $"{label}: enter the {size} numbers, or none.");
             else Set(d, path, size == 1 ? x[0] : new JsonArray([.. x.Select(v => JsonValue.Create(v!.Value))]));
         }
+        if (cls != 7) d.Remove("yaw_servo");
+        if (cls != 10) d.Remove("tilt");
+        if (cls is not (8 or 9)) d.Remove("vanes");
+        foreach (var k in new[] { "yaw_servo", "tilt", "vanes" })
+            if (d[k] is JsonObject { Count: 0 }) d.Remove(k);
         d.Remove("wing");
         if (wing)
         {
@@ -87,8 +102,10 @@ public partial class MainView
                 wings.Add((JsonNode)t);
             }
             d["wings"] = wings;
+            if (vtolKind != null) Set(d, "vtol.type", JsonValue.Create(vtolKind));
+            else d.Remove("vtol");
         }
-        else { d.Remove("wings"); d.Remove("aero"); }
+        else { d.Remove("wings"); d.Remove("aero"); d.Remove("vtol"); }
 
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
         if (d["esc"] is JsonObject { Count: 0 }) d.Remove("esc");
@@ -136,16 +153,26 @@ public partial class MainView
             var r = overrideRows[i];
             var idx = Number(r.Index.Text);
             if (idx is null || idx < 1 || idx % 1 != 0) return (null, $"Motor override {i + 1}: enter a valid 1-based motor index.");
-            var m = new JsonObject { ["index"] = (int)idx.Value };
+            var m = r.Extra.DeepClone().AsObject();
+            m["index"] = (int)idx.Value;
             (string Key, TextBox Box)[] pairs = [("diameter_in", r.PropIn), ("pitch_in", r.PitchIn), ("kv", r.Kv), ("stator_diameter_mm", r.StatorD), ("stator_height_mm", r.StatorH)];
             foreach (var (key, box) in pairs)
             {
                 var txt = (box.Text ?? "").Trim();
-                if (txt == "") continue;
+                if (txt == "") { m.Remove(key); continue; }
                 var val = Number(txt);
                 if (val is null) return (null, $"Motor override #{(int)idx.Value}: {key} must be a number.");
                 m[key] = val.Value;
             }
+            var cantTxt = (r.CantDeg.Text ?? "").Trim();
+            if (cantTxt != "")
+            {
+                var cant = Number(cantTxt);
+                if (cant is null || Math.Abs(cant.Value) > 85) return (null, $"Motor override #{(int)idx.Value}: cant angle must be between -85° and 85°.");
+                var rad = cant.Value * Math.PI / 180.0;
+                m["axis"] = new JsonArray(0.0, Math.Round(Math.Sin(rad), 5), Math.Round(-Math.Cos(rad), 5));
+            }
+            else m.Remove("axis");
             arr.Add((JsonNode)m);
         }
         return (arr, null);
@@ -192,10 +219,18 @@ public partial class MainView
             overrideCard.IsExpanded = overrideRows.Count > 0;
         }
         frame.SelectedIndex = index;
-        var isCustom = Frames[index].Class == 0;
+        var cls = Frames[index].Class;
+        var isCustom = cls == 0;
         boxes[0][0].IsEnabled = !isCustom;
         custom.IsVisible = isCustom;
         overrideCard.IsVisible = !isCustom;
+        triPanel.IsVisible = cls == 7;
+        biPanel.IsVisible = cls == 10;
+        vanePanel.IsVisible = cls is 8 or 9;
+        var vk = (string?)Get(d, "vtol.type");
+        var vIdx = Array.FindIndex(VtolModes, v => v.Kind == vk);
+        vtolMode.SelectedIndex = vIdx >= 0 ? vIdx : 0;
+        vtolPanel.IsVisible = vk == "tiltrotor";
         for (var i = 0; i < Fields.Length; i++)
         {
             var (_, _, _, path, scale, size, _, _) = Fields[i];
@@ -269,9 +304,17 @@ public partial class MainView
     void AddOverrideRow(JsonObject? m = null)
     {
         string Str(string k) => m?[k] is JsonValue v && v.TryGetValue(out double d) ? Show(d) : "";
+        var cantInit = "";
+        if (m?["axis"] is JsonArray { Count: 3 } ax)
+        {
+            double ay = (double)ax[1]!, az = (double)ax[2]!;
+            cantInit = Show(Math.Round(Math.Atan2(ay, -az) * 180.0 / Math.PI, 1));
+        }
+        var extra = m?.DeepClone().AsObject() ?? new JsonObject();
         var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
         var propIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("diameter_in"), "in");
         var pitchIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("pitch_in"), "in");
+        var cantDeg = UiTheme.NumericBox(NumericKind.SignedFloat, cantInit, "0°");
         var kv = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("kv"), "KV");
         var sd = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("stator_diameter_mm"), "mm");
         var sh = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("stator_height_mm"), "mm");
@@ -281,12 +324,13 @@ public partial class MainView
         head.Children.Add(new TextBlock { Text = "Motor Override", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
-        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("64,8,*,8,*") };
-        var i1 = LabeledInput("Motor #", idx, "1-based ArduPilot motor output number to override (e.g. 3 for the rear motor of a tricopter).");
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,8,*,8,*,8,*") };
+        var i1 = LabeledInput("Motor #", idx, "1-based ArduPilot motor output number to override (e.g. 3 for rear motor of a tricopter).");
         var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
         var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
-        Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4);
-        r1.Children.AddRange([i1, i2, i3]);
+        var i4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt angle from vertical (deg, e.g. ±40° on a V-Tail). Positive tilts right/outward.");
+        Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(i4, 6);
+        r1.Children.AddRange([i1, i2, i3, i4]);
 
         var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         var j1 = LabeledInput("KV", kv, "Override motor KV (RPM/V) for this motor.");
@@ -302,9 +346,9 @@ public partial class MainView
             Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
             Child = content,
         };
-        var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh);
+        var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh, cantDeg, extra);
         remove.Click += (_, _) => { overrideTable.Children.Remove(box); overrideRows.Remove(row); Changed(); };
-        foreach (var b in new[] { idx, propIn, pitchIn, kv, sd, sh }) b.TextChanging += (_, _) => Changed();
+        foreach (var b in new[] { idx, propIn, pitchIn, cantDeg, kv, sd, sh }) b.TextChanging += (_, _) => Changed();
         overrideRows.Add(row);
         overrideTable.Children.Add(box);
     }
