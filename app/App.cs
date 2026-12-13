@@ -36,26 +36,26 @@ public class App : Application
 
 public partial class MainView : UserControl
 {
-    static readonly (string Group, string Label, string Unit, string Path, double Scale, int Size)[] Fields =
+    static readonly (string Group, string Label, string Unit, string Path, double Scale, int Size, NumericKind Kind, string Tip)[] Fields =
     [
-        ("frame", "Size (motor-to-motor)", "mm", "frame.size_m", 1000, 1),
-        ("frame", "Takeoff weight (no payload)", "kg", "mass.min_kg", 1, 1),
-        ("frame", "Max payload", "kg", "payload", 1, 1),
-        ("prop", "Stator diameter", "mm", "motor.stator_diameter_mm", 1, 1),
-        ("prop", "Stator height", "mm", "motor.stator_height_mm", 1, 1),
-        ("prop", "Motor KV", "KV", "motor.kv", 1, 1),
-        ("prop", "Propeller diameter", "in", "prop.diameter_in", 1, 1),
-        ("prop", "Propeller pitch", "in", "prop.pitch_in", 1, 1),
-        ("prop", "Propeller blades", "", "prop.blades", 1, 1),
-        ("prop", "Battery series cells", "S", "battery.cells", 1, 1),
-        ("more", "Control loop rate", "Hz", "controller.loop_hz", 1, 1),
-        ("more", "One propeller mass", "g", "prop.mass_kg", 1000, 1),
-        ("more", "One motor mass", "g", "motor.mass_kg", 1000, 1),
-        ("more", "Battery mass", "g", "battery.mass_kg", 1000, 1),
-        ("more", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1),
-        ("more", "Payload CG (fwd, right, dn)", "mm", "mass.payload_position_m", 1000, 3),
-        ("more", "CAD inertia (Ixx, Iyy, Izz)", "kg·m²", "mass.inertia_kgm2", 1, 3),
-        ("wing", "Cruise airspeed", "m/s", "aero.cruise_ms", 1, 1),
+        ("frame", "Size (motor-to-motor)", "mm", "frame.size_m", 1000, 1, NumericKind.UnsignedFloat, "Diagonal distance between opposite motor shafts (mm). Measure shaft-to-shaft across the center."),
+        ("frame", "Takeoff weight (no payload)", "kg", "mass.min_kg", 1, 1, NumericKind.UnsignedFloat, "Ready-to-fly weight with battery installed and zero payload (kg). Weigh on a scale."),
+        ("frame", "Max payload", "kg", "payload", 1, 1, NumericKind.UnsignedFloat, "Heaviest payload carried in flight (kg). Set 0 if constant mass; the Lua script schedules gains across payload."),
+        ("prop", "Stator diameter", "mm", "motor.stator_diameter_mm", 1, 1, NumericKind.UnsignedFloat, "Motor stator width from the datasheet (mm). E.g. '2212' is 22 mm; verify exceptions like MAD 1005 (100×5 mm)."),
+        ("prop", "Stator height", "mm", "motor.stator_height_mm", 1, 1, NumericKind.UnsignedFloat, "Motor stator height from the datasheet (mm). Used to estimate resistance, no-load current, and motor mass."),
+        ("prop", "Motor KV", "KV", "motor.kv", 1, 1, NumericKind.UnsignedFloat, "Unloaded RPM per volt from the motor datasheet (e.g. 920 KV)."),
+        ("prop", "Propeller diameter", "in", "prop.diameter_in", 1, 1, NumericKind.UnsignedFloat, "Tip-to-tip propeller diameter in inches (e.g. '1045' = 10 in diameter)."),
+        ("prop", "Propeller pitch", "in", "prop.pitch_in", 1, 1, NumericKind.UnsignedFloat, "Geometric pitch per revolution in inches (e.g. '1045' = 4.5 in pitch)."),
+        ("prop", "Propeller blades", "", "prop.blades", 1, 1, NumericKind.UnsignedInt, "Number of blades per propeller (typically 2 or 3)."),
+        ("prop", "Battery series cells", "S", "battery.cells", 1, 1, NumericKind.UnsignedInt, "Number of LiPo/Li-Ion cells in series (S). Full voltage = cells × 4.2 V."),
+        ("more", "Control loop rate", "Hz", "controller.loop_hz", 1, 1, NumericKind.UnsignedFloat, "ArduPilot rate controller frequency (50–4000 Hz, default 400 Hz). Match SCHED_LOOP_RATE or fast-rate target."),
+        ("more", "One propeller mass", "g", "prop.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one propeller (g). Weigh on a scale or leave blank to estimate from diameter and blades."),
+        ("more", "One motor mass", "g", "motor.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one motor without propeller (g). From datasheet or scale; blank uses stator estimate."),
+        ("more", "Battery mass", "g", "battery.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of the flight battery (g). Weigh on a scale or leave blank to estimate."),
+        ("more", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1, NumericKind.UnsignedFloat, "Static thrust of one motor+prop at 100% throttle and full battery (g). From thrust-stand data or flight log calibration."),
+        ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),
+        ("more", "CAD inertia (Ixx, Iyy, Izz)", "kg·m²", "mass.inertia_kgm2", 1, 3, NumericKind.UnsignedFloat, "Principal moments of inertia about CG with battery and no payload (kg·m²; 1 kg·m² = 10⁶ kg·mm²)."),
+        ("wing", "Cruise airspeed", "m/s", "aero.cruise_ms", 1, 1, NumericKind.UnsignedFloat, "Target fixed-wing level cruise airspeed (m/s). Sets AIRSPEED_CRUISE and airspeed gain schedule."),
     ];
     static readonly (string Key, double Scale)[] WingColumns =
         [("span_m", 1000), ("area_m2", 100), ("incidence_deg", 1), ("mass_kg", 1000), ("position_m", 1000), ("position_m", 1000), ("position_m", 1000)];
@@ -84,11 +84,7 @@ public partial class MainView : UserControl
 
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 185, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 3) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 3) };
-    readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => new TextBox
-    {
-        Width = f.Size == 1 ? 84 : 52, MinHeight = 26, Height = 26, FontSize = 12, FontFamily = UiTheme.Mono,
-        Padding = new Thickness(6, 3), HorizontalContentAlignment = HorizontalAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center,
-    }).ToArray())];
+    readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
     readonly CheckBox hasWing = new() { Content = "Enable wings (ArduPlane 4.7)", FontSize = 12 };
@@ -98,6 +94,7 @@ public partial class MainView : UserControl
     readonly StackPanel wingTable = new() { Spacing = 4 }, table = new() { Spacing = 4 }, overrideTable = new() { Spacing = 4 };
     readonly StackPanel custom = new() { Spacing = 6, IsVisible = false };
     readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 4), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+    readonly Expander wingCard = new() { Header = "Wing & VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 4), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
     readonly Canvas drawing = new() { Width = 420, Height = 360, Background = Brushes.Transparent };
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
     readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
@@ -112,13 +109,14 @@ public partial class MainView : UserControl
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
     readonly WrapPanel files = new() { Orientation = Orientation.Horizontal };
     readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(18, 12), IsVisible = false };
-    readonly TextBox vehicles = new() { Text = "5000", Width = 72, Height = 26, MinHeight = 26, FontSize = 12, FontFamily = UiTheme.Mono };
-    readonly TextBox seed = new() { Text = "0", Width = 56, Height = 26, MinHeight = 26, FontSize = 12, FontFamily = UiTheme.Mono };
+    readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
+    readonly TextBox seed = UiTheme.NumericBox(NumericKind.UnsignedInt, "0", width: 56);
     readonly TextBlock trained = new() { Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, Text = "Using bundled surrogate model." };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
     readonly Border toolbarBorder = new() { BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(14, 8) };
-    readonly Border sidebarBorder = new() { Width = 385, BorderThickness = new Thickness(0, 0, 1, 0) };
+    readonly Border sidebarBorder = new() { BorderThickness = new Thickness(0) };
+    readonly GridSplitter splitter = new() { Width = 4, ResizeDirection = GridResizeDirection.Columns };
     readonly Border hudBar = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 7) };
     readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
 
@@ -156,6 +154,8 @@ public partial class MainView : UserControl
         {
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var lbl = new TextBlock { Text = "Frame", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 6) };
+            const string frameTip = "ArduCopter FRAME_CLASS / FRAME_TYPE layout. Select 'Custom layout' for asymmetric or canted motor positions (uses Lua mixer).";
+            ToolTip.SetTip(lbl, frameTip); ToolTip.SetTip(frame, frameTip);
             frame.Margin = new Thickness(0, 0, 0, 6);
             Grid.SetRow(lbl, 0); Grid.SetRow(frame, 0); Grid.SetColumn(frame, 1); Grid.SetColumnSpan(frame, 2);
             form.Children.Add(lbl); form.Children.Add(frame);
@@ -165,20 +165,42 @@ public partial class MainView : UserControl
             if (Fields[i].Group != group) continue;
             var r = form.RowDefinitions.Count;
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 5) };
-            Control input = Fields[i].Size == 1
-                ? boxes[i][0]
-                : new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Children = { boxes[i][0], boxes[i][1], boxes[i][2] } };
-            input.Margin = new Thickness(0, 0, 0, 5);
-            var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 5) };
-            Grid.SetRow(lbl, r); Grid.SetRow(input, r); Grid.SetColumn(input, 1); Grid.SetRow(unit, r); Grid.SetColumn(unit, 2);
-            form.Children.Add(lbl); form.Children.Add(input); form.Children.Add(unit);
+            if (Fields[i].Size == 1)
+            {
+                var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 5) };
+                ToolTip.SetTip(lbl, Fields[i].Tip); ToolTip.SetTip(boxes[i][0], Fields[i].Tip);
+                boxes[i][0].Margin = new Thickness(0, 0, 0, 5);
+                var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 5) };
+                Grid.SetRow(lbl, r); Grid.SetRow(boxes[i][0], r); Grid.SetColumn(boxes[i][0], 1); Grid.SetRow(unit, r); Grid.SetColumn(unit, 2);
+                form.Children.Add(lbl); form.Children.Add(boxes[i][0]); form.Children.Add(unit);
+            }
+            else
+            {
+                var ph = Fields[i].Path.Contains("inertia") ? new[] { "Ixx", "Iyy", "Izz" } : new[] { "Fwd", "Right", "Down" };
+                var vec = new Grid { ColumnDefinitions = new ColumnDefinitions("*,4,*,4,*"), Margin = new Thickness(0, 2, 0, 6) };
+                for (var j = 0; j < 3; j++)
+                {
+                    boxes[i][j].PlaceholderText = ph[j];
+                    ToolTip.SetTip(boxes[i][j], Fields[i].Tip);
+                    Grid.SetColumn(boxes[i][j], j * 2);
+                    vec.Children.Add(boxes[i][j]);
+                }
+                var lbl = new TextBlock { Text = $"{Fields[i].Label} ({Fields[i].Unit})", FontSize = 12, Margin = new Thickness(0, 2, 0, 2) };
+                ToolTip.SetTip(lbl, Fields[i].Tip);
+                var block = new StackPanel { Children = { lbl, vec } };
+                Grid.SetRow(block, r);
+                Grid.SetColumnSpan(block, 3);
+                form.Children.Add(block);
+            }
         }
         return form;
     }
 
     void BuildLayout()
     {
+        ToolTip.SetTip(fastRate, "Enables ArduPilot 4.7 high-rate PID loop (FSTRATE_ENABLE = 1) with FSTRATE_DIV matched to the loop rate.");
+        ToolTip.SetTip(telemetry, "Enable if ESCs report live RPM via bidirectional DShot or ESC telemetry (uses INS_HNTCH_MODE = 3).");
+        ToolTip.SetTip(hasWing, "Include lifting surfaces for ArduPlane 4.7 QuadPlanes, tiltrotors, or tailsitters.");
         // Top toolbar
         var leftTools = new StackPanel
         {
@@ -209,10 +231,12 @@ public partial class MainView : UserControl
         toolbarBorder.Child = topGrid;
 
         // Left inspector sidebar
+        var customHdr = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
+        void AddHdr(string txt, int col) { var t = new TextBlock { Classes = { "muted" }, Text = txt, FontSize = 10.5 }; Grid.SetColumn(t, col); customHdr.Children.Add(t); }
+        AddHdr("Fwd", 1); AddHdr("Right", 3); AddHdr("Down", 5); AddHdr("Spin", 7);
         custom.Children.AddRange([
             UiTheme.Hint("Click the canvas to place a motor, or edit coordinates from CG (mm)."),
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(22, 0, 0, 0),
-                Children = { new TextBlock { Text = "Fwd", Width = 62, FontSize = 11 }, new TextBlock { Text = "Right", Width = 62, FontSize = 11 }, new TextBlock { Text = "Down", Width = 62, FontSize = 11 }, new TextBlock { Text = "Spin", FontSize = 11 } } },
+            customHdr,
             table,
             UiTheme.ToolButton("+ Add motor", () => { AddRow([0, 0, 0], false); MotorsChanged(); Select(rows.Count - 1); return Task.CompletedTask; }),
         ]);
@@ -223,8 +247,20 @@ public partial class MainView : UserControl
             Children =
             {
                 UiTheme.Hint("Override individual motors on a standard frame (e.g. larger rear motor on a tricopter tiltrotor)."),
-                OverrideHeader(), overrideTable,
+                overrideTable,
                 UiTheme.ToolButton("+ Override motor", () => { AddOverrideRow(); Changed(); return Task.CompletedTask; }),
+            },
+        };
+
+        wingCard.Content = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                hasWing, BuildForm("wing"),
+                UiTheme.Hint("First wing sets the fixed-wing reference frame."),
+                wingTable,
+                UiTheme.ToolButton("+ Add wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
             },
         };
 
@@ -246,17 +282,7 @@ public partial class MainView : UserControl
                     Children =
                     {
                         overrideCard,
-                        FlatSection("Wing & VTOL (ArduPlane 4.7)", new StackPanel
-                        {
-                            Spacing = 6,
-                            Children =
-                            {
-                                hasWing, BuildForm("wing"),
-                                UiTheme.Hint("First wing sets the fixed-wing reference frame."),
-                                WingHeader(), wingTable,
-                                UiTheme.ToolButton("+ Add wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
-                            },
-                        }),
+                        wingCard,
                         FlatSection("Controller & Measured Data", new StackPanel
                         {
                             Spacing = 6,
@@ -291,9 +317,9 @@ public partial class MainView : UserControl
         // Center viewport + HUD + output drawer
         factsBanner.Child = facts;
         viewBorder.Child = view;
-        var canvasHost = new StackPanel
+        var canvasHost = new WrapPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 16,
+            Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Children = { drawing, viewBorder },
         };
@@ -321,10 +347,20 @@ public partial class MainView : UserControl
         Grid.SetRow(outputDrawer, 3);
         viewportArea.Children.AddRange([factsBanner, canvasHost, hudBar, outputDrawer]);
 
-        // Root shell: top toolbar + split body
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        // Root shell: top toolbar + resizable split body
+        var body = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(400, GridUnitType.Pixel) { MinWidth = 310, MaxWidth = 680 },
+                new ColumnDefinition(4, GridUnitType.Pixel),
+                new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 420 },
+            },
+        };
         body.Children.Add(sidebarBorder);
-        Grid.SetColumn(viewportArea, 1);
+        Grid.SetColumn(splitter, 1);
+        body.Children.Add(splitter);
+        Grid.SetColumn(viewportArea, 2);
         body.Children.Add(viewportArea);
 
         var shell = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
@@ -344,7 +380,8 @@ public partial class MainView : UserControl
         var canvas = UiTheme.CanvasBg(darkMode);
         var muted = UiTheme.Muted(darkMode);
         toolbarBorder.Background = panel; toolbarBorder.BorderBrush = hair;
-        sidebarBorder.Background = panel; sidebarBorder.BorderBrush = hair;
+        sidebarBorder.Background = panel;
+        splitter.Background = hair;
         viewportArea.Background = canvas;
         viewBorder.BorderBrush = hair;
         hudBar.Background = panel; hudBar.BorderBrush = hair;
@@ -354,9 +391,11 @@ public partial class MainView : UserControl
         bar.Foreground = UiTheme.Ink(darkMode);
         marginLine.Foreground = UiTheme.OkFg(darkMode);
 
+        var subBg = UiTheme.SubPanelBg(darkMode);
         void Walk(Control c)
         {
             if (c is Border b && b.Classes.Contains("hairline")) b.Background = hair;
+            else if (c is Border sub && sub.Classes.Contains("subpanel")) { sub.Background = subBg; sub.BorderBrush = hair; }
             else if (c is TextBlock t && t.Classes.Contains("muted")) t.Foreground = muted;
             if (c is Panel p) foreach (var ch in p.Children) Walk(ch);
             else if (c is ContentControl cc && cc.Content is Control inner) Walk(inner);

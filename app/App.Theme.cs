@@ -1,8 +1,11 @@
-// Semantic design tokens and compact native inspector controls (Fluent 2 / Linear-inspired restraint).
+// Semantic design tokens, numeric input filtering, and compact native inspector helpers.
 using System;
+using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -10,20 +13,20 @@ using Avalonia.Themes.Fluent;
 
 namespace ArduMorph;
 
+enum NumericKind { UnsignedInt, UnsignedFloat, SignedFloat }
+
 static class UiTheme
 {
     public static readonly FontFamily Mono = new("Cascadia Mono, JetBrains Mono, Consolas, ui-monospace, monospace");
 
-    // Semantic engineering accents (used sparingly for rotor spin, wings, and status)
     public static readonly IBrush Ccw = new SolidColorBrush(Color.Parse("#2563EB"));
     public static readonly IBrush Cw = new SolidColorBrush(Color.Parse("#D97706"));
     public static readonly IBrush Wing = new SolidColorBrush(Color.Parse("#0284C7"));
 
     public static IBrush CanvasBg(bool d) => Brush(d ? "#111113" : "#FAFAFA");
     public static IBrush PanelBg(bool d) => Brush(d ? "#18181B" : "#FFFFFF");
-    public static IBrush ToolbarBg(bool d) => Brush(d ? "#18181B" : "#FFFFFF");
+    public static IBrush SubPanelBg(bool d) => Brush(d ? "#1F1F23" : "#F8FAFC");
     public static IBrush Hairline(bool d) => Brush(d ? "#27272A" : "#E4E4E7");
-    public static IBrush GridDot(bool d) => Brush(d ? "#27272A" : "#E4E4E7");
     public static IBrush Ink(bool d) => Brush(d ? "#F4F4F5" : "#18181B");
     public static IBrush Muted(bool d) => Brush(d ? "#A1A1AA" : "#71717A");
     public static IBrush PrimaryBg(bool d) => Brush(d ? "#F4F4F5" : "#18181B");
@@ -75,5 +78,71 @@ static class UiTheme
         if (primary) b.Classes.Add("primary");
         b.Click += async (_, _) => await click();
         return b;
+    }
+
+    public static TextBox NumericBox(NumericKind kind, string? text = null, string? placeholder = null, double width = double.NaN)
+    {
+        var box = new TextBox
+        {
+            Width = width,
+            MinHeight = 26,
+            Height = 26,
+            FontSize = 12,
+            FontFamily = Mono,
+            Padding = new Thickness(6, 3),
+            HorizontalContentAlignment = HorizontalAlignment.Right,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Text = text,
+            PlaceholderText = placeholder,
+        };
+        AttachNumericFilter(box, kind);
+        return box;
+    }
+
+    public static void AttachNumericFilter(TextBox box, NumericKind kind)
+    {
+        var allowDot = kind != NumericKind.UnsignedInt;
+        var allowNeg = kind == NumericKind.SignedFloat;
+        var sanitizing = false;
+
+        box.AddHandler(InputElement.TextInputEvent, (_, e) =>
+        {
+            if (string.IsNullOrEmpty(e.Text)) return;
+            var current = box.Text ?? "";
+            foreach (var ch in e.Text)
+            {
+                if (char.IsDigit(ch)) continue;
+                if (allowDot && (ch == '.' || ch == ',') && !current.Contains('.') && !current.Contains(',')) continue;
+                if (allowNeg && ch == '-' && box.CaretIndex == 0 && !current.Contains('-')) continue;
+                e.Handled = true;
+                return;
+            }
+        }, RoutingStrategies.Tunnel);
+
+        box.TextChanged += (_, _) =>
+        {
+            if (sanitizing || string.IsNullOrEmpty(box.Text)) return;
+            var clean = SanitizeNumeric(box.Text, allowDot, allowNeg);
+            if (clean == box.Text) return;
+            sanitizing = true;
+            var caret = Math.Min(box.CaretIndex, clean.Length);
+            box.Text = clean;
+            box.CaretIndex = caret;
+            sanitizing = false;
+        };
+    }
+
+    static string SanitizeNumeric(string raw, bool allowDot, bool allowNeg)
+    {
+        var sb = new StringBuilder(raw.Length);
+        var hasDot = false;
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+            if (char.IsDigit(ch)) sb.Append(ch);
+            else if (allowNeg && ch == '-' && sb.Length == 0) sb.Append('-');
+            else if (allowDot && (ch == '.' || ch == ',') && !hasDot) { sb.Append('.'); hasDot = true; }
+        }
+        return sb.ToString();
     }
 }

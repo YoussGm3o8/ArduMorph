@@ -65,7 +65,7 @@ public partial class MainView
         var wing = hasWing.IsChecked == true;
         for (var i = 0; i < Fields.Length; i++)
         {
-            var (group, label, _, path, scale, size) = Fields[i];
+            var (group, label, _, path, scale, size, _, _) = Fields[i];
             if (group == "wing" && !wing) continue;
             var text = boxes[i].Select(b => (b.Text ?? "").Trim()).ToArray();
             var x = text.Select(t => Number(t, scale)).ToArray();
@@ -176,6 +176,7 @@ public partial class MainView
         overrideTable.Children.Clear(); overrideRows.Clear();
         wingTable.Children.Clear(); wingRows.Clear();
         foreach (var w in (d["wings"] as JsonArray ?? []).OfType<JsonObject>()) AddWing(w);
+        wingCard.IsExpanded = wingRows.Count > 0;
         if (hasPos)
         {
             foreach (var m in (d["motors"] as JsonArray ?? []).OfType<JsonObject>())
@@ -197,7 +198,7 @@ public partial class MainView
         overrideCard.IsVisible = !isCustom;
         for (var i = 0; i < Fields.Length; i++)
         {
-            var (_, _, _, path, scale, size) = Fields[i];
+            var (_, _, _, path, scale, size, _, _) = Fields[i];
             var value = path == "payload" ? (double?)Get(d, "mass.max_kg") - (double?)Get(d, "mass.min_kg") : Get(d, path);
             for (var j = 0; j < size; j++)
                 boxes[i][j].Text = (size == 1 ? value : value?[j]) is { } x && !double.IsNaN((double)x) ? Show((double)x * scale) : "";
@@ -240,69 +241,111 @@ public partial class MainView
         timer.Start();
     }
 
+    static StackPanel LabeledInput(string label, TextBox box, string? tip = null)
+    {
+        var lbl = new TextBlock { Classes = { "muted" }, Text = label, FontSize = 10.5 };
+        if (tip != null) { ToolTip.SetTip(lbl, tip); ToolTip.SetTip(box, tip); }
+        return new StackPanel { Spacing = 2, Children = { lbl, box } };
+    }
+
     void AddRow(double[] mm, bool cw, JsonObject? extra = null)
     {
-        var position = mm.Concat([0, 0, 0]).Take(3).Select(v => new TextBox { Width = 62, Height = 26, MinHeight = 26, FontSize = 11.5, FontFamily = UiTheme.Mono, Padding = new Thickness(4, 2), Text = Show(Math.Round(v, 1)) }).ToArray();
-        var spin = new ComboBox { ItemsSource = new[] { "CCW", "CW" }, SelectedIndex = cw ? 1 : 0, Width = 66, MinHeight = 26, FontSize = 11.5, Padding = new Thickness(6, 2) };
-        var number = new TextBlock { Width = 22, VerticalAlignment = VerticalAlignment.Center, Text = $"{rows.Count + 1}", FontWeight = FontWeight.SemiBold };
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        var row = new MotorRow(new Border { Child = panel, Padding = new Thickness(2), CornerRadius = new CornerRadius(4) }, number, position, spin, extra ?? new JsonObject());
-        var remove = new Button { Content = "✕", Padding = new Thickness(8, 4) };
+        var position = mm.Concat([0, 0, 0]).Take(3).Select(v => UiTheme.NumericBox(NumericKind.SignedFloat, Show(Math.Round(v, 1)))).ToArray();
+        var spin = new ComboBox { ItemsSource = new[] { "CCW", "CW" }, SelectedIndex = cw ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 26, FontSize = 11.5, Padding = new Thickness(6, 2) };
+        var number = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Text = $"{rows.Count + 1}", FontWeight = FontWeight.SemiBold, FontSize = 11.5 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
+        var remove = new Button { Content = "×", Padding = new Thickness(6, 2), MinHeight = 26, FontSize = 11 };
+        Grid.SetColumn(number, 0); Grid.SetColumn(position[0], 1); Grid.SetColumn(position[1], 3); Grid.SetColumn(position[2], 5); Grid.SetColumn(spin, 7); Grid.SetColumn(remove, 9);
+        grid.Children.AddRange([number, position[0], position[1], position[2], spin, remove]);
+        var row = new MotorRow(new Border { Child = grid, Padding = new Thickness(2), CornerRadius = new CornerRadius(4) }, number, position, spin, extra ?? new JsonObject());
         remove.Click += (_, _) => { table.Children.Remove(row.Row); rows.Remove(row); selected = -1; MotorsChanged(); };
-        panel.Children.AddRange([number, .. position, spin, remove]);
-        foreach (var control in panel.Children) control.GotFocus += (_, _) => Select(rows.IndexOf(row));
+        foreach (var control in grid.Children) control.GotFocus += (_, _) => Select(rows.IndexOf(row));
         foreach (var box in position) box.TextChanging += (_, _) => MotorsChanged();
         spin.SelectionChanged += (_, _) => MotorsChanged();
         rows.Add(row);
         table.Children.Add(row.Row);
     }
 
-    static StackPanel OverrideHeader()
-    {
-        var h = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
-        h.Children.AddRange(new[] { ("#", 36), ("Prop", 48), ("Pitch", 48), ("KV", 50), ("SD", 46), ("SH", 46) }
-            .Select(x => new TextBlock { Text = x.Item1, Width = x.Item2, FontSize = 10.5 }));
-        return h;
-    }
-
     void AddOverrideRow(JsonObject? m = null)
     {
         string Str(string k) => m?[k] is JsonValue v && v.TryGetValue(out double d) ? Show(d) : "";
-        TextBox Cell(double w, string txt, string ph) => new() { Width = w, Height = 26, MinHeight = 26, FontSize = 11.5, FontFamily = UiTheme.Mono, Padding = new Thickness(4, 2), Text = txt, PlaceholderText = ph };
-        var idx = Cell(36, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
-        var propIn = Cell(48, Str("diameter_in"), "in");
-        var pitchIn = Cell(48, Str("pitch_in"), "in");
-        var kv = Cell(50, Str("kv"), "KV");
-        var sd = Cell(46, Str("stator_diameter_mm"), "mm");
-        var sh = Cell(46, Str("stator_height_mm"), "mm");
-        var remove = new Button { Content = "✕", Padding = new Thickness(6, 2), MinHeight = 26, FontSize = 11 };
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
-        var row = new OverrideRow(panel, idx, propIn, pitchIn, kv, sd, sh);
-        panel.Children.AddRange([idx, propIn, pitchIn, kv, sd, sh, remove]);
-        remove.Click += (_, _) => { overrideTable.Children.Remove(panel); overrideRows.Remove(row); Changed(); };
+        var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
+        var propIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("diameter_in"), "in");
+        var pitchIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("pitch_in"), "in");
+        var kv = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("kv"), "KV");
+        var sd = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("stator_diameter_mm"), "mm");
+        var sh = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("stator_height_mm"), "mm");
+        var remove = new Button { Content = "×", Padding = new Thickness(6, 2), MinHeight = 24, FontSize = 11, VerticalAlignment = VerticalAlignment.Bottom };
+
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,6,*,6,*,6,Auto") };
+        var i1 = LabeledInput("Motor #", idx, "1-based ArduPilot motor output number to override (e.g. 3 for the rear motor of a tricopter).");
+        var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
+        var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
+        Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(remove, 6);
+        r1.Children.AddRange([i1, i2, i3, remove]);
+
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*") };
+        var j1 = LabeledInput("KV", kv, "Override motor KV (RPM/V) for this motor.");
+        var j2 = LabeledInput("Stator D (mm)", sd, "Override motor stator diameter (mm). Used to estimate resistance and motor mass.");
+        var j3 = LabeledInput("Stator H (mm)", sh, "Override motor stator height (mm). Used to estimate resistance and motor mass.");
+        Grid.SetColumn(j1, 0); Grid.SetColumn(j2, 2); Grid.SetColumn(j3, 4);
+        r2.Children.AddRange([j1, j2, j3]);
+
+        var content = new StackPanel { Spacing = 6, Children = { r1, r2 } };
+        var box = new Border
+        {
+            Classes = { "subpanel" }, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 6), Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
+            Child = content,
+        };
+        var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh);
+        remove.Click += (_, _) => { overrideTable.Children.Remove(box); overrideRows.Remove(row); Changed(); };
         foreach (var b in new[] { idx, propIn, pitchIn, kv, sd, sh }) b.TextChanging += (_, _) => Changed();
         overrideRows.Add(row);
-        overrideTable.Children.Add(panel);
-    }
-
-    static StackPanel WingHeader()
-    {
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
-        header.Children.AddRange(new[] { "Span", "Area", "Deg", "Mass", "Fwd", "Rgt", "Dn" }.Select(t => new TextBlock { Text = t, Width = 42, FontSize = 10.5 }));
-        return header;
+        overrideTable.Children.Add(box);
     }
 
     void AddWing(JsonObject? w = null)
     {
         double?[] x = w == null ? new double?[7] : [.. WingColumns.Take(4).Select(c => (double?)w[c.Key]), .. (w["position_m"] as JsonArray ?? [null, null, null]).Select(v => (double?)v)];
-        var wingBoxes = WingColumns.Select((c, j) => new TextBox { Width = 42, Height = 26, MinHeight = 26, FontSize = 11, FontFamily = UiTheme.Mono, Padding = new Thickness(3, 2), Text = x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : "" }).ToArray();
-        var remove = new Button { Content = "✕", Padding = new Thickness(6, 2), MinHeight = 26, FontSize = 11 };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
-        row.Children.AddRange([.. wingBoxes, remove]);
-        remove.Click += (_, _) => { wingTable.Children.Remove(row); wingRows.Remove(wingBoxes); Changed(); };
-        foreach (var box in wingBoxes) box.TextChanging += (_, _) => Changed();
+        NumericKind[] kinds = [NumericKind.UnsignedFloat, NumericKind.UnsignedFloat, NumericKind.SignedFloat, NumericKind.UnsignedFloat,
+                               NumericKind.SignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat];
+        var wingBoxes = WingColumns.Select((c, j) => UiTheme.NumericBox(kinds[j], x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : "")).ToArray();
+        var remove = new Button { Content = "×", Padding = new Thickness(6, 2), MinHeight = 22, FontSize = 11 };
+
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        head.Children.Add(new TextBlock { Text = $"Wing {wingRows.Count + 1}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(remove, 1); head.Children.Add(remove);
+
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*,6,*") };
+        (string Label, string Tip)[] l1 =
+        [
+            ("Span (mm)", "Tip-to-tip wingspan (mm)."),
+            ("Area (dm²)", "Planform wing area in square decimetres (1 dm² = 100 cm² = 0.01 m²; span × mean chord)."),
+            ("Angle (°)", "Wing chord incidence relative to the hover rotor plane (deg): ~0–5° for planes/QuadPlanes, 45–90° for tailsitters."),
+            ("Mass (g)", "Mass of this wing panel (g)."),
+        ];
+        for (var j = 0; j < 4; j++) { var c = LabeledInput(l1[j].Label, wingBoxes[j], l1[j].Tip); Grid.SetColumn(c, j * 2); r1.Children.Add(c); }
+
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*") };
+        (string Label, string Tip)[] l2 =
+        [
+            ("Fwd (mm)", "Quarter-chord mid-span forward offset from empty CG (+X forward, mm)."),
+            ("Right (mm)", "Quarter-chord mid-span lateral offset from empty CG (+Y right, mm)."),
+            ("Down (mm)", "Quarter-chord mid-span vertical offset from empty CG (+Z down, mm)."),
+        ];
+        for (var j = 0; j < 3; j++) { var c = LabeledInput(l2[j].Label, wingBoxes[4 + j], l2[j].Tip); Grid.SetColumn(c, j * 2); r2.Children.Add(c); }
+
+        var box = new Border
+        {
+            Classes = { "subpanel" }, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 6), Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
+            Child = new StackPanel { Spacing = 6, Children = { head, r1, r2 } },
+        };
+        remove.Click += (_, _) => { wingTable.Children.Remove(box); wingRows.Remove(wingBoxes); Changed(); };
+        foreach (var b in wingBoxes) b.TextChanging += (_, _) => Changed();
         wingRows.Add(wingBoxes);
-        wingTable.Children.Add(row);
+        wingTable.Children.Add(box);
     }
 
     void MotorsChanged()
