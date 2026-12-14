@@ -53,6 +53,7 @@ local DATA = {{
     input_tc = {INPUT_TC:.6g},
     view = {view:.6g},
     mass_ratio = {vehicle.spec.mass_max / vehicle.spec.mass_min:.6g},{limit}
+    heli = {"true" if spec.heli is not None else "false"},
     names = {{{", ".join(f'{k} = "{v}"' for k, v in names.items())}}},
     factors = {{  -- roll, pitch, yaw, throttle for each motor
 {factors}

@@ -50,12 +50,19 @@ local cg_loaded = {0, 0}
 
 local function load_factors()
     local t = motor_factor_table()
+    local orig_sum, new_sum, th = 0, 0, {}
+    for i, f in ipairs(DATA.factors) do
+        orig_sum = orig_sum + f[4]
+        th[i] = f[4] * (1 + 2 * cg[1] * f[1] + 2 * cg[2] * f[2])
+        new_sum = new_sum + th[i]
+    end
+    local norm = new_sum > 1e-6 and (orig_sum / new_sum) or 1
     for i, f in ipairs(DATA.factors) do
         t:roll(i - 1, f[1])
         t:pitch(i - 1, f[2])
         t:yaw(i - 1, f[3])
-        -- the factor can exceed 1 by 2 * CG_LIMIT; the mixer limits motor output
-        t:throttle(i - 1, f[4] * (1 + 2 * cg[1] * f[1] + 2 * cg[2] * f[2]))
+        -- normalized so CG trim does not shift net hover thrust on asymmetric frames
+        t:throttle(i - 1, th[i] * norm)
     end
     Motors_dynamic:load_factors(t)
     cg_loaded = {cg[1], cg[2]}
@@ -77,9 +84,9 @@ for _, point in ipairs(DATA.speed) do
 end
 
 -- scheduled parameters: value = (low + lambda * (high - low)) * guard * dial; low and high are for the airspeed now
--- The guard moves the full loop down in frequency: rate P, rate D and angle P times the factor, rate I times the factor squared.
+-- The guard moves the full loop down in frequency: rate P, rate D, rate FF and angle P times the factor, rate I times the factor squared.
 -- A cut of P, I and D only leaves a vehicle that did not oscillate with a phase margin of 10 to 20 deg.
-local fixed_mass = DATA.u_max <= DATA.u_min and #points == 1
+local fixed_mass = DATA.heli or (DATA.u_max <= DATA.u_min and #points == 1)
 local hover_scale = {_THST_HOVER = 1, _D_ACC_P = 0.1, _D_ACC_I = 0.2}
 local scheduled = {}
 for name, _ in pairs(DATA.low) do
@@ -88,7 +95,10 @@ for name, _ in pairs(DATA.low) do
         if string.sub(name, -#suffix) == suffix then vertical = k end
     end
     if not (vertical and fixed_mass) then
-        local axis, term = string.match(name, "_RAT_(%a+)_([PID])$")  -- ATC_... in ArduCopter, Q_A_... in ArduPlane
+        local axis, term = string.match(name, "_RAT_(%a+)_([PIDF]+)$")  -- ATC_... in ArduCopter, Q_A_... in ArduPlane
+        if term ~= "P" and term ~= "I" and term ~= "D" and term ~= "FF" then
+            axis, term = nil, nil
+        end
         axis = axis or string.match(name, "_ANG_(%a+)_P$")
         local dial
         if string.match(name, "_ANG_%a+_P$") then dial = DATA.gentle.angle_p end
@@ -99,7 +109,9 @@ for name, _ in pairs(DATA.low) do
         end
         scheduled[#scheduled + 1] = {p = Parameter(name), low = low, high = high, guard = axis, power = term == "I" and 2 or 1, dial = dial, min = DATA.floor[name], hover = vertical}
         -- takeoff bandwidth: roll and pitch rate P and angle P times DATA.takeoff, rate I times DATA.takeoff squared (no wing)
-        if #points == 1 and (axis == "RLL" or axis == "PIT") then scheduled[#scheduled].takeoff = ({P = 1, I = 2})[term or "P"] end
+        if #points == 1 and (axis == "RLL" or axis == "PIT") and (term == nil or term == "P" or term == "I") then
+            scheduled[#scheduled].takeoff = ({P = 1, I = 2})[term or "P"]
+        end
     end
 end
 local INPUT_TC = Parameter(DATA.names.input_tc)
@@ -113,6 +125,7 @@ UP:z(-math.cos(DATA.view))
 -- A tune with the bandwidth factor from a calibrated specification flies the full bandwidth (DATA.takeoff) while armed on the ground and for
 -- TAKEOFF_TIME after lift-off: the rate integrators start at zero, and the payload moment is not yet held. predict checks this set.
 local TAKEOFF_TIME = 2.0     -- s
+local OSC_WARMUP = 1.0       -- s airborne before initializing osc_level baseline (avoids ground-idle zero bias)
 local airborne = -1          -- s since lift-off; 0 armed on the ground, -1 disarmed
 -- ArduPlane reports flying with the VTOL motors above idle, still on the ground. There, lift-off needs LIFTOFF_HEIGHT above home;
 -- after that the vehicle counts as lifted while it is above that height or flying.
@@ -122,10 +135,11 @@ local lifted = false
 local lambda = 1
 local airspeed = 0
 local no_airspeed = false
+local reboot_warned = false
 local hover = DATA.u_max
 local guard = {RLL = 1, PIT = 1, YAW = 1}
 local osc_time = {RLL = 0, PIT = 0, YAW = 0}
-local osc_level = {}  -- slew rate of each axis in normal flight; it starts when the motors arm
+local osc_level = {}  -- slew rate of each axis in normal flight; initialized after OSC_WARMUP airborne
 local osc_body = 0    -- (rad/s)^2, mean square body rate
 local osc_flying = 0  -- s since lift-off
 local trim_lp = {0, 0}
@@ -136,6 +150,20 @@ local function clamp(x, lo, hi)
     return math.max(lo, math.min(hi, x))
 end
 
+local function vtol_active()
+    if not PLANE then
+        return true
+    end
+    if quadplane then
+        local in_vtol = (quadplane.in_vtol_mode and quadplane:in_vtol_mode())
+            or (quadplane.in_assisted_flight and quadplane:in_assisted_flight())
+        if not in_vtol then
+            return false
+        end
+    end
+    return motors:get_throttle() > 0.05
+end
+
 local function quasi_static()
     local accel = ahrs:body_to_earth(ahrs:get_accel())
     local tilt = math.acos(clamp(-ahrs:body_to_earth(UP):z(), -1, 1))
@@ -143,6 +171,9 @@ local function quasi_static()
 end
 
 local function update_mass(steady, tilt)
+    if DATA.heli then
+        return
+    end
     if steady then
         hover = hover + DT / HOVER_TC * (motors:get_throttle() * math.cos(tilt) - hover)
     end
@@ -154,13 +185,13 @@ local function update_mass(steady, tilt)
 end
 
 local function update_airspeed()
-    if #points == 1 then
+    if #points == 1 and not PLANE then
         return
     end
     local now = ahrs:airspeed_estimate()
     if not now then
         -- predict checks the hover gains at each airspeed (report, "hover gains at ...")
-        if not no_airspeed then
+        if #points > 1 and not no_airspeed then
             local limit = DATA.hover_limit and string.format(", stay below %d m/s", math.floor(DATA.hover_limit)) or ""
             gcs:send_text(4, "ArduMorph: no airspeed estimate, hover gains in use" .. limit)
             no_airspeed = true
@@ -187,20 +218,24 @@ local function segment()
 end
 
 -- Gyro noise and rotor vibration give a high slew rate but no oscillation. The guard compares the slew rate with its level in
--- normal flight. The level learns only while the body rate is low: a real oscillation moves the vehicle and does not become the level.
--- flying: false on the ground with the motors armed. The level learns, the guard does not count.
+-- normal flight. The level learns only while airborne past OSC_WARMUP with low body rate: a real oscillation moves the vehicle and does not become the level.
 local function update_guard(flying)
     local rate = {}
     rate.RLL, rate.PIT, rate.YAW = AC_AttitudeControl:get_rpy_srate()
     local w = ahrs:get_gyro():length()
     osc_body = osc_body + DT * (w * w - osc_body)  -- 1 s low-pass
     osc_flying = flying and osc_flying + DT or 0
+    local quiet = osc_body < OSC_QUIET * OSC_QUIET
     for axis, value in pairs(rate) do
-        osc_level[axis] = osc_level[axis] or value
-        local limit = math.max(OSC:get(), OSC_RATIO * osc_level[axis])
-        if osc_body < OSC_QUIET * OSC_QUIET then
-            osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
+        if flying and osc_flying >= OSC_WARMUP and quiet then
+            if osc_level[axis] == nil then
+                osc_level[axis] = value
+            else
+                osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
+            end
         end
+        local base = osc_level[axis] or 0
+        local limit = math.max(OSC:get(), OSC_RATIO * base)
         osc_time[axis] = value > limit and osc_flying > OSC_DELAY and osc_time[axis] + DT or 0
         if osc_time[axis] > OSC_HOLD and guard[axis] > GUARD_MIN then
             guard[axis] = math.max(guard[axis] * GUARD_STEP, GUARD_MIN)
@@ -251,12 +286,15 @@ local function apply()
         end
     end
     local tc = DATA.input_tc * (DATA.gentle.input_tc + (1 - DATA.gentle.input_tc) * dial)
-    if math.abs(tc - INPUT_TC:get()) > 1e-3 then
+    local cur_tc = INPUT_TC:get()
+    if cur_tc ~= nil and math.abs(tc - cur_tc) > 1e-3 then
         INPUT_TC:set(tc)
     end
     log_count = log_count + 1
     if log_count % 5 == 0 then
-        logger:write("AMRF", "Lam,Hov,GR,GP,GY,CgR,CgP,Dial,Spd", "fffffffff", lambda, hover, guard.RLL, guard.PIT, guard.YAW, cg[1], cg[2], dial, airspeed)
+        logger:write("AMRF", "Lam,Hov,GR,GP,GY,CgR,CgP,Dial,Spd,OscR,OscP,OscY", "ffffffffffff",
+            lambda, hover, guard.RLL, guard.PIT, guard.YAW, cg[1], cg[2], dial, airspeed,
+            osc_level.RLL or 0, osc_level.PIT or 0, osc_level.YAW or 0)
     end
 end
 
@@ -264,18 +302,28 @@ local function update()
     if ENABLE:get() < 1 then
         return update, 1000
     end
+    if INPUT_TC:get() == nil then
+        if not reboot_warned then
+            gcs:send_text(4, "ArduMorph: " .. DATA.names.input_tc .. " unavailable (Q_ENABLE=1 reboot required)")
+            reboot_warned = true
+        end
+        return update, 1000
+    end
+    reboot_warned = false
     local flying = vehicle:get_likely_flying()
     if PLANE then  -- above LIFTOFF_HEIGHT, a short drop of the flying flag does not stop the schedule
         flying = -(ahrs:get_relative_position_D_home() or 0) > LIFTOFF_HEIGHT or (lifted and flying)
     end
     lifted = arming:is_armed() and flying
     if arming:is_armed() and lifted then
-        local steady, tilt = quasi_static()
         update_airspeed()
-        steady = steady and airspeed < HOVER_AIRSPEED
-        update_mass(steady, tilt)
-        update_guard(true)
-        update_cg(steady)
+        if vtol_active() then
+            local steady, tilt = quasi_static()
+            steady = steady and airspeed < HOVER_AIRSPEED and motors:get_throttle() > 0.05
+            update_mass(steady, tilt)
+            update_guard(true)
+            update_cg(steady)
+        end
     elseif arming:is_armed() then
         update_guard(false)
     else
