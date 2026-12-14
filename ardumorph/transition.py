@@ -86,8 +86,10 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
         out["Q_VFWD_GAIN"] = 0.05
     if vtol_kind == "tiltrotor":
         tilt_max = spec.vtol.tilt_max_deg if spec.vtol else 45.0
-        rate_up = float(np.clip(round(90.0 / max(t_accel * 1.1, 1.2), 1), 22.0, 90.0))
-        rate_dn = float(np.clip(round(90.0 / max((v_cruise - v_min) / decel, 1.2), 1), 22.0, 90.0))
+        cap = float(np.clip(spec.vtol.tilt_rate_dps, 10.0, 300.0)) if spec.vtol else 90.0
+        # ArduPlane: Q_TILT_RATE_DN tilts downward (hover -> FW); Q_TILT_RATE_UP tilts upward (FW -> hover).
+        rate_dn = float(np.clip(round(90.0 / max(t_accel * 1.1, 1.2), 1), 10.0, min(90.0, cap)))
+        rate_up = float(np.clip(round(90.0 / max((v_cruise - v_min) / decel, 1.2), 1), 10.0, min(90.0, cap)))
         out |= {"Q_TILT_MAX": tilt_max, "Q_TILT_RATE_UP": rate_up, "Q_TILT_RATE_DN": rate_dn}
     elif is_tailsit:
         view_deg = float(np.degrees(spec.incidence))
@@ -98,13 +100,17 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
 
 
 def _transition_rates(vehicle: Vehicle, params: dict) -> tuple[str, float, float, float, float]:
+    """Return (kind, tilt_max_rad, rate_fwd_rad_s, rate_back_rad_s, view_rad)."""
     spec = vehicle.spec
     kind = spec.vtol.kind if spec.vtol else "tailsitter"
     if kind == "tailsitter":
         view_rad = float(spec.incidence)
         return kind, view_rad, math.radians(params.get("Q_TAILSIT_RAT_FW", 50.0)), math.radians(params.get("Q_TAILSIT_RAT_VT", 50.0)), view_rad
     if kind == "tiltrotor":
-        return kind, math.radians(90.0), math.radians(params.get("Q_TILT_RATE_UP", 40.0)), math.radians(params.get("Q_TILT_RATE_DN", 40.0)), 0.0
+        # Q_TILT_RATE_DN = hover -> FW (0 inherits Q_TILT_RATE_UP); Q_TILT_RATE_UP = FW -> hover.
+        q_up = float(params.get("Q_TILT_RATE_UP", 40.0))
+        q_dn = float(params.get("Q_TILT_RATE_DN", 0.0))
+        return kind, math.radians(90.0), math.radians(q_dn if q_dn > 0 else q_up), math.radians(q_up), 0.0
     return kind, math.radians(15.0), math.radians(20.0), math.radians(25.0), 0.0
 
 
@@ -138,7 +144,7 @@ def _aero_loads(vehicle: Vehicle, r: np.ndarray, u: float, vz: float) -> tuple[f
 def simulate_transition(vehicle: Vehicle, params: dict, direction: str = "forward", dt: float = 0.005) -> TransitionMetrics:
     """Simplified 3-DOF longitudinal VTOL transition simulation (forward or back)."""
     spec = vehicle.spec
-    kind, tilt_max, rate_up, rate_dn, _ = _transition_rates(vehicle, params)
+    kind, tilt_max, rate_fwd, rate_back, _ = _transition_rates(vehicle, params)
     is_tailsit, is_fwd = kind == "tailsitter", direction == "forward"
     mass, weight = vehicle.min.mass, vehicle.min.mass * G
     max_thrust = float(vehicle.min.twr) * weight
@@ -166,7 +172,7 @@ def simulate_transition(vehicle: Vehicle, params: dict, direction: str = "forwar
                 if kind == "quadplane":
                     fwd_thrust += (min(0.45 * weight, mass * 0.35 * G) - fwd_thrust) * dt / 0.25
                 else:
-                    tilt_ang = min(tilt_max, tilt_ang + rate_up * dt)
+                    tilt_ang = min(tilt_max, tilt_ang + rate_fwd * dt)
             timer_active = timer_active or (u >= v_assist and (kind == "quadplane" or tilt_ang >= 0.85 * tilt_max))
             timer += dt if timer_active else 0.0
             if in_q and timer_active and timer >= trans_s * 0.25 and u >= max(v_assist, 0.72 * v_cruise):
@@ -174,7 +180,7 @@ def simulate_transition(vehicle: Vehicle, params: dict, direction: str = "forwar
         else:
             in_q = t > 0.05
             if in_q and ((not is_tailsit) or u <= max(v_assist, 1.05 * v_min)):
-                tilt_ang = max(0.0, tilt_ang - rate_dn * dt)
+                tilt_ang = max(0.0, tilt_ang - rate_back * dt)
                 fwd_thrust = max(0.0, fwd_thrust - weight * dt / 0.25)
 
         pitch_spec, nacelle_tilt, err_deg = _step_pitch(

@@ -384,6 +384,15 @@ def _rotor_dynamics(spec: Spec, prop: Propulsion, props, x: np.ndarray, b: np.nd
     return float(np.mean(omegas)), tau_m, float(np.mean(tau_zs)), (tau_axes if distinct else None)
 
 
+def _vectored_yaw(spec: Spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray) -> tuple[float, float]:
+    """Vectored-yaw acceleration ka_y (rad/s^2) and tilt-servo lag (s) for tilt_type == 2."""
+    vt = spec.vtol
+    max_rad = math.radians(vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0)
+    tilt_idx = [i for i in range(len(spec.rotors)) if vt.tilt_mask & (1 << i)]
+    ka_y = sum(float(t_hover[i]) * math.sin(max_rad) * max(abs(float(spec.rotors[i].position[1] - cg[1])), 0.05) for i in tilt_idx) / j[2]
+    return ka_y, vt.tilt_tau
+
+
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate, props)
@@ -396,9 +405,17 @@ def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None,
     omega, tau_m, tau_z, tau_axes = _rotor_dynamics(spec, prop, props, x, b, slope, factors)
     j = np.diag(inertia)
     ka = np.array([b[a] @ (slope * factors[:, a]) for a in range(3)]) / j
+    sat = np.minimum(headroom(factors, x), 1.0)
+    if spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2:
+        t_hover = _thrust_vec(prop, props, x) * derate
+        ka_y, tau_y = _vectored_yaw(spec, t_hover, cg, j)
+        ka[2] = ka_y
+        tau_axes = np.full(3, tau_m) if tau_axes is None else tau_axes.copy()
+        tau_axes[2] = tau_y
+        tau_z = 0.0
+        sat[2] = 1.0
     if np.any(ka <= 0):
         raise SpecError("a mixer axis has no control authority")
-    sat = np.minimum(headroom(factors, x), 1.0)
     invariants = _invariants(ka, tau_axes if tau_axes is not None else np.full(3, tau_m), j, twr, tau_m, gyro_filter_hz, dt)
     return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_m, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes)
 
@@ -429,11 +446,7 @@ def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=
     ka_rp = np.array([b[a] @ (slope * factors[:, a]) for a in range(2)]) / j[:2]
     vectored_yaw = spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2
     if vectored_yaw:
-        vt = spec.vtol
-        max_rad = math.radians(vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0)
-        tau_s = vt.tilt_tau
-        tilt_idx = [i for i in range(len(spec.rotors)) if vt.tilt_mask & (1 << i)] or [0, 1]
-        ka_y = sum(float(t_hover[i]) * math.sin(max_rad) * max(abs(float(spec.rotors[i].position[1] - cg[1])), 0.05) for i in tilt_idx) / j[2]
+        ka_y, tau_s = _vectored_yaw(spec, t_hover, cg, j)
     else:
         ys = spec.yaw_servo
         max_rad, tau_s, idx = (ys.max_deflection, ys.tau_servo, ys.motor_index) if ys else (math.radians(30.0), 0.04, 2)

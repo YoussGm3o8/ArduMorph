@@ -211,7 +211,7 @@ def test_quadplane_tiltrotor_and_surface_tailsitter():
     assert (qp.checks["minimum mass"][0] >= tune.PM_LIMIT).all()
 
     tr = predict.predict(load_spec(EXAMPLES / "tiltrotor.toml"), iters=120)
-    assert tr.values["Q_ENABLE"] == 1 and tr.values["Q_TILT_ENABLE"] == 1 and tr.values["Q_TILT_MASK"] == 3
+    assert tr.values["Q_ENABLE"] == 1 and tr.values["Q_TILT_ENABLE"] == 1 and tr.values["Q_TILT_MASK"] == 5
     assert tr.values["YAW2SRV_DAMP"] > 0
     assert "view = 0," in tr.script
     assert (tr.checks["fixed-wing envelope"][0] >= tune.PM_LIMIT).all()

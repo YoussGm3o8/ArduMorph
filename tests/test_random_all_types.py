@@ -235,7 +235,7 @@ def test_random_vtols(run_id, vkind):
         ],
     }
     if vkind == "tiltrotor":
-        d["vtol"] |= {"tilt_mask": 3, "tilt_type": 2}
+        d["vtol"] |= {"tilt_mask": 5, "tilt_type": 2}
     p = _verify_prediction(d, iters=120)
     assert p.values["Q_ENABLE"] == 1
     assert lua.render(p.vehicle, p.low, p.high, predict.GENTLE, plane=True)

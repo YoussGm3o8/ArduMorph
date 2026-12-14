@@ -7,7 +7,7 @@ size_m = 0.72
 
 [vtol]
 type = "tiltrotor"
-tilt_mask = 3
+tilt_mask = 5
 tilt_type = 2
 tilt_max_deg = 45
 tilt_rate_dps = 60

@@ -716,6 +716,25 @@ def _validate_spec(spec: Spec, frame: dict):
         raise SpecError("frame.class and frame.type must be given together")
     if spec.vtol and spec.vtol.assist_speed is not None and spec.airspeed_min is not None and spec.vtol.assist_speed >= spec.airspeed_min:
         raise SpecError(f"vtol.assist_speed_ms ({spec.vtol.assist_speed:g}) must be < aero.airspeed_min_ms ({spec.airspeed_min:g})")
+    if spec.vtol and spec.vtol.kind == "tiltrotor":
+        n_rot = len(spec.rotors)
+        mask = spec.vtol.tilt_mask
+        if not 1 <= mask < (1 << n_rot):
+            raise SpecError(f"vtol.tilt_mask = {mask} is out of range for {n_rot} rotors (1 to {(1 << n_rot) - 1})")
+        tilted = [spec.rotors[i] for i in range(n_rot) if mask & (1 << i)]
+        ref_arm = max((math.hypot(float(r.position[0]), float(r.position[1])) for r in spec.rotors), default=0.1)
+        tol = 0.15 * max(ref_arm, 0.1)
+        for r in tilted:
+            if abs(float(r.position[1])) <= tol:
+                continue
+            has_mirror = any(
+                abs(float(o.position[0] - r.position[0])) <= tol and abs(float(o.position[1] + r.position[1])) <= tol
+                for o in tilted
+            )
+            if not has_mirror:
+                raise SpecError(
+                    f"vtol.tilt_mask = {mask} selects an asymmetric rotor set (for Quad X dual-front use tilt_mask = 5, not 3)"
+                )
 
 
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
