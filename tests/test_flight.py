@@ -166,3 +166,38 @@ def test_tandem_trims_from_hover_to_cruise():
     tandem = analyze(load_spec(EXAMPLES / "tandem.toml"))
     trims = flight.schedule(tandem, tandem.spec.mass_max - tandem.spec.mass_min, points=4)
     assert trims[-1].airspeed == pytest.approx(tandem.spec.cruise) and 0 < trims[-1].throttle < 0.9
+
+
+def test_centered_wing_dihedral_is_symmetric_and_stabilizes_sideslip():
+    """M-1: A centered main wing with positive dihedral produces zero side force/roll in symmetric flight and restoring roll in sideslip."""
+    from ardumorph.spec import Wing
+
+    wing = Wing(span=1.6, area=0.32, incidence=0.0, position=np.array([0.0, 0.0, 0.0]), mass=0.4, dihedral=np.radians(8.0))
+    cg = np.zeros(3)
+    # Symmetric level flight at 5 deg AoA (v_x > 0, v_y = 0, v_z > 0)
+    v_sym = np.array([15.0, 0.0, 1.3])
+    f_sym, m_sym, _ = aero.wing_loads(wing, cg, v_sym, np.zeros(3), 0.03)
+    assert f_sym[2] < -1.0  # upward lift (-Z in FRD)
+    assert abs(f_sym[1]) < 1e-9  # zero net side force
+    assert abs(m_sym[0]) < 1e-9  # zero roll moment
+    assert abs(m_sym[2]) < 1e-9  # zero yaw moment
+
+    # Positive sideslip (+v_y, wind from right): positive dihedral must generate restoring negative roll moment (Cl_beta < 0)
+    v_slip = np.array([15.0, 2.0, 1.3])
+    _, m_slip, _ = aero.wing_loads(wing, cg, v_slip, np.zeros(3), 0.03)
+    assert m_slip[0] < -0.05
+
+    # Offset V-tail half-panel (|py| > 1e-3) rotates as a single tilted panel without mirroring.
+    vtail_r = Wing(span=0.35, area=0.05, incidence=0.0, position=np.array([-0.5, 0.14, -0.1]), mass=0.04, dihedral=np.radians(35.0))
+    f_vt, _, _ = aero.wing_loads(vtail_r, cg, v_sym, np.zeros(3), 0.03)
+    assert f_vt[1] < -0.05  # right V-tail panel leans inward (-Y)
+
+
+def test_altitude_hold_uses_custom_pos_p_and_vel_p(wing45):
+    """H-4: flight.altitude_hold must embed the exported Q_P_D_POS_P and Q_P_D_VEL_P gains."""
+    t = flight.trim(wing45, 10.0)
+    default_hold = flight.altitude_hold(wing45, t)
+    custom_hold = flight.altitude_hold(wing45, t, pos_p=0.5, vel_p=2.5)
+    assert custom_hold.a[9, 8] == pytest.approx(0.5 * default_hold.a[9, 8])
+    assert custom_hold.a[10, 9] == pytest.approx(0.5 * default_hold.a[10, 9])
+

@@ -190,6 +190,11 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     vehicle = analyze(parse_spec(d))
     if not vehicle.spec.rotors:
         raise LogError("hover calibration requires lift rotors")
+    if vehicle.spec.frame_class in (8, 9, 10):
+        raise LogError(
+            f"hover log calibration is not supported for frame class {vehicle.spec.frame_class} "
+            "(SingleCopter, CoaxCopter, and Bicopter use vane or tilt-servo actuators rather than motor-only roll/pitch)"
+        )
     m = measure(vehicle, log)
     out = copy.deepcopy(d)
 

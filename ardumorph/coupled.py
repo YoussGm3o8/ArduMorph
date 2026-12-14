@@ -21,7 +21,7 @@ from dataclasses import dataclass, fields
 import numpy as np
 
 from . import sim, tune
-from .flight import Trim, altitude_hold
+from .flight import POS_P, VEL_P, Trim, altitude_hold
 from .physics import ACC_MAX_RANGE, Vehicle, headroom, rotor_omegas, rotor_tau_zs, rotor_taus
 from .sim import DT, Plant, library, like
 
@@ -208,17 +208,18 @@ def _get_threads() -> ThreadPoolExecutor | None:
 class Coupling:
     """The tuning problem of one vehicle at N flight conditions, with the three loops of each condition coupled."""
 
-    def __init__(self, vehicle: Vehicle, points: list, pair=None, hold=True, like=None):
+    def __init__(self, vehicle: Vehicle, points: list, pair=None, hold=True, like=None, pos_p: float = POS_P, vel_p: float = VEL_P):
         """points: (physics.MassCase, flight.Trim) of each condition. pair: [N] index of the condition with the other mass, or None.
 
         hold: the model has the altitude hold of the firmware (QHOVER, QLOITER). False: the throttle is fixed.
         like: a Coupling of the same points: its responses of the single axes are the same.
+        pos_p, vel_p: vertical position/velocity P gains (Q_P_D_POS_P, Q_P_D_VEL_P) used when hold=True.
         """
         self.dt = vehicle.dt
         _, self._z, self._z_fft, zi_z, i_z, d_z, zi_fft, i_fft, d_fft, self._bin_w, self._steps, self._ref_steps = tune._grid(self.dt)
         self._pre_z = (zi_z, i_z, d_z)
         self._pre_fft = (zi_fft, i_fft, d_fft)
-        trims = [altitude_hold(vehicle, t) if hold else t for _, t in points]
+        trims = [altitude_hold(vehicle, t, pos_p=pos_p, vel_p=vel_p) if hold else t for _, t in points]
         self.plant = Plant.cat([point_plants(vehicle, case, t) for case, t in points])  # [N * 3]
         cases = tune.robust_cases(self.plant, self.dt)
         self.cases = len(cases) // len(self.plant)

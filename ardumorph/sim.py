@@ -198,11 +198,12 @@ def _shape(acc, command: bytes, dt: float = DT):
     return np.array(out).T
 
 
-def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbance, noise, dt: float = DT):
+def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbance, noise, dt: float = DT, angle_delay_steps: int | None = None):
     """Run the closed loop in time.
 
     params: [B, 6] = rate P, I, D, FLTD (Hz), FLTE (Hz), angle P (optional 7th col: rate FF).
     shaped_angle, shaped_rate: output of shape(). disturbance: [B, T] rad/s^2. noise: [B, T] rad/s on the raw gyro.
+    angle_delay_steps: override outer angle-to-rate delay steps (0 for ArduPlane fixed-wing same-step execution).
     Returns angle error, rate error, command and filtered gyro rate, each [B, T].
     """
     kp, ki, kd, fltd, flte, ang_p = params[:, :6].T
@@ -210,9 +211,9 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
     a_t, a_e, a_d = alpha(p.fltt_hz, dt), alpha(flte, dt), alpha(fltd, dt)
     acc_ctl = angle_accel_limit(p)
     b, steps = shaped_angle.shape
-    angle_steps = max(1, round(DT / dt)) if dt < DT else 1
+    angle_steps = (max(1, round(DT / dt)) if dt < DT else 1) if angle_delay_steps is None else angle_delay_steps
     target_f = error_f = deriv = integ = np.zeros(b)
-    rt_hist = np.zeros((angle_steps, b))
+    rt_hist = np.zeros((max(angle_steps, 1), b))
     x = np.zeros((b, 9))
     hist_len = max(HISTORY, int(d.steps.max()) + 2)
     hist = np.zeros((b, hist_len))
@@ -220,9 +221,13 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
     out = np.empty((4, b, steps))
     for k in range(steps):
         gyro, angle = x[:, L_], x[:, TH_]
-        rate_target = rt_hist[0]
+        angle_error = shaped_angle[:, k] - angle
+        if angle_steps == 0:
+            rate_target = sqrt_controller(angle_error, ang_p, acc_ctl, dt) + shaped_rate[:, k]
+        else:
+            rate_target = rt_hist[0]
 
-        # rate loop (AC_PID::update_all); it uses the rate target delayed by the outer angle loop
+        # rate loop (AC_PID::update_all)
         target_f = target_f + a_t * (rate_target - target_f)
         error_last = error_f
         error_f = error_f + a_e * (target_f - gyro - error_f)
@@ -233,15 +238,14 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
         integ = np.where(grow, np.clip(integ + error_f * ki * dt, -0.5, 0.5), integ)  # IMAX = 0.5
         u = np.clip(pd + integ, -p.sat, p.sat)
 
-        # angle P loop
-        angle_error = shaped_angle[:, k] - angle
         out[:, :, k] = angle_error, target_f - gyro, u, gyro
-        next_rt = sqrt_controller(angle_error, ang_p, acc_ctl, dt) + shaped_rate[:, k]
-        if angle_steps == 1:
-            rt_hist[0] = next_rt
-        else:
-            rt_hist[:-1] = rt_hist[1:]
-            rt_hist[-1] = next_rt
+        if angle_steps > 0:
+            next_rt = sqrt_controller(angle_error, ang_p, acc_ctl, dt) + shaped_rate[:, k]
+            if angle_steps == 1:
+                rt_hist[0] = next_rt
+            else:
+                rt_hist[:-1] = rt_hist[1:]
+                rt_hist[-1] = next_rt
 
         hist = np.concatenate([u[:, None], hist[:, :-1]], axis=1)
         x = (np.einsum("bij,bj->bi", d.a, x)
@@ -295,20 +299,22 @@ def plant_response(d: Discrete, z, disturbance=True) -> Response:
     return Response(x[0, 0], x[1, 0], *((x[0, 1], x[1, 1], x[0, 2]) if disturbance else (None,) * 3))
 
 
-def controller(p: Plant, params, z, dt: float = DT):
+def controller(p: Plant, params, z, dt: float = DT, angle_delay_steps: int | None = None):
     """Terms of the control law at z [M]: PID with error filter, target path (FLTT and outer-loop delay), angle P. Each [B, M] or [B, 1]."""
     kp, ki, kd, fltd, flte, ang_p = (params[:, k:k + 1] for k in range(6))
     zi = like(1 / z[None, :], params)
     lowpass = lambda al: al / (1 - (1 - al) * zi)
     pid = (kp + ki * dt / (1 - zi) + kd * lowpass(alpha(fltd, dt)) * (1 - zi) / dt) * lowpass(alpha(flte, dt))
     # Under FSTRATE_ENABLE (dt < DT), only the inner rate PID accelerates while the outer angle P loop stays at 400 Hz (DT).
-    angle_delay = zi ** max(1, round(DT / dt)) if dt < DT else zi
+    # For ArduPlane fixed-wing loops (angle_delay_steps=0), the angle P error feeds rate_target in the same loop step.
+    steps = (max(1, round(DT / dt)) if dt < DT else 1) if angle_delay_steps is None else angle_delay_steps
+    angle_delay = 1.0 if steps == 0 else zi ** steps
     return pid, lowpass(like(alpha(p.fltt_hz, dt)[:, None], params)) * angle_delay, ang_p
 
 
-def loop_gain(p: Plant, params, r: Response, z, dt: float = DT, ff=None):
+def loop_gain(p: Plant, params, r: Response, z, dt: float = DT, ff=None, angle_delay_steps: int | None = None):
     """Open-loop response with the loop broken at the mixer input and the angle loop closed. [..., B, M]."""
-    pid, target_path, ang_p = controller(p, params, z, dt)
+    pid, target_path, ang_p = controller(p, params, z, dt, angle_delay_steps=angle_delay_steps)
     if ff is None:
         ff = params[:, 6:7] if params.shape[1] > 6 else (like(p.ff[:, None], params) if p.ff is not None else 0.0)
     else:

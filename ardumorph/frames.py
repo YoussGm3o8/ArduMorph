@@ -110,3 +110,33 @@ def frame_motors(frame: dict, prop_diameter: float, num, positive) -> list:
             entry["axis"] = [0.0, sign * math.sin(math.radians(40)), -math.cos(math.radians(40))]
         motors.append(entry)
     return motors
+
+
+def motor_channels(frame_class: int | None, n_rotors: int) -> list[int]:
+    """0-based ArduPilot MOT_N channel indices for each rotor in spec order.
+
+    AP_MotorsTri (FRAME_CLASS = 7) maps its 3 motors to MOT_1 (0), MOT_2 (1), and MOT_4 (3),
+    skipping MOT_3 (2) which is reserved for the tail yaw servo.
+    """
+    if frame_class == 7 and n_rotors == 3:
+        return [0, 1, 3]
+    return list(range(n_rotors))
+
+
+def motor_test_letters(frame_class: int | None, frame_type: int | None, positions: list[tuple[float, float]]) -> list[str]:
+    """Mission Planner Motor Test letters (A, B, ...) for each rotor in spec order."""
+    n = len(positions)
+    if n == 0:
+        return []
+    channels = motor_channels(frame_class, n)
+    if frame_class == 7 and n == 3:
+        return [chr(ord("A") + ch) for ch in channels]  # MOT_1=A, MOT_2=B, MOT_4=D (C skipped)
+    if frame_class is not None and (frame_class, frame_type) in STANDARD_FRAMES:
+        # AP_MotorsMatrix orders motor-test letters clockwise from front (+X) in FRD.
+        order = sorted(range(n), key=lambda i: ((math.atan2(positions[i][1], positions[i][0]) + 2 * math.pi) % (2 * math.pi), channels[i]))
+        letters = [""] * n
+        for rank, idx in enumerate(order):
+            letters[idx] = chr(ord("A") + rank)
+        return letters
+    return [chr(ord("A") + ch) for ch in channels]
+

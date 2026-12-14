@@ -96,3 +96,16 @@ def test_the_desktop_worker_serve_protocol():
     assert "error" in lines[1]
     assert "min_kg" in lines[2]["result"]
 
+
+def test_motor_numbers_and_test_letters_match_firmware():
+    """H-7: app.check() must return exact ArduPilot MOT_N numbers and Mission Planner Motor Test letters."""
+    quad = call("check", SHORT)["result"]["motors"]
+    assert [m["number"] for m in quad] == [1, 2, 3, 4]
+    assert [m["test_letter"] for m in quad] == ["A", "C", "D", "B"]  # M1=FR(A), M4=RR(B), M2=RL(C), M3=FL(D)
+
+    tri = tomllib.loads((Path(__file__).parent.parent / "examples" / "tricopter.toml").read_text())
+    tri_m = call("check", tri)["result"]["motors"]
+    assert [m["number"] for m in tri_m] == [1, 2, 4]  # AP_MotorsTri skips MOT_3 (tail servo)
+    assert [m["test_letter"] for m in tri_m] == ["A", "B", "D"]
+
+

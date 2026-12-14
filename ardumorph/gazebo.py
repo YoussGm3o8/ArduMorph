@@ -197,7 +197,10 @@ class Viewer:
         if self._thread:
             self._thread.join()
         for process in self.processes:
-            os.killpg(process.pid, signal.SIGTERM)  # `gz sim` starts child processes
+            try:
+                os.killpg(process.pid, signal.SIGTERM)  # `gz sim` starts child processes
+            except ProcessLookupError:
+                pass
 
     def _poses(self, track, east):
         a = track["airframe"]

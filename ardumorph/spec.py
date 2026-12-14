@@ -18,7 +18,7 @@ class TuneError(RuntimeError):
     """No gain set meets the margin limits."""
 
 
-from .frames import NON_MATRIX_FRAMES, STANDARD_FRAMES, frame_motors  # noqa: E402, F401
+from .frames import NON_MATRIX_FRAMES, STANDARD_FRAMES, frame_motors, motor_channels  # noqa: E402, F401
 
 
 @dataclass
@@ -585,7 +585,7 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
     return rotors
 
 
-def _parse_vtol(d: dict, n_rotors: int, has_wings: bool) -> VtolSpec | None:
+def _parse_vtol(d: dict, n_rotors: int, has_wings: bool, frame_class: int | None = None) -> VtolSpec | None:
     if "vtol" not in d:
         return None
     vt = d["vtol"]
@@ -594,17 +594,27 @@ def _parse_vtol(d: dict, n_rotors: int, has_wings: bool) -> VtolSpec | None:
         raise SpecError("vtol.type must be 'quadplane', 'tiltrotor', or 'tailsitter'")
     if not has_wings:
         raise SpecError("[vtol] requires [wing] or [[wings]]")
-    default_mask = (1 << n_rotors) - 1 if vkind == "tiltrotor" else 0
+    channels = motor_channels(frame_class, n_rotors)
+    default_mask = sum(1 << ch for ch in channels) if vkind == "tiltrotor" else 0
+    tilt_type = _num(vt, "tilt_type", "vtol", default=0, integer=True)
+    if tilt_type not in (0, 1, 2):
+        raise SpecError(f"vtol.tilt_type must be 0, 1, or 2, got {tilt_type}")
+    tilt_max_deg = _num(vt, "tilt_max_deg", "vtol", default=45.0)
+    if not 10.0 <= tilt_max_deg <= 80.0:
+        raise SpecError(f"vtol.tilt_max_deg must be from 10 to 80, got {tilt_max_deg:g}")
+    tilt_yaw_angle_deg = _num(vt, "tilt_yaw_angle_deg", "vtol") if "tilt_yaw_angle_deg" in vt else None
+    if tilt_yaw_angle_deg is not None and not 0.0 <= tilt_yaw_angle_deg <= 30.0:
+        raise SpecError(f"vtol.tilt_yaw_angle_deg must be from 0 to 30, got {tilt_yaw_angle_deg:g}")
     return VtolSpec(
         kind=vkind,
         tilt_mask=_num(vt, "tilt_mask", "vtol", default=default_mask, integer=True),
-        tilt_type=_num(vt, "tilt_type", "vtol", default=0, integer=True),
-        tilt_max_deg=_num(vt, "tilt_max_deg", "vtol", default=45.0),
+        tilt_type=tilt_type,
+        tilt_max_deg=tilt_max_deg,
         tilt_rate_dps=_positive(_num(vt, "tilt_rate_dps", "vtol", default=40.0), "vtol.tilt_rate_dps"),
         tilt_tau=_positive(_num(vt, "tilt_tau_s", "vtol", default=0.04), "vtol.tilt_tau_s"),
         assist_speed=_optional(vt, "assist_speed_ms", "vtol"),
         cruise_motor_thrust=_optional(vt, "cruise_motor_thrust_n", "vtol"),
-        tilt_yaw_angle_deg=_optional(vt, "tilt_yaw_angle_deg", "vtol"),
+        tilt_yaw_angle_deg=tilt_yaw_angle_deg,
     )
 
 
@@ -681,6 +691,18 @@ def _parse_controller(d: dict, has_wings: bool = False, is_pure_plane: bool = Fa
     max_hz = 4000.0 if fast_rate else 400.0
     if not 50.0 <= ctrl.loop_hz <= max_hz:
         raise SpecError(f"controller.loop_hz must be from 50 to {int(max_hz)}" + (" when controller.fast_rate is false" if not fast_rate else ""))
+    if fast_rate:
+        if ctrl.loop_hz > ctrl.gyro_rate_hz:
+            raise SpecError(f"controller.loop_hz ({ctrl.loop_hz:g} Hz) cannot exceed controller.gyro_rate_hz ({ctrl.gyro_rate_hz:g} Hz)")
+        div = round(ctrl.gyro_rate_hz / ctrl.loop_hz)
+        if not 1 <= div <= 10:
+            raise SpecError(f"controller.gyro_rate_hz / controller.loop_hz = {ctrl.gyro_rate_hz / ctrl.loop_hz:.2f} is outside FSTRATE_DIV range 1 to 10")
+        actual_hz = ctrl.gyro_rate_hz / div
+        if abs(actual_hz - ctrl.loop_hz) / ctrl.loop_hz > 0.05:
+            raise SpecError(
+                f"controller.loop_hz ({ctrl.loop_hz:g} Hz) cannot be achieved from controller.gyro_rate_hz ({ctrl.gyro_rate_hz:g} Hz) "
+                f"with integer FSTRATE_DIV = {div} ({actual_hz:.1f} Hz); set loop_hz = {actual_hz:.0f}"
+            )
     return ctrl
 
 
@@ -718,10 +740,13 @@ def _validate_spec(spec: Spec, frame: dict):
         raise SpecError(f"vtol.assist_speed_ms ({spec.vtol.assist_speed:g}) must be < aero.airspeed_min_ms ({spec.airspeed_min:g})")
     if spec.vtol and spec.vtol.kind == "tiltrotor":
         n_rot = len(spec.rotors)
+        channels = motor_channels(spec.frame_class, n_rot)
+        valid_bits = sum(1 << ch for ch in channels)
         mask = spec.vtol.tilt_mask
-        if not 1 <= mask < (1 << n_rot):
-            raise SpecError(f"vtol.tilt_mask = {mask} is out of range for {n_rot} rotors (1 to {(1 << n_rot) - 1})")
-        tilted = [spec.rotors[i] for i in range(n_rot) if mask & (1 << i)]
+        if mask < 1 or (mask & ~valid_bits) != 0:
+            ch_str = ", ".join(f"MOT_{ch + 1}" for ch in channels)
+            raise SpecError(f"vtol.tilt_mask = {mask} uses invalid motor bits for {ch_str} (valid bitmask subset of {valid_bits})")
+        tilted = [spec.rotors[i] for i, ch in enumerate(channels) if mask & (1 << ch)]
         ref_arm = max((math.hypot(float(r.position[0]), float(r.position[1])) for r in spec.rotors), default=0.1)
         tol = 0.15 * max(ref_arm, 0.1)
         for r in tilted:
@@ -752,17 +777,16 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     rotors = _parse_rotors(motors, prop, motor)
     wings, aero = _wings(d, allow_low_incidence=("surfaces" in d or "vtol" in d))
     surfaces = _surfaces(d, len(wings))
-    vtol = _parse_vtol(d, len(rotors), bool(wings))
     heli = _parse_heli(d)
-    vanes, yaw_servo, tilt = _parse_aux_actuators(d)
-    controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors)
-
     frame = d.get("frame", {})
     frame_class, frame_type = frame.get("class"), frame.get("type")
     if frame_class is None and heli is not None:
         frame_class, frame_type = (11 if heli.dual_separation else 6), 0
     if frame_class is not None and frame_type is None and int(frame_class) in NON_MATRIX_FRAMES:
         frame_type = 0
+    vtol = _parse_vtol(d, len(rotors), bool(wings), frame_class=frame_class)
+    vanes, yaw_servo, tilt = _parse_aux_actuators(d)
+    controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors)
 
     spec = Spec(
         name=d.get("name", default_name), rotors=rotors,

@@ -352,3 +352,20 @@ def test_low_rate_att_falls_back_to_rate_target(tmp_path):
     _, hover, att_des = calibrate._flight(log_path, use_att=True)
     assert hover == pytest.approx(vehicle.min.hover, abs=0.01)
     assert att_des is None
+
+
+def test_non_matrix_vane_tilt_calibration_rejected():
+    """H-7: SingleCopter (8), CoaxCopter (9), and Bicopter (10) must raise LogError instead of writing wrong tau field."""
+    base = {
+        "name": "nm_cal",
+        "mass": {"min_kg": 1.1, "max_kg": 1.3},
+        "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+        "battery": {"cells": 4},
+    }
+    for cls in (8, 9, 10):
+        mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
+        d = {**base, "mass": mass, "frame": {"class": cls, "type": 0, "size_m": 0.5}}
+        with pytest.raises(calibrate.LogError, match="not supported"):
+            calibrate.calibrate(d, "unused.bin")
+

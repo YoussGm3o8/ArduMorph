@@ -18,11 +18,18 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-from pymavlink import mavutil
 
 from . import aero, export, physics, sim
 from . import params as table
 from .sim import FLEX_DAMPING, FLEX_GAIN
+
+
+def _mavutil():
+    try:
+        from pymavlink import mavutil
+    except ImportError as error:
+        raise RuntimeError("pymavlink is required for SITL flights; install it with `pip install 'ardumorph[sitl]'`") from error
+    return mavutil
 
 LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
 COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "AUTOTUNE": 15, "SYSTEMID": 25}
@@ -326,6 +333,7 @@ class Sitl:
         self._plant.start()
         self._log = open(self.run_dir / "sitl.log", "w")
         self._process = subprocess.Popen(self._command, cwd=self.run_dir, stdout=self._log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        mavutil = _mavutil()
         self.mav = mavutil.mavlink_connection(f"tcp:127.0.0.1:{5760 + 10 * self.instance}", retries=30)
         self.mav.wait_heartbeat(timeout=60)
         self.mav.mav.request_data_stream_send(self.mav.target_system, self.mav.target_component, mavutil.mavlink.MAV_DATA_STREAM_ALL, 20, 1)
@@ -415,6 +423,7 @@ class Sitl:
 
     def arm(self, on=True):
         """Arm or disarm, without the firmware checks."""
+        mavutil = _mavutil()
         self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
                                        mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, int(on), 21196, 0, 0, 0, 0, 0)
         self.pump(until=lambda: bool(self.mav.motors_armed()) == on, timeout=20)

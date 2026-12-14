@@ -2,7 +2,7 @@
 
 import copy
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -90,7 +90,14 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
     for factor in FIRST_FLIGHT_FACTORS if (maiden or first_flight) else (1.0,):
         scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
         params = np.maximum(result.params * scale, lo)
-        checks, failed = _checks(vehicle, plant, params, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)
+        if factor < 1.0 and spec.heli is not None and plant.ff is not None:
+            plant_f = plant.replace(ff=plant.ff * factor)
+            q_f = replace(q, plant=plant_f)
+            mid_plant_f = mid_plant.replace(ff=mid_plant.ff * factor) if mid_plant.ff is not None else mid_plant
+            mid_q_f = replace(mid_q, plant=mid_plant_f)
+            checks, failed = _checks(vehicle, plant_f, params, pair, q=q_f, mid_plant=mid_plant_f, mid_q=mid_q_f)
+        else:
+            checks, failed = _checks(vehicle, plant, params, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)
         if not failed:
             break
     if failed:
@@ -98,8 +105,10 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
                         f"A smaller payload range (mass.max_kg) makes the two mass cases closer. Margins: {_margin_table(checks)}")
 
     takeoff = 1.0 if (first_flight or not use_surrogate) else _takeoff(vehicle, plant, params, pair, factor, q=q, mid_plant=mid_plant, mid_q=mid_q)
-    low = export.scheduled(vehicle, vehicle.min, params[:3])
-    high = export.scheduled(vehicle, vehicle.max, params[3:])
+    case_min = replace(vehicle.min, ff=vehicle.min.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.min.ff is not None) else vehicle.min
+    case_max = replace(vehicle.max, ff=vehicle.max.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.max.ff is not None) else vehicle.max
+    low = export.scheduled(vehicle, case_min, params[:3])
+    high = export.scheduled(vehicle, case_max, params[3:])
     values = export.fixed(vehicle) | low
     script = lua.render(vehicle, low, high, GENTLE, takeoff=takeoff)
     tuned = {"min": params[:3], "max": params[3:]}
@@ -252,11 +261,20 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     faster = lambda payload: math.sqrt((spec.mass_min + payload) / spec.mass_min)
     index, trims, stall, points = _wing_schedule(vehicle, cases)
     n = len(index)
+    from . import transition
+    v_cruise = max(2, int(round(float(spec.cruise))))
+    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(trims["minimum mass"][index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
+    v_min = max(1, min(int(round(v_min_raw)), v_cruise - 1))
+    v_max_raw = float(spec.airspeed_max) if spec.airspeed_max is not None else max(1.35 * spec.cruise, spec.cruise + 4.0)
+    v_max = max(v_cruise + 1, int(round(v_max_raw)))
+    trans = transition.transition_params(vehicle, float(v_min), float(v_cruise))
+    pos_p, vel_p = float(trans["Q_P_D_POS_P"]), float(trans["Q_P_D_VEL_P"])
+
     pair = list(range(n, 2 * n)) + list(range(n))
     coupling = coupled.Coupling(vehicle, points, pair=pair, hold=False)
     start = tune.initial_guess(coupling.plant, vehicle.dt)
     result = tune.tune(coupling.plant, iters=iters, q=coupling.problem(), progress=progress)
-    hold = coupled.Coupling(vehicle, points, pair=pair, like=coupling)
+    hold = coupled.Coupling(vehicle, points, pair=pair, like=coupling, pos_p=pos_p, vel_p=vel_p)
     q = hold.problem()
 
     between_meta = []
@@ -271,7 +289,7 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
         v = trims["minimum mass"][k].airspeed * faster(0.5 * span)
         between_meta.append((f"{('hover' if v == 0 else f'{v:.1f} m/s')}, middle mass", middle_case,
                              flight.trim(vehicle, v, 0.5 * span, trims["minimum mass"][k]), (0, k, 1, k)))
-    extra = coupled.Coupling(vehicle, [(case, t) for _, case, t, _ in between_meta])
+    extra = coupled.Coupling(vehicle, [(case, t) for _, case, t, _ in between_meta], pos_p=pos_p, vel_p=vel_p)
     extra_q = extra.problem()
     grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, coupling, q, between_meta, extra, extra_q, first_flight)
     if failed:
@@ -295,15 +313,8 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     sensors = [p.sensor for p in speed]
     if any(b <= a for a, b in zip(sensors, sensors[1:])):
         raise TuneError(f"{spec.name}: the airspeed along the wing chord does not increase from hover to cruise: {[round(x, 1) for x in sensors]} m/s")
-    from . import transition
     low, high = speed[0].low, speed[0].high
     cruise_tilt = min(max(math.degrees(max(-t.pitch for t in speed[-1].trims)), 10.0), 80.0)
-    v_cruise = max(2, int(round(float(spec.cruise))))
-    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(speed[index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
-    v_min = max(1, min(int(round(v_min_raw)), v_cruise - 1))
-    v_max_raw = float(spec.airspeed_max) if spec.airspeed_max is not None else max(1.35 * spec.cruise, spec.cruise + 4.0)
-    v_max = max(v_cruise + 1, int(round(v_max_raw)))
-    trans = transition.transition_params(vehicle, float(v_min), float(v_cruise))
     airspeed_params = {"AIRSPEED_MIN": v_min, "AIRSPEED_CRUISE": v_cruise, "AIRSPEED_MAX": v_max}
     values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | airspeed_params | trans
     hover_limit = None if hover_good == n else speed[hover_good - 1].sensor

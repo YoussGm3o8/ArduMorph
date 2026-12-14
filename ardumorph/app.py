@@ -54,13 +54,19 @@ _PLAIN = {
 
 def check(d: dict) -> dict:
     """What ArduMorph understands from a specification, to compare with the vehicle."""
+    from .frames import motor_channels, motor_test_letters
+
     s = spec.parse_spec(d)
     v = analyze(s)
     full, estimated = spec.complete(d)
+    raw_motors = full.get("motors", [])
+    channels = motor_channels(s.frame_class, len(raw_motors))
+    letters = motor_test_letters(s.frame_class, s.frame_type, [(m["position_m"][0], m["position_m"][1]) for m in raw_motors])
     motors = [{
         "x": m["position_m"][0], "y": m["position_m"][1], "z": m["position_m"][2],
         "spin": m["spin"], "axis": m.get("axis", [0.0, 0.0, -1.0]),
-    } for m in full.get("motors", [])]
+        "number": ch + 1, "test_letter": letter,
+    } for m, ch, letter in zip(raw_motors, channels, letters)]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings),

@@ -1,6 +1,7 @@
 """Fixed-wing aircraft and VTOL (QuadPlane, Tiltrotor, surface Tailsitter) tuning for ArduPlane 4.7."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -46,18 +47,17 @@ def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray
 
     for s in spec.surfaces:
         w = spec.wings[s.wing]
-        chord_dir, span_dir, normal = aero.wing_frame(w)
+        _, _, _, aspect, strip_pos, span_s, normal_s = aero._wing_geom(
+            float(w.span), float(w.area), float(w.incidence), float(getattr(w, "dihedral", 0.0)),
+            float(getattr(w, "sweep", 0.0)), float(w.position[0]), float(w.position[1]), float(w.position[2]),
+        )
         chord_len = w.area / w.span
-        aspect = w.span**2 / w.area
         cl_alpha = 2 * math.pi * aspect / (2 + math.sqrt(4 + aspect**2))
         tau_f = glauert_tau_f(s.chord_fraction)
         cm_delta = glauert_cm_delta(s.chord_fraction, cl_alpha)
         q_strip = 0.5 * RHO * airspeed**2 * (w.area / aero.STRIPS)
-        strip_pos = w.position + np.outer(y_frac * w.span, span_dir)
-        if w.sweep != 0.0:
-            strip_pos = strip_pos - np.outer(np.abs(y_frac) * w.span * math.tan(w.sweep), chord_dir)
-        dm_lift = np.cross(strip_pos - cg, q_strip * (cl_alpha * tau_f * s.max_deflection) * normal[None, :])
-        dm_qc = (q_strip * chord_len * (cm_delta * s.max_deflection)) * span_dir[None, :]
+        dm_lift = np.cross(strip_pos - cg, q_strip * (cl_alpha * tau_f * s.max_deflection) * normal_s)
+        dm_qc = (q_strip * chord_len * (cm_delta * s.max_deflection)) * span_s
         mix = MIXING_GAIN if s.kind in ("elevon", "ruddervator") else 1.0
         dmoment = mix * ((dm_lift + dm_qc) @ r_fw.T)
 
@@ -206,7 +206,7 @@ def _tune_yaw_damper(vehicle: Vehicle, conds: list, v_cruise: float, z: np.ndarr
     def make_yaw(ka_y, damp_y, stiff_y, tau_y, v):
         scaler = v_cruise / v
         return tune.Plant(
-            ka=np.array([ka_y * scaler**2]), tau_m=np.array([tau_y]), tau_z=np.array([0.0]),
+            ka=np.array([ka_y * FW_SCALE * scaler**2]), tau_m=np.array([tau_y]), tau_z=np.array([0.0]),
             delay=np.array([tune.NOMINAL_DELAY]), sat=np.array([1.0]), gyro_hz=np.array([vehicle.gyro_filter_hz]),
             notch_hz=np.array([notch]), fltt_hz=np.array([5.0]), acc_max=np.array([ACC_MAX_RANGE[2]]),
             flex_hz=np.array([50.0]), flex_gain=np.array([0.0]), yaw=np.array([True]),
@@ -217,7 +217,7 @@ def _tune_yaw_damper(vehicle: Vehicle, conds: list, v_cruise: float, z: np.ndarr
     yaw_all = _robust_variants(make_yaw, [(ka[2], damp[2], stiff[2], tau[2], v) for _, v, ka, damp, stiff, _, tau, _ in conds], dt)
     resp_y = tune.sim.plant_response(tune.sim.discretize(yaw_all, dt), z)
     for cand in (0.5, 0.35, 0.25, 0.15, 0.05):
-        pm_y, gm_y, st_y = tune.worst_margins(yaw_nom, np.array([[cand, 0.0, 0.0, 5.0, 0.0, 0.0]]), resp_y, dt=dt)
+        pm_y, gm_y, st_y = tune.worst_margins(yaw_nom, np.array([[cand, 0.0, 0.0, 5.0, 0.0, 0.0]]), resp_y, dt=dt, angle_delay_steps=0)
         if bool(st_y[0]) and float(pm_y[0]) >= tune.PM_LIMIT and float(gm_y[0]) >= tune.GM_LIMIT:
             return cand, float(pm_y[0]), float(gm_y[0])
     return 0.0, 180.0, 60.0
@@ -251,7 +251,7 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
     q = tune.Problem(
         nom, tune.sim.plant_response(tune.sim.discretize(all_robust, dt), z), None,
         tune.sim.plant_response(tune.sim.discretize(nom, dt), z_fft),
-        *tune.fft_signals(tune.scenarios(nom, dt), dt), dt=dt, robust_ff=all_robust.ff,
+        *tune.fft_signals(tune.scenarios(nom, dt), dt), dt=dt, robust_ff=all_robust.ff, angle_delay_steps=0,
     )
 
     lo, hi = tune.bounds(nom.yaw)
@@ -261,9 +261,16 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
     result = tune.tune(nom, init=init, iters=iters, q=q, progress=progress, bounds_override=(lo, hi))
     lo_ff = lo.copy()
     lo_ff[:, 5] = 0.5  # allow TCONST up to 2.0 s under first-flight scaling
+    ff_scaled = ff_rp
     for factor in (0.70, 0.85, 1.0) if first_flight else (1.0,):
         params = np.clip(result.params * np.array([factor, factor**2, 1.0, 1.0, 1.0, factor]), lo_ff, hi)
-        checked = tune.check(nom, params, q=q)
+        ff_scaled = ff_rp * factor
+        if factor < 1.0:
+            nom_f = nom.replace(ff=nom.ff * factor)
+            q_f = replace(q, plant=nom_f, robust_ff=q.robust_ff * factor)
+            checked = tune.check(nom_f, params, q=q_f)
+        else:
+            checked = tune.check(nom, params, q=q)
         if checked.ok.all():
             break
     if not checked.ok.all():
@@ -273,11 +280,11 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
     ptch_trim = math.degrees(alpha_c)
     fw_params = {
         "RLL_RATE_P": float(params[0, 0]), "RLL_RATE_I": float(params[0, 1]), "RLL_RATE_D": float(params[0, 2]),
-        "RLL_RATE_FF": float(ff_rp[0]),
+        "RLL_RATE_FF": float(ff_scaled[0]),
         "RLL_RATE_FLTT": 5.0, "RLL_RATE_FLTE": float(params[0, 4]), "RLL_RATE_FLTD": float(params[0, 3]),
         "RLL2SRV_TCONST": float(np.clip(1.0 / params[0, 5], 0.1, 2.0)),
         "PTCH_RATE_P": float(params[1, 0]), "PTCH_RATE_I": float(params[1, 1]), "PTCH_RATE_D": float(params[1, 2]),
-        "PTCH_RATE_FF": float(ff_rp[1]),
+        "PTCH_RATE_FF": float(ff_scaled[1]),
         "PTCH_RATE_FLTT": 5.0, "PTCH_RATE_FLTE": float(params[1, 4]), "PTCH_RATE_FLTD": float(params[1, 3]),
         "PTCH2SRV_TCONST": float(np.clip(1.0 / params[1, 5], 0.1, 2.0)),
         "YAW2SRV_DAMP": yaw_damp, "YAW2SRV_RLL": 1.0, "YAW2SRV_INT": 0.0,

@@ -213,12 +213,12 @@ def robust_cases(p: Plant, dt: float = DT):
     ])
 
 
-def worst_margins(p: Plant, params, robust: sim.Response, soft=None, signed=False, dt: float = DT, ff_cases=None):
+def worst_margins(p: Plant, params, robust: sim.Response, soft=None, signed=False, dt: float = DT, ff_cases=None, angle_delay_steps: int | None = None):
     """Margins over the robust cases. robust: plant response of robust_cases(p) on Z."""
     z = _grid(dt)[1]
     by_case = robust.map(lambda x: x.reshape(-1, len(p), x.shape[-1]))
     ff = None if ff_cases is None else ff_cases.reshape(-1, len(p), 1)
-    loop = sim.loop_gain(p, params, by_case, z, dt, ff=ff)  # [cases, B, M]
+    loop = sim.loop_gain(p, params, by_case, z, dt, ff=ff, angle_delay_steps=angle_delay_steps)  # [cases, B, M]
     pm, gm, stable = (m.reshape(-1, len(p)).T for m in margins(loop.reshape(-1, loop.shape[-1]), soft, signed))
     low = (lambda x: library(x).amin(x, -1)) if soft is None else (lambda x: _soft_min(x, soft))
     return low(pm), low(gm), stable.all(1)
@@ -254,6 +254,7 @@ class Problem:
     step: object = None  # function (z, hi) -> Tuned (without stable), loss [B], gradient [B, 6]; None: _step or PyTorch
     dt: float = DT
     robust_ff: np.ndarray | None = None  # optional per-robust-case FF [cases*B] (e.g. airspeed-scaled FW FF)
+    angle_delay_steps: int | None = None  # override outer angle-to-rate delay steps (0 for ArduPlane fixed-wing)
 
 
 def _at(response, params):
@@ -277,7 +278,7 @@ def performance(q: Problem, params):
     p, r = q.plant, _at(q.nominal, params).map(lambda x: like(x, params))
     _, _, z_fft, _, _, _, _, _, _, bin_w, steps, ref_steps = _grid(q.dt)
     z, w, q_angle, q_rate, q_gust = (like(x, params) for x in (z_fft, bin_w, q.angle, q.rate, q.gust))
-    pid, path, ang_p = sim.controller(p, params, z_fft, q.dt)
+    pid, path, ang_p = sim.controller(p, params, z_fft, q.dt, angle_delay_steps=q.angle_delay_steps)
     ff = params[:, 6:7] if params.shape[1] > 6 else (like(p.ff[:, None], params) if p.ff is not None else 0.0)
     has_ff = (params.shape[1] > 6) or (p.ff is not None and bool(np.any(p.ff != 0)))
     power = lambda x: x.real**2 + x.imag**2
@@ -343,12 +344,12 @@ class Tuned:
 def _evaluate(q: Problem, params, soft=None, contour=True):
     """Margins of the own case and of the cross case, and the stability of both. contour=False: q.stable is not run (all stable)."""
     signed = soft is not None and q.stable is None
-    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft, signed, q.dt, ff_cases=q.robust_ff)
+    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft, signed, q.dt, ff_cases=q.robust_ff, angle_delay_steps=q.angle_delay_steps)
     if q.stable is not None and soft is None:  # the soft margins do not use it
         stable = q.stable(params) if contour else np.ones(len(stable), bool)
     if q.cross is None:
         return pm, gm, library(pm).full_like(pm, 180.0), library(gm).full_like(gm, 60.0), stable
-    pm_c, gm_c, stable_c = worst_margins(q.plant, params, _at(q.cross, params), soft, signed, q.dt)
+    pm_c, gm_c, stable_c = worst_margins(q.plant, params, _at(q.cross, params), soft, signed, q.dt, angle_delay_steps=q.angle_delay_steps)
     return pm, gm, pm_c, gm_c, stable & stable_c if q.stable is None else stable
 
 
@@ -447,7 +448,7 @@ def _fold(q: Problem):
     """
     _, z, z_fft, _, _, _, _, _, _, w, steps, ref_steps = _grid(q.dt)
     r = q.nominal
-    path = sim.controller(q.plant, np.zeros((len(q.plant), 6)), z_fft, q.dt)[1]
+    path = sim.controller(q.plant, np.zeros((len(q.plant), 6)), z_fft, q.dt, angle_delay_steps=q.angle_delay_steps)[1]
     ga = path * r.u_angle
     transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 / steps
     w_angle, w_rate, w_jitter = W_ANGLE / ANGLE_STEP**2, W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2, W_JITTER * power(1 - 1 / z_fft)
@@ -461,7 +462,7 @@ def _fold(q: Problem):
     n = (w * (w_angle * transient * (power(p0) + power(q0)) + w_rate * rate[0]), w * w_rate * rate[1], w * w_rate * rate[2])
     m = (w * (w_angle * (transient * (power(p1) + power(q1)) + steady * power(r.u_angle * r.n_gyro)) + w_jitter * rate[0]),
          w * w_jitter * rate[1], w * w_jitter * rate[2])
-    path_z = sim.controller(q.plant, np.zeros((len(q.plant), 6)), z, q.dt)[1]
+    path_z = sim.controller(q.plant, np.zeros((len(q.plant), 6)), z, q.dt, angle_delay_steps=q.angle_delay_steps)[1]
     responses = [q.robust] + ([q.cross] if q.cross is not None else [])
     gyro_z, angle_z = (np.concatenate([getattr(resp, name) for resp in responses]).reshape(len(responses), -1, len(q.plant), len(z))
                        for name in ("u_gyro", "u_angle"))
@@ -528,7 +529,7 @@ def _cost_grad_ff(q: Problem, params, c, k):
     """Exact cost [B], dCost/dC [B, M], and dCost/dk [B] when Plant.ff is non-zero."""
     p, r = q.plant, q.nominal
     _, _, z_fft, _, _, _, _, _, _, w, steps, ref_steps = _grid(q.dt)
-    path = sim.controller(p, np.zeros((len(p), 6)), z_fft, q.dt)[1]
+    path = sim.controller(p, np.zeros((len(p), 6)), z_fft, q.dt, angle_delay_steps=q.angle_delay_steps)[1]
     ff = p.ff[:, None]
     gg, ga = r.u_gyro, path * r.u_angle
     h = gg + k * ga

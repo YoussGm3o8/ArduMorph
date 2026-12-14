@@ -61,28 +61,51 @@ def coefficients(alpha, aspect, cd0):
 
 @functools.lru_cache(maxsize=64)
 def _wing_geom(span: float, area: float, incidence: float, dihedral: float, sweep: float, px: float, py: float, pz: float):
-    """Cached static strip geometry for one wing."""
+    """Cached static strip geometry for one wing.
+
+    A centered non-vertical wing (|py| < 1e-3, |dihedral| < 85 deg) mirrors dihedral symmetrically
+    across y = 0 so positive dihedral raises both wingtips equally. Offset panels (e.g. V-tail halves)
+    and vertical fins (|dihedral| >= 85 deg) rotate uniformly as a single panel.
+    """
     c, s = math.cos(incidence), math.sin(incidence)
     chord = np.array([c, 0.0, -s])
     normal_0 = np.array([-s, 0.0, -c])
+    y_hat = np.array([0.0, 1.0, 0.0])
+    aspect = span**2 / area
     if dihedral == 0.0:
-        span_dir = np.array([0.0, 1.0, 0.0])
+        span_dir = y_hat
         normal = normal_0
+        span_s = np.broadcast_to(span_dir, (STRIPS, 3)).copy()
+        normal_s = np.broadcast_to(normal, (STRIPS, 3)).copy()
+        pos = np.array([px, py, pz]) + np.outer(_STRIP_FRAC * span, span_dir)
+    elif abs(py) < 1e-3 and abs(dihedral) < math.radians(85.0):
+        cd, sd = math.cos(dihedral), math.sin(dihedral)
+        span_dir = cd * y_hat + sd * normal_0
+        normal = -sd * y_hat + cd * normal_0
+        side = np.where(_STRIP_FRAC >= 0.0, 1.0, -1.0)
+        span_s = cd * y_hat[None, :] + (side * sd)[:, None] * normal_0[None, :]
+        normal_s = (-side * sd)[:, None] * y_hat[None, :] + cd * normal_0[None, :]
+        pos = (
+            np.array([px, py, pz])[None, :]
+            + (_STRIP_FRAC * span * cd)[:, None] * y_hat[None, :]
+            + (np.abs(_STRIP_FRAC) * span * sd)[:, None] * normal_0[None, :]
+        )
     else:
         cd, sd = math.cos(dihedral), math.sin(dihedral)
-        span_dir = cd * np.array([0.0, 1.0, 0.0]) + sd * normal_0
-        normal = -sd * np.array([0.0, 1.0, 0.0]) + cd * normal_0
-    aspect = span**2 / area
-    pos = np.array([px, py, pz]) + np.outer(_STRIP_FRAC * span, span_dir)
+        span_dir = cd * y_hat + sd * normal_0
+        normal = -sd * y_hat + cd * normal_0
+        span_s = np.broadcast_to(span_dir, (STRIPS, 3)).copy()
+        normal_s = np.broadcast_to(normal, (STRIPS, 3)).copy()
+        pos = np.array([px, py, pz]) + np.outer(_STRIP_FRAC * span, span_dir)
     if sweep != 0.0:
         pos = pos - np.outer(np.abs(_STRIP_FRAC) * span * math.tan(sweep), chord)
-    return chord, span_dir, normal, aspect, pos
+    return chord, span_dir, normal, aspect, pos, span_s, normal_s
 
 
 def wing_frame(wing):
     """Unit vectors: chord (to the leading edge), span (to the right tip) and normal (to the upper side)."""
     p = wing.position
-    chord, span_dir, normal, _, _ = _wing_geom(
+    chord, span_dir, normal, _, _, _, _ = _wing_geom(
         float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
         float(getattr(wing, "sweep", 0.0)), float(p[0]), float(p[1]), float(p[2]),
     )
@@ -94,13 +117,14 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
     Also returns the downwash [...] of this wing on the wings behind it."""
     p = wing.position
-    chord, _, normal, aspect, strip_pos = _wing_geom(
+    chord, _, _, aspect, strip_pos, _, normal_s = _wing_geom(
         float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
         float(getattr(wing, "sweep", 0.0)), float(p[0]), float(p[1]), float(p[2]),
     )
     r = strip_pos - cg  # [strips, 3]
     v = v_body[..., None, :] + cross(omega[..., None, :], r)
-    vc, vn = v @ chord, v @ normal
+    vc = v @ chord
+    vn = (v * normal_s).sum(-1)
     speed = np.hypot(vc, vn)
     alpha = np.arctan2(-vn, vc)
     if np.any(downwash):
@@ -108,8 +132,8 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
         vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
     cl, cd = coefficients(alpha, aspect, cd0)
     q_area = 0.5 * RHO * speed * wing.area / STRIPS  # dynamic pressure * strip area / speed
-    lift = -vn[..., None] * chord + vc[..., None] * normal  # speed * unit vector at 90 deg to the airflow
-    drag = -(vc[..., None] * chord + vn[..., None] * normal)
+    lift = -vn[..., None] * chord + vc[..., None] * normal_s  # speed * unit vector at 90 deg to the airflow
+    drag = -(vc[..., None] * chord + vn[..., None] * normal_s)
     force = q_area[..., None] * (cl[..., None] * lift + cd[..., None] * drag)
     arm = r - (separated(alpha) * (SEPARATED_CP - 0.25) * wing.area / wing.span)[..., None] * chord  # the chord vector points to the leading edge
     wake = 2 * cl.mean(-1) / (np.pi * aspect) * (1 - separated(alpha).mean(-1))

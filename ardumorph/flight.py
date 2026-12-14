@@ -15,7 +15,7 @@ from .spec import SpecError, wing_axes
 
 STEP = 0.5  # m/s, airspeed step of the trim continuation
 
-# Altitude hold of the firmware (AC_PosControl, vertical axis) in QHOVER and QLOITER. ArduPlane 4.7 defaults; predict does not write them.
+# Altitude hold of the firmware (AC_PosControl, vertical axis) in QHOVER and QLOITER. ArduPlane 4.7 defaults; overridden when Q_P_D_POS_P/VEL_P are exported.
 POS_P = 1.0  # 1/s, Q_P_D_POS_P
 VEL_P = 5.0  # 1/s, Q_P_D_VEL_P
 VEL_FILTER_HZ = 5.0  # low-pass on the speed error
@@ -123,7 +123,7 @@ def trim(vehicle: Vehicle, airspeed: float, payload: float = 0.0, start: Trim | 
     return Trim(airspeed, payload, z[0], z[1], z[2], z[3:6], a, b)
 
 
-def altitude_hold(vehicle: Vehicle, t: Trim) -> Trim:
+def altitude_hold(vehicle: Vehicle, t: Trim, pos_p: float = POS_P, vel_p: float = VEL_P) -> Trim:
     """The trim with the altitude hold of the firmware closed. Without it the throttle is fixed, and a climb or sink
     motion that the firmware holds looks unstable.
 
@@ -143,9 +143,9 @@ def altitude_hold(vehicle: Vehicle, t: Trim) -> Trim:
     a = np.zeros((14, 14))
     a[:8, :8], a[:8, thr] = t.a, t.b[:, 3]
     a[h, :8] = sink
-    a[ev, :8], a[ev, h], a[ev, ev] = wv * sink, wv * POS_P, -wv  # speed error: the target is a climb at POS_P * altitude loss
-    a[ea] = wa * sink @ a[:8]  # acceleration error: target VEL_P * speed error, plus the sink acceleration
-    a[ea, ev], a[ea, ea] = wa * VEL_P, -wa
+    a[ev, :8], a[ev, h], a[ev, ev] = wv * sink, wv * pos_p, -wv  # speed error: the target is a climb at pos_p * altitude loss
+    a[ea] = wa * sink @ a[:8]  # acceleration error: target vel_p * speed error, plus the sink acceleration
+    a[ea, ev], a[ea, ea] = wa * vel_p, -wa
     a[integ, ea] = ki
     a[tf, ea], a[tf, integ], a[tf, tf] = wt * boost * kp, wt * boost, -wt
     a[thr, tf], a[thr, thr] = 1 / tau, -1 / tau

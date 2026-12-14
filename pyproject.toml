@@ -13,9 +13,10 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering",
 ]
-dependencies = ["numpy>=1.26", "pymavlink>=2.4.40"]
+dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
+sitl = ["pymavlink>=2.4.40"]  # SITL & Gazebo verification (`ardumorph.sitl`, `ardumorph.gazebo`)
 torch = ["torch>=2.2"]  # `ardumorph train`
 
 [project.urls]

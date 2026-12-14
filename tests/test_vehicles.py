@@ -492,3 +492,68 @@ def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
 
     # M4.4: coupled._get_threads() lazily creates pool
     assert callable(coupled._get_threads)
+
+
+def test_tandem_heli_differential_collective_hub_stiffness_and_tail_inflow_damping():
+    """H-5: Tandem pitch uses differential collective thrust, doubles hub_k, and single-rotor yaw uses tail inflow damping."""
+    single_raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    v_single = physics.analyze(parse_spec(single_raw))
+    # Tail-rotor inflow damping is physically modest (< 3 1/s on 500-class) instead of 0.1 * ka_y
+    assert 0.1 < v_single.min.damping[2] < 0.08 * v_single.min.ka[2]
+
+    # Tandem dual-head with explicit hub_stiffness doubles hub contribution to roll and has realistic pitch authority
+    tandem_raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    tandem_raw["name"] = "tandem500"
+    tandem_raw["frame"] = {"class": 11, "type": 0}
+    tandem_raw["mass"] = {"min_kg": 3.2, "max_kg": 4.0}
+    tandem_raw["heli"]["dual_separation_m"] = 0.85
+    tandem_raw["heli"]["hub_stiffness_nm_rad"] = 25.0
+    v_tandem = physics.analyze(parse_spec(tandem_raw))
+    assert v_tandem.min.ka[1] > 15.0  # differential collective pitch authority (was ~1.9 with buggy formula)
+    # Explicit hub_stiffness doubles across the two heads
+    tandem_zero_k = {**tandem_raw, "heli": {**tandem_raw["heli"], "hub_stiffness_nm_rad": 1e-6}}
+    v_zero_k = physics.analyze(parse_spec(tandem_zero_k))
+    expected_delta_ka_r = (2 * 25.0) * v_tandem.spec.heli.cyclic_max / v_tandem.min.inertia[0]
+    assert v_tandem.min.ka[0] - v_zero_k.min.ka[0] == pytest.approx(expected_delta_ka_r, rel=1e-4)
+
+    # H-6: Helicopter first_flight conservatively scales exported ATC_RAT_*_FF
+    p_full = predict.predict(parse_spec(single_raw), iters=80, first_flight=False)
+    p_ff = predict.predict(parse_spec(single_raw), iters=80, first_flight=True)
+    assert p_ff.factor < 1.0
+    assert p_ff.values["ATC_RAT_RLL_FF"] < p_full.values["ATC_RAT_RLL_FF"]
+    assert p_ff.values["ATC_RAT_PIT_FF"] < p_full.values["ATC_RAT_PIT_FF"]
+
+
+def test_fixed_wing_first_flight_ff_scaling_zero_angle_delay_and_fstrate_div():
+    """H-6 & M-2: Fixed-wing scales FF under first_flight, uses angle_delay_steps=0, and FSTRATE_DIV is validated."""
+    from ardumorph import sim
+
+    plane = load_spec(EXAMPLES / "plane.toml")
+    p_full = predict.predict(plane, iters=100, first_flight=False)
+    p_ff = predict.predict(plane, iters=100, first_flight=True)
+    assert p_ff.factor < 1.0
+    assert p_ff.values["RLL_RATE_FF"] < p_full.values["RLL_RATE_FF"]
+    assert p_ff.values["PTCH_RATE_FF"] < p_full.values["PTCH_RATE_FF"]
+    params.check(p_ff.values)
+
+    # angle_delay_steps=0 removes the 1-step outer-loop lag in sim.controller and sim.rollout
+    v = physics.analyze(load_spec(EXAMPLES / "quad5.toml"))
+    pl = tune.axis_plants(v, v.min)[:1]
+    dt = 1 / 50.0
+    z = np.exp(2j * np.pi * np.array([5.0]) * dt)
+    par = np.array([[0.1, 0.1, 0.002, 10.0, 0.0, 2.0]])
+    _, path_0, _ = sim.controller(pl, par, z, dt, angle_delay_steps=0)
+    _, path_1, _ = sim.controller(pl, par, z, dt, angle_delay_steps=1)
+    assert np.angle(path_0[0, 0] / path_1[0, 0]) == pytest.approx(2 * np.pi * 5.0 * dt, abs=1e-6)
+    ang_s, rate_s, dist = tune.scenarios(pl, dt)
+    res0 = sim.rollout(pl, sim.discretize(pl, dt), par, ang_s[:, :50], rate_s[:, :50], dist[:, :50], np.zeros((1, 50)), dt, angle_delay_steps=0)
+    assert np.all(np.isfinite(res0[0]))
+
+    # M-2: FSTRATE_DIV validation rejects loop_hz > gyro_rate_hz or >5% divider mismatch
+    fr = _base_multirotor(1, 1)
+    with pytest.raises(SpecError, match="cannot exceed"):
+        parse_spec({**fr, "controller": {"loop_hz": 2000, "fast_rate": True, "gyro_rate_hz": 1000}})
+    with pytest.raises(SpecError, match="FSTRATE_DIV"):
+        parse_spec({**fr, "controller": {"loop_hz": 1500, "fast_rate": True, "gyro_rate_hz": 4000}})
+    assert parse_spec({**fr, "controller": {"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 4000}}).controller.loop_hz == 1000.0
+

@@ -1,4 +1,9 @@
-"""Tests for VTOL transition parameter optimization, tiltrotor safety, and longitudinal simulation."""
+"""Tests for VTOL transition parameter optimization, tiltrotor safety, and relative longitudinal equilibrium checks.
+
+Note: `transition.simulate_transition()` uses an idealized continuous lift-canceling vertical controller
+as a relative equilibrium sanity check across parameter sets, NOT a quantitative predictor of ArduPlane
+TECS/Q_P_D altitude excursions (see `docs/results.md` for actual ArduPlane 4.7 SITL transition excursions).
+"""
 
 import tomllib
 from pathlib import Path
@@ -10,7 +15,8 @@ from ardumorph import params, physics, predict, spec, transition
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 
-def test_vtol_transition_params_and_simulation():
+def test_vtol_transition_params_and_equilibrium_sanity():
+    """Verify exported transition parameters and relative equilibrium sanity in simulate_transition()."""
     for name in ("quadplane", "tiltrotor", "wing45", "tandem"):
         p = predict.predict(spec.load_spec(EXAMPLES / f"{name}.toml"), iters=120)
         params.check(p.values)
@@ -20,6 +26,7 @@ def test_vtol_transition_params_and_simulation():
         assert "Q_P_D_POS_P" in p.values and "Q_P_D_VEL_P" in p.values
         assert "Q_P_POSZ_P" not in p.values and "Q_P_VELZ_P" not in p.values
         assert "PTCH_TRIM_DEG" in p.values
+        # Idealized equilibrium sanity check (not real ArduPlane TECS altitude error)
         fwd = transition.simulate_transition(p.vehicle, p.values, "forward")
         back = transition.simulate_transition(p.vehicle, p.values, "back")
         assert fwd.max_alt_error_m < 1.0, (name, fwd)
@@ -43,6 +50,32 @@ def test_tiltrotor_mask_validation_and_quadx_vectored_yaw():
     assert v_vec.min.ka[2] > v_std.min.ka[2]
 
 
+def test_tricopter_tiltrotor_mot4_bitmask_and_vtol_field_ranges():
+    """H-7 / M-2: Tricopter (class 7) uses MOT_1 (1), MOT_2 (2), MOT_4 (8), skipping MOT_3 (4); vtol fields are range-checked."""
+    raw = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+
+    # Default tilt_mask for Tricopter all-3-tilt must be 11 (1 + 2 + 8), not 7 (which sets MOT_3 yaw servo bit).
+    no_mask = {**raw, "vtol": {k: v for k, v in raw["vtol"].items() if k != "tilt_mask"}}
+    s_default = spec.parse_spec(no_mask)
+    assert s_default.vtol.tilt_mask == 11
+    v_all = physics.analyze(s_default)
+    assert v_all.min.ka[2] > 0
+
+    # Explicit mask = 11 (MOT_1 + MOT_2 + MOT_4) is valid; mask = 4 or 7 (sets MOT_3) must be rejected.
+    assert spec.parse_spec({**raw, "vtol": {**raw["vtol"], "tilt_mask": 11}}).vtol.tilt_mask == 11
+    for bad_mask in (4, 7, 15):
+        with pytest.raises(spec.SpecError, match="tilt_mask"):
+            spec.parse_spec({**raw, "vtol": {**raw["vtol"], "tilt_mask": bad_mask}})
+
+    # M-2: vtol.tilt_type, tilt_max_deg, and tilt_yaw_angle_deg must be validated in spec.py.
+    with pytest.raises(spec.SpecError, match="tilt_type"):
+        spec.parse_spec({**raw, "vtol": {**raw["vtol"], "tilt_type": 3}})
+    with pytest.raises(spec.SpecError, match="tilt_max_deg"):
+        spec.parse_spec({**raw, "vtol": {**raw["vtol"], "tilt_max_deg": 90.0}})
+    with pytest.raises(spec.SpecError, match="tilt_yaw_angle_deg"):
+        spec.parse_spec({**raw, "vtol": {**raw["vtol"], "tilt_yaw_angle_deg": 45.0}})
+
+
 def test_tiltrotor_rate_dn_forward_and_rate_up_back_respect_tilt_rate_dps():
     raw = tomllib.loads((EXAMPLES / "tiltrotor.toml").read_text(encoding="utf8"))
     capped = {**raw, "vtol": {**raw["vtol"], "tilt_rate_dps": 25.0}}
@@ -60,4 +93,5 @@ def test_tiltrotor_rate_dn_forward_and_rate_up_back_respect_tilt_rate_dps():
     # Q_TILT_RATE_DN = 0 inherits Q_TILT_RATE_UP.
     inherit = transition.simulate_transition(v, {**base, "Q_TILT_RATE_DN": 0.0, "Q_TILT_RATE_UP": 60.0}, "forward")
     assert inherit.duration_s == pytest.approx(fast_fwd.duration_s, abs=1e-6)
+
 

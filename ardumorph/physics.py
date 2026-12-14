@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .spec import NON_MATRIX_FRAMES, STANDARD_FRAMES, Spec, SpecError, wing_axes
+from .spec import NON_MATRIX_FRAMES, STANDARD_FRAMES, Spec, SpecError, motor_channels, wing_axes
 
 G = 9.80665
 RHO = 1.225
@@ -392,7 +392,8 @@ def _vectored_yaw(spec: Spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray
     """Vectored-yaw acceleration ka_y (rad/s^2) and tilt-servo lag (s) for tilt_type == 2."""
     vt = spec.vtol
     max_rad = math.radians(vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0)
-    tilt_idx = [i for i in range(len(spec.rotors)) if vt.tilt_mask & (1 << i)]
+    channels = motor_channels(spec.frame_class, len(spec.rotors))
+    tilt_idx = [i for i, ch in enumerate(channels) if vt.tilt_mask & (1 << ch)]
     ka_y = sum(float(t_hover[i]) * math.sin(max_rad) * max(abs(float(spec.rotors[i].position[1] - cg[1])), 0.05) for i in tilt_idx) / j[2]
     return ka_y, vt.tilt_tau
 
@@ -548,20 +549,24 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         raise SpecError(f"helicopter rotor cannot lift {mass:.2f} kg (max thrust {t_max / G:.2f} kg)")
     hover = min(max(thrust / t_max, 0.15), 0.65)
     twr = t_max / thrust
+    n_heads = 2 if h.dual_separation else 1
     if h.hub_stiffness is not None:
-        hub_k = h.hub_stiffness
+        hub_k = n_heads * h.hub_stiffness
     elif h.head_type == "teetering":
         hub_k = 0.05 * thrust * r_tip
     else:
-        # Semi-rigid FBL head stiffness: K_beta = (N_b / 2) * (nu_beta^2 - 1) * I_b * Omega^2 (~15-50 N*m/rad on 500-class)
-        hub_k = 0.05 * h.blades * i_blade * omega**2
+        # Semi-rigid FBL head stiffness: K_beta = (N_b / 2) * (nu_beta^2 - 1) * I_b * Omega^2 (~15-50 N*m/rad per head on 500-class)
+        hub_k = n_heads * 0.05 * h.blades * i_blade * omega**2
     moment_per_rad = thrust * h.rotor_height + hub_k
     if h.dual_separation:
         ka_r = moment_per_rad * h.cyclic_max / j[0]
-        ka_p = thrust * (h.dual_separation / 2) * (h.collective_max * 0.3) / j[1]
+        # Differential collective shifts front/rear rotor thrusts by +/- d_t bounded by per-rotor hover headroom and positive thrust.
+        d_t = min(0.5 * (t_max - thrust), 0.5 * thrust)
+        ka_p = d_t * h.dual_separation / j[1]
         ka_y = thrust * (h.dual_separation / 2) * h.cyclic_max / j[2]
         damp_r = moment_per_rad * tau_flap / j[0]
-        damp_p = 0.3 * damp_r
+        v_i_tandem = math.sqrt(thrust / (4 * RHO * area_disk))
+        damp_p = (moment_per_rad * tau_flap + (thrust / max(2.0 * v_i_tandem, 1.0)) * (h.dual_separation / 2) ** 2) / j[1]
         damp_y = 0.3 * moment_per_rad * tau_flap / j[2]
     else:
         ka_r = moment_per_rad * h.cyclic_max / j[0]
@@ -569,11 +574,14 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         tail_arm = h.tail_arm or 1.2 * r_tip
         v_induced = math.sqrt(thrust / (2 * RHO * area_disk))
         q_main = thrust * v_induced / (omega * FIGURE_OF_MERIT)
-        t_tail = h.tail_thrust_max or (3.0 * q_main / tail_arm)
+        t_tail_hover = q_main / tail_arm
+        t_tail = h.tail_thrust_max or (3.0 * t_tail_hover)
         ka_y = t_tail * tail_arm / j[2]
         damp_r = moment_per_rad * tau_flap / j[0]
         damp_p = moment_per_rad * tau_flap / j[1]
-        damp_y = 0.1 * ka_y
+        area_tail = math.pi * (0.2 * r_tip) ** 2
+        v_i_tail = math.sqrt(max(t_tail_hover, 0.1) / (2 * RHO * area_tail))
+        damp_y = (t_tail_hover / max(v_i_tail, 1.0)) * tail_arm**2 / j[2]
     ka = np.array([ka_r, ka_p, ka_y])
     damping = np.array([damp_r, damp_p, damp_y])
     tau_axes = np.array([tau_cyclic, tau_cyclic, h.servo_tau])
