@@ -7,7 +7,7 @@ size_m = 0.72
 
 [vtol]
 type = "quadplane"
-assist_speed_ms = 13.5
+assist_speed_ms = 11.0
 
 [mass]
 min_kg = 2.6

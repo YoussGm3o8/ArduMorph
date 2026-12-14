@@ -29,7 +29,7 @@ RANGES = {
     "LOG_BITMASK": (0, 4194303),
     "SCR_ENABLE": (0, 1),
     "SCR_HEAP_SIZE": (1024, 1048576),
-    "SCHED_LOOP_RATE": (50, 4000),
+    "SCHED_LOOP_RATE": (50, 400),
     "FSTRATE_ENABLE": (0, 3),
     "FSTRATE_DIV": (1, 10),
     # ArduPlane 4.7 fixed-wing and QuadPlane VTOL parameters
@@ -48,6 +48,7 @@ RANGES = {
     "Q_TILT_MASK": (0, 65535),
     "Q_TILT_TYPE": (0, 3),
     "Q_TILT_MAX": (10.0, 80.0),
+    "Q_TILT_YAW_ANGLE": (0.0, 30.0),
     "Q_TILT_RATE_UP": (5.0, 300.0),
     "Q_TILT_RATE_DN": (5.0, 300.0),
     "Q_TAILSIT_ENABLE": (0, 4),
@@ -61,8 +62,8 @@ RANGES = {
     "Q_TRANSITION_MS": (1000, 30000),
     "Q_TRANS_DECEL": (0.5, 10.0),
     "Q_VFWD_GAIN": (0.0, 0.5),
-    "Q_P_POSZ_P": (0.5, 5.0),
-    "Q_P_VELZ_P": (2.0, 10.0),
+    "Q_P_D_POS_P": (0.5, 5.0),
+    "Q_P_D_VEL_P": (2.0, 10.0),
     "PTCH_TRIM_DEG": (-15.0, 15.0),
 }
 for _axis, _yaw in (("RLL", False), ("PIT", False), ("YAW", True)):

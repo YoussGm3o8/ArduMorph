@@ -58,7 +58,9 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
     else:
         aoa_deg = trim_aoa_deg
 
-    v_assist = round(max(1.15 * v_min, 0.72 * v_cruise), 1)
+    s_lift = max(sum(w.area * abs(math.cos(w.dihedral)) for w in spec.wings), 1e-4)
+    v_stall = math.sqrt(2.0 * vehicle.max.mass * G / (RHO * s_lift * 1.15))
+    v_assist = round(min(max(1.05 * v_stall, v_min - 2.0), 0.90 * v_min), 1)
     if is_tailsit:
         a_fwd = max(G * math.sqrt(max(twr**2 - 1.0, 0.25)) * 0.45, 2.5)
     elif vtol_kind == "tiltrotor":
@@ -66,7 +68,7 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
     else:
         a_fwd = max(2.8, 0.28 * G * min(twr, 3.0))
 
-    t_accel = v_assist / a_fwd
+    t_accel = max(v_min, v_assist) / a_fwd
     trans_ms = int(np.clip(round(1000.0 * (t_accel + 2.0) / 50.0) * 50, 3500, 12000))
     decel = float(np.clip(round(0.18 * G * (v_min / max(v_cruise, 1.0)) + 1.1, 2), 1.5, 4.0))
     posz_p = float(np.clip(round(1.4 + 0.30 * (twr - 1.5), 2), 1.0, 2.8))
@@ -76,8 +78,8 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
         "Q_ASSIST_SPEED": v_assist,
         "Q_TRANSITION_MS": trans_ms,
         "Q_TRANS_DECEL": decel,
-        "Q_P_POSZ_P": posz_p,
-        "Q_P_VELZ_P": velz_p,
+        "Q_P_D_POS_P": posz_p,
+        "Q_P_D_VEL_P": velz_p,
         "PTCH_TRIM_DEG": round(float(np.clip(aoa_deg, -10.0, 10.0)), 2),
     }
     if vtol_kind in ("quadplane", "tiltrotor"):
@@ -145,7 +147,7 @@ def simulate_transition(vehicle: Vehicle, params: dict, direction: str = "forwar
     v_assist = float(params.get("Q_ASSIST_SPEED", 1.15 * v_min))
     trans_s = float(params.get("Q_TRANSITION_MS", 5000)) / 1000.0
     decel = float(params.get("Q_TRANS_DECEL", 2.0))
-    posz_p, velz_p = float(params.get("Q_P_POSZ_P", 1.0)), float(params.get("Q_P_VELZ_P", 5.0))
+    posz_p, velz_p = float(params.get("Q_P_D_POS_P", 1.0)), float(params.get("Q_P_D_VEL_P", 5.0))
     ptch_trim = math.radians(float(params.get("PTCH_TRIM_DEG", 0.0)))
     pitch_cruise = _cruise_trim_pitch(vehicle, v_cruise)
     pitch_target_fw = (ptch_trim - spec.incidence) if is_tailsit else ptch_trim
