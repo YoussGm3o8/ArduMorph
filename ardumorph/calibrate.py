@@ -112,7 +112,7 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
             warn.append("Log flew with INS_HNTCH_ENABLE = 0 (harmonic notch disabled); using un-notched plant model.")
         elif "INS_HNTCH_FREQ" in logged and logged["INS_HNTCH_FREQ"] > 0:
             mode = float(logged.get("INS_HNTCH_MODE", 1.0))
-            if mode != 3.0:  # Mode 3 (ESC telemetry) uses INS_HNTCH_FREQ as tracking floor, not hover center
+            if mode in (0.0, 1.0):  # Modes 2/3/4/5 (RPM/ESC/FFT) treat INS_HNTCH_FREQ as a tracking floor, not hover center
                 log_nhz = float(logged["INS_HNTCH_FREQ"])
                 if mode == 1.0:
                     ref = max(float(logged.get("INS_HNTCH_REF", hover)), 1e-3)

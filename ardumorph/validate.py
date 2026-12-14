@@ -253,7 +253,9 @@ def _wing_cases(prediction):
 def _point_model(prediction, case, trim, gains):
     """Coupled plant at a trim with gains [3, 6]: the plants, the plant of each loop with the other loops closed, the loop gains on tune.Z."""
     plant = coupled.point_plants(prediction.vehicle, case, trim)
-    eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(prediction.vehicle, trim)], tune.Z), plant, gains, tune.Z)
+    pos_p = float(prediction.values.get("Q_P_D_POS_P", flight.POS_P))
+    vel_p = float(prediction.values.get("Q_P_D_VEL_P", flight.VEL_P))
+    eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(prediction.vehicle, trim, pos_p=pos_p, vel_p=vel_p)], tune.Z), plant, gains, tune.Z)
     return plant, eff, sim.loop_gain(plant, gains, eff, tune.Z)
 
 

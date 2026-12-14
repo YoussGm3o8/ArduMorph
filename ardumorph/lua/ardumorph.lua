@@ -230,10 +230,15 @@ local function update_airspeed()
     airspeed_valid = now ~= nil
     if not now then
         -- predict checks the hover gains at each airspeed (report, "hover gains at ...")
-        if #points > 1 and not no_airspeed then
-            local limit = DATA.hover_limit and string.format(", stay below %d m/s", math.floor(DATA.hover_limit)) or ""
-            gcs:send_text(4, "ArduMorph: no airspeed estimate, hover gains in use" .. limit)
-            no_airspeed = true
+        if not no_airspeed then
+            if #points > 1 then
+                local limit = DATA.hover_limit and string.format(", stay below %d m/s", math.floor(DATA.hover_limit)) or ""
+                gcs:send_text(4, "ArduMorph: no airspeed estimate, hover gains in use" .. limit)
+                no_airspeed = true
+            elseif PLANE and not fixed_mass then
+                gcs:send_text(4, "ArduMorph: no airspeed estimate, mass adaptation paused")
+                no_airspeed = true
+            end
         end
         now = 0
     end
@@ -321,12 +326,13 @@ local function apply()
     -- a lift-off that the script did not see (enabled in flight) gets no takeoff gains
     airborne = not arming:is_armed() and -1 or lifted and (airborne < 0 and TAKEOFF_TIME or airborne + DT) or 0
     local takeoff = airborne >= 0 and airborne < TAKEOFF_TIME
+    local eff_hover = clamp(hover / math.max(th_scale, 0.5), HOVER_MIN, HOVER_MAX)
     for _, s in ipairs(scheduled) do
         local low, high = s.low[k], s.high[k]
         if f > 0 then
             low, high = low + f * (s.low[k + 1] - low), high + f * (s.high[k + 1] - high)
         end
-        local value = s.hover and clamp(hover, HOVER_MIN, HOVER_MAX) * s.hover or (low + lambda * (high - low))
+        local value = s.hover and eff_hover * s.hover or (low + lambda * (high - low))
         if takeoff and s.takeoff then value = value * DATA.takeoff ^ s.takeoff end
         if s.guard then value = value * guard[s.guard] ^ s.power end
         if s.dial then value = value * (s.dial + (1 - s.dial) * dial) end
@@ -392,7 +398,7 @@ local function update()
         -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
         guard = {RLL = 1, PIT = 1, YAW = 1}
         osc_time, osc_level, osc_body, osc_body_fast, osc_flying = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
-        lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false
+        lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
         if dynamic_mixer and (cg_loaded[1] ~= 0 or cg_loaded[2] ~= 0) then
             load_factors()
         end

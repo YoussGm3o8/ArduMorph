@@ -132,8 +132,15 @@ def motor_test_letters(frame_class: int | None, frame_type: int | None, position
     if frame_class == 7 and n == 3:
         return [chr(ord("A") + ch) for ch in channels]  # MOT_1=A, MOT_2=B, MOT_4=D (C skipped)
     if frame_class is not None and (frame_class, frame_type) in STANDARD_FRAMES:
-        # AP_MotorsMatrix orders motor-test letters clockwise from front (+X) in FRD.
-        order = sorted(range(n), key=lambda i: ((math.atan2(positions[i][1], positions[i][0]) + 2 * math.pi) % (2 * math.pi), channels[i]))
+        # AP_MotorsMatrix orders motor-test letters clockwise from front (+X) in FRD, upper rotor before lower on coaxial arms.
+        table = STANDARD_FRAMES[(frame_class, frame_type)]
+        tau = 2 * math.pi
+
+        def _cw_key(i: int):
+            ang = math.atan2(positions[i][1], positions[i][0]) % tau
+            return (0.0 if ang > tau - 1e-6 else round(ang, 6), int(table[i][5]), channels[i])
+
+        order = sorted(range(n), key=_cw_key)
         letters = [""] * n
         for rank, idx in enumerate(order):
             letters[idx] = chr(ord("A") + rank)

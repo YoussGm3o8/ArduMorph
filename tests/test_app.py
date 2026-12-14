@@ -108,4 +108,11 @@ def test_motor_numbers_and_test_letters_match_firmware():
     assert [m["number"] for m in tri_m] == [1, 2, 4]  # AP_MotorsTri skips MOT_3 (tail servo)
     assert [m["test_letter"] for m in tri_m] == ["A", "B", "D"]
 
+    # N-3.4: Y6A (5, 0) coaxial arms put upper rotors before lower rotors (M5=A, M1=B, M6=C, M4=D, M2=E, M3=F)
+    y6a = {**SHORT, "frame": {"class": 5, "type": 0, "size_m": 0.65}}
+    y6a_m = call("check", y6a)["result"]["motors"]
+    assert [m["number"] for m in y6a_m] == [1, 2, 3, 4, 5, 6]
+    assert [m["test_letter"] for m in y6a_m] == ["B", "E", "F", "D", "A", "C"]
+
+
 

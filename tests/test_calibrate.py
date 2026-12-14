@@ -327,15 +327,16 @@ def test_vtol_log_bitmask_sitl_guard_and_app_plain_errors():
 
 
 def test_esc_telemetry_notch_mode3_preserves_hover_notch():
-    """B-4: INS_HNTCH_MODE=3 sets INS_HNTCH_FREQ to 0.5*hover_hz tracking floor; calibration must keep hover notch."""
+    """B-4 & N-3.3: Dynamic INS_HNTCH_MODE (2/3/4/5) uses INS_HNTCH_FREQ as tracking floor; calibration keeps hover notch."""
     d = tomllib.loads(SPEC.read_text())
     d["esc"] = {"telemetry": True}
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
-    logged = {"INS_HNTCH_ENABLE": 1.0, "INS_HNTCH_MODE": 3.0, "INS_HNTCH_FREQ": 0.5 * vehicle.min.hover_hz}
-    out_plant, _, warn = calibrate._logged_plant(vehicle, logged, vehicle.min.hover, vehicle.dt)
-    assert np.allclose(out_plant.notch_hz, plant.notch_hz)
-    assert not any("notch" in w.lower() for w in warn)
+    for mode in (2.0, 3.0, 4.0, 5.0):
+        logged = {"INS_HNTCH_ENABLE": 1.0, "INS_HNTCH_MODE": mode, "INS_HNTCH_FREQ": 0.5 * vehicle.min.hover_hz}
+        out_plant, _, warn = calibrate._logged_plant(vehicle, logged, vehicle.min.hover, vehicle.dt)
+        assert np.allclose(out_plant.notch_hz, plant.notch_hz)
+        assert not any("notch" in w.lower() for w in warn)
 
 
 def test_low_rate_att_falls_back_to_rate_target(tmp_path):

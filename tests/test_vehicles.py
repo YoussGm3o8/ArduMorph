@@ -557,3 +557,28 @@ def test_fixed_wing_first_flight_ff_scaling_zero_angle_delay_and_fstrate_div():
         parse_spec({**fr, "controller": {"loop_hz": 1500, "fast_rate": True, "gyro_rate_hz": 4000}})
     assert parse_spec({**fr, "controller": {"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 4000}}).controller.loop_hz == 1000.0
 
+
+def test_centered_vtail_ruddervator_preserves_yaw_authority():
+    """N-1: Centered single-panel V-tail ruddervators deflect differentially in yaw and must not cancel across symmetric dihedral."""
+    from ardumorph import fixedwing
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw["name"] = "vtail_plane"
+    raw["wings"] = [
+        raw["wings"][0],
+        {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0, "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08},
+    ]
+    raw["surfaces"] = [
+        {"type": "aileron", "wing": 0, "span_fraction": [0.55, 0.95], "chord_fraction": 0.22, "max_deg": 20.0, "tau_s": 0.04},
+        {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.30, "max_deg": 25.0, "tau_s": 0.04},
+    ]
+    v = physics.analyze(parse_spec(raw))
+    _, cg, inertia = physics.mass_properties(v.spec, 0.0)
+    ka, active, _ = fixedwing._surface_effectiveness(v, cg, inertia, v.spec.cruise)
+    assert active[1] and active[2]
+    assert ka[2] > 5.0
+    p = predict.predict(v.spec, iters=80)
+    assert p.values["YAW2SRV_DAMP"] > 0.0
+    assert p.values["MIXING_GAIN"] == pytest.approx(0.5)
+
+

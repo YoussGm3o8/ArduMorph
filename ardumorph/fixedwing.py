@@ -78,7 +78,7 @@ def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray
                 tau_num[1] += dk * s.tau_servo
                 active[1] = True
         if s.kind in ("rudder", "ruddervator"):
-            yaw_m = abs(float(np.sum(dmoment[mask, 2])))
+            yaw_m = float(np.sum(np.abs(dmoment[mask, 2]))) if s.kind == "ruddervator" else abs(float(np.sum(dmoment[mask, 2])))
             if yaw_m > 0:
                 dk = yaw_m / j[2]
                 ka[2] += dk

@@ -377,16 +377,49 @@ def test_lua_cg_trim_bounds_throttle_factors_below_one_and_keeps_mass_unbiased()
     local lam = state.logs[#state.logs].vals[1]
     local hov = state.logs[#state.logs].vals[2]
     local cgp = state.logs[#state.logs].vals[7]
-    print(string.format('{{"max_th":%.6f,"scale":%.4f,"lam":%.4f,"hov":%.4f,"cgp":%.5f,"ops":%d}}',
-        max_th, cur_sum / orig_sum, lam, hov, cgp, #state.mixer_ops))
+    local mot_hov = state.params["MOT_THST_HOVER"]
+    print(string.format('{{"max_th":%.6f,"scale":%.4f,"lam":%.4f,"hov":%.4f,"mot_hov":%.4f,"cgp":%.5f,"ops":%d}}',
+        max_th, cur_sum / orig_sum, lam, hov, mot_hov, cgp, #state.mixer_ops))
     """
     out = _run_lua(p.script, scenario, init=init)
     assert abs(out["cgp"]) > 0.01
     assert out["max_th"] <= 1.0 + 1e-6
     assert out["scale"] < 0.99  # saturation occurred
     assert out["hov"] == pytest.approx(u_min, abs=0.01)
+    assert out["mot_hov"] == pytest.approx(min(max(u_min / max(out["scale"], 0.5), 0.125), 0.6875), abs=0.015)
     assert out["lam"] < 0.05  # unbiased: remains at minimum mass
     assert out["ops"] >= 6
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_quadplane_nil_airspeed_emits_notice_once_and_resets_on_disarm():
+    """N-3.2: Variable-mass QuadPlane notifies pilot once when airspeed is nil and resets notice on disarm."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = """
+    local n0 = #state.texts
+    state.armed = true
+    state.flying = true
+    state.rel_d = -10.0
+    state.in_vtol = true
+    state.airspeed = nil
+    for _ = 1, 20 do update() end
+    local n1 = #state.texts - n0
+    local msg1 = state.texts[#state.texts] or ""
+    -- Disarm and re-arm: notice must fire once again in the next flight
+    state.armed = false
+    state.flying = false
+    update()
+    state.armed = true
+    state.flying = true
+    for _ = 1, 10 do update() end
+    local n2 = #state.texts - n0
+    print(string.format('{"n1":%d,"n2":%d,"msg":%q}', n1, n2, msg1))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["n1"] == 1
+    assert out["n2"] == 2
+    assert "mass adaptation paused" in out["msg"]
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")

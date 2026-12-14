@@ -194,10 +194,22 @@ def test_centered_wing_dihedral_is_symmetric_and_stabilizes_sideslip():
 
 
 def test_altitude_hold_uses_custom_pos_p_and_vel_p(wing45):
-    """H-4: flight.altitude_hold must embed the exported Q_P_D_POS_P and Q_P_D_VEL_P gains."""
+    """H-4 & N-2: flight.altitude_hold and validate._point_model must embed the exported Q_P_D_POS_P and Q_P_D_VEL_P gains."""
+    from dataclasses import replace
+
+    from ardumorph import predict, validate
+
     t = flight.trim(wing45, 10.0)
     default_hold = flight.altitude_hold(wing45, t)
     custom_hold = flight.altitude_hold(wing45, t, pos_p=0.5, vel_p=2.5)
     assert custom_hold.a[9, 8] == pytest.approx(0.5 * default_hold.a[9, 8])
     assert custom_hold.a[10, 9] == pytest.approx(0.5 * default_hold.a[10, 9])
+
+    p = predict.predict(wing45.spec, iters=40)
+    sp = p.speed[-1]
+    _, eff_default, loop_default = validate._point_model(replace(p, values={**p.values, "Q_P_D_POS_P": 1.0, "Q_P_D_VEL_P": 5.0}), p.vehicle.min, sp.trims[0], sp.params[0])
+    _, eff_scaled, loop_scaled = validate._point_model(replace(p, values={**p.values, "Q_P_D_POS_P": 0.4, "Q_P_D_VEL_P": 2.0}), p.vehicle.min, sp.trims[0], sp.params[0])
+    assert not np.allclose(eff_default.u_gyro, eff_scaled.u_gyro, rtol=1e-4, atol=1e-6)
+    assert not np.allclose(loop_default, loop_scaled, rtol=1e-4, atol=1e-6)
+
 
