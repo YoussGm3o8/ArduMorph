@@ -9,6 +9,7 @@ The rigid body ka / s of each axis is replaced by the 3 x 3 response of the flig
 The change is a factor on the frequency response; it goes to 1 above the aerodynamic frequencies.
 """
 
+import atexit
 import functools
 import math
 import operator
@@ -190,7 +191,18 @@ def _matrices(c: Coupled, axes):
 
 
 CHUNK = 6  # flight conditions in one part of the tuner step (Coupling.problem)
-_THREADS = None if sys.platform == "emscripten" else ThreadPoolExecutor(os.cpu_count())  # the browser (Pyodide) has no threads
+_THREADS: ThreadPoolExecutor | None = None
+
+
+def _get_threads() -> ThreadPoolExecutor | None:
+    """Lazily initialize the worker pool (disabled on Emscripten/Pyodide) and register clean exit shutdown."""
+    global _THREADS
+    if sys.platform == "emscripten":
+        return None
+    if _THREADS is None:
+        _THREADS = ThreadPoolExecutor(os.cpu_count())
+        atexit.register(_THREADS.shutdown, wait=False)
+    return _THREADS
 
 
 class Coupling:
@@ -296,7 +308,8 @@ class Coupling:
         """_step on each chunk of conditions, then the results in one batch."""
         rows = lambda conds: (3 * conds[:, None] + np.arange(3)).ravel()
         run = lambda chunk: self._step(chunk[1], params[rows(chunk[0])], hi[rows(chunk[0])])
-        parts = list(_THREADS.map(run, chunked) if _THREADS and len(chunked) > 1 else map(run, chunked))
+        pool = _get_threads() if len(chunked) > 1 else None
+        parts = list(pool.map(run, chunked) if pool is not None else map(run, chunked))
         join = np.concatenate  # the chunks are in order
         now = tune.Tuned(*(join([getattr(p[0], f.name) for p in parts]) for f in fields(tune.Tuned)))
         return now, join([p[1] for p in parts]), join([p[2] for p in parts])

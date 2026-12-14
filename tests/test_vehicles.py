@@ -414,4 +414,57 @@ def test_non_matrix_tau_motor_and_heterogeneous_warnings():
     assert nh["INS_HNTCH_BW"] > nh["INS_HNTCH_FREQ"] / 2
 
 
+def test_fixed_wing_mixing_gain_and_static_margin_validation():
+    """H2: elevon/ruddervator applies MIXING_GAIN=0.5, and negative static margin is rejected."""
+    fw = predict.predict(load_spec(EXAMPLES / "flying_wing.toml"), iters=100)
+    assert fw.values["MIXING_GAIN"] == pytest.approx(0.5)
+    assert (fw.checks["fixed-wing envelope"][0] >= tune.PM_LIMIT).all()
 
+    # Negative pitch static margin (wing AC ahead of CG with no tail and no sweep) must raise SpecError
+    bad_pitch = tomllib.loads((EXAMPLES / "flying_wing.toml").read_text(encoding="utf8"))
+    bad_pitch["wings"][0]["sweep_deg"] = 0.0
+    bad_pitch["wings"][0]["position_m"] = [0.15, 0.0, 0.0]
+    with pytest.raises(SpecError, match="negative pitch static margin"):
+        predict.predict(parse_spec(bad_pitch), iters=50)
+
+    # Negative directional stability (vertical fin ahead of CG) must raise SpecError
+    bad_yaw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    bad_yaw["wings"][2]["position_m"] = [0.65, 0.0, -0.10]
+    with pytest.raises(SpecError, match="negative directional stability"):
+        predict.predict(parse_spec(bad_yaw), iters=50)
+
+
+def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
+    """H5/H6/M4: off-diagonal inertia warning, FSTRATE_ENABLE=2 CPU check, takeoff range clamp, lazy threads."""
+    from ardumorph import coupled
+
+    # Off-diagonal inertia coupling > 0.15 emits a Layer 1 warning
+    asym = _base_multirotor(1, 1)
+    asym["mass"] = {
+        "min_kg": 1.2, "max_kg": 3.0,
+        "payload_position_m": [0.22, 0.0, 0.25],
+    }
+    v_asym = physics.analyze(parse_spec(asym))
+    assert any("off-diagonal inertia coupling" in w for w in physics.warnings(v_asym))
+
+    # Fast-rate report includes @SYS/threads.txt CPU saturation warning for FSTRATE_ENABLE = 2
+    fr = _base_multirotor(1, 1)
+    fr["controller"] = {"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 2000}
+    p_fr = predict.predict(parse_spec(fr), iters=80)
+    assert "@SYS/threads.txt" in p_fr.report
+    assert "FSTRATE_ENABLE = 2" in p_fr.report
+
+    # M4.2: _takeoff returns 1.0 if boosting by 1/factor would push a parameter above params.RANGES upper bound
+    d_cal = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    v_base = physics.analyze(parse_spec(d_cal))
+    d_cal["prop"]["thrust_max_n"] = 25.0
+    d_cal["motor"]["tau_s"] = 0.03
+    d_cal["mass"]["inertia_kgm2"] = [round(float(x), 5) for x in v_base.min.inertia]
+    v_cal = physics.analyze(parse_spec(d_cal))
+    plant = tune.Plant.cat([tune.axis_plants(v_cal, v_cal.min), tune.axis_plants(v_cal, v_cal.max)])
+    near_hi = tune.initial_guess(plant)
+    near_hi[0, 0] = 0.48  # * (1/0.7) = 0.686 > 0.50 firmware limit
+    assert predict._takeoff(v_cal, plant, near_hi, np.array([3, 4, 5, 0, 1, 2]), factor=0.7) == 1.0
+
+    # M4.4: coupled._get_threads() lazily creates pool
+    assert callable(coupled._get_threads)

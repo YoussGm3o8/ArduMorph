@@ -4,7 +4,7 @@ The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same
 
 # ponytail: the rotors do not blow on the wing, and the wing does not change the rotor inflow. Add a slipstream term if a tailsitter with rotors ahead of the wing needs it.
 # ponytail: a rotor in an airflow across its disc keeps its axial thrust and has no side force or flapping moment.
-# ponytail: the wing has no pitching moment about its quarter-chord point and no sweep, twist or dihedral.
+# ponytail: the wing has no pitching moment about its quarter-chord point and no twist.
 # ponytail: downwash of a wing on the wings behind it: the lifting-line angle 2 CL / (pi AR), the same at all strips, at once
 #   (no wake delay), with no decrease for a vertical gap or a lateral offset, faded out when the front wing stalls. No upwash ahead of a wing.
 #   With 3 or more wings in a row, the downwash of a middle wing does not include the downwash that it gets.
@@ -60,7 +60,7 @@ def coefficients(alpha, aspect, cd0):
 
 
 @functools.lru_cache(maxsize=64)
-def _wing_geom(span: float, area: float, incidence: float, dihedral: float, px: float, py: float, pz: float):
+def _wing_geom(span: float, area: float, incidence: float, dihedral: float, sweep: float, px: float, py: float, pz: float):
     """Cached static strip geometry for one wing."""
     c, s = math.cos(incidence), math.sin(incidence)
     chord = np.array([c, 0.0, -s])
@@ -74,6 +74,8 @@ def _wing_geom(span: float, area: float, incidence: float, dihedral: float, px: 
         normal = -sd * np.array([0.0, 1.0, 0.0]) + cd * normal_0
     aspect = span**2 / area
     pos = np.array([px, py, pz]) + np.outer(_STRIP_FRAC * span, span_dir)
+    if sweep != 0.0:
+        pos = pos - np.outer(np.abs(_STRIP_FRAC) * span * math.tan(sweep), chord)
     return chord, span_dir, normal, aspect, pos
 
 
@@ -82,7 +84,7 @@ def wing_frame(wing):
     p = wing.position
     chord, span_dir, normal, _, _ = _wing_geom(
         float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
-        float(p[0]), float(p[1]), float(p[2]),
+        float(getattr(wing, "sweep", 0.0)), float(p[0]), float(p[1]), float(p[2]),
     )
     return chord, span_dir, normal
 
@@ -94,7 +96,7 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
     p = wing.position
     chord, _, normal, aspect, strip_pos = _wing_geom(
         float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
-        float(p[0]), float(p[1]), float(p[2]),
+        float(getattr(wing, "sweep", 0.0)), float(p[0]), float(p[1]), float(p[2]),
     )
     r = strip_pos - cg  # [strips, 3]
     v = v_body[..., None, :] + cross(omega[..., None, :], r)

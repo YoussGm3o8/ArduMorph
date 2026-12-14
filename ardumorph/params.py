@@ -42,6 +42,7 @@ RANGES = {
     "YAW2SRV_DAMP": (0.0, 2.0),
     "YAW2SRV_RLL": (0.0, 2.0),
     "YAW2SRV_INT": (0.0, 2.0),
+    "MIXING_GAIN": (0.1, 1.0),
     "Q_ENABLE": (0, 1),
     "Q_ASSIST_SPEED": (0.0, 100.0),
     "Q_TILT_ENABLE": (0, 1),

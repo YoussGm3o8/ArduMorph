@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import coupled, export, flight, lua, surrogate, tune
+from . import coupled, export, flight, lua, params as param_table, surrogate, tune
 from .physics import Vehicle, analyze
 from .spec import Spec, TuneError
 
@@ -120,6 +120,11 @@ def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_p
     s = 1.0 / factor
     full = params.copy()
     full[[0, 1, 3, 4]] *= np.array([s, s * s, 1.0, 1.0, 1.0, s])  # roll and pitch at both masses: rate P, rate I, angle P
+    try:
+        param_table.check(export.scheduled(vehicle, vehicle.min, full[:3]))
+        param_table.check(export.scheduled(vehicle, vehicle.max, full[3:]))
+    except (KeyError, ValueError):
+        return 1.0
     return 1.0 if _checks(vehicle, plant, full, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)[1] else s
 
 

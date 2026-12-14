@@ -175,6 +175,7 @@ def test_random_fixed_wing_planes(run_id, kind):
             {"type": "rudder", "wing": 2, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 25.0, "tau_s": 0.04},
         ]
     elif kind == "flying_wing":
+        wings[0]["sweep_deg"] = 20.0
         surfaces = [{"type": "elevon", "wing": 0, "span_fraction": [0.30, 0.92], "chord_fraction": 0.25, "max_deg": 22.0, "tau_s": 0.035}]
     else:
         wings += [
@@ -223,11 +224,19 @@ def test_random_vtols(run_id, vkind):
         "prop": {"diameter_in": 11, "pitch_in": 4.5, "blades": 2},
         "battery": {"cells": 4},
         "aero": {"cruise_ms": 19.0, "airspeed_min_ms": 13.0, "airspeed_max_ms": 28.0, "cd0": 0.03},
-        "wings": [
-            {"span_m": 1.85, "area_m2": 0.44, "incidence_deg": 45.0 if vkind == "surface_tailsitter" else 2.0, "position_m": [0.02, 0.0, -0.02], "mass_kg": 0.48},
-            {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0.0, "position_m": [-0.68, 0.0, 0.0], "mass_kg": 0.07},
-            {"span_m": 0.26, "area_m2": 0.04, "incidence_deg": 0.0, "dihedral_deg": 90.0, "position_m": [-0.70, 0.0, -0.10], "mass_kg": 0.05},
-        ],
+        "wings": (
+            [
+                {"span_m": 1.85, "area_m2": 0.44, "incidence_deg": 45.0, "position_m": [0.02, 0.0, -0.02], "mass_kg": 0.48},
+                {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 45.0, "position_m": [-0.48, 0.0, 0.48], "mass_kg": 0.07},
+                {"span_m": 0.26, "area_m2": 0.04, "incidence_deg": 45.0, "dihedral_deg": 90.0, "position_m": [-0.50, 0.0, 0.42], "mass_kg": 0.05},
+            ]
+            if vkind == "surface_tailsitter"
+            else [
+                {"span_m": 1.85, "area_m2": 0.44, "incidence_deg": 2.0, "position_m": [0.02, 0.0, -0.02], "mass_kg": 0.48},
+                {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0.0, "position_m": [-0.68, 0.0, 0.0], "mass_kg": 0.07},
+                {"span_m": 0.26, "area_m2": 0.04, "incidence_deg": 0.0, "dihedral_deg": 90.0, "position_m": [-0.70, 0.0, -0.10], "mass_kg": 0.05},
+            ]
+        ),
         "surfaces": [
             {"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.90], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04},
             {"type": "elevator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04},

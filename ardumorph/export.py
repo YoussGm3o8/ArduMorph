@@ -187,7 +187,13 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
     for text in warnings(vehicle):
         lines += [f"**Check:** {text}", ""]
     if spec.controller.fast_rate:
-        lines += [f"**Check:** Fast rate loop (`FSTRATE_ENABLE = 1`) is enabled; verify `INS_GYRO_RATE` matches `controller.gyro_rate_hz` ({spec.controller.gyro_rate_hz:.0f} Hz) and consider `FSTRATE_ENABLE = 2` (fixed when armed) on H7 boards to avoid dynamic rate decimation.", ""]
+        lines += [
+            f"**Check:** Fast rate loop (`FSTRATE_ENABLE = 1`) is enabled; verify `INS_GYRO_RATE` matches "
+            f"`controller.gyro_rate_hz` ({spec.controller.gyro_rate_hz:.0f} Hz). Before switching to "
+            "`FSTRATE_ENABLE = 2` (fixed when armed) on H7 boards, check props-off CPU load in `@SYS/threads.txt` "
+            "(CPU saturation under `FSTRATE_ENABLE = 2` can starve RC and disarm handling).",
+            "",
+        ]
     if spec.estimated:
         lines += ["**Estimated values:** " + ", ".join(f"`{name}`" for name in spec.estimated) + ". Give the measured values if you have them.", ""]
     return lines
@@ -273,7 +279,7 @@ def _report_forward_flight(vehicle: Vehicle, speed, hover_limit) -> list[str]:
 
 def _report_margins(spec, checks: dict, speed) -> list[str]:
     lines = ["", "## Stability margins", "",
-             "Worst case over four plant variants: nominal, soft arm mode, stiff arm mode, one more loop of delay.",
+             "Worst case over four plant variants: nominal, soft arm mode, stiff arm mode, extra output delay.",
              f"Limits: phase margin {tune.PM_LIMIT:.0f} deg, gain margin {tune.GM_LIMIT:.0f} dB.",
              f"Cross-case limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.", "",
              "| Case | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) |", "|---|---|---|"]

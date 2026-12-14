@@ -10,6 +10,7 @@ from .spec import SpecError, TuneError
 
 # ArduPlane AP_FW_Controller scales AC_PID by (degrees(1) / 45) * (SCALING_SPEED / V)^2.
 FW_SCALE = math.degrees(1.0) / 45.0  # 4 / pi
+MIXING_GAIN = 0.5  # ArduPlane default elevon / V-tail ruddervator mixing scale
 
 
 def glauert_tau_f(chord_fraction: float) -> float:
@@ -57,7 +58,8 @@ def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray
             strip_pos = strip_pos - np.outer(np.abs(y_frac) * w.span * math.tan(w.sweep), chord_dir)
         dm_lift = np.cross(strip_pos - cg, q_strip * (cl_alpha * tau_f * s.max_deflection) * normal[None, :])
         dm_qc = (q_strip * chord_len * (cm_delta * s.max_deflection)) * span_dir[None, :]
-        dmoment = (dm_lift + dm_qc) @ r_fw.T
+        mix = MIXING_GAIN if s.kind in ("elevon", "ruddervator") else 1.0
+        dmoment = mix * ((dm_lift + dm_qc) @ r_fw.T)
 
         span_coord = (y_frac + 0.5) if s.kind == "rudder" else abs_frac
         mask = (span_coord >= s.span_fraction[0]) & (span_coord <= s.span_fraction[1])
@@ -138,12 +140,24 @@ def _aero_stiffness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airsp
     v_p = r_fw.T @ (airspeed * np.array([math.cos(alpha + eps), 0.0, math.sin(alpha + eps)]))
     v_m = r_fw.T @ (airspeed * np.array([math.cos(alpha - eps), 0.0, math.sin(alpha - eps)]))
     dm_a = sum(aero.wing_loads(w, cg, v_p, np.zeros(3), spec.cd0)[1] - aero.wing_loads(w, cg, v_m, np.zeros(3), spec.cd0)[1] for w in spec.wings)
-    stiff[1] = max(-float((r_fw @ dm_a)[1]) / (2 * eps * j[1]), 0.0)
+    stiff_p = -float((r_fw @ dm_a)[1]) / (2 * eps * j[1])
+    if stiff_p < -1e-6:
+        raise SpecError(
+            f"negative pitch static margin ({stiff_p:.2f} rad^2/s^2 at {airspeed:.1f} m/s): "
+            "CG is behind the aerodynamic neutral point; move CG forward, shift wing/tail aft, or add wing sweep"
+        )
+    stiff[1] = max(stiff_p, 0.0)
     # Directional weathercock stiffness dN/dbeta / Izz (positive sideslip +v_y restores with +N_z)
     vb_p = r_fw.T @ (airspeed * np.array([math.cos(alpha) * math.cos(eps), math.sin(eps), math.sin(alpha) * math.cos(eps)]))
     vb_m = r_fw.T @ (airspeed * np.array([math.cos(alpha) * math.cos(eps), -math.sin(eps), math.sin(alpha) * math.cos(eps)]))
     dm_b = sum(aero.wing_loads(w, cg, vb_p, np.zeros(3), spec.cd0)[1] - aero.wing_loads(w, cg, vb_m, np.zeros(3), spec.cd0)[1] for w in spec.wings)
-    stiff[2] = max(float((r_fw @ dm_b)[2]) / (2 * eps * j[2]), 0.0)
+    stiff_y = float((r_fw @ dm_b)[2]) / (2 * eps * j[2])
+    if any(abs(math.sin(w.dihedral)) > 0.2 for w in spec.wings) and stiff_y < -1e-6:
+        raise SpecError(
+            f"negative directional stability ({stiff_y:.2f} rad^2/s^2 at {airspeed:.1f} m/s): "
+            "vertical or V-tail fin is ahead of CG"
+        )
+    stiff[2] = max(stiff_y, 0.0)
     return stiff
 
 
@@ -177,7 +191,7 @@ def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
             make_fn(*item),
             make_fn(*item).replace(flex_gain=np.full(len(make_fn(*item)), tune.sim.FLEX_GAIN)),
             make_fn(*item).replace(flex_gain=np.full(len(make_fn(*item)), tune.sim.FLEX_GAIN), flex_hz=np.full(len(make_fn(*item)), 100.0)),
-            make_fn(*item).replace(delay=np.full(len(make_fn(*item)), tune.NOMINAL_DELAY + dt)),
+            make_fn(*item).replace(delay=np.full(len(make_fn(*item)), tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY))),
         )
     ])
 
@@ -270,6 +284,8 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
         "AIRSPEED_MIN": round(v_min, 1), "AIRSPEED_CRUISE": round(v_cruise, 1), "AIRSPEED_MAX": round(v_max, 1),
         "SCALING_SPEED": round(v_cruise, 1), "PTCH_TRIM_DEG": round(float(np.clip(ptch_trim, -10.0, 10.0)), 2),
     }
+    if any(s.kind in ("elevon", "ruddervator") for s in spec.surfaces):
+        fw_params["MIXING_GAIN"] = MIXING_GAIN
     fw_checks = {"fixed-wing envelope": (np.array([float(checked.pm[0]), float(checked.pm[1]), yaw_pm]),
                                          np.array([float(checked.gm[0]), float(checked.gm[1]), yaw_gm]))}
     return {k: export._round(v) for k, v in fw_params.items()}, fw_checks, params, result, factor

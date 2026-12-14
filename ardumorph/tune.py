@@ -37,7 +37,7 @@ ANGLE_STEP = math.radians(20.0)
 GUST = 0.3  # disturbance torque as a fraction of the hover authority
 GYRO_NOISE = 0.03  # rad/s per sample on the raw gyro
 W_ANGLE, W_RATE, W_JITTER, W_MARGIN = 1.0, 0.1, 500.0, 100.0
-EXTRA_DELAY = DT  # robustness case: one more loop of delay
+EXTRA_DELAY = 0.005  # s: robustness case for ESC / output latency (+5 ms -> 7 ms total at 400 Hz+)
 NOMINAL_DELAY = 0.002  # s: output latency of the flight controller and ESC
 LEARNING_RATE = 0.1  # Adam, on the log of each parameter
 SOFT = 2.0  # deg and dB: temperature of the soft minimum of the margins in the loss
@@ -123,8 +123,8 @@ def _grid(dt: float):
     """Frequency grid and precomputed PID z-terms for a loop period `dt`."""
     if dt == DT:
         return FREQ_HZ, Z, Z_FFT, ZI_Z, I_Z, D_Z, ZI_FFT, I_FFT, D_FFT, _BIN_WEIGHT, STEPS, REF_STEPS
-    steps = max(STEPS, int(math.ceil(STEPS * DT / dt / 2) * 2))
-    ref_steps = max(REF_STEPS, int(round(REF_STEPS * DT / dt)))
+    steps = max(512, int(round(STEPS * DT / dt / 2) * 2))
+    ref_steps = max(100, int(round(REF_STEPS * DT / dt)))
     freq_hz = np.geomspace(0.01, 0.999 / (2 * dt), 384)
     z = np.exp(2j * math.pi * freq_hz * dt)
     zi_z = 1 / z
@@ -204,12 +204,12 @@ def margins(loop, soft=None, signed=False):
 
 
 def robust_cases(p: Plant, dt: float = DT):
-    """Each plant with: no bending mode, a soft mode, a stiff mode, extra delay (+1 loop step). Shape [4B], case-major."""
+    """Each plant with: no bending mode, a soft mode, a stiff mode, extra output delay (>= 5 ms or 1 loop). Shape [4B], case-major."""
     return Plant.cat([
         p,
         p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN)),
         p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN), flex_hz=2 * p.flex_hz),  # stiff frame
-        p.replace(delay=p.delay + dt),
+        p.replace(delay=p.delay + max(dt, EXTRA_DELAY)),
     ])
 
 

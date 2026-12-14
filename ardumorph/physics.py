@@ -648,43 +648,53 @@ def analyze(spec: Spec) -> Vehicle:
 def warnings(vehicle: Vehicle) -> list[str]:
     """Signs of a wrong value in the specification. The vehicle can be correct: these are not errors."""
     spec, out = vehicle.spec, []
-    if not spec.rotors and spec.heli is None:
-        return out
-    for i, a in enumerate(spec.rotors):
-        da = a.prop_diameter or spec.prop_diameter
-        for j, b in enumerate(spec.rotors[:i]):
-            db = b.prop_diameter or spec.prop_diameter
-            gap = float(np.linalg.norm(a.position - b.position))
-            min_gap = 0.5 * (da + db)
-            if abs(a.position[2] - b.position[2]) < 0.02 and gap < min_gap:
-                out.append(f"The propellers of motors {j + 1} and {i + 1} touch: the motors are {1000 * gap:.0f} mm apart, "
-                           f"and the combined propeller radius is {1000 * min_gap:.0f} mm. Check the frame size and the propeller.")
-    out = out[:1]  # one pair tells the user
-    if vehicle.max.twr < 1.6:
-        out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
-    if vehicle.min.twr > 18:
-        out.append(f"Very high thrust: {vehicle.min.twr:.0f} times the takeoff weight. Check the weight, the motor and the battery.")
-    if spec.heli:
-        tip = math.pi * spec.heli.rotor_diameter * spec.heli.head_rpm / 60.0
-    else:
-        plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
-        tip = max(float(pr.omega(1.0)) * (r.prop_diameter or spec.prop_diameter) / 2 for r, pr in zip(spec.rotors, plist))
-    if tip > 260:
+    if spec.rotors or spec.heli is not None:
+        for i, a in enumerate(spec.rotors):
+            da = a.prop_diameter or spec.prop_diameter
+            for j, b in enumerate(spec.rotors[:i]):
+                db = b.prop_diameter or spec.prop_diameter
+                gap = float(np.linalg.norm(a.position - b.position))
+                min_gap = 0.5 * (da + db)
+                if abs(a.position[2] - b.position[2]) < 0.02 and gap < min_gap:
+                    out.append(f"The propellers of motors {j + 1} and {i + 1} touch: the motors are {1000 * gap:.0f} mm apart, "
+                               f"and the combined propeller radius is {1000 * min_gap:.0f} mm. Check the frame size and the propeller.")
+        out = out[:1]  # one pair tells the user
+        if vehicle.max.twr < 1.6:
+            out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
+        if vehicle.min.twr > 18:
+            out.append(f"Very high thrust: {vehicle.min.twr:.0f} times the takeoff weight. Check the weight, the motor and the battery.")
         if spec.heli:
-            out.append(f"Very high rotor speed: {tip:.0f} m/s at the tip. Check head_rpm and rotor_diameter_m.")
+            tip = math.pi * spec.heli.rotor_diameter * spec.heli.head_rpm / 60.0
         else:
-            out.append(f"Very high propeller speed: {tip:.0f} m/s at the tip. Check the KV, the number of cells and the propeller diameter.")
-    if vehicle.props is not None and not spec.esc_telemetry and len(spec.rotors) > 1:
-        hzs = hover_frequencies(vehicle)
-        if hzs.min() > 0 and (hzs.max() - hzs.min()) / hzs.min() > 0.15:
-            out.append(f"Heterogeneous rotors hover from {hzs.min():.0f} to {hzs.max():.0f} Hz without ESC telemetry; "
-                       "enable esc.telemetry = true (INS_HNTCH_MODE = 3) or configure a second harmonic notch for clean vibration rejection.")
-    if spec.heli is not None:
-        if spec.heli.hub_stiffness is None:
-            out.append(f"Helicopter hub_stiffness_nm_rad was estimated for a '{spec.heli.head_type}' head; set heli.hub_stiffness_nm_rad or heli.head_type for accurate roll/pitch authority.")
-        out.append(f"FRAME_CLASS = {spec.frame_class} requires the separate arducopter-heli 4.7 firmware build (model-verified only; hover cautiously and verify collective/head-speed governor).")
-    if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
-        out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
+            plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
+            tip = max(float(pr.omega(1.0)) * (r.prop_diameter or spec.prop_diameter) / 2 for r, pr in zip(spec.rotors, plist))
+        if tip > 260:
+            if spec.heli:
+                out.append(f"Very high rotor speed: {tip:.0f} m/s at the tip. Check head_rpm and rotor_diameter_m.")
+            else:
+                out.append(f"Very high propeller speed: {tip:.0f} m/s at the tip. Check the KV, the number of cells and the propeller diameter.")
+        if vehicle.props is not None and not spec.esc_telemetry and len(spec.rotors) > 1:
+            hzs = hover_frequencies(vehicle)
+            if hzs.min() > 0 and (hzs.max() - hzs.min()) / hzs.min() > 0.15:
+                out.append(f"Heterogeneous rotors hover from {hzs.min():.0f} to {hzs.max():.0f} Hz without ESC telemetry; "
+                           "enable esc.telemetry = true (INS_HNTCH_MODE = 3) or configure a second harmonic notch for clean vibration rejection.")
+        if spec.heli is not None:
+            if spec.heli.hub_stiffness is None:
+                out.append(f"Helicopter hub_stiffness_nm_rad was estimated for a '{spec.heli.head_type}' head; set heli.hub_stiffness_nm_rad or heli.head_type for accurate roll/pitch authority.")
+            out.append(f"FRAME_CLASS = {spec.frame_class} requires the separate arducopter-heli 4.7 firmware build (model-verified only; hover cautiously and verify collective/head-speed governor).")
+        if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
+            out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
+    max_coup = 0.0
+    for payload in (0.0, spec.mass_max - spec.mass_min):
+        _, _, inert = mass_properties(spec, payload)
+        for i, j in ((0, 1), (0, 2), (1, 2)):
+            denom = math.sqrt(max(float(inert[i, i] * inert[j, j]), 1e-18))
+            max_coup = max(max_coup, abs(float(inert[i, j])) / denom)
+    if max_coup > 0.15:
+        out.append(
+            f"Strong off-diagonal inertia coupling ({max_coup:.2f} > 0.15): roll, pitch and yaw axes are inertially coupled "
+            "(ignored by single-axis tuning); hover cautiously and verify cross-axis damping."
+        )
     return out
 
 
