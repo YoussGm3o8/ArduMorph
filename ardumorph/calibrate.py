@@ -6,15 +6,17 @@ These become the calibration fields of the specification: prop.thrust_max_n, mot
 """
 
 import copy
+import math
 from dataclasses import dataclass
 
 import numpy as np
 
 from . import logs, sim, tune
-from .physics import G, Vehicle, analyze, effectiveness
+from .physics import G, Vehicle, _thrust_vec, analyze, effectiveness
 from .spec import parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
+FALLBACK_MIN_HZ = 1.0  # Hz: lower floor when falling back to RATE.RDes/PDes (avoids ALT_HOLD angle-loop gust feedback)
 POINTS = 40
 CYCLES = 12  # analysis window of a frequency
 COHERENCE = 0.6
@@ -33,10 +35,11 @@ class Measured:
     hover: float  # throttle
     ka: np.ndarray  # measured authority over the model authority: roll, pitch, yaw
     tau: float  # measured thrust time constant over the model value
+    warnings: tuple[str, ...] = ()
 
 
 def _flight(log) -> tuple:
-    """RATE messages in flight, and the hover throttle."""
+    """RATE messages in flight, hover throttle, and optional ATT desired roll/pitch angles."""
     messages = logs.read(log, ("RATE", "ATT"))
     if "RATE" not in messages:
         raise LogError("the log has no RATE messages. Use the .bin file from the SD card of the flight controller")
@@ -56,17 +59,55 @@ def _flight(log) -> tuple:
     level = flight["AOut"] > 0.6 * hover_est
     if not level.any():
         raise LogError("the flight is too short: hover for 30 seconds or more, and move the sticks")
+    att_des = None
     if "ATT" in messages:
         att = messages["ATT"]
         tilt = np.interp(flight["t"], att["t"], np.hypot(att["Roll"], att["Pitch"]))
         level = level & (tilt < max(5.0, np.percentile(tilt[level], 20)))
-    return flight, float(np.median(flight["AOut"][level]))
+        if "DesRoll" in att and "DesPitch" in att:
+            att_des = {k: np.interp(flight["t"], att["t"], att[k]) for k in ("DesRoll", "DesPitch")}
+    return flight, float(np.median(flight["AOut"][level])), att_des
+
+
+def _logged_plant(vehicle: Vehicle, log, hover: float) -> tuple[sim.Plant, float, tuple[str, ...]]:
+    """Build the hover plant using logged PARM loop rate/filter/notch values when present, plus mismatch warnings."""
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    plant_dt = vehicle.dt
+    logged = logs.read_params(log)
+    warn: list[str] = []
+    if "SCHED_LOOP_RATE" in logged and 50.0 <= logged["SCHED_LOOP_RATE"] <= 1000.0:
+        log_hz = float(logged["SCHED_LOOP_RATE"])
+        plant_dt = 1.0 / log_hz
+        spec_hz = vehicle.spec.controller.loop_hz
+        if abs(log_hz - spec_hz) > max(5.0, 0.1 * spec_hz):
+            warn.append(f"Log flew at SCHED_LOOP_RATE = {log_hz:.0f} Hz (spec assumes {spec_hz:.0f} Hz); using logged loop rate for identification.")
+    if "INS_GYRO_FILTER" in logged and logged["INS_GYRO_FILTER"] > 0:
+        log_gyro = float(logged["INS_GYRO_FILTER"])
+        plant = plant.replace(gyro_hz=np.full(len(plant), log_gyro))
+        if abs(log_gyro - vehicle.gyro_filter_hz) > max(5.0, 0.1 * vehicle.gyro_filter_hz):
+            warn.append(f"Log flew with INS_GYRO_FILTER = {log_gyro:.0f} Hz (spec assumes {vehicle.gyro_filter_hz:.0f} Hz); using logged gyro filter.")
+    if "INS_HNTCH_ENABLE" in logged:
+        if logged["INS_HNTCH_ENABLE"] == 0:
+            plant = plant.replace(notch_hz=np.zeros(len(plant)))
+            warn.append("Log flew with INS_HNTCH_ENABLE = 0 (harmonic notch disabled); using un-notched plant model.")
+        elif "INS_HNTCH_FREQ" in logged and logged["INS_HNTCH_FREQ"] > 0:
+            log_nhz = float(logged["INS_HNTCH_FREQ"])
+            if logged.get("INS_HNTCH_MODE", 1.0) == 1.0:
+                ref = max(float(logged.get("INS_HNTCH_REF", hover)), 1e-3)
+                eff_nhz = log_nhz * math.sqrt(max(hover, 1e-3) / ref)
+            else:
+                eff_nhz = log_nhz
+            spec_nhz = float(plant.notch_hz[0])
+            if spec_nhz > 0 and abs(eff_nhz - spec_nhz) > max(10.0, 0.25 * spec_nhz):
+                plant = plant.replace(notch_hz=np.full(len(plant), eff_nhz))
+                warn.append(f"Log harmonic notch ({eff_nhz:.0f} Hz in hover) differed from spec ({spec_nhz:.0f} Hz); using logged notch frequency.")
+    return plant, plant_dt, tuple(warn)
 
 
 def _response(target, command, rate, dt, freq):
     """Response of the body rate to the mixer command, and its coherence.
 
-    The stick input (rate target) is the reference of the cross spectra: gyro noise and wind then give no bias in the closed loop.
+    The stick input (pilot angle target or rate target) is the reference of the cross spectra: gyro noise and wind then give no bias in the closed loop.
     The spectra are of the sample differences: the large slow motion then does not leak into the high frequencies.
     """
     target, command, rate = np.diff(target), np.diff(command), np.diff(rate)
@@ -86,20 +127,28 @@ def _response(target, command, rate, dt, freq):
 
 def measure(vehicle: Vehicle, log) -> Measured:
     """Hover throttle, authority and thrust time constant of a vehicle without payload."""
-    flight, hover = _flight(log)
+    flight, hover, att_des = _flight(log)
     freq = np.geomspace(*BAND, POINTS)
     dt = float(np.median(np.diff(flight["t"])))
     grid = np.arange(flight["t"][0], flight["t"][-1], dt)
     at = lambda name: np.interp(grid, flight["t"], flight[name])
 
-    plant = tune.axis_plants(vehicle, vehicle.min)
+    plant, plant_dt, warn = _logged_plant(vehicle, log, hover)
     many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * s, tau_z=plant.tau_z * s) for s in TAU_SCALES])
-    model = sim.plant_response(sim.discretize(many), np.exp(2j * np.pi * freq * sim.DT)).u_gyro.reshape(len(TAU_SCALES), 3, -1)
+    model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(TAU_SCALES), 3, -1)
     ka, error = np.empty((len(TAU_SCALES), 3)), np.empty((len(TAU_SCALES), 3))
+    att_keys = ("DesRoll", "DesPitch")
     for axis, (name, fields) in enumerate(logs._RATE.items()):
         target, rate, command = (at(f) for f in fields)
+        band_mask = np.ones(len(freq), dtype=bool)
+        if axis < 2:
+            att_sig = np.interp(grid, flight["t"], att_des[att_keys[axis]]) if att_des is not None else None
+            if att_sig is not None and float(np.std(att_sig)) > 1.0:
+                target = att_sig  # exogenous pilot angle target avoids ALT_HOLD angle-loop gust feedback bias
+            else:
+                band_mask = freq >= FALLBACK_MIN_HZ
         response, coherence = _response(np.radians(target), command, np.radians(rate), dt, freq)
-        good = (coherence > COHERENCE) & np.isfinite(response)
+        good = band_mask & (coherence > COHERENCE) & np.isfinite(response)
         if good.sum() < MIN_POINTS:
             raise LogError(f"not sufficient {name} movement in the log. Move the {name} stick quickly from side to side, four times, and fly again")
         weight = coherence[good] / (1 - np.minimum(coherence[good], 0.99))
@@ -109,7 +158,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
         ka[:, axis] = np.exp(gain)
         error[:, axis] = ((ratio.real - gain[:, None]) ** 2 + ratio.imag**2) @ weight
     best = int(np.argmin(error[:, :2].sum(1)))  # roll and pitch: yaw has the torque of the rotor inertia
-    return Measured(hover, ka[best], float(TAU_SCALES[best]))
+    return Measured(hover, ka[best], float(TAU_SCALES[best]), warn)
 
 
 def calibrate(d: dict, log) -> tuple[dict, Measured]:
@@ -122,13 +171,17 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
 
     # thrust: the hover throttle of the model must be the measured value
     prop, spec = vehicle.prop, vehicle.spec
-    up = effectiveness(spec, prop, vehicle.min.cg, vehicle.derate)[3]
-    scale = vehicle.min.mass * G / float(up @ prop.thrust(m.hover * vehicle.factors[:, 3]))
+    up = effectiveness(spec, prop, vehicle.min.cg, vehicle.derate, vehicle.props)[3]
+    scale = vehicle.min.mass * G / float(up @ _thrust_vec(prop, vehicle.props, m.hover * vehicle.factors[:, 3]))
     for name, value in (("hover throttle", scale), *zip(("roll response", "pitch response", "yaw response"), m.ka), ("motor time constant", m.tau)):
         if not LIMIT[0] <= value <= LIMIT[1]:
             raise LogError(f"the {name} in the log does not agree with the specification ({value:.2f} times the model). "
                            "Check the weight, the motor and the propeller, and use a log of a flight without payload")
     out["prop"]["thrust_max_n"] = float(f"{scale * prop.k_t * prop.omega(1.0) ** 2:.4g}")
+    if vehicle.props is not None:
+        for mot, pr in zip(out.get("motors", []), vehicle.props):
+            if "thrust_max_n" in mot:
+                mot["thrust_max_n"] = float(f"{scale * pr.k_t * pr.omega(1.0) ** 2:.4g}")
     out["motor"]["tau_s"] = float(f"{m.tau * vehicle.min.tau_m:.4g}")
     case = analyze(parse_spec(out)).min
     # the authority errors that remain go into the inertia

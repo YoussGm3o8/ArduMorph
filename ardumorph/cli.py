@@ -14,9 +14,10 @@ def _predict(args):
 
     result = predict(load_spec(args.spec), iters=args.iters, first_flight=args.first_flight)
     out = Path(args.out or f"{result.vehicle.spec.name}_ardumorph")
+    written = export.files(result.vehicle, result.values, result.script, result.report)
     export.write(out, result.vehicle, result.values, result.script, result.report)
     print(result.report)
-    print(f"Wrote {out / 'ardumorph.param'}, {out / 'ardumorph.lua'}, {out / 'report.md'}")
+    print("Wrote " + ", ".join(str(out / name) for name in written))
 
 
 def _calibrate(args):
@@ -32,6 +33,8 @@ def _calibrate(args):
     for axis, ka in zip(("roll", "pitch", "yaw"), m.ka):
         print(f"{axis} response {ka:.2f} x the model")
     print(f"motor time constant {m.tau:.2f} x the model")
+    for w in m.warnings:
+        print(f"warning: {w}")
     print(f"Wrote {new}. Make the final tune: ardumorph predict {new}")
 
 

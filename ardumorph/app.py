@@ -48,7 +48,8 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
     # each mass, and each airspeed of a wing; not the cross checks, which have lower limits
     cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")] or list(p.checks)
     worst = lambda k: [min(float(p.checks[case][k][axis]) for case in cases) for axis in range(3)]
-    return checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "phase_margin": worst(0), "gain_margin": worst(1)}
+    return checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
+                      "phase_margin": worst(0), "gain_margin": worst(1)}
 
 
 def calibrate(d: dict, log: str) -> dict:
@@ -57,7 +58,7 @@ def calibrate(d: dict, log: str) -> dict:
 
     before = analyze(spec.parse_spec(d)).min
     out, m = calibration.calibrate(d, log)
-    return {"spec": out, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau}
+    return {"spec": out, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
 
 
 def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
@@ -74,7 +75,12 @@ def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
         if progress:
             progress(0.95 * len(done) / chunks)
     data = surrogate.make_dataset(vehicles, seed, "cuda" if torch.cuda.is_available() else "cpu", chunk=84, progress=tuned)
-    model = surrogate.train(data, progress=lambda _: None)
+    trained = [0]
+    def on_member(msg):
+        if progress and msg.startswith("ensemble member "):
+            trained[0] += 1
+            progress(0.95 + 0.05 * min(trained[0] / surrogate.ENSEMBLE, 1.0))
+    model = surrogate.train(data, progress=on_member)
     np.savez_compressed(path, **model)
     return {"path": path, "vehicles": int(model["vehicles"]), "dropped": int(len(data["ok"]) - model["vehicles"])}
 
