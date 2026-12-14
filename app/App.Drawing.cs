@@ -66,7 +66,10 @@ public partial class MainView
         var muted = UiTheme.Muted(darkMode);
         k = 132 / (Math.Max(m.Select(p => Math.Sqrt(p.X * p.X + p.Y * p.Y)).DefaultIfEmpty(0).Max(), 0.1) + shownProp / 2);
         var test = Enumerable.Range(0, m.Length).OrderBy(i => shownLua ? 0 : Math.Round((Math.Atan2(m[i].Y, m[i].X) * 180 / Math.PI + 360) % 360)).ThenBy(i => i).ToList();
-        string Letter(int i) => shownLetters ? $" {((char)('A' + test.IndexOf(i)))}" : "";
+        int MotorNum(int i) => m[i].Number > 0 ? m[i].Number : i + 1;
+        string Letter(int i) => shownLetters
+            ? (!string.IsNullOrEmpty(m[i].TestLetter) ? $" {m[i].TestLetter}" : $" {(char)('A' + test.IndexOf(i))}")
+            : "";
         void Add(Control control, double x, double y) { Canvas.SetLeft(control, x); Canvas.SetTop(control, y); drawing.Children.Add(control); }
 
         // Subtle engineering crosshair axes
@@ -93,7 +96,7 @@ public partial class MainView
                 Add(new Ellipse { Width = 2 * r, Height = 2 * r, Stroke = stroke, StrokeThickness = pair.Contains(selected) ? 2.6 : 1.5, Fill = fill }, x - r, y - r);
             Add(new TextBlock
             {
-                Text = $"{i + 1}{Letter(i)} {(m[i].Cw ? "CW" : "CCW")}", Width = 84, TextAlignment = TextAlignment.Center,
+                Text = $"{MotorNum(i)}{Letter(i)} {(m[i].Cw ? "CW" : "CCW")}", Width = 84, TextAlignment = TextAlignment.Center,
                 FontSize = 11, FontFamily = UiTheme.Mono, FontWeight = i == selected ? FontWeight.Bold : FontWeight.Medium, Foreground = ink,
             }, x - 42, y - 7 + (pair.Count > 1 ? (pair[0] == i ? -8 : 8) : 0));
         }
@@ -106,7 +109,7 @@ public partial class MainView
         {
             var sel = m[selected];
             var zPart = Math.Abs(sel.Z) > 1e-4 ? $", {Math.Abs(sel.Z) * 1000:0} mm {(sel.Z >= 0 ? "down" : "up")}" : "";
-            about.Text = $"M{selected + 1}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(sel.X) * 1000:0} mm {(sel.X >= 0 ? "fwd" : "aft")}, {Math.Abs(sel.Y) * 1000:0} mm {(sel.Y >= 0 ? "right" : "left")}{zPart} · {(sel.Cw ? "CW" : "CCW")}";
+            about.Text = $"M{MotorNum(selected)}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(sel.X) * 1000:0} mm {(sel.X >= 0 ? "fwd" : "aft")}, {Math.Abs(sel.Y) * 1000:0} mm {(sel.Y >= 0 ? "right" : "left")}{zPart} · {(sel.Cw ? "CW" : "CCW")}";
         }
     }
 
@@ -147,14 +150,22 @@ public partial class MainView
                 var (cd, sd) = (Math.Cos(dih), Math.Sin(dih));
                 var (wx, wy, wz) = (sd * nx0, cd, sd * nz0);
                 var sweepTan = Math.Tan(sw);
+                var symDih = Math.Abs(c[1]) < 1e-3 && Math.Abs(dih) > 1e-4 && Math.Abs(dih) < 85.0 * Math.PI / 180.0;
                 (double X, double Y, double Z) Wing(double along, double side)
                 {
                     var aft = Math.Abs(side) * span / 2 * sweepTan;
+                    if (symDih)
+                    {
+                        var up = Math.Abs(side) * span / 2 * sd;
+                        return (c[0] + (along * chord / 2 - aft) * ux + up * nx0,
+                                c[1] + side * span / 2 * cd,
+                                c[2] + (along * chord / 2 - aft) * uz + up * nz0);
+                    }
                     return (c[0] + (along * chord / 2 - aft) * ux + side * span / 2 * wx,
                             c[1] + side * span / 2 * wy,
                             c[2] + (along * chord / 2 - aft) * uz + side * span / 2 * wz);
                 }
-                if (Math.Abs(sw) > 1e-4)
+                if (Math.Abs(sw) > 1e-4 || symDih)
                 {
                     var poly = new[] { Wing(1, -1), Wing(1, 0), Wing(1, 1), Wing(-1, 1), Wing(-1, 0), Wing(-1, -1) };
                     plates.Add(poly);

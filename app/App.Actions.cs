@@ -81,7 +81,6 @@ public partial class MainView
                     boxes[i][0].PlaceholderText = c["estimated"]?[Fields[i].Path] is JsonNode v
                         ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
                         : null;
-            tune.Content = Get(d!, "motor.tau_s") == null ? "First-Flight Tune" : "Final Tune";
             Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
         }
         finally
@@ -92,7 +91,7 @@ public partial class MainView
     }
 
     static MotorGeom[] Motors(JsonNode c) =>
-        [.. c["motors"]!.AsArray().Select(n =>
+        [.. c["motors"]!.AsArray().Select((n, idx) =>
         {
             var ax = n!["axis"] as JsonArray;
             return new MotorGeom(
@@ -100,7 +99,9 @@ public partial class MainView
                 (string?)n["spin"] == "cw",
                 ax is { Count: 3 } ? AsDouble(ax[0]) ?? 0.0 : 0.0,
                 ax is { Count: 3 } ? AsDouble(ax[1]) ?? 0.0 : 0.0,
-                ax is { Count: 3 } ? AsDouble(ax[2]) ?? -1.0 : -1.0);
+                ax is { Count: 3 } ? AsDouble(ax[2]) ?? -1.0 : -1.0,
+                (int)(AsDouble(n["number"]) ?? (idx + 1)),
+                (string?)n["test_letter"] ?? "");
         })];
 
     async Task Tune()
@@ -108,9 +109,13 @@ public partial class MainView
         var (d, error) = Read();
         if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
         var wing = d["wings"] != null;
-        var hasRotors = Frames[FrameIdx].Class != -2;
+        var cls = Frames[FrameIdx].Class;
+        var isHeli = cls is 6 or 11;
+        var isPlane = cls == -2;
+        var hasMultirotorMotors = !isHeli && !isPlane;
+        var canCalibrate = hasMultirotorMotors && cls is not (8 or 9 or 10);
         var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
-        var first = Get(d, "motor.tau_s") == null;
+        var first = firstFlight.IsChecked == true;
         var mine = edits;
         files.Children.Clear();
         marginLine.IsVisible = false;
@@ -132,23 +137,40 @@ public partial class MainView
 
         var outFiles = r["files"]!.AsObject();
         var hasLua = outFiles.ContainsKey("ardumorph.lua");
-        var headline = (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999 ? $"first-flight tune (bandwidth ×{factor:0.00})." : first ? "tune ready (full bandwidth)." : "final calibrated tune.");
-        string?[] lines =
-        [
-            headline,
-            (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
-            "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
-                + (wing && hasRotors ? (isTiltrotor
-                    ? " Reboot after Q_ENABLE = 1, load and write again, then reboot once more after Q_TILT_ENABLE = 1 and write a final time."
-                    : " Reboot, then load and write once more after Q_ENABLE = 1.") : ""),
-            hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"."
-                + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : "") : null,
-            hasRotors ? (hasLua ? "3." : "2.") + " Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction." : null,
-            !hasRotors ? "2. Verify control-surface directions and throws on the bench before maiden." :
-                wing ? "4. Fly with care (see docs/wing.md)." :
-                first ? "4. Hover 30 s (minimum 25 s airborne) in AltHold (no payload) with 4 quick roll/pitch/yaw inputs, then click Calibrate .bin." :
-                "4. Fly with care.",
-        ];
+        var headline = isHeli
+            ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"first-flight tune (bandwidth ×{factor:0.00})." : "full-bandwidth tune ready.")
+            : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
+                ? $"first-flight tune (bandwidth ×{factor:0.00})."
+                : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready.");
+        var step3 = hasLua ? "3." : "2.";
+        var step4 = hasLua ? "4." : "3.";
+        string?[] lines = isHeli
+            ? [
+                headline,
+                (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
+                "1. Remove main and tail blades (or disconnect motor). Flash arducopter-heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
+                hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"." : null,
+                $"{step3} Bench-verify swashplate cyclic/collective directions, pitch range, tail rotor direction, and head-speed governor blades-off before spool-up.",
+                $"{step4} Hover cautiously; hover log calibration (.bin) is not supported for helicopters.",
+            ]
+            : [
+                headline,
+                (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
+                "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
+                    + (wing && hasMultirotorMotors ? (isTiltrotor
+                        ? " Reboot after Q_ENABLE = 1, load and write again, then reboot once more after Q_TILT_ENABLE = 1 and write a final time."
+                        : " Reboot, then load and write once more after Q_ENABLE = 1.") : ""),
+                hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"."
+                    + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : "") : null,
+                isPlane
+                    ? $"{step3} Verify control-surface directions and throws on the bench before maiden."
+                    : $"{step3} Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction.",
+                isPlane ? null :
+                    wing ? $"{step4} Fly with care (see docs/wing.md)." :
+                    first && canCalibrate ? $"{step4} Hover 30 s (minimum 25 s airborne) in AltHold (no payload) with 4 quick roll/pitch/yaw inputs, then click Calibrate .bin." :
+                    !canCalibrate ? $"{step4} Bench-verify vane/tilt servo directions before maiden, then fly with care." :
+                    $"{step4} Fly with care.",
+            ];
         lastSummary = string.Join("\n", lines.Where(s => s != null));
         lastReport = (string?)outFiles["report.md"];
         showingReport = false;

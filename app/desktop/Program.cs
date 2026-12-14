@@ -99,15 +99,23 @@ static class Program
                 }
                 try
                 {
-                    await worker.StandardInput.WriteLineAsync(request);
-                    await worker.StandardInput.FlushAsync();
-                    var reply = await worker.StandardOutput.ReadLineAsync();
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                    readCts.CancelAfter(TimeSpan.FromSeconds(10));
+                    await worker.StandardInput.WriteLineAsync(request.AsMemory(), readCts.Token);
+                    await worker.StandardInput.FlushAsync(readCts.Token);
+                    var reply = await worker.StandardOutput.ReadLineAsync(readCts.Token);
                     if (reply != null)
                         return stop.IsCancellationRequested ? JsonSerializer.Serialize(new { error = "Stopped." }) : reply;
                     string err;
                     lock (workerStderr) err = workerStderr.ToString().Trim();
                     DisposeWorker();
                     if (attempt == 1) return Error(err);
+                }
+                catch (OperationCanceledException)
+                {
+                    DisposeWorker();
+                    if (stop.IsCancellationRequested) return JsonSerializer.Serialize(new { error = "Stopped." });
+                    if (attempt == 1) return Error("Python worker timed out after 10 s.");
                 }
                 catch (IOException)
                 {

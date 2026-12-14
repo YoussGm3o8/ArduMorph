@@ -381,7 +381,7 @@ public class SpecRoundTripTests
             Assert.Equal(1.35, AsDouble(rt!["heli"]!["dual_separation_m"]), 6);
             ValidateWithPython(root, rt);
 
-            var fastTilt = JsonNode.Parse("""
+            var tilt = JsonNode.Parse("""
             {
                 "name": "tilt_fields",
                 "frame": {"class": 1, "type": 1, "size_m": 0.72},
@@ -389,7 +389,6 @@ public class SpecRoundTripTests
                 "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10},
                 "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
                 "battery": {"cells": 6},
-                "controller": {"loop_hz": 1000, "fast_rate": true, "gyro_rate_hz": 2000},
                 "aero": {"cruise_ms": 18, "airspeed_min_ms": 12, "airspeed_max_ms": 28},
                 "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45, "tilt_rate_dps": 55, "tilt_yaw_angle_deg": 20},
                 "wings": [
@@ -402,17 +401,48 @@ public class SpecRoundTripTests
                 ]
             }
             """)!.AsObject();
-            Assert.True(view.Load(fastTilt));
+            Assert.True(view.Load(tilt));
             Assert.True(view.ModelOnlyBannerVisibleForTest);
-            view.SetFieldForTest("controller.gyro_rate_hz", "4000");
+            Assert.False(view.FastRateEnabledForTest);
             view.SetFieldForTest("aero.airspeed_max_ms", "30");
             view.SetFieldForTest("vtol.tilt_rate_dps", "65");
             var (rt2, err2) = view.Read();
             Assert.Null(err2);
-            Assert.Equal(4000.0, AsDouble(rt2!["controller"]!["gyro_rate_hz"]), 6);
-            Assert.Equal(30.0, AsDouble(rt2["aero"]!["airspeed_max_ms"]), 6);
+            Assert.Equal(30.0, AsDouble(rt2!["aero"]!["airspeed_max_ms"]), 6);
             Assert.Equal(65.0, AsDouble(rt2["vtol"]!["tilt_rate_dps"]), 6);
             Assert.Equal(12.0, AsDouble(rt2["wings"]![0]!["sweep_deg"]), 6);
+            ValidateWithPython(root, rt2);
+
+            var fastQuad = JsonNode.Parse("""
+            {
+                "name": "fast_quad",
+                "frame": {"class": 1, "type": 1, "size_m": 0.25},
+                "mass": {"min_kg": 0.65, "max_kg": 0.75},
+                "motor": {"kv": 2400, "stator_diameter_mm": 22, "stator_height_mm": 7},
+                "prop": {"diameter_in": 5, "pitch_in": 4.3, "blades": 3},
+                "battery": {"cells": 4},
+                "controller": {"loop_hz": 1000, "fast_rate": true, "gyro_rate_hz": 2000}
+            }
+            """)!.AsObject();
+            Assert.True(view.Load(fastQuad));
+            Assert.True(view.FastRateEnabledForTest);
+            Assert.True(view.FastRateCheckedForTest);
+            view.SetFieldForTest("controller.gyro_rate_hz", "4000");
+            var (rt3, err3) = view.Read();
+            Assert.Null(err3);
+            Assert.Equal(4000.0, AsDouble(rt3!["controller"]!["gyro_rate_hz"]), 6);
+            ValidateWithPython(root, rt3);
+
+            // Enabling wings on a fast-rate multirotor must disable/clear fast_rate.
+            view.SetHasWingForTest(true);
+            Assert.False(view.FastRateEnabledForTest);
+            Assert.False(view.FastRateCheckedForTest);
+            view.SetHasWingForTest(false);
+            Assert.True(view.FastRateEnabledForTest);
+            Assert.False(view.FastRateCheckedForTest);
+            var (rt4, err4) = view.Read();
+            Assert.Null(err4);
+            Assert.Null(rt4!["controller"]?["fast_rate"]);
         }
         finally
         {
@@ -446,6 +476,187 @@ public class SpecRoundTripTests
         }
         finally
         {
+            view.StopTimers();
+        }
+    }
+
+    [Fact]
+    public async Task FirstFlightToggleAndCalibrateGatingWorkAcrossVehicleClasses()
+    {
+        var prevTuner = App.Tuner;
+        bool? receivedFirstFlight = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "tune")
+            {
+                var arr = JsonNode.Parse(args)!.AsArray();
+                receivedFirstFlight = (bool)arr[1]!;
+                return Task.FromResult("""
+                {"result":{"phase_margin":[52,51,50],"gain_margin":[8.5,8.2,7.9],"factor":1.0,"maiden":false,"lua_mixer":false,"prop_m":1.0,"motors":[],"files":{"ardumorph.param":"FRAME_CLASS,6\n","report.md":"# Report"}}}
+                """);
+            }
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var heli = JsonNode.Parse("""
+            {
+                "name": "heli_ui",
+                "frame": {"class": 6, "type": 0},
+                "mass": {"min_kg": 2.4, "max_kg": 3.0},
+                "heli": {
+                    "rotor_diameter_m": 1.1, "blades": 2, "head_rpm": 1600, "blade_chord_m": 0.045,
+                    "blade_mass_kg": 0.08, "cyclic_max_deg": 10, "collective_max_deg": 12,
+                    "servo_tau_s": 0.04, "rotor_height_m": 0.14, "tail_arm_m": 0.65
+                }
+            }
+            """)!.AsObject();
+            Assert.True(view.Load(heli));
+            Assert.False(view.CalibrateEnabledForTest);
+            Assert.True(view.FirstFlightCheckedForTest);
+            Assert.Equal("First-Flight Tune", view.TuneButtonTextForTest);
+
+            // Unchecking First-flight margin allows full-bandwidth tune on helicopters & planes.
+            view.SetFirstFlightForTest(false);
+            Assert.Equal("Final Tune", view.TuneButtonTextForTest);
+            await view.InvokeTuneForTest();
+            Assert.Equal(false, receivedFirstFlight);
+            Assert.Contains("arducopter-heli 4.7", view.ResultTextForTest);
+            Assert.Contains("swashplate", view.ResultTextForTest);
+            Assert.DoesNotContain("Motor Test", view.ResultTextForTest);
+            Assert.DoesNotContain("click Calibrate .bin", view.ResultTextForTest);
+
+            // Fixed-Wing Plane disables Calibrate .bin, disables fast_rate, and locks hasWing checked.
+            view.SetFrameByClassForTest(-2);
+            Assert.False(view.CalibrateEnabledForTest);
+            Assert.False(view.FastRateEnabledForTest);
+            Assert.False(view.HasWingEnabledForTest);
+
+            // SingleCopter / CoaxCopter / Bicopter disable Calibrate .bin; Tricopter & Quad X enable it.
+            foreach (var cls in new[] { 8, 9, 10 })
+            {
+                view.SetFrameByClassForTest(cls);
+                Assert.False(view.CalibrateEnabledForTest);
+            }
+            view.SetFrameByClassForTest(7);
+            Assert.True(view.CalibrateEnabledForTest);
+            view.SetFrameByClassForTest(1, 1);
+            Assert.True(view.CalibrateEnabledForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
+    }
+
+    [Fact]
+    public void CalibrationPreservedOnNonAirframeEditsAndClearedWithOverridesOnAirframeChange()
+    {
+        var calibrated = JsonNode.Parse("""
+        {
+            "name": "cal_tricopter",
+            "frame": {"class": 7, "type": 0, "size_m": 0.78},
+            "mass": {"min_kg": 2.2, "max_kg": 2.7, "inertia_kgm2": [0.032, 0.035, 0.058]},
+            "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10, "tau_s": 0.042},
+            "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2, "thrust_max_n": 18.5},
+            "battery": {"cells": 6},
+            "yaw_servo": {"max_deg": 30, "tau_s": 0.04},
+            "motors": [{"index": 3, "diameter_in": 14, "pitch_in": 6.0, "kv": 420, "stator_diameter_mm": 35, "stator_height_mm": 12, "thrust_max_n": 31.2, "tau_s": 0.055}]
+        }
+        """)!.AsObject();
+
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(calibrated));
+            Assert.False(view.FirstFlightCheckedForTest);
+            Assert.Equal("Final Tune", view.TuneButtonTextForTest);
+
+            // Payload, controller loop rate, and ESC telemetry changes must preserve calibration.
+            view.SetFieldForTest("payload", "0.8");
+            view.SetFieldForTest("controller.loop_hz", "400");
+            view.SetTelemetryForTest(true);
+            var (rt1, err1) = view.Read();
+            Assert.Null(err1);
+            Assert.Equal(0.042, AsDouble(rt1!["motor"]!["tau_s"]), 6);
+            Assert.Equal(18.5, AsDouble(rt1["prop"]!["thrust_max_n"]), 6);
+            Assert.Equal(31.2, AsDouble(rt1["motors"]![0]!["thrust_max_n"]), 6);
+            Assert.False(view.FirstFlightCheckedForTest);
+
+            // Changing dry airframe mass must clear calibration including per-motor override thrust_max_n / tau_s.
+            view.SetFieldForTest("mass.min_kg", "2.6");
+            var (rt2, err2) = view.Read();
+            Assert.Null(err2);
+            Assert.Null(rt2!["motor"]!["tau_s"]);
+            Assert.Null(rt2["prop"]!["thrust_max_n"]);
+            Assert.Null(rt2["motors"]![0]!["thrust_max_n"]);
+            Assert.Null(rt2["motors"]![0]!["tau_s"]);
+            Assert.True(view.FirstFlightCheckedForTest);
+            Assert.Equal("First-Flight Tune", view.TuneButtonTextForTest);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [Fact]
+    public async Task MotorNumbersTestLettersAndCustomCantAxisArePreserved()
+    {
+        var prevTuner = App.Tuner;
+        App.Tuner = (name, _, _, _, _) =>
+        {
+            if (name == "check")
+            {
+                return Task.FromResult("""
+                {"result":{
+                    "hover":[0.35,0.45],"thrust_to_weight":[3.0,2.4],"warnings":[],"estimated":{},
+                    "prop_m":0.254,"lua_mixer":false,
+                    "motors":[
+                        {"x":0.25,"y":0.25,"z":0.0,"spin":"ccw","axis":[0.0,0.0,-1.0],"number":1,"test_letter":"A"},
+                        {"x":0.25,"y":-0.25,"z":0.0,"spin":"cw","axis":[0.0,0.64279,-0.76604],"number":2,"test_letter":"B"},
+                        {"x":-0.3,"y":0.0,"z":0.0,"spin":"ccw","axis":[0.0,-0.64279,-0.76604],"number":4,"test_letter":"D"}
+                    ]
+                }}
+                """);
+            }
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var tri = JsonNode.Parse("""
+            {
+                "name": "tri_num",
+                "frame": {"class": 7, "type": 0, "size_m": 0.58},
+                "mass": {"min_kg": 1.1, "max_kg": 1.4},
+                "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+                "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+                "battery": {"cells": 4},
+                "yaw_servo": {"max_deg": 30, "tau_s": 0.04}
+            }
+            """)!.AsObject();
+            Assert.True(view.Load(tri));
+            await view.InvokeCheckForTest();
+            Assert.Equal([(1, "A"), (2, "B"), (4, "D")], view.ShownMotorsForTest);
+
+            // Switching to Custom layout preserves non-vertical 3D cant axes from shown motors.
+            view.SetFrameByClassForTest(0);
+            var (rt, err) = view.Read();
+            Assert.Null(err);
+            var motors = Assert.IsType<JsonArray>(rt!["motors"]);
+            Assert.Null(motors[0]!["axis"]);
+            var ax1 = Assert.IsType<JsonArray>(motors[1]!["axis"]);
+            Assert.Equal(0.64279, AsDouble(ax1[1]), 4);
+            Assert.Equal(-0.76604, AsDouble(ax1[2]), 4);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
             view.StopTimers();
         }
     }

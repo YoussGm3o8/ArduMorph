@@ -111,7 +111,7 @@ public partial class MainView : UserControl
     static readonly int Prop = Array.FindIndex(Fields, f => f.Path == "prop.diameter_in");
     static readonly bool Desktop = !OperatingSystem.IsBrowser();
 
-    record struct MotorGeom(double X, double Y, double Z, bool Cw, double Ax = 0, double Ay = 0, double Az = -1);
+    record struct MotorGeom(double X, double Y, double Z, bool Cw, double Ax = 0, double Ay = 0, double Az = -1, int Number = 0, string TestLetter = "");
     record MotorRow(Border Row, TextBlock Number, TextBox[] Position, ComboBox Spin, JsonObject Extra);
     sealed class OverrideRow(Panel row, TextBox index, TextBox propIn, TextBox pitchIn, TextBox kv, TextBox statorD, TextBox statorH, TextBox cantDeg, JsonObject extra)
     {
@@ -148,6 +148,7 @@ public partial class MainView : UserControl
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
     readonly CheckBox hasWing = new() { Content = "Enable wings (ArduPlane 4.7)", FontSize = 12 };
+    readonly CheckBox firstFlight = new() { Content = "First-flight margin", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
     readonly List<WingRow> wingRows = [];
@@ -167,7 +168,7 @@ public partial class MainView : UserControl
     readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false };
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
-    readonly Button tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
+    readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly Button themeBtn = new() { Content = "Dark", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
     readonly WrapPanel files = new() { Orientation = Orientation.Horizontal };
@@ -196,6 +197,7 @@ public partial class MainView : UserControl
     internal MainView(bool autoCheck)
     {
         this.autoCheck = autoCheck;
+        calibrateBtn = UiTheme.ToolButton("Calibrate .bin…", () => Safe(Log));
         tune = UiTheme.ToolButton("First-Flight Tune", () => Safe(Tune), primary: true);
         BuildLayout();
         ApplyTheme();
@@ -286,6 +288,7 @@ public partial class MainView : UserControl
         ToolTip.SetTip(fastRate, "Enables ArduCopter 4.7 high-rate PID loop (FSTRATE_ENABLE = 1). Not supported on ArduPlane/VTOL.");
         ToolTip.SetTip(telemetry, "Enable if ESCs report live RPM via bidirectional DShot or ESC telemetry (uses INS_HNTCH_MODE = 3).");
         ToolTip.SetTip(hasWing, "Include lifting surfaces for ArduPlane 4.7 planes, QuadPlanes, tiltrotors, or tailsitters.");
+        ToolTip.SetTip(firstFlight, "Conservative lower bandwidth (0.70×) for maiden flights. Uncheck for a full-bandwidth tune after verifying the model or log calibration.");
         // Top toolbar
         var leftTools = new StackPanel
         {
@@ -303,7 +306,8 @@ public partial class MainView : UserControl
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                UiTheme.ToolButton("Calibrate .bin…", () => Safe(Log)),
+                calibrateBtn,
+                firstFlight,
                 stop,
                 tune,
                 themeBtn,
@@ -532,6 +536,9 @@ public partial class MainView : UserControl
         modelOnlyBanner.IsVisible = modelOnly;
     }
 
+    void UpdateTuneButtonLabel() =>
+        tune.Content = firstFlight.IsChecked == true ? "First-Flight Tune" : "Final Tune";
+
     void UpdateFrameVisibility()
     {
         var cls = Frames[FrameIdx].Class;
@@ -548,6 +555,17 @@ public partial class MainView : UserControl
         vanePanel.IsVisible = cls is 8 or 9;
         heliPanel.IsVisible = isHeli;
         heliDualPanel.IsVisible = cls == 11;
+        hasWing.IsEnabled = !isPlane;
+        if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
+        var wingsActive = isPlane || hasWing.IsChecked == true;
+        fastRate.IsEnabled = !wingsActive;
+        if (!fastRate.IsEnabled && fastRate.IsChecked == true) fastRate.IsChecked = false;
+        fastRatePanel.IsVisible = fastRate.IsEnabled && fastRate.IsChecked == true;
+        var canCalibrate = !isHeli && !isPlane && cls is not (8 or 9 or 10);
+        calibrateBtn.IsEnabled = canCalibrate;
+        ToolTip.SetTip(calibrateBtn, canCalibrate
+            ? "Calibrate hover thrust, inertia, and motor lag from an ArduPilot DataFlash (.bin) hover log."
+            : "Flight-log calibration (.bin) is only supported for matrix multirotors, Tricopters, and VTOL hover frames.");
         UpdateModelOnlyBanner();
     }
 
@@ -575,7 +593,13 @@ public partial class MainView : UserControl
             {
                 table.Children.Clear();
                 rows.Clear();
-                foreach (var m in shown) AddRow([m.X * 1000, m.Y * 1000, m.Z * 1000], m.Cw);
+                foreach (var m in shown)
+                {
+                    JsonObject? extra = null;
+                    if (Math.Abs(m.Ax) > 1e-4 || Math.Abs(m.Ay) > 1e-4 || Math.Abs(m.Az + 1.0) > 1e-4)
+                        extra = new JsonObject { ["axis"] = new JsonArray(Math.Round(m.Ax, 5), Math.Round(m.Ay, 5), Math.Round(m.Az, 5)) };
+                    AddRow([m.X * 1000, m.Y * 1000, m.Z * 1000], m.Cw, extra);
+                }
                 spec.Remove("frame");
             }
             else if (cls == -2 && !loading)
@@ -596,6 +620,7 @@ public partial class MainView : UserControl
             Changed();
         };
         heliHead.SelectionChanged += (_, _) => Changed();
+        firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
         for (var i = 0; i < Fields.Length; i++)
         {
             var path = Fields[i].Path;
@@ -604,15 +629,15 @@ public partial class MainView : UserControl
         }
         fastRate.IsCheckedChanged += (_, _) =>
         {
-            fastRatePanel.IsVisible = fastRate.IsChecked == true;
+            fastRatePanel.IsVisible = fastRate.IsEnabled && fastRate.IsChecked == true;
             UpdateModelOnlyBanner();
-            Changed();
+            Changed(clearsCalibration: false);
         };
-        telemetry.IsCheckedChanged += (_, _) => Changed();
+        telemetry.IsCheckedChanged += (_, _) => Changed(clearsCalibration: false);
         hasWing.IsCheckedChanged += (_, _) =>
         {
             if (hasWing.IsChecked == true && wingRows.Count == 0 && !loading) AddWing();
-            UpdateModelOnlyBanner();
+            UpdateFrameVisibility();
             Changed();
         };
         stop.Click += (_, _) => stopping.Cancel();

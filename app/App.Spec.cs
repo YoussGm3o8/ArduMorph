@@ -93,7 +93,7 @@ public partial class MainView
             if (group == "vane" && cls is not (8 or 9)) continue;
             if (group == "heli" && !isHeli) continue;
             if (group == "heli_dual" && cls != 11) continue;
-            if (group == "fstrate" && fastRate.IsChecked != true) continue;
+            if (group == "fstrate" && (!fastRate.IsEnabled || fastRate.IsChecked != true)) continue;
             if (group == "vtol_common" && vtolKind is not ("quadplane" or "tiltrotor")) continue;
             if (group == "vtol" && vtolKind != "tiltrotor") continue;
             var text = boxes[i].Select(b => (b.Text ?? "").Trim()).ToArray();
@@ -153,8 +153,9 @@ public partial class MainView
         else { d.Remove("wings"); d.Remove("surfaces"); d.Remove("aero"); d.Remove("vtol"); }
 
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
-        Set(d, "controller.fast_rate", fastRate.IsChecked == true ? JsonValue.Create(true) : null);
-        if (fastRate.IsChecked != true) Set(d, "controller.gyro_rate_hz", null);
+        var fastActive = fastRate.IsEnabled && fastRate.IsChecked == true;
+        Set(d, "controller.fast_rate", fastActive ? JsonValue.Create(true) : null);
+        if (!fastActive) Set(d, "controller.gyro_rate_hz", null);
 
         var payload = AsDouble(d["payload"]);
         d.Remove("payload");
@@ -354,11 +355,11 @@ public partial class MainView
                 boxes[i][j].Text = AsDouble(size == 1 ? value : value?[j]) is double v && !double.IsNaN(v) ? Show(v * scale) : "";
         }
         fastRate.IsChecked = (bool?)Get(d, "controller.fast_rate") == true;
-        fastRatePanel.IsVisible = fastRate.IsChecked == true;
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
         hasWing.IsChecked = d["wings"] != null;
-        UpdateModelOnlyBanner();
-        tune.Content = Get(d, "motor.tau_s") == null ? "First-Flight Tune" : "Final Tune";
+        UpdateFrameVisibility();
+        firstFlight.IsChecked = Get(d, "motor.tau_s") == null;
+        UpdateTuneButtonLabel();
         result.Text = "";
         lastReport = lastSummary = null;
         showingReport = false;
@@ -371,6 +372,9 @@ public partial class MainView
         return true;
     }
 
+    static readonly string[] CalibrationPreservingPaths =
+        ["payload", "mass.payload_position_m", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s"];
+
     void OnFieldChanged(string path, TextBox source)
     {
         if (loading) return;
@@ -380,10 +384,10 @@ public partial class MainView
             mot.Remove("no_load_current_a");
             ShowBanner("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.", isError: false);
         }
-        Changed(source);
+        Changed(source, clearsCalibration: !CalibrationPreservingPaths.Contains(path));
     }
 
-    void Changed(TextBox? source = null)
+    void Changed(TextBox? source = null, bool clearsCalibration = true)
     {
         if (loading) return;
         edits++;
@@ -392,16 +396,20 @@ public partial class MainView
         showingReport = false;
         marginLine.IsVisible = false;
         outputDrawer.IsVisible = false;
-        if (Get(spec, "motor.tau_s") != null)
+        var hasCalibration = Get(spec, "motor.tau_s") != null
+            || overrideRows.Any(r => r.Extra["tau_s"] != null || r.Extra["thrust_max_n"] != null);
+        if (clearsCalibration && hasCalibration)
         {
             foreach (var p in Measured) Set(spec, p, null);
+            foreach (var r in overrideRows) { r.Extra.Remove("thrust_max_n"); r.Extra.Remove("tau_s"); }
             loading = true;
             foreach (var b in Fields.Select((f, i) => (f.Path, i)).Where(f => Measured.Contains(f.Path)).SelectMany(f => boxes[f.i]).Where(b => b != source))
                 b.Text = "";
+            firstFlight.IsChecked = true;
             loading = false;
             outputDrawer.IsVisible = true;
             result.Text = "Airframe changed; flight-log calibration values were cleared.";
-            tune.Content = "First-Flight Tune";
+            UpdateTuneButtonLabel();
         }
         files.Children.Clear();
         if (Custom || explicitMotors) DrawTable();
@@ -632,7 +640,27 @@ public partial class MainView
 
     internal void SetFrameSelectedIndexForTest(int idx) => frame.SelectedIndex = idx;
 
+    internal void SetFrameByClassForTest(int cls, int type = 0)
+    {
+        var idx = Array.FindIndex(Frames, f => f.Class == cls && f.Type == type);
+        if (idx < 0) throw new ArgumentException($"Unknown frame class/type: {cls}/{type}");
+        frame.SelectedIndex = idx;
+    }
+
+    internal void SetFirstFlightForTest(bool value) => firstFlight.IsChecked = value;
+    internal void SetTelemetryForTest(bool value) => telemetry.IsChecked = value;
+    internal void SetHasWingForTest(bool value) => hasWing.IsChecked = value;
+    internal bool FirstFlightCheckedForTest => firstFlight.IsChecked == true;
+    internal bool CalibrateEnabledForTest => calibrateBtn.IsEnabled;
+    internal bool FastRateEnabledForTest => fastRate.IsEnabled;
+    internal bool FastRateCheckedForTest => fastRate.IsChecked == true;
+    internal bool HasWingEnabledForTest => hasWing.IsEnabled;
+    internal string TuneButtonTextForTest => (string?)tune.Content ?? "";
+    internal string ResultTextForTest => result.Text ?? "";
     internal bool ModelOnlyBannerVisibleForTest => modelOnlyBanner.IsVisible;
+    internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
+    internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
+    internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];
 
     void MotorsChanged()
     {
