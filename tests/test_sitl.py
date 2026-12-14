@@ -56,15 +56,53 @@ def test_parameters_have_their_quadplane_names_and_fly_on_arduplane():
 
 @pytest.mark.sitl
 def test_wing_setup_parameters_exist_in_arduplane():
-    import numpy as np
-
     from ardumorph import export
-    from ardumorph.physics import analyze
 
-    v = analyze(load_spec(ROOT / "examples" / "wing45.toml"))
-    gains = np.array([[0.1, 0.5, 0.005, 20.0, 0.0, 4.5], [0.07, 0.5, 0.004, 20.0, 0.0, 4.5], [1.0, 0.5, 0.0, 0.0, 10.0, 6.0]])
-    values = {k: x for k, x in (export.fixed(v) | export.scheduled(v, v.min, gains) | {"ATC_ANGLE_MAX": 42.0}).items() if not k.startswith("SCR_")}
-    with sitl.Sitl(v, ROOT / "local/sitl/pytest_wing", values, payload=0.0, speedup=8, instance=5) as s:
+    prediction = predict(load_spec(ROOT / "examples" / "wing45.toml"), iters=120)
+    values = {k: x for k, x in prediction.values.items() if not k.startswith("SCR_")}
+    with sitl.Sitl(prediction.vehicle, ROOT / "local/sitl/pytest_wing", values, payload=0.0, speedup=8, instance=5) as s:
         s.wait_ready()
-        for name, value in export.firmware_values(v, values).items():
+        for name, value in export.firmware_values(prediction.vehicle, values).items():
             assert s.get_param(name) == pytest.approx(value, rel=1e-3, abs=1e-6), name
+
+
+def test_airframe_rough_perturbations_and_small_frame_flex():
+    from ardumorph import physics
+
+    v_small = physics.analyze(load_spec(ROOT / "examples" / "quad5.toml"))
+    af_small = sitl.Airframe(v_small, payload=0.0, rough=sitl.Rough(seed=7))
+    assert 0.0 < af_small.flex_hz <= 0.45 * sitl.SENSOR_HZ
+    assert 0.002 <= af_small.delay_s <= 0.008
+
+    # Voltage sag lowers steady-state rotor speed; transport delay defers step response; spindown is slower than spinup.
+    v = physics.analyze(load_spec(ROOT / "examples" / "quad10.toml"))
+    clean = sitl.Airframe(v, payload=0.0)
+    sagged = sitl.Airframe(v, payload=0.0, rough=sitl.Rough(seed=1, noise=0.0, vibration=0.0, flex=False, airframe=False,
+                                                           voltage_sag=0.10, spindown_factor=0.5, delay_ms=(6.0, 6.0), gust=0.0))
+    for _ in range(4):  # 4 ms < 6 ms transport delay -> sagged rotors stay at 0 while clean rotors accelerate
+        clean.step([1600] * 4, 0.001)
+        sagged.step([1600] * 4, 0.001)
+    assert clean.rotor.mean() > 10.0 and sagged.rotor.mean() == 0.0
+
+    for _ in range(600):
+        clean.step([1600] * 4, 0.001)
+        sagged.step([1600] * 4, 0.001)
+    assert sagged.rotor.mean() < clean.rotor.mean() * 0.96  # voltage sag reduces steady RPM
+
+    # Asymmetric spin-down slows deceleration relative to symmetric braking.
+    w_clean_0, w_sag_0 = clean.rotor.mean(), sagged.rotor.mean()
+    for _ in range(40):
+        clean.step([1000] * 4, 0.001)
+        sagged.step([1000] * 4, 0.001)
+    drop_clean = (w_clean_0 - clean.rotor.mean()) / w_clean_0
+    drop_sag = (w_sag_0 - sagged.rotor.mean()) / w_sag_0
+    assert drop_sag < drop_clean
+
+    # External gust perturbs angular rate even under symmetric hover throttle.
+    gusty = sitl.Airframe(v, payload=0.0, rough=sitl.Rough(seed=3, noise=0.0, vibration=0.0, flex=False, airframe=False,
+                                                         voltage_sag=0.0, spindown_factor=1.0, delay_ms=(0.0, 0.0), gust=0.1))
+    gusty.pos[2] = -5.0
+    for _ in range(200):
+        gusty.step([1500] * 4, 0.0025)
+    assert float((gusty.omega**2).sum()) > 1e-6
+

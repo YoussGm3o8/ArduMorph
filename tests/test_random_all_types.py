@@ -13,8 +13,37 @@ def _verify_prediction(d: dict, iters: int = 100):
     s = parse_spec(d)
     p = predict.predict(s, iters=iters)
     files = export.files(p.vehicle, p.values, p.script, p.report)
-    assert set(files) == {"ardumorph.param", "ardumorph.lua", "report.md"}
+    expected_files = {"ardumorph.param", "report.md"} if (s.wings and not s.rotors) else {"ardumorph.param", "ardumorph.lua", "report.md"}
+    assert set(files) == expected_files
     params.check(p.values)
+
+    # Validate final ArduPilot 4.7 firmware-translated parameter set (not just internal Copter names).
+    fw = export.firmware_values(p.vehicle, p.values)
+    assert "Q_P_POSZ_P" not in fw and "Q_P_VELZ_P" not in fw
+    if "SCR_HEAP_SIZE" in fw:
+        assert fw["SCR_HEAP_SIZE"] <= 102400
+    if s.wings:
+        assert not any(k.startswith("FSTRATE_") for k in fw), [k for k in fw if k.startswith("FSTRATE_")]
+        assert 50 <= fw["SCHED_LOOP_RATE"] <= 400
+        if "Q_ASSIST_SPEED" in fw and "AIRSPEED_MIN" in fw:
+            assert fw["Q_ASSIST_SPEED"] < fw["AIRSPEED_MIN"]
+        if not s.rotors:
+            assert "SCR_ENABLE" not in fw and "SCR_HEAP_SIZE" not in fw
+            assert "RLL_RATE_P" in fw and "PTCH_RATE_P" in fw
+        else:
+            assert fw.get("Q_ENABLE") == 1
+            assert "Q_A_RAT_RLL_P" in fw and "ATC_RAT_RLL_P" not in fw
+    else:
+        if "SCHED_LOOP_RATE" in fw:
+            assert 50 <= fw["SCHED_LOOP_RATE"] <= 400
+        if fw.get("FSTRATE_ENABLE"):
+            assert fw["FSTRATE_DIV"] >= 1
+        if s.heli is not None:
+            assert fw["INS_HNTCH_MODE"] in (0, 3)
+            assert fw["ATC_RAT_RLL_FF"] > 0 and 0.0 <= fw["ATC_RAT_RLL_D"] <= 0.01
+            assert fw["ATC_RAT_RLL_P"] <= 0.35 and fw["ATC_RAT_PIT_P"] <= 0.35
+            assert "MOT_SPIN_MIN" not in fw
+
     for name, (pm, gm) in p.checks.items():
         short = "gains at" in name or name.startswith("through") or name.startswith("hover gains")
         pm_lim, gm_lim = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short else (tune.PM_LIMIT, tune.GM_LIMIT)
@@ -43,7 +72,11 @@ def test_random_standard_multirotors(idx):
         "motor": {"kv": kv, "stator_diameter_mm": stator_d, "stator_height_mm": 10},
         "prop": {"diameter_in": round(prop_in, 1), "pitch_in": round(0.45 * prop_in, 1), "blades": 2},
         "battery": {"cells": cells},
-        "controller": {"loop_hz": int(rng.choice([400, 800, 1000])), "fast_rate": bool(idx % 3 == 0), "gyro_rate_hz": 4000},
+        "controller": {
+            "loop_hz": int(rng.choice([800, 1000])) if idx % 3 == 0 else int(rng.choice([200, 300, 400])),
+            "fast_rate": bool(idx % 3 == 0),
+            "gyro_rate_hz": 4000,
+        },
     }
     p = _verify_prediction(d, iters=100)
     assert p.values["FRAME_CLASS"] == cls and p.values["FRAME_TYPE"] == typ
@@ -101,14 +134,14 @@ def test_random_non_matrix_rotorcraft(run_id, cls):
     assert p.values["FRAME_CLASS"] == cls
 
 
-@pytest.mark.parametrize("dual", [False, True, False])
-def test_random_helicopters(dual):
-    rng = np.random.default_rng(400 + int(dual))
+@pytest.mark.parametrize(("run_id", "dual"), [(0, False), (1, True), (2, False)])
+def test_random_helicopters(run_id, dual):
+    rng = np.random.default_rng(400 + run_id)
     diam = float(rng.uniform(0.85, 1.25))
     rpm = float(rng.uniform(1700, 2300))
     mass = float(rng.uniform(2.0, 3.8)) * (1.7 if dual else 1.0)
     d = {
-        "name": f"rand_heli_{int(dual)}",
+        "name": f"rand_heli_{run_id}_{int(dual)}",
         "mass": {"min_kg": round(mass, 2), "max_kg": round(mass * 1.25, 2)},
         "heli": {
             "rotor_diameter_m": round(diam, 2), "blades": 2,
