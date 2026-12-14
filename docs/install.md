@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Python 3.12 or newer
+- Python 3.11 or newer
 - `uv` (recommended) or `pip`
 - .NET 10 SDK (only for the desktop or browser UI)
 
@@ -11,7 +11,7 @@
 Install from a local clone with `uv`:
 
 ```sh
-git clone https://github.com/ArduMorph/ArduMorph
+git clone https://github.com/YoussGm3o8/ArduMorph
 cd ArduMorph
 uv sync
 ```
@@ -25,12 +25,12 @@ uv run ardumorph --help
 To install PyTorch for surrogate model training:
 
 ```sh
-uv sync --extra train
+uv sync --extra torch
 ```
 
 ## Desktop app
 
-Ensure Python 3.12+ and ArduMorph are on `PATH`, then build or run the Avalonia desktop app:
+Ensure Python 3.11+ and ArduMorph are on `PATH`, then build or run the Avalonia desktop app:
 
 ```sh
 dotnet run --project app/desktop

@@ -27,20 +27,20 @@ ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transiti
 
 ## Supported Vehicles
 
-| Firmware | Vehicle class | Support |
-|---|---|---|
-| **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) |
-| **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer |
-| **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) |
-| **ArduCopter 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) |
-| **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` |
-| **ArduPlane 4.7** | VTOL aircraft | Lift+cruise QuadPlanes, tiltrotors, control-surface tailsitters, and motors-only tailsitters |
-| **Both** | Fast rate loops | Custom loop rates (`50–4000 Hz`) and `FSTRATE_ENABLE` fast rate loops |
+| Firmware | Vehicle class | Support | Validation |
+|---|---|---|---|
+| **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) | **SITL-verified** (100+ unseen frames) |
+| **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer | **SITL-verified** (`deadcat7`, `tquad`) |
+| **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) | Model-space only (bench & careful maiden required) |
+| **ArduCopter 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli`) | Model-space only (bench & careful maiden required) |
+| **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` | Model-space only (bench & careful maiden required) |
+| **ArduPlane 4.7** | VTOL aircraft | Motors-only tailsitters (**SITL-verified**); lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters | Motors-only tailsitters: **SITL-verified**; others: model-space only |
+| **Both** | Fast rate loops | Custom loop rates (`50–400 Hz` standard; `FSTRATE_ENABLE` fast rate loops on ArduCopter only) | Model-space + schema-verified |
 
 <div align="center">
   <img src="docs/images/random-airframes.png" alt="Randomized airframes verified across all ArduPilot 4.7 vehicle classes" width="880" />
   <br />
-  <sub><em>Randomized airframes across ArduPilot 4.7 classes with computed worst-case phase and gain margins.</em></sub>
+  <sub><em>Randomized airframes across ArduPilot 4.7 classes with computed worst-case phase and gain margins. Standard/custom multirotors and motors-only tailsitters are SITL-verified; helicopters, non-matrix rotorcraft, fixed-wing planes, QuadPlanes, tiltrotors, and surface tailsitters are currently model-space verified only.</em></sub>
 </div>
 
 ## Quick Start
@@ -61,7 +61,7 @@ uv run ardumorph predict examples/tquad.toml --first-flight
 
 1. Load `ardumorph.param` in Mission Planner (`Config` -> `Full Parameter List` -> `Load from file` -> `Write Params`).
 2. Copy `ardumorph.lua` to `APM/scripts` on the flight controller SD card and reboot.
-3. Fly a 15-second hover with short roll, pitch, and yaw stick inputs, then calibrate from the `.bin` log:
+3. Hover **30 s (minimum 25 s airborne)** in AltHold with four crisp roll, pitch, and yaw stick doublets, then calibrate from the `.bin` log:
 
 ```sh
 uv run ardumorph calibrate examples/tquad.toml flight.bin

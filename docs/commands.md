@@ -11,7 +11,7 @@ ardumorph predict SPEC [-o OUT_DIR] [--iters 300] [--first-flight]
 ```
 
 - `SPEC`: Path to airframe `.toml` specification.
-- `-o`, `--out`: Output directory (default: `SPEC` directory).
+- `-o`, `--out`: Output directory (default: `<name>_ardumorph` in the current working directory).
 - `--iters`: Optimizer iterations (default: `300`).
 - `--first-flight`: Reduce loop bandwidth to add extra robustness margin on uncalibrated airframes.
 
@@ -37,7 +37,7 @@ ardumorph analyze LOG
 
 ## `train`
 
-Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate (`--extra train` required):
+Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate (`--extra torch` required):
 
 ```sh
 ardumorph train [--vehicles 5000] [--seed 0] [--chunk 84] [--device cuda]

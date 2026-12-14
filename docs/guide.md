@@ -32,13 +32,13 @@ Review `out/report.md` for warnings, estimated parameters, and stability margins
 1. Remove all propellers before bench testing.
 2. In Mission Planner, open **Config > Full Parameter List**.
 3. Load `out/ardumorph.param` and click **Write Params**.
-4. For QuadPlanes or tailsitters, reboot the flight controller and write `ardumorph.param` a second time so `Q_` parameters apply.
-5. Copy `out/ardumorph.lua` to `APM/scripts` on the SD card, then reboot.
+4. For QuadPlanes or tailsitters, reboot the flight controller and write `ardumorph.param` a second time so `Q_` parameters apply. For helicopters (`FRAME_CLASS` 6 or 11), flash the `arducopter-heli` firmware build (standard `arducopter` rejects helicopter frames).
+5. Copy `out/ardumorph.lua` to `APM/scripts` on the SD card (not needed for rotorless fixed-wing planes), then reboot.
 6. Confirm `"ArduMorph"` messages appear in **Messages** and verify motor spin directions in **Motor Test**.
 
 ## 4. Calibrate from a flight log
 
-For rotorcraft and VTOLs with lift rotors, fly a 20–30 s hover in AltHold or QLoiter without payload. Apply four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
+For rotorcraft and VTOLs with lift rotors, hover **30 s (minimum 25 s airborne)** in AltHold or QLoiter without payload, applying four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
 
 ```sh
 uv run ardumorph calibrate my_drone.toml flight.bin
@@ -49,10 +49,9 @@ Write the updated `out/ardumorph.param` and `out/ardumorph.lua` to the vehicle.
 
 ## 5. Onboard controls
 
-`ardumorph.lua` exposes four `AMRF_*` parameters on the flight controller:
+`ardumorph.lua` registers three `AMRF_*` parameters on the flight controller and supports an optional RC feel dial:
 
-- `AMRF_ENABLE`: Set to `1` to schedule gains by mass and airspeed, or `0` to keep only the mixer active.
-- `AMRF_FEEL`: Blend between `0` (gentle, higher margin) and `1` (full tuned bandwidth).
-- `AMRF_GUARD`: Enable (`1`) or disable (`0`) the oscillation guard.
-- `AMRF_MODE`: Set to `1` to enforce `AMRF_MASS` instead of estimating payload from hover throttle.
-- `AMRF_MASS`: Manual mass ratio (`1.0` to `mass_max / mass_min`) when `AMRF_MODE = 1`.
+- `AMRF_ENABLE` (default `1`): Set to `1` to schedule gains by mass and airspeed, or `0` to stop all parameter changes (the `FRAME_CLASS = 17` mixer stays loaded).
+- `AMRF_OSC` (default `5`): Minimum slew-rate threshold (`SRate` in `PIDR/P/Y`) for the oscillation guard. The guard trips only when slew rate exceeds both `AMRF_OSC` and 3× the learned normal-flight level for 1.5 s. Set to `1000000` during SYSID chirps and restore immediately afterward.
+- `AMRF_CG` (default `1`): Enable (`1`) or disable (`0`) continuous CG throttle-factor trim on custom `FRAME_CLASS = 17` mixers.
+- **Feel dial (`RCx_OPTION = 300`)**: Assign a spare RC knob/switch to Scripting1 (`300`) to blend in flight between gentle (`0`) and full tuned (`1`) attitude response.

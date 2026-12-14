@@ -79,7 +79,7 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 
 ### VTOL transitions: ArduMorph parameters vs ArduPlane defaults
 
-`QHOVER -> FBWB` and `FBWB -> QHOVER` transitions in ArduPlane 4.7.3 SITL (`validate.fly_transitions`), comparing stock ArduPlane transition defaults against ArduMorph transition parameters (`Q_ASSIST_SPEED`, `Q_TRANSITION_MS`, `Q_TRANS_DECEL`, `Q_P_POSZ_P`, `Q_P_VELZ_P`, `PTCH_TRIM_DEG`, `Q_TAILSIT_RAT_FW`, `Q_TAILSIT_RAT_VT`):
+`QHOVER -> FBWB` and `FBWB -> QHOVER` transitions in ArduPlane 4.7.3 SITL (`validate.fly_transitions`), comparing stock ArduPlane transition defaults against ArduMorph transition parameters (`Q_ASSIST_SPEED`, `Q_TRANSITION_MS`, `Q_TRANS_DECEL`, `Q_P_D_POS_P`, `Q_P_D_VEL_P`, `PTCH_TRIM_DEG`, `Q_TAILSIT_RAT_FW`, `Q_TAILSIT_RAT_VT`):
 
 | Vehicle | Direction | ArduPlane defaults: loss / climb (m) | ArduMorph: loss / climb (m) | Firmware completion |
 |---|---|---:|---:|---|
@@ -106,5 +106,5 @@ Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helico
 
 - Hardware flight tests (see [flight-test.md](flight-test.md) for the flight-test procedure).
 - Real-airframe wing aerodynamics and axial thrust drop (`ZERO_THRUST_ADVANCE` in `aero.py`).
-- Real flight-controller Lua CPU load and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON).
-- SITL flights for helicopters, pure fixed-wing planes, lift+cruise QuadPlanes, and tiltrotors (currently verified in the physics/control model suite).
+- Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
+- SITL flights for non-matrix rotorcraft (Tricopter, SingleCopter, CoaxCopter, Bicopter), helicopters, pure fixed-wing planes, lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters (currently verified in the physics/control model suite only).

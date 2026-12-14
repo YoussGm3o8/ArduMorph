@@ -72,8 +72,7 @@ V   = cells * cell_v_max
 The three constants are the thrust coefficient factor (0.22), the figure of merit (0.75) and the resistance factor (3.0).
 They are a fit to 182 published static tests of 86 motors with propellers from 3.6 inch to 34 inch.
 The median thrust error is 10%. Propellers of 6 inch and less read approximately 25% high.
-The resistance factor is a bench value. It does not include battery voltage sag.
-The resistance factor includes the hot winding, the ESC and the battery.
+The resistance factor (3.0) accounts for hot motor windings, ESC on-resistance, and wiring losses measured on a bench power supply; dynamic battery voltage sag under load is compensated separately in flight by ArduPilot's `MOT_BAT_VOLT_MAX`/`MIN` voltage compensation.
 
 Rotor speed `w` at ESC duty `u` is the solution of:
 
@@ -136,7 +135,7 @@ The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |
 | `ATC_ACC_R_MAX`, `ATC_ACC_P_MAX`, `ATC_ACC_Y_MAX` | `0.5 * ka * sat`. Maximum 1800, 1800 and 720 deg/s^2. |
 | `ATC_INPUT_TC` | 0.15 s. |
-| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 204800. |
+| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 102400 (omitted on rotorless fixed-wing planes). |
 | `FRAME_CLASS`, `FRAME_TYPE` | From `[frame]`. Without `[frame]`: `FRAME_CLASS` = 17. |
 
 Values in the parameter file have 4 significant digits and a maximum of 9 decimal places.
@@ -489,8 +488,8 @@ Without this channel, the dial is 1.
 | `AMRF_OSC` | 5 | Lowest slew rate limit of the oscillation guard. The limit is also 3 times the slew rate level in normal flight. Compare with `SRate` in the PID log messages. |
 | `AMRF_CG` | 1 | 1 enables CG trim. |
 
-The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`, `CgR`, `CgP`, `Dial`, `Spd`.
-`Spd` is the airspeed of the schedule. It is 0 for a vehicle without a wing.
+The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`, `CgR`, `CgP`, `Dial`, `Spd`, `OscR`, `OscP`, `OscY`.
+`Spd` is the airspeed of the schedule (0 for a vehicle without a wing) and `OscR/P/Y` are the learned oscillation-guard baseline slew rates.
 
 ## Differences from the research plan
 

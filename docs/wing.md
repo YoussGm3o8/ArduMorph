@@ -27,7 +27,7 @@ area_m2 = 0.42
 incidence_deg = 2.0             # -10 to 90 deg with surfaces/VTOL; 20 to 90 deg for motors-only tailsitter
 dihedral_deg = 0.0              # 90 deg for a vertical tail; +-35 deg for a V-tail
 position_m = [0.02, 0.0, 0.0]
-mass_kg = 0.45                  # Optional
+mass_kg = 0.45                  # Required: mass of this wing panel (kg)
 ```
 
 ## Control surfaces (`[[surfaces]]`)
@@ -53,7 +53,7 @@ tilt_mask = 3                   # Bitmask of tilting motors (bits 0 and 1 = moto
 tilt_type = 2                   # ArduPlane Q_TILT_TYPE
 tilt_max_deg = 45
 tilt_rate_dps = 60
-assist_speed_ms = 13.5          # Q_ASSIST_SPEED (defaults to 1.15 * airspeed_min_ms)
+assist_speed_ms = 11.0          # Q_ASSIST_SPEED (must be < airspeed_min_ms; defaults to ~2 m/s below airspeed_min_ms)
 ```
 
 ## Motors-only tailsitters
