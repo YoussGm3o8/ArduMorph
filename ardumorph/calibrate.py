@@ -38,7 +38,14 @@ class Measured:
     warnings: tuple[str, ...] = ()
 
 
-def _flight(log) -> tuple:
+_PROP_OVERRIDE_KEYS = frozenset({
+    "kv", "resistance_ohm", "no_load_current_a", "motor_mass_kg", "mass_kg",
+    "stator_diameter_mm", "stator_height_mm", "diameter_in", "pitch_in",
+    "blades", "prop_mass_kg", "thrust_max_n",
+})
+
+
+def _flight(log, use_att: bool = True) -> tuple:
     """RATE messages in flight, hover throttle, and optional ATT desired roll/pitch angles."""
     messages = logs.read(log, ("RATE", "ATT"))
     if "RATE" not in messages:
@@ -60,22 +67,34 @@ def _flight(log) -> tuple:
     if not level.any():
         raise LogError("the flight is too short: hover for 30 seconds or more, and move the sticks")
     att_des = None
-    if "ATT" in messages:
+    if use_att and "ATT" in messages:
         att = messages["ATT"]
-        tilt = np.interp(flight["t"], att["t"], np.hypot(att["Roll"], att["Pitch"]))
-        level = level & (tilt < max(5.0, np.percentile(tilt[level], 20)))
-        if "DesRoll" in att and "DesPitch" in att:
-            att_des = {k: np.interp(flight["t"], att["t"], att[k]) for k in ("DesRoll", "DesPitch")}
+        # Guard against tailsitters where ATT is in the fixed-wing frame (45-90 deg pitch in hover) while RATE is in hover frame.
+        pitch_med = abs(float(np.median(np.interp(flight["t"], att["t"], att["Pitch"]))))
+        if pitch_med < 15.0:
+            tilt = np.interp(flight["t"], att["t"], np.hypot(att["Roll"], att["Pitch"]))
+            level = level & (tilt < max(5.0, np.percentile(tilt[level], 20)))
+            if "DesRoll" in att and "DesPitch" in att:
+                att_des = {k: np.interp(flight["t"], att["t"], att[k]) for k in ("DesRoll", "DesPitch")}
     return flight, float(np.median(flight["AOut"][level])), att_des
 
 
-def _logged_plant(vehicle: Vehicle, log, hover: float) -> tuple[sim.Plant, float, tuple[str, ...]]:
+def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) -> tuple[sim.Plant, float, tuple[str, ...]]:
     """Build the hover plant using logged PARM loop rate/filter/notch values when present, plus mismatch warnings."""
     plant = tune.axis_plants(vehicle, vehicle.min)
     plant_dt = vehicle.dt
-    logged = logs.read_params(log)
     warn: list[str] = []
-    if "SCHED_LOOP_RATE" in logged and 50.0 <= logged["SCHED_LOOP_RATE"] <= 1000.0:
+    if logged.get("FSTRATE_ENABLE", 0.0) >= 1.0:
+        # FSTRATE runs the inner rate PID faster than SCHED_LOOP_RATE (400 Hz): never overwrite plant_dt with SCHED_LOOP_RATE.
+        log_hz = 1.0 / rate_dt
+        spec_hz = vehicle.spec.controller.loop_hz
+        if log_hz > 450.0:
+            plant_dt = rate_dt
+            if abs(log_hz - spec_hz) > max(20.0, 0.1 * spec_hz):
+                warn.append(f"Log RATE ran at {log_hz:.0f} Hz under FSTRATE_ENABLE (spec assumes {spec_hz:.0f} Hz); using logged rate for identification.")
+        elif not vehicle.spec.controller.fast_rate:
+            warn.append("Log flew with FSTRATE_ENABLE >= 1 while spec has controller.fast_rate = false; check controller.loop_hz.")
+    elif "SCHED_LOOP_RATE" in logged and 50.0 <= logged["SCHED_LOOP_RATE"] <= 1000.0:
         log_hz = float(logged["SCHED_LOOP_RATE"])
         plant_dt = 1.0 / log_hz
         spec_hz = vehicle.spec.controller.loop_hz
@@ -127,13 +146,15 @@ def _response(target, command, rate, dt, freq):
 
 def measure(vehicle: Vehicle, log) -> Measured:
     """Hover throttle, authority and thrust time constant of a vehicle without payload."""
-    flight, hover, att_des = _flight(log)
+    logged = logs.read_params(log)
+    use_att = not vehicle.spec.wings and logged.get("Q_TAILSIT_ENABLE", 0.0) == 0.0
+    flight, hover, att_des = _flight(log, use_att=use_att)
     freq = np.geomspace(*BAND, POINTS)
     dt = float(np.median(np.diff(flight["t"])))
     grid = np.arange(flight["t"][0], flight["t"][-1], dt)
     at = lambda name: np.interp(grid, flight["t"], flight[name])
 
-    plant, plant_dt, warn = _logged_plant(vehicle, log, hover)
+    plant, plant_dt, warn = _logged_plant(vehicle, logged, hover, dt)
     many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * s, tau_z=plant.tau_z * s) for s in TAU_SCALES])
     model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(TAU_SCALES), 3, -1)
     ka, error = np.empty((len(TAU_SCALES), 3)), np.empty((len(TAU_SCALES), 3))
@@ -179,8 +200,10 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                            "Check the weight, the motor and the propeller, and use a log of a flight without payload")
     out["prop"]["thrust_max_n"] = float(f"{scale * prop.k_t * prop.omega(1.0) ** 2:.4g}")
     if vehicle.props is not None:
-        for mot, pr in zip(out.get("motors", []), vehicle.props):
-            if "thrust_max_n" in mot:
+        for i, mot in enumerate(out.get("motors", [])):
+            if any(k in mot for k in _PROP_OVERRIDE_KEYS):
+                idx = int(mot["index"]) - 1 if "index" in mot else i
+                pr = vehicle.props[idx]
                 mot["thrust_max_n"] = float(f"{scale * pr.k_t * pr.omega(1.0) ** 2:.4g}")
     out["motor"]["tau_s"] = float(f"{m.tau * vehicle.min.tau_m:.4g}")
     case = analyze(parse_spec(out)).min

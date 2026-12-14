@@ -17,12 +17,39 @@ from .spec import TuneError
 # ponytail: the tuner modules are imported in the functions that use them: the app starts a new process for each check
 
 # spec names in error messages -> the names in the app
-_PLAIN = {"mass.min_kg": "the weight", "mass.max_kg": "the weight with payload", "frame.size_m": "the frame size", "battery.cells": "the battery cells",
-          "motor.stator_diameter_mm": "the stator diameter", "motor.stator_height_mm": "the stator height", "motor.kv": "the motor KV",
-          "prop.diameter_in": "the propeller diameter", "prop.pitch_in": "the propeller pitch", "prop.thrust_max_n": "the thrust of one motor", "mass.inertia_kgm2": "the inertia",
-          "prop pitch/diameter": "propeller pitch divided by diameter", "wing.span_m": "the wing span", "wing.area_m2": "the wing area",
-          "wing.incidence_deg": "the wing angle", "wing.position_m": "the wing centre", "wing.mass_kg": "the wing weight", "wing.cruise_ms": "the cruise airspeed", "aero.cruise_ms": "the cruise airspeed",
-          "missing field": "enter"}
+_PLAIN = {
+    "mass.min_kg": "the weight", "mass.max_kg": "the weight with payload", "mass.inertia_kgm2": "the inertia",
+    "frame.size_m": "the frame size", "frame.class": "the frame class", "frame.type": "the frame type",
+    "battery.cells": "the battery cells", "battery.cell_v_min": "the minimum cell voltage", "battery.cell_v_max": "the maximum cell voltage",
+    "motor.stator_diameter_mm": "the stator diameter", "motor.stator_height_mm": "the stator height",
+    "motor.kv": "the motor KV", "motor.resistance_ohm": "the motor resistance", "motor.tau_s": "the motor lag",
+    "prop.diameter_in": "the propeller diameter", "prop.pitch_in": "the propeller pitch",
+    "prop.thrust_max_n": "the thrust of one motor", "prop.blades": "the propeller blades",
+    "prop pitch/diameter": "propeller pitch divided by diameter", "esc.telemetry": "ESC telemetry",
+    "wing.span_m": "the wing span", "wing.area_m2": "the wing area", "wing.incidence_deg": "the wing angle",
+    "wing.dihedral_deg": "the wing dihedral", "wing.sweep_deg": "the wing sweep",
+    "wing.position_m": "the wing centre", "wing.mass_kg": "the wing weight", "wing.cruise_ms": "the cruise airspeed",
+    "aero.cruise_ms": "the cruise airspeed", "aero.airspeed_min_ms": "the minimum airspeed",
+    "aero.airspeed_max_ms": "the maximum airspeed", "aero.cd0": "the zero-lift drag",
+    "vtol.type": "the VTOL type", "vtol.tilt_mask": "the tilt motor mask", "vtol.tilt_type": "the tilt type",
+    "vtol.tilt_max_deg": "the maximum tilt angle", "vtol.tilt_rate_dps": "the tilt rate",
+    "vtol.tilt_tau_s": "the tilt servo lag", "vtol.assist_speed_ms": "the VTOL assist speed",
+    "vtol.tilt_yaw_angle_deg": "the vectored yaw angle",
+    "heli.rotor_diameter_m": "the main rotor diameter", "heli.blades": "the rotor blade count",
+    "heli.blade_chord_m": "the blade chord", "heli.blade_mass_kg": "the blade mass",
+    "heli.head_rpm": "the head RPM", "heli.cyclic_max_deg": "the cyclic pitch limit",
+    "heli.collective_max_deg": "the collective pitch limit", "heli.servo_tau_s": "the swash servo lag",
+    "heli.rotor_height_m": "the rotor height", "heli.tail_arm_m": "the tail boom arm",
+    "heli.dual_separation_m": "the dual rotor separation", "heli.head_type": "the rotor head type",
+    "yaw_servo.max_deg": "the tail servo max angle", "yaw_servo.tau_s": "the tail servo lag",
+    "tilt.max_deg": "the tilt servo max angle", "tilt.tau_s": "the tilt servo lag",
+    "tilt.cg_below_rotors_m": "the CG depth below rotors",
+    "vanes.area_m2": "the vane area", "vanes.arm_m": "the vane moment arm",
+    "vanes.max_deg": "the vane max deflection", "vanes.tau_s": "the vane servo lag",
+    "controller.loop_hz": "the PID loop rate", "controller.fast_rate": "fast rate mode",
+    "controller.gyro_rate_hz": "the gyro rate",
+    "missing field": "enter",
+}
 
 
 def check(d: dict) -> dict:
@@ -30,7 +57,10 @@ def check(d: dict) -> dict:
     s = spec.parse_spec(d)
     v = analyze(s)
     full, estimated = spec.complete(d)
-    motors = [{"x": m["position_m"][0], "y": m["position_m"][1], "spin": m["spin"]} for m in full.get("motors", [])]
+    motors = [{
+        "x": m["position_m"][0], "y": m["position_m"][1], "z": m["position_m"][2],
+        "spin": m["spin"], "axis": m.get("axis", [0.0, 0.0, -1.0]),
+    } for m in full.get("motors", [])]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings),
@@ -47,9 +77,13 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
     p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
     # each mass, and each airspeed of a wing; not the cross checks, which have lower limits
     cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")] or list(p.checks)
-    worst = lambda k: [min(float(p.checks[case][k][axis]) for case in cases) for axis in range(3)]
-    return checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
-                      "phase_margin": worst(0), "gain_margin": worst(1)}
+    cross = [name for name in p.checks if name not in cases]
+    worst = lambda names, k: [min(float(p.checks[case][k][axis]) for case in names) for axis in range(3)]
+    out = checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
+                     "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}
+    if cross:
+        out |= {"cross_phase_margin": worst(cross, 0), "cross_gain_margin": worst(cross, 1)}
+    return out
 
 
 def calibrate(d: dict, log: str) -> dict:
@@ -97,6 +131,8 @@ def call(name: str, arguments: str, progress=None) -> str:
         return json.dumps({"error": "No tune is stable enough for this drone. Try a smaller payload, and check the motor, propeller and weight values.", "details": str(error)})
     except ValueError as error:  # SpecError, LogError, TOML errors
         text = re.sub(r"wings\[(\d+)\]\.(\w+)", lambda m: f"wing.{m[2]} (wing {int(m[1]) + 1})", str(error))
+        text = re.sub(r"surfaces\[(\d+)\]\.(\w+)", lambda m: f"surface {int(m[1]) + 1} {m[2].replace('_', ' ')}", text)
+        text = re.sub(r"motors\[(\d+)\]\.(\w+)", lambda m: f"motor {int(m[1]) + 1} {m[2].replace('_', ' ')}", text)
         for field, plain in _PLAIN.items():
             text = text.replace(field, plain)
         return json.dumps({"error": text[:1].upper() + text[1:]})

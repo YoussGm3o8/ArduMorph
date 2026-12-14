@@ -252,16 +252,21 @@ class Sitl:
 
         view_deg: pitch of the hover frame from the fixed-wing frame of the firmware. The default is the incidence of the reference wing, or 90.
         """
-        wings = vehicle.spec.wings
+        spec = vehicle.spec
+        if spec.frame_class in physics.NON_MATRIX_FRAMES or spec.surfaces:
+            raise NotImplementedError(
+                "Sitl JSON backend supports matrix multirotors and motor-only tailsitters only "
+                f"(not frame_class={spec.frame_class} or control surfaces)"
+            )
+        wings = spec.wings
         plane = bool(wings) if plane is None else plane
         if view_deg is None:
-            view_deg = math.degrees(vehicle.spec.incidence) if wings else 90.0
+            view_deg = math.degrees(spec.incidence) if wings else 90.0
         autotest = binary(plane).parents[3] / "Tools/autotest"
         defaults = [autotest / "models/plane.parm", autotest / "default_params/quadplane.parm"] if plane else [autotest / "default_params/copter.parm"]
         for file in defaults:
             if not file.is_file():
                 raise RuntimeError(f"missing {file}")
-        spec = vehicle.spec
         self.vehicle = vehicle
         self.run_dir = Path(run_dir)
         self.payload = spec.mass_max - spec.mass_min if payload is None else payload

@@ -13,6 +13,7 @@ from .sim import INPUT_TC
 AXES = ("RLL", "PIT", "YAW")
 ACC = ("R", "P", "Y")
 LOG_BITMASK = 180223  # ArduCopter default + fast attitude + PID: `ardumorph calibrate` and `analyze` can read the log
+PLANE_LOG_BITMASK = 65535 | (1 << 20)  # ArduPlane all + Fullrate Attitude / QuadPlane PID for VTOL hover calibration
 BANK_RATE_LOW = 30.0  # deg/s: below this, the report tells the user that the vehicle banks slowly
 
 
@@ -110,6 +111,8 @@ def fixed(vehicle: Vehicle) -> dict:
         out["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))
     if not spec.wings:
         out["LOG_BITMASK"] = LOG_BITMASK
+    elif spec.rotors:
+        out["LOG_BITMASK"] = PLANE_LOG_BITMASK
     return {k: _round(v) for k, v in out.items()}
 
 

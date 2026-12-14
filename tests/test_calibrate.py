@@ -205,3 +205,124 @@ def test_calibration_uses_exogenous_att_des_under_low_freq_gust(tmp_path):
     assert m.ka == pytest.approx(KA, rel=0.08)
     assert m.tau == pytest.approx(TAU, rel=0.12)
 
+
+def test_tailsitter_calibration_ignores_fw_frame_att(tmp_path):
+    """H1: Tailsitter hover logs have ATT in fixed-wing frame (45/90 deg pitch) while RATE is in hover frame."""
+    from pathlib import Path
+
+    wing_raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "wing45.toml").read_text(encoding="utf8"))
+    vehicle = analyze(parse_spec(wing_raw))
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    n = int(40.0 / sim.DT)
+    rng = np.random.default_rng(11)
+    f = np.fft.rfftfreq(n, sim.DT)
+    stick = np.fft.irfft(np.fft.rfft(rng.normal(size=(3, n))) * ((f > 1.0) & (f < 8.0)), n)
+    stick *= 0.5 / stick.std(axis=1, keepdims=True)
+    params = predict(parse_spec(wing_raw), iters=30).tuned["min"]
+    _, error, command, gyro = sim.rollout(true, sim.discretize(true), params, np.cumsum(stick, 1) * sim.DT, stick, np.zeros((3, n)), np.zeros((3, n)))
+    t = np.arange(n) * sim.DT + 1.0
+    throttle = np.where(t < 2.0, 0.0, vehicle.min.hover)
+    cols = {"TimeUS": t * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        cols |= {des: np.degrees(error[axis] + gyro[axis]), rate: np.degrees(gyro[axis]), out: command[axis]}
+    cols |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    rate_cols = RATE.split(",")
+    rate_rows = [(int(cols["TimeUS"][i]), *(float(cols[k][i]) for k in rate_cols[1:])) for i in range(n)]
+    # Orthogonal/rotated fixed-wing ATT frame (45 deg pitch in hover + unrelated DesRoll/DesPitch)
+    att_cols = ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch"]
+    att_rows = [(int(t[i] * 1e6), 15.0 * np.sin(0.5 * t[i]), 0.0, 45.0, 45.0) for i in range(0, n, 4)]
+    parm_rows = [(1000, b"Q_TAILSIT_ENABLE".ljust(16, b"\0"), 2.0)]
+    log_path = tmp_path / "tailsit.bin"
+    log_path.write_bytes(
+        _pack_message(50, "RATE", "Q" + "f" * (len(rate_cols) - 1), rate_cols, rate_rows)
+        + _pack_message(52, "ATT", "Qffff", att_cols, att_rows)
+        + _pack_message(51, "PARM", "QNf", ["TimeUS", "Name", "Value"], parm_rows)
+    )
+    m = calibrate.measure(vehicle, log_path)
+    assert m.hover == pytest.approx(vehicle.min.hover, abs=0.01)
+    assert m.ka == pytest.approx(KA, rel=0.08)
+    assert m.tau == pytest.approx(TAU, rel=0.12)
+
+
+def test_fstrate_calibration_does_not_overwrite_dt_with_sched_loop_rate(tmp_path):
+    """H1: With FSTRATE_ENABLE = 1, SCHED_LOOP_RATE = 400 must not clobber fast plant_dt."""
+    d = tomllib.loads(SPEC.read_text())
+    d["controller"] = {"loop_hz": 1000.0, "fast_rate": True, "gyro_rate_hz": 4000.0}
+    vehicle = analyze(parse_spec(d))
+    dt = vehicle.dt  # 1 ms (1000 Hz)
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    n = int(35.0 / dt)
+    f = np.fft.rfftfreq(n, dt)
+    stick = np.fft.irfft(np.fft.rfft(np.random.default_rng(13).normal(size=(3, n))) * ((f > 0.5) & (f < 8.0)), n)
+    stick *= 0.5 / stick.std(axis=1, keepdims=True)
+    params = predict(parse_spec(d), iters=20).tuned["min"]
+    _, error, command, gyro = sim.rollout(true, sim.discretize(true, dt), params, np.cumsum(stick, 1) * dt, stick, np.zeros((3, n)), np.zeros((3, n)), dt=dt)
+    # Decimate RATE log to 200 Hz while FSTRATE_ENABLE=1 and SCHED_LOOP_RATE=400 in PARM
+    step = 5
+    t = (np.arange(0, n, step) * dt) + 1.0
+    throttle = np.where(t < 2.0, 0.0, vehicle.min.hover)
+    cols = {"TimeUS": t * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        cols |= {des: np.degrees(error[axis, ::step] + gyro[axis, ::step]), rate: np.degrees(gyro[axis, ::step]), out: command[axis, ::step]}
+    cols |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    rate_cols = RATE.split(",")
+    rate_rows = [(int(cols["TimeUS"][i]), *(float(cols[k][i]) for k in rate_cols[1:])) for i in range(len(t))]
+    parm_rows = [
+        (1000, b"SCHED_LOOP_RATE".ljust(16, b"\0"), 400.0),
+        (2000, b"FSTRATE_ENABLE".ljust(16, b"\0"), 1.0),
+    ]
+    log_path = tmp_path / "fstrate.bin"
+    log_path.write_bytes(
+        _pack_message(50, "RATE", "Q" + "f" * (len(rate_cols) - 1), rate_cols, rate_rows)
+        + _pack_message(51, "PARM", "QNf", ["TimeUS", "Name", "Value"], parm_rows)
+    )
+    m = calibrate.measure(vehicle, log_path)
+    assert not any("SCHED_LOOP_RATE" in w for w in m.warnings)
+    assert m.ka == pytest.approx(KA, rel=0.08)
+    assert m.tau == pytest.approx(TAU, rel=0.12)
+
+
+def test_heterogeneous_indexed_calibration_scales_overridden_motor_thrust(tmp_path, monkeypatch):
+    """H1: Indexed [[motors]] propulsion overrides without thrust_max_n must also be scaled by calibrate()."""
+    from pathlib import Path
+
+    raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+    v0 = analyze(parse_spec(raw))
+    target_hover = v0.min.hover * 1.15
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=target_hover, ka=np.ones(3), tau=1.0))
+    out, _ = calibrate.calibrate(raw, "unused.bin")
+    assert "thrust_max_n" in out["motors"][0]
+    v1 = analyze(parse_spec(out))
+    assert v1.min.hover == pytest.approx(target_hover, abs=2e-3)
+
+
+def test_vtol_log_bitmask_sitl_guard_and_app_plain_errors():
+    """L1, L3, L4: ArduPlane VTOL LOG_BITMASK bit 20, Sitl non-matrix/surface guard, and app error text / cross margins."""
+    import json
+    from pathlib import Path
+
+    from ardumorph import app, export, sitl
+
+    examples = Path(__file__).resolve().parent.parent / "examples"
+    v_qp = analyze(parse_spec(tomllib.loads((examples / "quadplane.toml").read_text(encoding="utf8"))))
+    assert export.fixed(v_qp)["LOG_BITMASK"] == (65535 | (1 << 20))
+
+    with pytest.raises(NotImplementedError):
+        sitl.Sitl(v_qp, ".", {})
+    v_tri = analyze(parse_spec(tomllib.loads((examples / "tricopter.toml").read_text(encoding="utf8"))))
+    with pytest.raises(NotImplementedError):
+        sitl.Sitl(v_tri, ".", {})
+
+    # L4: Plain-English error translation for vtol/controller fields and cross_phase_margin in app.tune()
+    bad = tomllib.loads((examples / "tiltrotor.toml").read_text(encoding="utf8"))
+    bad["vtol"]["tilt_mask"] = 3
+    err = json.loads(app.call("check", json.dumps([bad])))["error"]
+    assert "tilt motor mask" in err.lower() and "vtol.tilt_mask" not in err
+
+    res = app.tune(tomllib.loads(SPEC.read_text()), first_flight=False, iters=60)
+    assert "cross_phase_margin" in res and "cross_gain_margin" in res
+    assert "z" in res["motors"][0] and "axis" in res["motors"][0]
+
+
