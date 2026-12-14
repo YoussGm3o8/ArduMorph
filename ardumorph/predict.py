@@ -298,9 +298,14 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     from . import transition
     low, high = speed[0].low, speed[0].high
     cruise_tilt = min(max(math.degrees(max(-t.pitch for t in speed[-1].trims)), 10.0), 80.0)
-    v_min_est = spec.airspeed_min or (speed[index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
-    trans = transition.transition_params(vehicle, float(v_min_est), float(spec.cruise))
-    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | trans
+    v_cruise = max(2, int(round(float(spec.cruise))))
+    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(speed[index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
+    v_min = max(1, min(int(round(v_min_raw)), v_cruise - 1))
+    v_max_raw = float(spec.airspeed_max) if spec.airspeed_max is not None else max(1.35 * spec.cruise, spec.cruise + 4.0)
+    v_max = max(v_cruise + 1, int(round(v_max_raw)))
+    trans = transition.transition_params(vehicle, float(v_min), float(v_cruise))
+    airspeed_params = {"AIRSPEED_MIN": v_min, "AIRSPEED_CRUISE": v_cruise, "AIRSPEED_MAX": v_max}
+    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | airspeed_params | trans
     hover_limit = None if hover_good == n else speed[hover_good - 1].sensor
     script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]], hover_limit=hover_limit)
     tuned = {"min": grid[0, 0], "max": grid[1, 0]}

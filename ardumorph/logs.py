@@ -117,8 +117,10 @@ def axis_data(path, axis: str, window=None) -> AxisData:
         raise ValueError(f"the log has no RATE or {pid_name} messages; set LOG_BITMASK bits 0 and 12 (Copter) or 0, 1 and 20 (Plane)")
     rate, pid = log["RATE"], log[pid_name]
     des, act, out = _RATE[axis]
-    # RATE and PID rows of one loop have different time stamps on hardware: take the PID row of the same loop
-    same_loop = np.searchsorted(pid["t"], rate["t"]).clip(max=len(pid["t"]) - 1)
+    # RATE and PID rows of one loop have different time stamps on hardware: take the nearest PID row of the same loop
+    right = np.searchsorted(pid["t"], rate["t"]).clip(max=len(pid["t"]) - 1)
+    left = np.maximum(right - 1, 0)
+    same_loop = np.where(np.abs(pid["t"][left] - rate["t"]) < np.abs(pid["t"][right] - rate["t"]), left, right)
     pid_sum = (pid["P"] + pid["I"] + pid["D"])[same_loop]
     k = slice(None) if window is None else (rate["t"] >= window[0]) & (rate["t"] <= window[1])
     return AxisData(rate["t"][k], np.radians(rate[des])[k], np.radians(rate[act])[k], pid_sum[k], rate[out][k])

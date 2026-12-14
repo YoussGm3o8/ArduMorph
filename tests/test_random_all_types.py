@@ -25,7 +25,8 @@ def _verify_prediction(d: dict, iters: int = 100):
     if s.wings:
         assert not any(k.startswith("FSTRATE_") for k in fw), [k for k in fw if k.startswith("FSTRATE_")]
         assert 50 <= fw["SCHED_LOOP_RATE"] <= 400
-        if "Q_ASSIST_SPEED" in fw and "AIRSPEED_MIN" in fw:
+        assert fw["AIRSPEED_MIN"] < fw["AIRSPEED_CRUISE"] < fw["AIRSPEED_MAX"]
+        if "Q_ASSIST_SPEED" in fw:
             assert fw["Q_ASSIST_SPEED"] < fw["AIRSPEED_MIN"]
         if not s.rotors:
             assert "SCR_ENABLE" not in fw and "SCR_HEAP_SIZE" not in fw

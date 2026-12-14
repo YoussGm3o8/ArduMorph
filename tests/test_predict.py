@@ -98,6 +98,7 @@ def test_wing_prediction_has_an_airspeed_schedule():
     assert data.count("{airspeed = ") == len(speed) - 1 and "mass_ratio = " in data
     names = export.firmware_values(prediction.vehicle, prediction.values)
     assert names["Q_A_ANGLE_MAX"] == pytest.approx(-math.degrees(speed[-1].trims[1].pitch), abs=0.5) and "Q_A_RAT_RLL_P" in names
+    assert names["Q_ASSIST_SPEED"] < names["AIRSPEED_MIN"] < names["AIRSPEED_CRUISE"] < names["AIRSPEED_MAX"]
     assert "## Forward flight" in prediction.report and "through the stall" in prediction.report and "inf times" not in prediction.report
 
 

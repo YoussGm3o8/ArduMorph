@@ -74,7 +74,8 @@ def _flight(log, use_att: bool = True) -> tuple:
         if pitch_med < 15.0:
             tilt = np.interp(flight["t"], att["t"], np.hypot(att["Roll"], att["Pitch"]))
             level = level & (tilt < max(5.0, np.percentile(tilt[level], 20)))
-            if "DesRoll" in att and "DesPitch" in att:
+            att_dt = float(np.median(np.diff(att["t"]))) if len(att["t"]) >= 2 else 0.0
+            if att_dt > 0.0 and (1.0 / att_dt) >= 25.0 and "DesRoll" in att and "DesPitch" in att:
                 att_des = {k: np.interp(flight["t"], att["t"], att[k]) for k in ("DesRoll", "DesPitch")}
     return flight, float(np.median(flight["AOut"][level])), att_des
 
@@ -110,16 +111,18 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
             plant = plant.replace(notch_hz=np.zeros(len(plant)))
             warn.append("Log flew with INS_HNTCH_ENABLE = 0 (harmonic notch disabled); using un-notched plant model.")
         elif "INS_HNTCH_FREQ" in logged and logged["INS_HNTCH_FREQ"] > 0:
-            log_nhz = float(logged["INS_HNTCH_FREQ"])
-            if logged.get("INS_HNTCH_MODE", 1.0) == 1.0:
-                ref = max(float(logged.get("INS_HNTCH_REF", hover)), 1e-3)
-                eff_nhz = log_nhz * math.sqrt(max(hover, 1e-3) / ref)
-            else:
-                eff_nhz = log_nhz
-            spec_nhz = float(plant.notch_hz[0])
-            if spec_nhz > 0 and abs(eff_nhz - spec_nhz) > max(10.0, 0.25 * spec_nhz):
-                plant = plant.replace(notch_hz=np.full(len(plant), eff_nhz))
-                warn.append(f"Log harmonic notch ({eff_nhz:.0f} Hz in hover) differed from spec ({spec_nhz:.0f} Hz); using logged notch frequency.")
+            mode = float(logged.get("INS_HNTCH_MODE", 1.0))
+            if mode != 3.0:  # Mode 3 (ESC telemetry) uses INS_HNTCH_FREQ as tracking floor, not hover center
+                log_nhz = float(logged["INS_HNTCH_FREQ"])
+                if mode == 1.0:
+                    ref = max(float(logged.get("INS_HNTCH_REF", hover)), 1e-3)
+                    eff_nhz = log_nhz * math.sqrt(max(hover, 1e-3) / ref)
+                else:
+                    eff_nhz = log_nhz
+                spec_nhz = float(plant.notch_hz[0])
+                if spec_nhz > 0 and abs(eff_nhz - spec_nhz) > max(10.0, 0.25 * spec_nhz):
+                    plant = plant.replace(notch_hz=np.full(len(plant), eff_nhz))
+                    warn.append(f"Log harmonic notch ({eff_nhz:.0f} Hz in hover) differed from spec ({spec_nhz:.0f} Hz); using logged notch frequency.")
     return plant, plant_dt, tuple(warn)
 
 

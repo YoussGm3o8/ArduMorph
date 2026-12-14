@@ -326,3 +326,29 @@ def test_vtol_log_bitmask_sitl_guard_and_app_plain_errors():
     assert "z" in res["motors"][0] and "axis" in res["motors"][0]
 
 
+def test_esc_telemetry_notch_mode3_preserves_hover_notch():
+    """B-4: INS_HNTCH_MODE=3 sets INS_HNTCH_FREQ to 0.5*hover_hz tracking floor; calibration must keep hover notch."""
+    d = tomllib.loads(SPEC.read_text())
+    d["esc"] = {"telemetry": True}
+    vehicle = analyze(parse_spec(d))
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    logged = {"INS_HNTCH_ENABLE": 1.0, "INS_HNTCH_MODE": 3.0, "INS_HNTCH_FREQ": 0.5 * vehicle.min.hover_hz}
+    out_plant, _, warn = calibrate._logged_plant(vehicle, logged, vehicle.min.hover, vehicle.dt)
+    assert np.allclose(out_plant.notch_hz, plant.notch_hz)
+    assert not any("notch" in w.lower() for w in warn)
+
+
+def test_low_rate_att_falls_back_to_rate_target(tmp_path):
+    """M-3: ATT logged below 25 Hz (e.g. 10 Hz) must not be used as att_des for 0.5-8 Hz system ID."""
+    d = tomllib.loads(SPEC.read_text())
+    vehicle = analyze(parse_spec(d))
+    hover_log(tmp_path / "base.bin", d, seconds=30.0)
+    base_bytes = (tmp_path / "base.bin").read_bytes()
+    # Append 10 Hz ATT messages (dt = 0.1 s)
+    t_att = np.arange(1.0, 31.0, 0.1)
+    att_rows = [(int(ti * 1e6), 5.0 * float(np.sin(ti)), 0.0, 5.0 * float(np.cos(ti)), 0.0) for ti in t_att]
+    log_path = tmp_path / "slow_att.bin"
+    log_path.write_bytes(base_bytes + _pack_message(52, "ATT", "Qffff", ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch"], att_rows))
+    _, hover, att_des = calibrate._flight(log_path, use_att=True)
+    assert hover == pytest.approx(vehicle.min.hover, abs=0.01)
+    assert att_des is None

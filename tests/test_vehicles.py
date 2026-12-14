@@ -1,5 +1,6 @@
 """Tests covering all ArduPilot vehicle types, frame layouts, fast rate loops, and fixed-wing / VTOL modes."""
 
+import math
 import tomllib
 from pathlib import Path
 
@@ -39,6 +40,29 @@ def test_all_standard_frames_analyze_and_mix(key):
     assert v.min.twr > 1.5
     values = export.fixed(v) | export.scheduled(v, v.min, tune.initial_guess(tune.axis_plants(v, v.min), v.dt))
     assert values["FRAME_CLASS"] == cls and values["FRAME_TYPE"] == typ
+
+
+@pytest.mark.parametrize(("frame_type", "rear_yaw_signs"), [(4, (-1.0, 1.0)), (5, (1.0, -1.0))])
+def test_vtail_and_atail_match_ardupilot_motors_matrix(frame_type, rear_yaw_signs):
+    """B-1: Quad V-Tail (1,4) and A-Tail (1,5) must match AP_MotorsMatrix.cpp positions, spins, cant axes, and CW test order."""
+    d = _base_multirotor(1, frame_type, size_m=0.60)
+    v = physics.analyze(parse_spec(d))
+    rotors = v.spec.rotors
+    radius = 0.30
+    # MOT_1 Front-Right (+60 deg), MOT_2 Rear-Left (-160 deg), MOT_3 Front-Left (-60 deg), MOT_4 Rear-Right (+160 deg)
+    assert rotors[0].position[0] > 0 and rotors[0].position[1] > 0
+    assert rotors[1].position[0] == pytest.approx(-0.94 * radius) and rotors[1].position[1] == pytest.approx(-0.34 * radius)
+    assert rotors[2].position[0] > 0 and rotors[2].position[1] < 0
+    assert rotors[3].position[0] == pytest.approx(-0.94 * radius) and rotors[3].position[1] == pytest.approx(0.34 * radius)
+    # Opposing front motor spins for zero net hover reaction torque
+    assert rotors[0].spin == 1 and rotors[2].spin == -1
+    # ArduPilot CW testing order from +X: MOT_1 (A), MOT_4 (B), MOT_2 (C), MOT_3 (D)
+    cw_order = sorted(range(4), key=lambda i: math.atan2(rotors[i].position[1], rotors[i].position[0]) % (2 * math.pi))
+    assert cw_order == [0, 3, 1, 2]
+    # Cant axis yaw torque matches ArduPilot yaw_fac sign for both rear motors
+    b = physics.effectiveness(v.spec, v.prop, v.min.cg, v.derate, v.props)
+    assert b[2, 1] * rear_yaw_signs[0] > 0 and b[2, 3] * rear_yaw_signs[1] > 0
+    assert abs(b[2, 0] + b[2, 2]) < 1e-9  # front motors cancel hover reaction torque
 
 
 def test_heterogeneous_per_motor_overrides():

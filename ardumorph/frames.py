@@ -102,10 +102,11 @@ def frame_motors(frame: dict, prop_diameter: float, num, positive) -> list:
     motors = []
     for i, (_, _, yaw, px, py, lower, _) in enumerate(STANDARD_FRAMES[key]):
         z = z_coax if lower else 0.0
-        entry = {"position_m": [radius * px, radius * py, z], "spin": "ccw" if yaw > 0 else "cw"}
+        spin = ("ccw" if i == 0 else "cw") if key in ((1, 4), (1, 5)) and i in (0, 2) else ("ccw" if yaw > 0 else "cw")
+        entry = {"position_m": [radius * px, radius * py, z], "spin": spin}
         if key in ((1, 4), (1, 5)) and i in (1, 3):
             sign = 1.0 if (i == 1) == (key == (1, 4)) else -1.0
-            entry["position_m"] = [-0.94 * radius, (0.34 if i == 1 else -0.34) * radius, 0.0]
+            entry["position_m"] = [-0.94 * radius, (-0.34 if i == 1 else 0.34) * radius, 0.0]
             entry["axis"] = [0.0, sign * math.sin(math.radians(40)), -math.cos(math.radians(40))]
         motors.append(entry)
     return motors
