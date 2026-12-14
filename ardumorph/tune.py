@@ -50,6 +50,9 @@ REF_STEPS = 800  # costs are means over 2 s
 BOUNDS_RP = ((0.002, 0.5), (0.002, 2.0), (2e-5, 0.05), (5.0, 100.0), 0, (3.0, 12.0))
 BOUNDS_YAW = ((0.002, 2.5), (0.002, 1.0), 0, 0, (1.0, 20.0), (3.0, 12.0))
 BOUNDS_YAW_D = ((0.002, 2.5), (0.002, 1.0), (2e-5, 0.02), (5.0, 50.0), 0, (3.0, 12.0))
+# ArduCopter-Heli 4.7 (AC_AttitudeControl_Heli) parameter ranges: P<=0.35, I<=0.6, D<=0.03, FLTD/FLTE in [5, 50] Hz.
+BOUNDS_HELI_RP = ((0.002, 0.35), (0.002, 0.6), (2e-5, 0.03), (5.0, 50.0), (5.0, 50.0), (3.0, 12.0))
+BOUNDS_HELI_YAW = ((0.002, 0.35), (0.002, 0.6), 0, 0, (5.0, 20.0), (3.0, 12.0))
 
 
 def _yaw_d(p: Plant) -> np.ndarray:
@@ -139,6 +142,13 @@ def bounds(yaw, yaw_d=None):
     return both[..., 0], both[..., 1]
 
 
+def heli_bounds(yaw):
+    """AC_AttitudeControl_Heli lower and upper bound arrays [B, 6]."""
+    table = lambda b: np.array([(0.0, 0.0) if x == 0 else x for x in b])
+    both = np.where(yaw[:, None, None], table(BOUNDS_HELI_YAW), table(BOUNDS_HELI_RP))
+    return both[..., 0], both[..., 1]
+
+
 def decode(z, hi):
     """Optimizer variables (log of the parameter) to parameters; a fixed parameter stays 0."""
     xp = library(z)
@@ -184,29 +194,31 @@ def margins(loop, soft=None, signed=False):
     if soft is not None:  # the optimizer does not use the soft margins to find if the loop is stable
         return pm, gm, pm > 0
 
-    # Nyquist: the loop has three integrators, so arg(1 + L) starts near -270 deg and must end at 0
+    # Nyquist: integrating loops start near -270 deg (+90 wrapped) with |L(0.01 Hz)| > 1 and end at 0.
+    # Low-gain non-integrating loops (e.g. yaw damper) start in Quadrant I with |L| <= 1 and must not wrap by -2*pi.
     one = 1 + loop
     start = xp.angle(one[:, 0])
-    start = xp.where(start > 0, start - 2 * math.pi, start)
+    start = xp.where((start > 0) & (size[:, 0] > 1), start - 2 * math.pi, start)
     end = start + xp.angle(one[:, 1:] * one[:, :-1].conj()).sum(1)
     return pm, gm, abs(end) < math.pi / 2
 
 
-def robust_cases(p: Plant):
-    """Each plant with: no bending mode, a soft mode, a stiff mode, extra delay. Shape [4B], case-major."""
+def robust_cases(p: Plant, dt: float = DT):
+    """Each plant with: no bending mode, a soft mode, a stiff mode, extra delay (+1 loop step). Shape [4B], case-major."""
     return Plant.cat([
         p,
         p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN)),
         p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN), flex_hz=2 * p.flex_hz),  # stiff frame
-        p.replace(delay=p.delay + EXTRA_DELAY),
+        p.replace(delay=p.delay + dt),
     ])
 
 
-def worst_margins(p: Plant, params, robust: sim.Response, soft=None, signed=False, dt: float = DT):
+def worst_margins(p: Plant, params, robust: sim.Response, soft=None, signed=False, dt: float = DT, ff_cases=None):
     """Margins over the robust cases. robust: plant response of robust_cases(p) on Z."""
     z = _grid(dt)[1]
     by_case = robust.map(lambda x: x.reshape(-1, len(p), x.shape[-1]))
-    loop = sim.loop_gain(p, params, by_case, z, dt)  # [cases, B, M]
+    ff = None if ff_cases is None else ff_cases.reshape(-1, len(p), 1)
+    loop = sim.loop_gain(p, params, by_case, z, dt, ff=ff)  # [cases, B, M]
     pm, gm, stable = (m.reshape(-1, len(p)).T for m in margins(loop.reshape(-1, loop.shape[-1]), soft, signed))
     low = (lambda x: library(x).amin(x, -1)) if soft is None else (lambda x: _soft_min(x, soft))
     return low(pm), low(gm), stable.all(1)
@@ -241,6 +253,7 @@ class Problem:
     together: int = 1  # plants in a row that are one flight condition: their parameters come from the same iteration
     step: object = None  # function (z, hi) -> Tuned (without stable), loss [B], gradient [B, 6]; None: _step or PyTorch
     dt: float = DT
+    robust_ff: np.ndarray | None = None  # optional per-robust-case FF [cases*B] (e.g. airspeed-scaled FW FF)
 
 
 def _at(response, params):
@@ -250,7 +263,7 @@ def _at(response, params):
 def problem(p: Plant, pair=None, dt: float = DT) -> Problem:
     """pair: [B] index of the plant of the same axis at the other mass case, or None for no cross-case limits."""
     _, z, z_fft, *_ = _grid(dt)
-    robust = sim.plant_response(sim.discretize(robust_cases(p), dt), z)
+    robust = sim.plant_response(sim.discretize(robust_cases(p, dt), dt), z)
     cross = None
     if pair is not None:
         cases = len(robust.u_gyro) // len(p)
@@ -265,18 +278,38 @@ def performance(q: Problem, params):
     _, _, z_fft, _, _, _, _, _, _, bin_w, steps, ref_steps = _grid(q.dt)
     z, w, q_angle, q_rate, q_gust = (like(x, params) for x in (z_fft, bin_w, q.angle, q.rate, q.gust))
     pid, path, ang_p = sim.controller(p, params, z_fft, q.dt)
-    ratio = 1 / (1 + pid * (r.u_gyro + path * ang_p * r.u_angle))  # rate error over the rate error of the open loop
-    angle = r.u_angle * pid * ratio
+    ff = params[:, 6:7] if params.shape[1] > 6 else (like(p.ff[:, None], params) if p.ff is not None else 0.0)
+    has_ff = (params.shape[1] > 6) or (p.ff is not None and bool(np.any(p.ff != 0)))
     power = lambda x: x.real**2 + x.imag**2
-
-    # rate error of the open loop in the three scenarios: angle step, torque step, gyro noise (r.n_gyro)
-    step = path * (ang_p * q_angle + q_rate)
-    gust = (path * ang_p * r.d_angle + r.d_gyro) * q_gust
     transient = 1 / (steps * ref_steps)  # mean square over the reference time
     steady = 2 * GYRO_NOISE**2 / steps  # white noise in both scenarios
-    angle_error = transient * (power(q_angle - angle * step) + power(r.d_angle * q_gust - angle * gust)) + steady * power(angle * r.n_gyro)
-    rate_error = power(ratio) * (transient * (power(step) + power(gust)) + steady * power(r.n_gyro))
-    command_step = rate_error * power(pid) * power(1 - 1 / z)
+
+    if not has_ff:
+        ratio = 1 / (1 + pid * (r.u_gyro + path * ang_p * r.u_angle))  # rate error over the rate error of the open loop
+        angle = r.u_angle * pid * ratio
+        step = path * (ang_p * q_angle + q_rate)
+        gust = (path * ang_p * r.d_angle + r.d_gyro) * q_gust
+        angle_error = transient * (power(q_angle - angle * step) + power(r.d_angle * q_gust - angle * gust)) + steady * power(angle * r.n_gyro)
+        rate_error = power(ratio) * (transient * (power(step) + power(gust)) + steady * power(r.n_gyro))
+        command_step = rate_error * power(pid) * power(1 - 1 / z)
+    else:
+        ga = path * r.u_angle
+        den = 1 + pid * (r.u_gyro + ang_p * ga) + ff * ang_p * ga
+        inv = 1 / den
+        step_s = path * (ang_p * q_angle + q_rate)
+        b1, b0 = path * r.d_angle * q_gust, r.d_gyro * q_gust
+        u_step = (pid + ff) * step_s * inv
+        u_gust = -(pid * (ang_p * b1 + b0) + ff * ang_p * b1) * inv
+        u_noise = -pid * r.n_gyro * inv
+        ang_step = (q_angle + pid * (r.u_gyro * q_angle - ga * q_rate) - ff * ga * q_rate) * inv
+        ang_gust = (r.d_angle * q_gust + pid * (r.u_gyro * r.d_angle - r.u_angle * r.d_gyro) * q_gust) * inv
+        ang_noise = pid * r.u_angle * r.n_gyro * inv
+        rate_step = (1 - ff * r.u_gyro) * step_s * inv
+        rate_gust = (-b0 + ang_p * (ff * (r.u_gyro * b1 - ga * b0) - b1)) * inv
+        rate_noise = -(1 + ff * ang_p * ga) * r.n_gyro * inv
+        angle_error = transient * (power(ang_step) + power(ang_gust)) + steady * power(ang_noise)
+        rate_error = transient * (power(rate_step) + power(rate_gust)) + steady * power(rate_noise)
+        command_step = (transient * (power(u_step) + power(u_gust)) + steady * power(u_noise)) * power(1 - 1 / z)
     cost = W_ANGLE / ANGLE_STEP**2 * angle_error + W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2 * rate_error + W_JITTER * command_step
     return (w * cost).sum(1)
 
@@ -310,7 +343,7 @@ class Tuned:
 def _evaluate(q: Problem, params, soft=None, contour=True):
     """Margins of the own case and of the cross case, and the stability of both. contour=False: q.stable is not run (all stable)."""
     signed = soft is not None and q.stable is None
-    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft, signed, q.dt)
+    pm, gm, stable = worst_margins(q.plant, params, _at(q.robust, params), soft, signed, q.dt, ff_cases=q.robust_ff)
     if q.stable is not None and soft is None:  # the soft margins do not use it
         stable = q.stable(params) if contour else np.ones(len(stable), bool)
     if q.cross is None:
@@ -486,9 +519,53 @@ def _margins_with_slopes(loop, signed):
     _, soft_gm, w_gm = _soft_sparse(r_gm, np.where(real < 0, sign * db, 60.0), rows, size, 60.0)
     one = 1 + loop  # Nyquist, as in margins()
     start = np.angle(one[:, 0])
-    start = np.where(start > 0, start - 2 * math.pi, start)
+    start = np.where((start > 0) & (power_l[:, 0] > 1), start - 2 * math.pi, start)
     stable = abs(start + np.angle(one[:, 1:] * one[:, :-1].conj()).sum(1)) < math.pi / 2
     return pm_min, gm_min, stable, soft_pm, soft_gm, (r_pm, m_pm, w_pm * pm_a, w_pm * pm_b), (r_gm, m_gm, w_gm * gm_a, w_gm * gm_b)
+
+
+def _cost_grad_ff(q: Problem, params, c, k):
+    """Exact cost [B], dCost/dC [B, M], and dCost/dk [B] when Plant.ff is non-zero."""
+    p, r = q.plant, q.nominal
+    _, _, z_fft, _, _, _, _, _, _, w, steps, ref_steps = _grid(q.dt)
+    path = sim.controller(p, np.zeros((len(p), 6)), z_fft, q.dt)[1]
+    ff = p.ff[:, None]
+    gg, ga = r.u_gyro, path * r.u_angle
+    h = gg + k * ga
+    one = 1 + c * h + ff * k * ga
+    den = power(one)
+    inv_den = 1.0 / den
+    d_dk = (c + ff) * ga
+    transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 / steps
+    w_ang = w * (W_ANGLE / ANGLE_STEP**2)
+    w_rat = w * (W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2)
+    w_jit = w * (W_JITTER * power(1 - 1 / z_fft))
+
+    a1, a0 = path * q.angle, path * q.rate
+    b1, b0 = path * r.d_angle * q.gust, r.d_gyro * q.gust
+    step_s = k * a1 + a0
+
+    terms = (
+        # (weight, num, dnum_dc, dnum_dk)
+        (w_ang * transient, q.angle + c * (gg * q.angle - ga * q.rate) - ff * ga * q.rate, gg * q.angle - ga * q.rate, 0.0),
+        (w_ang * transient, r.d_angle * q.gust + c * (gg * r.d_angle - r.u_angle * r.d_gyro) * q.gust, (gg * r.d_angle - r.u_angle * r.d_gyro) * q.gust, 0.0),
+        (w_ang * steady, c * r.u_angle * r.n_gyro, r.u_angle * r.n_gyro, 0.0),
+        (w_rat * transient, (1 - ff * gg) * step_s, 0.0, (1 - ff * gg) * a1),
+        (w_rat * transient, -b0 + k * (ff * (gg * b1 - ga * b0) - b1), 0.0, ff * (gg * b1 - ga * b0) - b1),
+        (w_rat * steady, -(1 + ff * k * ga) * r.n_gyro, 0.0, -ff * ga * r.n_gyro),
+        (w_jit * transient, (c + ff) * step_s, step_s, (c + ff) * a1),
+        (w_jit * transient, -(c * (k * b1 + b0) + ff * k * b1), -(k * b1 + b0), -(c + ff) * b1),
+        (w_jit * steady, -c * r.n_gyro, -r.n_gyro, 0.0),
+    )
+    cost = np.zeros(len(p))
+    g_c = np.zeros_like(c)
+    g_k = np.zeros(len(p))
+    for wt, num, dnc, dnk in terms:
+        p_num = power(num)
+        cost += (wt * p_num * inv_den).sum(1)
+        g_c += wt * (2 * num * np.conj(dnc) * inv_den - 2 * p_num * inv_den**2 * one * h.conj())
+        g_k += (wt * (2 * (num.conj() * dnk).real * inv_den - 2 * p_num * inv_den**2 * (one.conj() * d_dk).real)).sum(1)
+    return cost, g_c, g_k
 
 
 def _step(q: Problem, fold, params, hi):
@@ -497,28 +574,46 @@ def _step(q: Problem, fold, params, hi):
     k = params[:, 5:6]
     gg, ga, n, m, d, gyro_z, ga_z = fold
     _, z, z_fft, zi_z, i_z, d_z, zi_fft, i_fft, d_fft, *_ = _grid(q.dt)
+    has_ff = q.plant.ff is not None and bool(np.any(q.plant.ff != 0))
     # cost
     c, terms = _pid(params, z_fft, q.dt, (zi_fft, i_fft, d_fft))
-    h = gg + k * ga
-    one = 1 + c * h
-    den, size = power(one), power(c)
-    m_k = m[0] + k * (m[1] + k * m[2])
-    num = n[0] + k * (n[1] + k * n[2]) + 2 * (c * d).real + size * m_k
-    cost = (num / den).sum(1)
-    g_c = 2 * (d.conj() + c * m_k) / den - 2 * num / den**2 * one * h.conj()
-    g_k = ((n[1] + 2 * k * n[2] + size * (m[1] + 2 * k * m[2])) / den - 2 * num / den**2 * (one.conj() * c * ga).real).sum(1)
+    if not has_ff:
+        h = gg + k * ga
+        one = 1 + c * h
+        den, size = power(one), power(c)
+        m_k = m[0] + k * (m[1] + k * m[2])
+        num = n[0] + k * (n[1] + k * n[2]) + 2 * (c * d).real + size * m_k
+        cost = (num / den).sum(1)
+        g_c = 2 * (d.conj() + c * m_k) / den - 2 * num / den**2 * one * h.conj()
+        g_k = ((n[1] + 2 * k * n[2] + size * (m[1] + 2 * k * m[2])) / den - 2 * num / den**2 * (one.conj() * c * ga).real).sum(1)
+    else:
+        cost, g_c, g_k = _cost_grad_ff(q, params, c, k)
     gradient = np.concatenate([_pid_gradient(g_c, c, terms), (k[:, 0] * g_k)[:, None]], 1)
     # margins of the robust cases, then of the cross cases
     c, terms = _pid(params, z, q.dt, (zi_z, i_z, d_z))
     h = gyro_z + k * ga_z  # [groups, cases, B, M]
-    *margins, stable, penalty, (row, col, g_l) = _penalty(c * h, signed=True)
+    if has_ff:
+        if q.robust_ff is not None and h.shape[0] == 1:
+            ff_z = q.robust_ff.reshape(1, -1, len(params), 1)
+        else:
+            ff_z = q.plant.ff[None, None, :, None]
+        loops = c * h + ff_z * k * ga_z
+    else:
+        ff_z = None
+        loops = c * h
+    *margins, stable, penalty, (row, col, g_l) = _penalty(loops, signed=True)
     now = Tuned(params, *margins, _inside(*margins, stable), cost)
     at = np.unravel_index(row, h.shape[:3])  # group, case, plant of each G
     b = at[2]
     kp, i, d, lp_d, lp_e = terms
     gradient[:, :5] += _pid_gradient(g_l * h[(*at, col)].conj(), c[b, col], (kp[b, 0], i[b, col], d[b, col], lp_d[b, col], lp_e[b, col]),
                                      lambda x: np.bincount(b, x.real, len(params)))
-    gradient[:, 5] += k[:, 0] * np.bincount(b, (g_l.conj() * ga_z[(*at, col)] * c[b, col]).real, len(params))
+    if ff_z is not None:
+        ff_at = ff_z[at[0], at[1], b, 0] if ff_z.shape[1] > 1 else ff_z[0, 0, b, 0]
+        c_eff = c[b, col] + ff_at
+    else:
+        c_eff = c[b, col]
+    gradient[:, 5] += k[:, 0] * np.bincount(b, (g_l.conj() * ga_z[(*at, col)] * c_eff).real, len(params))
     return now, cost + penalty, np.where(hi > 0, gradient, 0.0)
 
 
@@ -552,13 +647,14 @@ def _penalty(loops, signed):
     return pm[0], gm[0], pm_c, gm_c, stable.all((0, 1)), penalty, tuple(np.concatenate(x) for x in (rows, cols, values))
 
 
-def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, device=None, progress=None) -> Tuned:
+def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, device=None, progress=None, bounds_override=None) -> Tuned:
     """Optimize every plant in the batch.
 
     init: [B, 6] start parameters, default initial_guess.
     pair: [B] index of the same axis at the other mass case; then the cross-case limits also apply.
     q: a prepared problem for p (coupled.Coupling.problem); pair is then not used.
     device: a PyTorch device for the gradients of a large batch (a GPU). progress: a function that gets the completed fraction.
+    bounds_override: optional (lo, hi) arrays [B, 6] replacing default multirotor bounds.
     """
     q = problem(p, pair) if q is None else q
     step = q.step
@@ -569,7 +665,7 @@ def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, de
     elif step is None:
         fold = _fold(q)
         step = lambda params, hi: _step(q, fold, params, hi)
-    lo, hi = bounds(p.yaw, _yaw_d(p))
+    lo, hi = bounds(p.yaw, _yaw_d(p)) if bounds_override is None else bounds_override
     z = encode(initial_guess(p, q.dt) if init is None else init, lo, hi)
     z_lo, z_hi = encode(lo, lo, hi), encode(hi, lo, hi)
     mean, square = np.zeros_like(z), np.zeros_like(z)  # Adam
@@ -625,10 +721,12 @@ def axis_plants(vehicle, case, delay=NOMINAL_DELAY) -> Plant:
     t = lambda x: np.broadcast_to(np.asarray(x, dtype=float), 3).copy()
     tau_m = getattr(case, "tau_axes", None)
     damping = getattr(case, "damping", None)
+    ff = getattr(case, "ff", None)
     return Plant(
         ka=t(case.ka), tau_m=t(case.tau_m if tau_m is None else tau_m), tau_z=t([0.0, 0.0, case.tau_z]), delay=t(delay), sat=t(case.sat),
         gyro_hz=t(vehicle.gyro_filter_hz), notch_hz=t(np.clip(case.hover_hz, 10.0, 495.0)), fltt_hz=t(vehicle.target_filter_hz()),
         acc_max=t(accel_limits(case)), flex_hz=t(FLEX_HZ_M / vehicle.arm_length), flex_gain=t(0.0),
         yaw=np.array([False, False, True]),
         damping=None if damping is None else t(damping),
+        ff=None if ff is None else t(ff),
     )

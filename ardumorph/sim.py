@@ -59,20 +59,24 @@ class Plant:
     flex_gain: np.ndarray
     yaw: np.ndarray  # bool
     damping: np.ndarray | None = None  # 1/s, natural rate damping (helicopters and fixed-wing)
+    stiffness: np.ndarray | None = None  # rad^2/s^2, aerodynamic restoring stiffness (-M_alpha / Iyy, -N_beta / Izz)
+    ff: np.ndarray | None = None  # fixed rate feedforward gain included in closed-loop margin and cost checks
 
     def __getitem__(self, idx):
-        return Plant(*(None if f.name == "damping" and self.damping is None else getattr(self, f.name)[idx] for f in fields(self)))
+        opt = ("damping", "stiffness", "ff")
+        return Plant(*(None if f.name in opt and getattr(self, f.name) is None else getattr(self, f.name)[idx] for f in fields(self)))
 
     def __len__(self):
         return len(self.ka)
 
     @staticmethod
     def cat(plants):
-        has_damp = any(p.damping is not None for p in plants)
+        opt = ("damping", "stiffness", "ff")
         vals = []
         for f in fields(Plant):
-            if f.name == "damping":
-                vals.append(np.concatenate([np.zeros(len(p)) if p.damping is None else p.damping for p in plants]) if has_damp else None)
+            if f.name in opt:
+                has = any(getattr(p, f.name) is not None for p in plants)
+                vals.append(np.concatenate([np.zeros(len(p)) if getattr(p, f.name) is None else getattr(p, f.name) for p in plants]) if has else None)
             else:
                 vals.append(np.concatenate([getattr(p, f.name) for p in plants]))
         return Plant(*vals)
@@ -112,7 +116,8 @@ def discretize(p: Plant, dt: float = DT) -> Discrete:
     ka, tau = p.ka, p.tau_m
     lead = p.tau_z / tau
     wf = 2 * math.pi * p.flex_hz
-    w0 = 2 * math.pi * p.notch_hz
+    has_notch = p.notch_hz > 0
+    w0 = np.where(has_notch, 2 * math.pi * p.notch_hz, 0.0)
     wc = 2 * math.pi * p.gyro_hz
     gf = 2 * FLEX_DAMPING * p.flex_gain
 
@@ -123,18 +128,20 @@ def discretize(p: Plant, dt: float = DT) -> Discrete:
         a[:, QD_, col] = gf * val
     if p.damping is not None:
         a[:, W_, W_] = -p.damping
+    if p.stiffness is not None:
+        a[:, W_, TH_] = -p.stiffness
     a[:, W_, d] = 1.0
     a[:, TH_, W_] = 1.0
     a[:, Q_, QD_] = 1.0
     a[:, QD_, Q_], a[:, QD_, QD_] = -wf**2, a[:, QD_, QD_] - 2 * FLEX_DAMPING * wf
     raw = {W_: 1.0, QD_: 1.0, n: 1.0}  # raw gyro = rigid rate + bending rate + noise
-    a[:, V_, VD_] = 1.0
-    a[:, VD_, V_], a[:, VD_, VD_] = -w0**2, -w0 / NOTCH_Q
-    notch_gain = (NOTCH_A2 - 1) * w0 / NOTCH_Q  # notch output = raw + notch_gain * vd
+    a[:, V_, VD_] = np.where(has_notch, 1.0, 0.0)
+    a[:, VD_, V_], a[:, VD_, VD_] = -w0**2, np.where(has_notch, -w0 / NOTCH_Q, -1.0)
+    notch_gain = np.where(has_notch, (NOTCH_A2 - 1) * w0 / NOTCH_Q, 0.0)  # notch output = raw + notch_gain * vd
     a[:, L_, LD_] = 1.0
     a[:, LD_, L_], a[:, LD_, LD_] = -wc**2, -math.sqrt(2) * wc
     for col, val in raw.items():
-        a[:, VD_, col] = a[:, VD_, col] + val
+        a[:, VD_, col] = a[:, VD_, col] + np.where(has_notch, val, 0.0)
         a[:, LD_, col] = a[:, LD_, col] + wc**2 * val
     a[:, LD_, VD_] = a[:, LD_, VD_] + wc**2 * notch_gain
 
@@ -199,7 +206,7 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
     Returns angle error, rate error, command and filtered gyro rate, each [B, T].
     """
     kp, ki, kd, fltd, flte, ang_p = params[:, :6].T
-    ff = params[:, 6] if params.shape[1] > 6 else 0.0
+    ff = params[:, 6] if params.shape[1] > 6 else (p.ff if p.ff is not None else 0.0)
     a_t, a_e, a_d = alpha(p.fltt_hz, dt), alpha(flte, dt), alpha(fltd, dt)
     acc_ctl = angle_accel_limit(p)
     b, steps = shaped_angle.shape
@@ -251,7 +258,7 @@ class Response:
 
 CACHE = 2048  # plants x points in one part of plant_response
 # The states feed forward in this order: a and the discrete a are block lower triangular with these diagonal blocks.
-BLOCKS = ([M_], [W_], [TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
+BLOCKS = ([M_], [W_, TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
 
 
 def plant_response(d: Discrete, z, disturbance=True) -> Response:
@@ -289,8 +296,11 @@ def controller(p: Plant, params, z, dt: float = DT):
     return pid, lowpass(like(alpha(p.fltt_hz, dt)[:, None], params)) * zi, ang_p
 
 
-def loop_gain(p: Plant, params, r: Response, z, dt: float = DT):
+def loop_gain(p: Plant, params, r: Response, z, dt: float = DT, ff=None):
     """Open-loop response with the loop broken at the mixer input and the angle loop closed. [..., B, M]."""
     pid, target_path, ang_p = controller(p, params, z, dt)
-    ff = params[:, 6:7] if params.shape[1] > 6 else 0.0
+    if ff is None:
+        ff = params[:, 6:7] if params.shape[1] > 6 else (like(p.ff[:, None], params) if p.ff is not None else 0.0)
+    else:
+        ff = like(ff, params)
     return pid * like(r.u_gyro, params) + (pid + ff) * target_path * ang_p * like(r.u_angle, params)

@@ -134,3 +134,26 @@ def test_the_coupled_hand_gradient_equals_the_gradient_of_pytorch(forward_flight
     torch = tune._backward(q, z, hi, "cpu")
     for row, expected in zip(gradient, torch):
         assert row == pytest.approx(expected, rel=1e-7, abs=1e-9 * np.abs(expected).max())
+
+
+def test_coupled_propagates_custom_dt():
+    import tomllib
+    from ardumorph import export
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    d["controller"] = {"loop_hz": 200}
+    v = analyze(parse_spec(d))
+    assert v.dt == pytest.approx(1 / 200.0)
+    points = [(case, flight.trim(v, speed, payload)) for case, payload in ((v.min, 0.0), (v.max, v.spec.mass_max - v.spec.mass_min))
+              for speed in (0.0, 14.0)]
+    coupling = coupled.Coupling(v, points, pair=[2, 3, 0, 1])
+    assert coupling.dt == pytest.approx(1 / 200.0)
+    q = coupling.problem()
+    result = tune.tune(coupling.plant, iters=120, q=q)
+    assert result.ok.all(), (result.pm, result.gm)
+    again = tune.check(coupling.plant, result.params, q=q)
+    assert np.allclose(again.pm, result.pm, atol=1e-3)
+    fw = export.firmware_values(v, export.fixed(v) | export.scheduled(v, v.min, result.params[:3]))
+    assert fw["SCHED_LOOP_RATE"] == 200
+

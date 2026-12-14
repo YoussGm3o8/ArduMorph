@@ -21,23 +21,34 @@ import numpy as np
 
 from . import sim, tune
 from .flight import Trim, altitude_hold
-from .physics import ACC_MAX_RANGE, Vehicle, headroom
+from .physics import ACC_MAX_RANGE, Vehicle, headroom, rotor_omegas, rotor_tau_zs, rotor_taus
 from .sim import DT, Plant, library, like
 
 
 def point_plants(vehicle: Vehicle, case, trim: Trim) -> Plant:
     """Roll, pitch and yaw plants [3] at a trim: authority, motor state, notch and headroom of that flight condition."""
-    prop = vehicle.prop
     demand = vehicle.demand(trim.command, trim.throttle)
-    omega = float(np.mean(prop.omega(prop.duty(demand))))
+    omegas = rotor_omegas(vehicle, demand)
+    taus = rotor_taus(vehicle, omegas)
+    tau_zs = rotor_tau_zs(vehicle, omegas)
+    omega = float(np.mean(omegas))
+    if vehicle.props is not None or any(r.tau_motor is not None for r in vehicle.spec.rotors):
+        taus = np.array([float(r.tau_motor) if r.tau_motor is not None else float(tv) for r, tv in zip(vehicle.spec.rotors, taus)])
+        tau_m = np.full(3, float(np.mean(taus)))
+        for a in range(3):
+            w = np.abs(vehicle.factors[:, a])
+            if w.sum() > 0:
+                tau_m[a] = float((w @ taus) / w.sum())
+    else:
+        tau_m = float(np.mean(taus))
     room = headroom(vehicle.factors, demand)
     ka = np.diag(trim.b[3:6, :3])
     base = tune.axis_plants(vehicle, case)
     t = lambda x: np.broadcast_to(np.asarray(x, dtype=float), 3).copy()
     return base.replace(
         ka=t(ka), sat=t(np.minimum(room, 1.0)),
-        tau_m=t(prop.tau(omega)),
-        tau_z=t([0.0, 0.0, prop.rotor_inertia / (2 * prop.k_q * omega)]),
+        tau_m=t(tau_m),
+        tau_z=t([0.0, 0.0, float(np.mean(tau_zs))]),
         # ESC telemetry: the notch is at the rotor frequency. Throttle notch (INS_HNTCH_MODE 1): the firmware moves it
         # with sqrt(throttle), so in an airflow it is not at the rotor frequency.
         notch_hz=t(np.clip(omega / (2 * math.pi) if vehicle.spec.esc_telemetry
@@ -60,13 +71,13 @@ class Coupled:
         return Coupled(*(getattr(self, f.name)[idx] for f in fields(self)))
 
 
-def coupled(plant: Plant, trims: list, z, single: sim.Response | None = None, disturbance=True) -> Coupled:
+def coupled(plant: Plant, trims: list, z, single: sim.Response | None = None, disturbance=True, dt: float = DT) -> Coupled:
     """plant: [N * 3] point_plants of each trim in trim order, or [cases * N * 3]: robust cases of them. z: [M] complex points.
 
     single: sim.plant_response of the plant on z, if it is known. disturbance=False: d_gyro and d_angle are None."""
     n, m = len(plant) // 3, len(z)
-    single = sim.plant_response(sim.discretize(plant), z) if single is None else single  # [N * 3, M] each
-    s = (np.log(z) / DT)[:, None, None]  # the continuous frequency of each point
+    single = sim.plant_response(sim.discretize(plant, dt), z) if single is None else single  # [N * 3, M] each
+    s = (np.log(z) / dt)[:, None, None]  # the continuous frequency of each point
     rates = np.array([_rates(t, s[:, 0, 0], disturbance) for t in trims])  # [N, M, 3, 6 or 3]
     ka = np.array([np.diag(t.b[3:6, :3]) for t in trims])[:, None, None, :]
     cases = n // len(trims)  # the robust cases have the same rigid body
@@ -96,20 +107,20 @@ def _rates(t: Trim, s, disturbance):
     return ((1 / (s[:, None] - lam)) @ w.reshape(states, -1)).reshape(len(s), 3, -1)
 
 
-def _controllers(plant: Plant, params, z, n):
+def _controllers(plant: Plant, params, z, n, dt: float = DT):
     """PID and angle path gain of each axis, each [N, M, 3]."""
-    pid, path, ang_p = sim.controller(plant, params, z)
+    pid, path, ang_p = sim.controller(plant, params, z, dt)
     return tuple(x.reshape(n, 3, -1).swapaxes(1, 2) for x in (pid, path * ang_p))
 
 
-def effective(c: Coupled, plant: Plant, params, z) -> sim.Response:
+def effective(c: Coupled, plant: Plant, params, z, dt: float = DT) -> sim.Response:
     """The plant of each axis with the two other loops closed: what a one-axis SYSID chirp measures.
 
     plant: [N * 3], gives the target filter of the controllers. params: [N * 3, 6]. Returns [N * 3, M] fields.
     """
     n, xp = len(c.u_gyro), library(params)
     c = Coupled(*(like(getattr(c, f.name), params) for f in fields(c)))
-    pid, gain = _controllers(plant, params, z, n)
+    pid, gain = _controllers(plant, params, z, n, dt)
     out = {f.name: [] for f in fields(sim.Response)}
     for i in range(3):
         o = [j for j in range(3) if j != i]
@@ -133,15 +144,15 @@ _MARGIN = 1e-4  # a pole counts as unstable when it grows faster than _MARGIN / 
 ZS = (1 + _MARGIN) * np.exp(1j * np.geomspace(1e-7, math.pi, 2400))
 
 
-def unstable_poles(trims: list) -> np.ndarray:
+def unstable_poles(trims: list, dt: float = DT) -> np.ndarray:
     """[N] number of poles of each linear model that grow faster than the margin of the contour."""
-    return np.array([int((np.linalg.eigvals(t.a).real > math.log1p(_MARGIN) / DT).sum()) for t in trims])
+    return np.array([int((np.linalg.eigvals(t.a).real > math.log1p(_MARGIN) / dt).sum()) for t in trims])
 
 
-def stable(c: Coupled, plant: Plant, params, poles, cases=1) -> np.ndarray:
+def stable(c: Coupled, plant: Plant, params, poles, cases=1, dt: float = DT) -> np.ndarray:
     """[N] bool. c: the coupled responses on ZS. poles: unstable_poles of the same trims.
     cases: c has this number of robust cases of the plant and the params, one after the other."""
-    pid, path, ang_p = sim.controller(plant, params, ZS)
+    pid, path, ang_p = sim.controller(plant, params, ZS, dt)
     pid, gain = (np.tile(x.reshape(-1, 3, len(ZS)).swapaxes(0, 1), (1, cases, 1)) for x in (pid, path * ang_p))  # [axis, N, M]
     m = [[(i == j) + (c.u_gyro[..., i, j] + gain[i] * c.u_angle[..., i, j]) * pid[j] for j in range(3)] for i in range(3)]  # I + loops
     det = sum(m[0][j] * (m[1][(j + 1) % 3] * m[2][(j + 2) % 3] - m[1][(j + 2) % 3] * m[2][(j + 1) % 3]) for j in range(3))
@@ -191,9 +202,13 @@ class Coupling:
         hold: the model has the altitude hold of the firmware (QHOVER, QLOITER). False: the throttle is fixed.
         like: a Coupling of the same points: its responses of the single axes are the same.
         """
+        self.dt = vehicle.dt
+        _, self._z, self._z_fft, zi_z, i_z, d_z, zi_fft, i_fft, d_fft, self._bin_w, self._steps, self._ref_steps = tune._grid(self.dt)
+        self._pre_z = (zi_z, i_z, d_z)
+        self._pre_fft = (zi_fft, i_fft, d_fft)
         trims = [altitude_hold(vehicle, t) if hold else t for _, t in points]
         self.plant = Plant.cat([point_plants(vehicle, case, t) for case, t in points])  # [N * 3]
-        cases = tune.robust_cases(self.plant)
+        cases = tune.robust_cases(self.plant, self.dt)
         self.cases = len(cases) // len(self.plant)
         self._trims = trims
         self._cases = cases
@@ -202,11 +217,11 @@ class Coupling:
         if like:
             self.single = like.single
         else:
-            d = sim.discretize(cases)
-            self.single = (sim.plant_response(d, tune.Z), sim.plant_response(sim.discretize(self.plant), tune.Z_FFT), None)
-        self.robust = coupled(cases, trims, tune.Z, self.single[0])
-        self.nominal = coupled(self.plant, trims, tune.Z_FFT, self.single[1])
-        self.poles = unstable_poles(trims)
+            d = sim.discretize(cases, self.dt)
+            self.single = (sim.plant_response(d, self._z), sim.plant_response(sim.discretize(self.plant, self.dt), self._z_fft), None)
+        self.robust = coupled(cases, trims, self._z, self.single[0], dt=self.dt)
+        self.nominal = coupled(self.plant, trims, self._z_fft, self.single[1], dt=self.dt)
+        self.poles = unstable_poles(trims, dt=self.dt)
         self.pair = None if pair is None else np.asarray(pair)
 
     @property
@@ -214,11 +229,11 @@ class Coupling:
         if self._contour is None:
             single_zs = self._like.single[2] if (self._like and self._like.single[2] is not None) else None
             if single_zs is None:
-                single_zs = sim.plant_response(sim.discretize(self._cases), ZS, disturbance=False)
+                single_zs = sim.plant_response(sim.discretize(self._cases, self.dt), ZS, disturbance=False)
                 if self._like is not None:
                     self._like.single = (self._like.single[0], self._like.single[1], single_zs)
                 self.single = (self.single[0], self.single[1], single_zs)
-            c = coupled(self._cases, self._trims, ZS, single_zs, disturbance=False)
+            c = coupled(self._cases, self._trims, ZS, single_zs, disturbance=False, dt=self.dt)
             # the same arrays [N, M, 3, 3], in memory as [3, 3, N, M]: stable() then reads each entry as one contiguous array
             entries = lambda x: np.moveaxis(np.ascontiguousarray(np.moveaxis(x, (-2, -1), (0, 1))), (0, 1), (-2, -1))
             self._contour = Coupled(entries(c.u_gyro), entries(c.u_angle), None, None, None)
@@ -233,11 +248,11 @@ class Coupling:
 
     def _robust(self, params, index=None):
         c = self.robust if index is None else self.robust[self._every(index)]
-        return effective(c, *self._many(self.plant, params), tune.Z)
+        return effective(c, *self._many(self.plant, params), self._z, dt=self.dt)
 
     def _stable(self, params):
         n = len(self.poles)
-        check = lambda gains: stable(self.contour, self.plant, gains, np.tile(self.poles, self.cases), self.cases).reshape(self.cases, n).all(0)
+        check = lambda gains: stable(self.contour, self.plant, gains, np.tile(self.poles, self.cases), self.cases, dt=self.dt).reshape(self.cases, n).all(0)
         ok = check(params)
         if self.pair is not None:  # the gains of each condition on the airframe at the other mass: airframe j gets the gains of
             other = np.argsort(self.pair)  # the condition i with pair[i] = j
@@ -245,15 +260,15 @@ class Coupling:
         return ok.repeat(3)
 
     def problem(self) -> tune.Problem:
-        signals = tune.fft_signals(tune.scenarios(self.plant))
+        signals = tune.fft_signals(tune.scenarios(self.plant, self.dt), self.dt)
         cross = None if self.pair is None else (lambda params: self._robust(params, self.pair))
-        q = tune.Problem(self.plant, self._robust, cross, lambda params: effective(self.nominal, self.plant, params, tune.Z_FFT),
-                         *signals, stable=self._stable, together=3)
+        q = tune.Problem(self.plant, self._robust, cross, lambda params: effective(self.nominal, self.plant, params, self._z_fft, dt=self.dt),
+                         *signals, stable=self._stable, together=3, dt=self.dt)
         # A wing that is symmetric left to right: pitch is apart from roll and yaw, and the step works on a 2 x 2 and a 1 x 1 block.
         size = lambda c, i, j: max(np.abs(getattr(c, f)[..., i, j]).max() for f in ("u_gyro", "u_angle", "d_gyro", "d_angle"))
         apart = all(size(c, i, j) <= 1e-8 * size(c, slice(None), slice(None)) for c in (self.nominal, self.robust) for i, j in ((0, 1), (1, 0), (1, 2), (2, 1)))
         n = len(self.poles)
-        path = [sim.controller(self.plant, np.zeros((len(self.plant), 6)), z)[1] for z in (tune.Z_FFT, tune.Z)]  # the target filter
+        path = [sim.controller(self.plant, np.zeros((len(self.plant), 6)), z, self.dt)[1] for z in (self._z_fft, self._z)]  # the target filter
         blocks = []
         # the robust cases [group, case, N, M]: group 1 is the cross cases, on the airframe of the other mass
         groups = lambda x: np.stack([x, x[:, self.pair]]) if self.pair is not None else x[None]
@@ -295,11 +310,11 @@ class Coupling:
         """
         k, n = params[:, 5], len(params) // 3
         power = tune.power
-        c_fft, terms_fft = tune._pid(params, tune.Z_FFT)
-        c_z, terms_z = tune._pid(params, tune.Z)
+        c_fft, terms_fft = tune._pid(params, self._z_fft, self.dt, self._pre_fft)
+        c_z, terms_z = tune._pid(params, self._z, self.dt, self._pre_z)
         cost, g_c_fft, g_c_z, g_k = np.zeros(3 * n), np.zeros_like(c_fft), np.zeros_like(c_z), np.zeros(3 * n)
-        transient, steady = 1 / (tune.STEPS * tune.REF_STEPS), 2 * tune.GYRO_NOISE**2 / tune.STEPS
-        bin_w, w_angle, jitter = tune._BIN_WEIGHT, tune.W_ANGLE / tune.ANGLE_STEP**2, tune.W_JITTER * power(1 - 1 / tune.Z_FFT)
+        transient, steady = 1 / (self._steps * self._ref_steps), 2 * tune.GYRO_NOISE**2 / self._steps
+        bin_w, w_angle, jitter = self._bin_w, tune.W_ANGLE / tune.ANGLE_STEP**2, tune.W_JITTER * power(1 - 1 / self._z_fft)
         w_rate_base = tune.W_RATE * (sim.INPUT_TC / tune.ANGLE_STEP) ** 2
         loops, saved = None, []
         for axes, nominal, robust, path, qa, qr, qg, ng in blocks:

@@ -69,6 +69,7 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
     mid_plant = tune.axis_plants(vehicle, vehicle.at_payload(0.5))
     mid_q = tune.problem(mid_plant, dt=vehicle.dt)
     use_surrogate = spec.heli is None and spec.frame_class not in (7, 8, 9, 10)
+    bounds_ov = tune.heli_bounds(plant.yaw) if spec.heli is not None else None
     if use_surrogate:
         model = model or surrogate.load()
         start, outside = surrogate.predict(model, surrogate.invariants_of([vehicle]), plant)
@@ -80,9 +81,12 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
         maiden = bool(outside.any())
     else:
         start = tune.initial_guess(plant, vehicle.dt)
-        result = tune.tune(plant, init=start, iters=iters, pair=pair, q=q, progress=progress)
+        if bounds_ov is not None:
+            start[:, 4] = 20.0
+            start = np.clip(start, *bounds_ov)
+        result = tune.tune(plant, init=start, iters=iters, pair=pair, q=q, progress=progress, bounds_override=bounds_ov)
         maiden = False
-    lo, _ = tune.bounds(plant.yaw, tune._yaw_d(plant))
+    lo, _ = bounds_ov if bounds_ov is not None else tune.bounds(plant.yaw, tune._yaw_d(plant))
     for factor in FIRST_FLIGHT_FACTORS if (maiden or first_flight) else (1.0,):
         scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
         params = np.maximum(result.params * scale, lo)
@@ -245,7 +249,7 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     n = len(index)
     pair = list(range(n, 2 * n)) + list(range(n))
     coupling = coupled.Coupling(vehicle, points, pair=pair, hold=False)
-    start = tune.initial_guess(coupling.plant)
+    start = tune.initial_guess(coupling.plant, vehicle.dt)
     result = tune.tune(coupling.plant, iters=iters, q=coupling.problem(), progress=progress)
     hold = coupled.Coupling(vehicle, points, pair=pair, like=coupling)
     q = hold.problem()
@@ -263,7 +267,13 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
         between_meta.append((f"{('hover' if v == 0 else f'{v:.1f} m/s')}, middle mass", middle_case,
                              flight.trim(vehicle, v, 0.5 * span, trims["minimum mass"][k]), (0, k, 1, k)))
     extra = coupled.Coupling(vehicle, [(case, t) for _, case, t, _ in between_meta])
-    grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, coupling, q, between_meta, extra, extra.problem(), first_flight)
+    extra_q = extra.problem()
+    grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, coupling, q, between_meta, extra, extra_q, first_flight)
+    if failed:
+        result_hold = tune.tune(hold.plant, init=result.params, iters=max(iters // 2, 80), q=q)
+        grid_h, checks_h, failed_h, factor_h = _wing_checks(vehicle, trims, index, stall, cases, result_hold, hold, q, between_meta, extra, extra_q, first_flight)
+        if len(failed_h) < len(failed):
+            result, grid, checks, failed, factor = result_hold, grid_h, checks_h, failed_h, factor_h
     hover_good = _hover_airspeed_limit(hold, grid, trims, cases, checks)
     error = TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. Margins: {_margin_table(checks)}") if failed else None
 
