@@ -31,8 +31,8 @@ public partial class MainView
              "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
              "battery": {"cells": 4}, "yaw_servo": {"max_deg": 30, "tau_s": 0.04}}
             """),
-        ("Tri-Tiltrotor (10\" + 14\")", """
-            {"name": "tricopter_tiltrotor", "frame": {"class": 7, "type": 0, "size_m": 0.78}, "mass": {"min_kg": 2.2, "max_kg": 2.7},
+        ("Heterogeneous Tricopter (10\" + 14\")", """
+            {"name": "tricopter_het", "frame": {"class": 7, "type": 0, "size_m": 0.78}, "mass": {"min_kg": 2.2, "max_kg": 2.7},
              "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10}, "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
              "battery": {"cells": 6}, "yaw_servo": {"max_deg": 30, "tau_s": 0.04},
              "motors": [{"index": 3, "diameter_in": 14, "pitch_in": 6.0, "kv": 420, "stator_diameter_mm": 35, "stator_height_mm": 12}]}
@@ -51,31 +51,48 @@ public partial class MainView
     static double? Number(string? text, double scale = 1) =>
         double.TryParse((text ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.IsFinite(x) ? x / scale : null;
 
+    static double? AsDouble(JsonNode? node) => node is JsonValue v
+        ? (v.TryGetValue(out double d) ? d : v.TryGetValue(out long l) ? l : v.TryGetValue(out int i) ? i : null)
+        : null;
+
     static JsonNode? Get(JsonObject d, string path) => path.Split('.').Aggregate((JsonNode?)d, (node, key) => node is JsonObject o ? o[key] : null);
 
     static void Set(JsonObject d, string path, JsonNode? value)
     {
         var keys = path.Split('.');
+        if (value == null)
+        {
+            if (keys.Length == 1) { d.Remove(keys[0]); return; }
+            if (d[keys[0]] is not JsonObject existing) return;
+            existing.Remove(keys[^1]);
+            if (existing.Count == 0) d.Remove(keys[0]);
+            return;
+        }
         var tbl = keys.Length == 1 ? d : (d[keys[0]] ??= new JsonObject()).AsObject();
-        if (value == null) tbl.Remove(keys[^1]);
-        else tbl[keys[^1]] = value;
+        tbl[keys[^1]] = value;
     }
 
     bool Custom => Frames[frame.SelectedIndex].Class == 0;
 
-    (JsonObject? Spec, string? Error) Read()
+    internal (JsonObject? Spec, string? Error) Read()
     {
         var d = spec.DeepClone().AsObject();
-        var wing = hasWing.IsChecked == true;
         var cls = Frames[frame.SelectedIndex].Class;
-        var vtolKind = wing ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
+        var isHeli = cls is 6 or 11;
+        var isPlane = cls == -2;
+        var wing = isPlane || hasWing.IsChecked == true;
+        var vtolKind = wing && !isPlane ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
         for (var i = 0; i < Fields.Length; i++)
         {
             var (group, label, _, path, scale, size, _, _) = Fields[i];
+            if (group == "prop" && (isHeli || isPlane)) continue;
+            if (path == "frame.size_m" && (cls == 0 || isHeli || isPlane || explicitMotors)) continue;
             if (group == "wing" && !wing) continue;
             if (group == "tri" && cls != 7) continue;
             if (group == "bi" && cls != 10) continue;
             if (group == "vane" && cls is not (8 or 9)) continue;
+            if (group == "heli" && !isHeli) continue;
+            if (group == "vtol_common" && vtolKind is not ("quadplane" or "tiltrotor")) continue;
             if (group == "vtol" && vtolKind != "tiltrotor") continue;
             var text = boxes[i].Select(b => (b.Text ?? "").Trim()).ToArray();
             var x = text.Select(t => Number(t, scale)).ToArray();
@@ -86,7 +103,12 @@ public partial class MainView
         if (cls != 7) d.Remove("yaw_servo");
         if (cls != 10) d.Remove("tilt");
         if (cls is not (8 or 9)) d.Remove("vanes");
-        foreach (var k in new[] { "yaw_servo", "tilt", "vanes" })
+        if (isHeli)
+            Set(d, "heli.head_type", JsonValue.Create(HeliHeads[Math.Max(0, heliHead.SelectedIndex)]));
+        else
+            d.Remove("heli");
+        if (isHeli || isPlane) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }
+        foreach (var k in new[] { "yaw_servo", "tilt", "vanes", "heli" })
             if (d[k] is JsonObject { Count: 0 }) d.Remove(k);
         d.Remove("wing");
         if (wing)
@@ -94,31 +116,59 @@ public partial class MainView
             var wings = new JsonArray();
             for (var i = 0; i < wingRows.Count; i++)
             {
-                var x = wingRows[i].Select((b, j) => Number(b.Text, WingColumns[j].Scale)).ToArray();
-                if (x.Any(v => v == null)) return (null, $"Wing {i + 1}: enter span, area, angle, weight, and position.");
-                var t = new JsonObject();
-                for (var j = 0; j < 4; j++) t[WingColumns[j].Key] = x[j];
-                t["position_m"] = new JsonArray([.. x.Skip(4).Select(v => JsonValue.Create(v!.Value))]);
+                var row = wingRows[i];
+                var t = row.Extra.DeepClone().AsObject();
+                var x = new double?[WingColumns.Length];
+                for (var j = 0; j < WingColumns.Length; j++)
+                {
+                    var raw = (row.Boxes[j].Text ?? "").Trim();
+                    if (j == 3 && raw == "") { x[j] = 0.0; continue; } // dihedral_deg defaults to 0
+                    x[j] = Number(raw, WingColumns[j].Scale);
+                    if (x[j] == null) return (null, $"Wing {i + 1}: enter span, area, angle, dihedral, weight, and position.");
+                }
+                t["span_m"] = x[0]!.Value;
+                t["area_m2"] = x[1]!.Value;
+                t["incidence_deg"] = x[2]!.Value;
+                if (Math.Abs(x[3]!.Value) > 1e-9 || row.Extra["dihedral_deg"] != null) t["dihedral_deg"] = x[3]!.Value;
+                else t.Remove("dihedral_deg");
+                t["mass_kg"] = x[4]!.Value;
+                t["position_m"] = new JsonArray([.. x.Skip(5).Select(v => JsonValue.Create(v!.Value))]);
                 wings.Add((JsonNode)t);
             }
             d["wings"] = wings;
+            var (surfs, surfErr) = ReadSurfaces();
+            if (surfErr != null) return (null, surfErr);
+            if (surfs is { Count: > 0 }) d["surfaces"] = surfs;
+            else d.Remove("surfaces");
             if (vtolKind != null) Set(d, "vtol.type", JsonValue.Create(vtolKind));
             else d.Remove("vtol");
         }
-        else { d.Remove("wings"); d.Remove("aero"); d.Remove("vtol"); }
+        else { d.Remove("wings"); d.Remove("surfaces"); d.Remove("aero"); d.Remove("vtol"); }
 
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
-        if (d["esc"] is JsonObject { Count: 0 }) d.Remove("esc");
         Set(d, "controller.fast_rate", fastRate.IsChecked == true ? JsonValue.Create(true) : null);
-        if (d["controller"] is JsonObject { Count: 0 }) d.Remove("controller");
 
-        var payload = (double?)d["payload"];
+        var payload = AsDouble(d["payload"]);
         d.Remove("payload");
-        Set(d, "mass.max_kg", payload + (double?)Get(d, "mass.min_kg"));
+        var minMass = AsDouble(Get(d, "mass.min_kg"));
+        if (payload != null && minMass != null) Set(d, "mass.max_kg", payload.Value + minMass.Value);
+        else if (spec["mass"]?["max_kg"] == null) Set(d, "mass.max_kg", null);
+
         var (_, kind, type) = Frames[frame.SelectedIndex];
-        if (kind == 0)
+        if (kind == -2)
         {
-            Set(d, "frame.size_m", null);
+            d.Remove("frame");
+            d.Remove("motors");
+        }
+        else if (kind == 0 || explicitMotors)
+        {
+            if (kind == 0) d.Remove("frame");
+            else
+            {
+                Set(d, "frame.class", kind);
+                Set(d, "frame.type", type);
+                Set(d, "frame.size_m", null);
+            }
             var motors = new JsonArray();
             for (var i = 0; i < rows.Count; i++)
             {
@@ -131,6 +181,13 @@ public partial class MainView
             }
             d["motors"] = motors;
         }
+        else if (isHeli)
+        {
+            Set(d, "frame.class", kind);
+            Set(d, "frame.type", type);
+            Set(d, "frame.size_m", null);
+            d.Remove("motors");
+        }
         else
         {
             Set(d, "frame.class", kind);
@@ -142,6 +199,33 @@ public partial class MainView
         }
         if (d["frame"] is JsonObject { Count: 0 }) d.Remove("frame");
         return (d, null);
+    }
+
+    (JsonArray? Surfaces, string? Error) ReadSurfaces()
+    {
+        if (surfaceRows.Count == 0) return (null, null);
+        var arr = new JsonArray();
+        for (var i = 0; i < surfaceRows.Count; i++)
+        {
+            var r = surfaceRows[i];
+            var wingIdx = Number(r.WingIdx.Text);
+            var s0 = Number(r.SpanStart.Text);
+            var s1 = Number(r.SpanEnd.Text);
+            var chord = Number(r.ChordFrac.Text);
+            var maxDeg = Number(r.MaxDeg.Text);
+            var tau = Number(r.TauMs.Text, 1000);
+            if (wingIdx is null || wingIdx < 0 || wingIdx % 1 != 0 || s0 is null || s1 is null || chord is null || maxDeg is null || tau is null)
+                return (null, $"Surface {i + 1}: enter wing index, span fraction, chord fraction, max deflection, and servo lag.");
+            var s = r.Extra.DeepClone().AsObject();
+            s["type"] = SurfaceTypes[Math.Max(0, r.Type.SelectedIndex)];
+            s["wing"] = (int)wingIdx.Value;
+            s["span_fraction"] = new JsonArray(s0.Value, s1.Value);
+            s["chord_fraction"] = chord.Value;
+            s["max_deg"] = maxDeg.Value;
+            s["tau_s"] = tau.Value;
+            arr.Add((JsonNode)s);
+        }
+        return (arr, null);
     }
 
     (JsonArray? Overrides, string? Error) ReadOverrides()
@@ -164,45 +248,66 @@ public partial class MainView
                 if (val is null) return (null, $"Motor override #{(int)idx.Value}: {key} must be a number.");
                 m[key] = val.Value;
             }
-            var cantTxt = (r.CantDeg.Text ?? "").Trim();
-            if (cantTxt != "")
+            if (r.CantEdited || r.Extra["axis"] == null)
             {
-                var cant = Number(cantTxt);
-                if (cant is null || Math.Abs(cant.Value) > 85) return (null, $"Motor override #{(int)idx.Value}: cant angle must be between -85° and 85°.");
-                var rad = cant.Value * Math.PI / 180.0;
-                m["axis"] = new JsonArray(0.0, Math.Round(Math.Sin(rad), 5), Math.Round(-Math.Cos(rad), 5));
+                var cantTxt = (r.CantDeg.Text ?? "").Trim();
+                if (cantTxt != "")
+                {
+                    var cant = Number(cantTxt);
+                    if (cant is null || Math.Abs(cant.Value) > 85) return (null, $"Motor override #{(int)idx.Value}: cant angle must be between -85° and 85°.");
+                    var rad = cant.Value * Math.PI / 180.0;
+                    m["axis"] = new JsonArray(0.0, Math.Round(Math.Sin(rad), 5), Math.Round(-Math.Cos(rad), 5));
+                }
+                else m.Remove("axis");
             }
-            else m.Remove("axis");
             arr.Add((JsonNode)m);
         }
         return (arr, null);
     }
 
-    void Load(JsonObject d)
+    internal bool Load(JsonObject d)
     {
         var hasPos = d["motors"] is JsonArray ma && ma.OfType<JsonObject>().Any(m => m["position_m"] != null);
-        var index = hasPos ? Frames.Length - 1 : Array.FindIndex(Frames, f => f.Class == (int?)(double?)Get(d, "frame.class") && f.Type == (int?)(double?)Get(d, "frame.type"));
+        var hasFrame = d["frame"] is JsonObject;
+        int index;
+        if (hasFrame)
+        {
+            var fc = (int?)AsDouble(Get(d, "frame.class"));
+            var ft = (int?)AsDouble(Get(d, "frame.type")) ?? 0;
+            index = Array.FindIndex(Frames, f => f.Class == fc && f.Type == ft);
+        }
+        else if (!hasPos && (d["wings"] != null || d["wing"] != null))
+            index = Array.FindIndex(Frames, f => f.Class == -2);
+        else
+            index = Frames.Length - 1;
         if (index < 0)
         {
             ShowBanner("This frame class/type is not in the dropdown. Use Custom layout or the CLI.", isError: true);
-            return;
+            return false;
         }
         edits++;
         loading = true;
         if (d["wing"] is JsonObject one)
         {
-            var aero = new JsonObject();
-            foreach (var key in new[] { "cruise_ms", "cd0", "body_drag_area_m2" })
-                if (one[key] is JsonNode v) aero[key] = v.DeepClone();
-            d["aero"] = aero;
-            d["wings"] = new JsonArray(one.DeepClone());
+            var aero = d["aero"] as JsonObject ?? new JsonObject();
+            var wingPanel = one.DeepClone().AsObject();
+            foreach (var key in new[] { "cruise_ms", "airspeed_min_ms", "cd0", "body_drag_area_m2" })
+            {
+                if (wingPanel[key] is JsonNode v) aero[key] ??= v.DeepClone();
+                wingPanel.Remove(key);
+            }
+            if (aero.Count > 0) d["aero"] = aero;
+            d["wings"] = new JsonArray((JsonNode)wingPanel);
             d.Remove("wing");
         }
         spec = d;
+        explicitMotors = hasFrame && hasPos;
         table.Children.Clear(); rows.Clear();
         overrideTable.Children.Clear(); overrideRows.Clear();
         wingTable.Children.Clear(); wingRows.Clear();
+        surfaceTable.Children.Clear(); surfaceRows.Clear();
         foreach (var w in (d["wings"] as JsonArray ?? []).OfType<JsonObject>()) AddWing(w);
+        foreach (var s in (d["surfaces"] as JsonArray ?? []).OfType<JsonObject>()) AddSurface(s);
         wingCard.IsExpanded = wingRows.Count > 0;
         if (hasPos)
         {
@@ -210,7 +315,7 @@ public partial class MainView
             {
                 var extra = m.DeepClone().AsObject();
                 extra.Remove("position_m"); extra.Remove("spin");
-                AddRow([.. (m["position_m"] as JsonArray ?? []).Select(x => (double)x! * 1000)], (string?)m["spin"] == "cw", extra);
+                AddRow([.. (m["position_m"] as JsonArray ?? []).Select(x => (AsDouble(x) ?? 0) * 1000)], (string?)m["spin"] == "cw", extra);
             }
         }
         else if (d["motors"] is JsonArray ovs)
@@ -219,37 +324,53 @@ public partial class MainView
             overrideCard.IsExpanded = overrideRows.Count > 0;
         }
         frame.SelectedIndex = index;
-        var cls = Frames[index].Class;
-        var isCustom = cls == 0;
-        boxes[0][0].IsEnabled = !isCustom;
-        custom.IsVisible = isCustom;
-        overrideCard.IsVisible = !isCustom;
-        triPanel.IsVisible = cls == 7;
-        biPanel.IsVisible = cls == 10;
-        vanePanel.IsVisible = cls is 8 or 9;
+        UpdateFrameVisibility();
         var vk = (string?)Get(d, "vtol.type");
         var vIdx = Array.FindIndex(VtolModes, v => v.Kind == vk);
         vtolMode.SelectedIndex = vIdx >= 0 ? vIdx : 0;
-        vtolPanel.IsVisible = vk == "tiltrotor";
+        UpdateVtolVisibility();
+        var ht = (string?)Get(d, "heli.head_type");
+        var hIdx = Array.IndexOf(HeliHeads, ht ?? "fbl");
+        heliHead.SelectedIndex = hIdx >= 0 ? hIdx : 0;
         for (var i = 0; i < Fields.Length; i++)
         {
             var (_, _, _, path, scale, size, _, _) = Fields[i];
-            var value = path == "payload" ? (double?)Get(d, "mass.max_kg") - (double?)Get(d, "mass.min_kg") : Get(d, path);
+            if (path == "payload")
+            {
+                var delta = AsDouble(Get(d, "mass.max_kg")) - AsDouble(Get(d, "mass.min_kg"));
+                boxes[i][0].Text = delta is double v && !double.IsNaN(v) ? Show(v * scale) : "";
+                continue;
+            }
+            var value = Get(d, path);
             for (var j = 0; j < size; j++)
-                boxes[i][j].Text = (size == 1 ? value : value?[j]) is { } x && !double.IsNaN((double)x) ? Show((double)x * scale) : "";
+                boxes[i][j].Text = AsDouble(size == 1 ? value : value?[j]) is double v && !double.IsNaN(v) ? Show(v * scale) : "";
         }
         fastRate.IsChecked = (bool?)Get(d, "controller.fast_rate") == true;
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
         hasWing.IsChecked = d["wings"] != null;
         tune.Content = Get(d, "motor.tau_s") == null ? "First-Flight Tune" : "Final Tune";
         result.Text = "";
+        lastReport = lastSummary = null;
+        showingReport = false;
         marginLine.IsVisible = false;
         outputDrawer.IsVisible = false;
         files.Children.Clear();
         loading = false;
-        if (Custom) DrawTable();
-        timer.Stop();
-        timer.Start();
+        if (Custom || explicitMotors) DrawTable();
+        if (autoCheck) { timer.Stop(); timer.Start(); }
+        return true;
+    }
+
+    void OnFieldChanged(string path, TextBox source)
+    {
+        if (loading) return;
+        if (MotorGeometryPaths.Contains(path) && spec["motor"] is JsonObject mot && (mot["resistance_ohm"] != null || mot["no_load_current_a"] != null))
+        {
+            mot.Remove("resistance_ohm");
+            mot.Remove("no_load_current_a");
+            ShowBanner("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.", isError: false);
+        }
+        Changed(source);
     }
 
     void Changed(TextBox? source = null)
@@ -257,6 +378,8 @@ public partial class MainView
         if (loading) return;
         edits++;
         result.Text = "";
+        lastReport = lastSummary = null;
+        showingReport = false;
         marginLine.IsVisible = false;
         outputDrawer.IsVisible = false;
         if (Get(spec, "motor.tau_s") != null)
@@ -271,12 +394,11 @@ public partial class MainView
             tune.Content = "First-Flight Tune";
         }
         files.Children.Clear();
-        if (Custom) DrawTable();
-        timer.Stop();
-        timer.Start();
+        if (Custom || explicitMotors) DrawTable();
+        if (autoCheck) { timer.Stop(); timer.Start(); }
     }
 
-    static StackPanel LabeledInput(string label, TextBox box, string? tip = null)
+    static StackPanel LabeledInput(string label, Control box, string? tip = null)
     {
         var lbl = new TextBlock { Classes = { "muted" }, Text = label, FontSize = 10.5 };
         if (tip != null) { ToolTip.SetTip(lbl, tip); ToolTip.SetTip(box, tip); }
@@ -303,13 +425,10 @@ public partial class MainView
 
     void AddOverrideRow(JsonObject? m = null)
     {
-        string Str(string k) => m?[k] is JsonValue v && v.TryGetValue(out double d) ? Show(d) : "";
+        string Str(string k) => AsDouble(m?[k]) is double d ? Show(d) : "";
         var cantInit = "";
-        if (m?["axis"] is JsonArray { Count: 3 } ax)
-        {
-            double ay = (double)ax[1]!, az = (double)ax[2]!;
+        if (m?["axis"] is JsonArray { Count: 3 } ax && AsDouble(ax[1]) is double ay && AsDouble(ax[2]) is double az)
             cantInit = Show(Math.Round(Math.Atan2(ay, -az) * 180.0 / Math.PI, 1));
-        }
         var extra = m?.DeepClone().AsObject() ?? new JsonObject();
         var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
         var propIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("diameter_in"), "in");
@@ -325,10 +444,10 @@ public partial class MainView
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
         var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,8,*,8,*,8,*") };
-        var i1 = LabeledInput("Motor #", idx, "1-based ArduPilot motor output number to override (e.g. 3 for rear motor of a tricopter).");
+        var i1 = LabeledInput("Motor #", idx, "1-based spec motor index (on Tricopter, index 3 is the rear motor; ArduPilot AP_MotorsTri maps it to MOT_4 / SERVOx_FUNCTION = 36).");
         var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
         var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
-        var i4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt angle from vertical (deg, e.g. ±40° on a V-Tail). Positive tilts right/outward.");
+        var i4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt angle from vertical (deg, e.g. ±40° on a V-Tail). Positive tilts right/outward; untouched 3D axes are preserved.");
         Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(i4, 6);
         r1.Children.AddRange([i1, i2, i3, i4]);
 
@@ -348,41 +467,46 @@ public partial class MainView
         };
         var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh, cantDeg, extra);
         remove.Click += (_, _) => { overrideTable.Children.Remove(box); overrideRows.Remove(row); Changed(); };
-        foreach (var b in new[] { idx, propIn, pitchIn, cantDeg, kv, sd, sh }) b.TextChanging += (_, _) => Changed();
+        cantDeg.TextChanging += (_, _) => { if (!loading) row.CantEdited = true; Changed(); };
+        foreach (var b in new[] { idx, propIn, pitchIn, kv, sd, sh }) b.TextChanging += (_, _) => Changed();
         overrideRows.Add(row);
         overrideTable.Children.Add(box);
     }
 
     void AddWing(JsonObject? w = null)
     {
-        double?[] x = w == null ? new double?[7] : [.. WingColumns.Take(4).Select(c => (double?)w[c.Key]), .. (w["position_m"] as JsonArray ?? [null, null, null]).Select(v => (double?)v)];
-        NumericKind[] kinds = [NumericKind.UnsignedFloat, NumericKind.UnsignedFloat, NumericKind.SignedFloat, NumericKind.UnsignedFloat,
-                               NumericKind.SignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat];
-        var wingBoxes = WingColumns.Select((c, j) => UiTheme.NumericBox(kinds[j], x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : "")).ToArray();
+        var extra = w?.DeepClone().AsObject() ?? new JsonObject();
+        double?[] x = w == null ? new double?[WingColumns.Length]
+            : [.. WingColumns.Take(5).Select(c => AsDouble(w[c.Key])), .. (w["position_m"] as JsonArray ?? [null, null, null]).Select(AsDouble)];
+        NumericKind[] kinds = [NumericKind.UnsignedFloat, NumericKind.UnsignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat,
+                               NumericKind.UnsignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat];
+        var wingBoxes = WingColumns.Select((c, j) => UiTheme.NumericBox(kinds[j], x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : (j == 3 ? "0" : ""))).ToArray();
         var remove = UiTheme.RemoveButton("Remove");
 
+        var title = new TextBlock { Text = $"Wing {wingRows.Count + 1}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        head.Children.Add(new TextBlock { Text = $"Wing {wingRows.Count + 1}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(title);
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
         var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*,8,*") };
         (string Label, string Tip)[] l1 =
         [
             ("Span (mm)", "Tip-to-tip wingspan (mm)."),
-            ("Area (dm²)", "Planform wing area in square decimetres (1 dm² = 100 cm² = 0.01 m²; span × mean chord)."),
+            ("Area (m²)", "Planform wing area in square metres (span × mean chord)."),
             ("Angle (°)", "Wing chord incidence relative to the hover rotor plane (deg): ~0–5° for planes/QuadPlanes, 45–90° for tailsitters."),
-            ("Mass (g)", "Mass of this wing panel (g)."),
+            ("Dihedral (°)", "Wing dihedral angle (deg): 0° horizontal, ±35° V-tail, 90° vertical stabilizer."),
         ];
         for (var j = 0; j < 4; j++) { var c = LabeledInput(l1[j].Label, wingBoxes[j], l1[j].Tip); Grid.SetColumn(c, j * 2); r1.Children.Add(c); }
 
-        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*,8,*") };
         (string Label, string Tip)[] l2 =
         [
+            ("Mass (g)", "Mass of this wing panel (g)."),
             ("Fwd (mm)", "Quarter-chord mid-span forward offset from empty CG (+X forward, mm)."),
             ("Right (mm)", "Quarter-chord mid-span lateral offset from empty CG (+Y right, mm)."),
             ("Down (mm)", "Quarter-chord mid-span vertical offset from empty CG (+Z down, mm)."),
         ];
-        for (var j = 0; j < 3; j++) { var c = LabeledInput(l2[j].Label, wingBoxes[4 + j], l2[j].Tip); Grid.SetColumn(c, j * 2); r2.Children.Add(c); }
+        for (var j = 0; j < 4; j++) { var c = LabeledInput(l2[j].Label, wingBoxes[4 + j], l2[j].Tip); Grid.SetColumn(c, j * 2); r2.Children.Add(c); }
 
         var box = new Border
         {
@@ -390,16 +514,107 @@ public partial class MainView
             Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
             Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2 } },
         };
-        remove.Click += (_, _) => { wingTable.Children.Remove(box); wingRows.Remove(wingBoxes); Changed(); };
+        var row = new WingRow(box, title, wingBoxes, extra);
+        remove.Click += (_, _) =>
+        {
+            wingTable.Children.Remove(box);
+            wingRows.Remove(row);
+            for (var k = 0; k < wingRows.Count; k++) wingRows[k].Header.Text = $"Wing {k + 1}";
+            Changed();
+        };
         foreach (var b in wingBoxes) b.TextChanging += (_, _) => Changed();
-        wingRows.Add(wingBoxes);
+        wingRows.Add(row);
         wingTable.Children.Add(box);
+    }
+
+    void AddSurface(JsonObject? s = null)
+    {
+        var extra = s?.DeepClone().AsObject() ?? new JsonObject();
+        var kind = (string?)s?["type"] ?? "aileron";
+        var typeIdx = Array.IndexOf(SurfaceTypes, kind);
+        var typeBox = new ComboBox
+        {
+            ItemsSource = SurfaceTypes, SelectedIndex = typeIdx >= 0 ? typeIdx : 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 28, FontSize = 11.5, Padding = new Thickness(6, 2),
+        };
+        var span = s?["span_fraction"] as JsonArray;
+        string Val(string k, double scale = 1, string def = "") => AsDouble(s?[k]) is double d ? Show(d * scale) : def;
+        var wingIdx = UiTheme.NumericBox(NumericKind.UnsignedInt, Val("wing", 1, "0"), "0");
+        var span0 = UiTheme.NumericBox(NumericKind.UnsignedFloat, span is { Count: 2 } && AsDouble(span[0]) is double s0 ? Show(s0) : "0.45", "0.45");
+        var span1 = UiTheme.NumericBox(NumericKind.UnsignedFloat, span is { Count: 2 } && AsDouble(span[1]) is double s1 ? Show(s1) : "0.9", "0.9");
+        var chord = UiTheme.NumericBox(NumericKind.UnsignedFloat, Val("chord_fraction", 1, "0.25"), "0.25");
+        var maxDeg = UiTheme.NumericBox(NumericKind.UnsignedFloat, Val("max_deg", 1, "20"), "20");
+        var tauMs = UiTheme.NumericBox(NumericKind.UnsignedFloat, Val("tau_s", 1000, "40"), "40");
+        var remove = UiTheme.RemoveButton("Remove");
+
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        head.Children.Add(new TextBlock { Text = "Control Surface", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(remove, 1); head.Children.Add(remove);
+
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,54,8,54,8,54") };
+        var c1 = LabeledInput("Type", typeBox, "Surface function: aileron, elevator, rudder, elevon, or ruddervator.");
+        var c2 = LabeledInput("Wing #", wingIdx, "0-based index into [[wings]].");
+        var c3 = LabeledInput("Span 0", span0, "Inboard span fraction (0..1).");
+        var c4 = LabeledInput("Span 1", span1, "Outboard span fraction (0..1).");
+        Grid.SetColumn(c1, 0); Grid.SetColumn(c2, 2); Grid.SetColumn(c3, 4); Grid.SetColumn(c4, 6);
+        r1.Children.AddRange([c1, c2, c3, c4]);
+
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
+        var d1 = LabeledInput("Chord frac", chord, "Control surface chord / wing chord (e.g. 0.25).");
+        var d2 = LabeledInput("Max (°)", maxDeg, "Maximum deflection angle (deg).");
+        var d3 = LabeledInput("Servo (ms)", tauMs, "Control surface servo lag (ms).");
+        Grid.SetColumn(d1, 0); Grid.SetColumn(d2, 2); Grid.SetColumn(d3, 4);
+        r2.Children.AddRange([d1, d2, d3]);
+
+        var box = new Border
+        {
+            Classes = { "subpanel" }, CornerRadius = UiTheme.Radius, BorderThickness = new Thickness(1),
+            Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
+            Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2 } },
+        };
+        var row = new SurfaceRow(box, typeBox, wingIdx, span0, span1, chord, maxDeg, tauMs, extra);
+        remove.Click += (_, _) => { surfaceTable.Children.Remove(box); surfaceRows.Remove(row); Changed(); };
+        typeBox.SelectionChanged += (_, _) => Changed();
+        foreach (var b in new[] { wingIdx, span0, span1, chord, maxDeg, tauMs }) b.TextChanging += (_, _) => Changed();
+        surfaceRows.Add(row);
+        surfaceTable.Children.Add(box);
+    }
+
+    void EnsureDefaultSurfaces()
+    {
+        if (wingRows.Count >= 2)
+        {
+            AddSurface(JsonNode.Parse("""{"type":"aileron","wing":0,"span_fraction":[0.45,0.9],"chord_fraction":0.25,"max_deg":20,"tau_s":0.04}""")!.AsObject());
+            AddSurface(JsonNode.Parse("""{"type":"elevator","wing":1,"span_fraction":[0.0,0.95],"chord_fraction":0.35,"max_deg":22,"tau_s":0.04}""")!.AsObject());
+            if (wingRows.Count >= 3)
+                AddSurface(JsonNode.Parse("""{"type":"rudder","wing":2,"span_fraction":[0.0,0.95],"chord_fraction":0.35,"max_deg":25,"tau_s":0.04}""")!.AsObject());
+        }
+        else
+        {
+            AddSurface(JsonNode.Parse("""{"type":"elevon","wing":0,"span_fraction":[0.3,0.9],"chord_fraction":0.25,"max_deg":22,"tau_s":0.04}""")!.AsObject());
+        }
+    }
+
+    internal void SetFieldForTest(string path, string text)
+    {
+        var idx = Array.FindIndex(Fields, f => f.Path == path);
+        if (idx < 0) throw new ArgumentException($"Unknown field path: {path}");
+        boxes[idx][0].Text = text;
+        OnFieldChanged(path, boxes[idx][0]);
+    }
+
+    internal void SetVtolModeForTest(string? kind)
+    {
+        hasWing.IsChecked = true;
+        var idx = Array.FindIndex(VtolModes, v => v.Kind == kind);
+        if (idx < 0) throw new ArgumentException($"Unknown VTOL kind: {kind}");
+        vtolMode.SelectedIndex = idx;
     }
 
     void MotorsChanged()
     {
         if (loading) return;
-        spec.Remove("frame");
+        if (Custom) spec.Remove("frame");
         for (var i = 0; i < rows.Count; i++) rows[i].Number.Text = $"{i + 1}";
         Changed();
     }

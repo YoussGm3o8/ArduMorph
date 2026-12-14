@@ -124,6 +124,25 @@ static class UiTheme
         return box;
     }
 
+    internal static bool AcceptNumericInput(string current, int selStart, int selEnd, string incoming, NumericKind kind)
+    {
+        var allowDot = kind != NumericKind.UnsignedInt;
+        var allowNeg = kind == NumericKind.SignedFloat;
+        var start = Math.Clamp(Math.Min(selStart, selEnd), 0, current.Length);
+        var end = Math.Clamp(Math.Max(selStart, selEnd), 0, current.Length);
+        var candidate = current[..start] + incoming + current[end..];
+        var hasDot = false;
+        for (var i = 0; i < candidate.Length; i++)
+        {
+            var ch = candidate[i];
+            if (char.IsDigit(ch)) continue;
+            if (allowNeg && ch == '-' && i == 0) continue;
+            if (allowDot && (ch == '.' || ch == ',') && !hasDot) { hasDot = true; continue; }
+            return false;
+        }
+        return true;
+    }
+
     public static void AttachNumericFilter(TextBox box, NumericKind kind)
     {
         var allowDot = kind != NumericKind.UnsignedInt;
@@ -133,15 +152,8 @@ static class UiTheme
         box.AddHandler(InputElement.TextInputEvent, (_, e) =>
         {
             if (string.IsNullOrEmpty(e.Text)) return;
-            var current = box.Text ?? "";
-            foreach (var ch in e.Text)
-            {
-                if (char.IsDigit(ch)) continue;
-                if (allowDot && (ch == '.' || ch == ',') && !current.Contains('.') && !current.Contains(',')) continue;
-                if (allowNeg && ch == '-' && box.CaretIndex == 0 && !current.Contains('-')) continue;
+            if (!AcceptNumericInput(box.Text ?? "", box.SelectionStart, box.SelectionEnd, e.Text, kind))
                 e.Handled = true;
-                return;
-            }
         }, RoutingStrategies.Tunnel);
 
         box.TextChanged += (_, _) =>

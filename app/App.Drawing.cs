@@ -111,10 +111,17 @@ public partial class MainView
         foreach (var w in wings.OfType<JsonObject>())
         {
             double N(string key) => w[key] is JsonValue v && v.TryGetValue(out double x) ? x : 0;
-            double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6), a = N("incidence_deg") * Math.PI / 180;
+            double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6);
+            double a = N("incidence_deg") * Math.PI / 180, dih = N("dihedral_deg") * Math.PI / 180;
             double[] c = w["position_m"] is JsonArray { Count: 3 } p ? [.. p.Select(x => x is JsonValue v && v.TryGetValue(out double d) ? d : 0)] : [0, 0, 0];
             var (ux, uz) = (Math.Cos(a), -Math.Sin(a));
-            (double X, double Y, double Z) Wing(double along, double side) => (c[0] + along * chord / 2 * ux, c[1] + side * span / 2, c[2] + along * chord / 2 * uz);
+            var (nx0, nz0) = (-Math.Sin(a), -Math.Cos(a));
+            var (cd, sd) = (Math.Cos(dih), Math.Sin(dih));
+            var (wx, wy, wz) = (sd * nx0, cd, sd * nz0);
+            (double X, double Y, double Z) Wing(double along, double side) =>
+                (c[0] + along * chord / 2 * ux + side * span / 2 * wx,
+                 c[1] + side * span / 2 * wy,
+                 c[2] + along * chord / 2 * uz + side * span / 2 * wz);
             plates.Add([Wing(1, 1), Wing(-1, 1), Wing(-1, -1), Wing(1, -1)]);
             lines.Add(([Wing(1, -1), Wing(1, 1)], 2.6, leadStroke));
             lines.Add((plates[^1], 1.1, UiTheme.Wing));

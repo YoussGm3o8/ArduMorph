@@ -33,8 +33,8 @@ static class Program
             var python = Environment.GetEnvironmentVariable("ARDUMORPH_PYTHON") ?? (OperatingSystem.IsWindows() ? "python" : "python3");
             using var process = Process.Start(new ProcessStartInfo(python, ["-m", "ardumorph.app", name])
                 { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true })!;
-            using var kill = stop.Register(() => process.Kill(true));
-            EventHandler exit = (_, _) => process.Kill(true); // closing the app also ends a training or a tune
+            using var kill = stop.Register(() => TryKill(process));
+            EventHandler exit = (_, _) => TryKill(process); // closing the app also ends a training or a tune
             AppDomain.CurrentDomain.ProcessExit += exit;
             string? line, last = null;
             try
@@ -60,8 +60,14 @@ static class Program
         }
         finally
         {
-            if (temp != null) File.Delete(temp);
+            if (temp != null)
+                try { File.Delete(temp); } catch { }
         }
+    }
+
+    static void TryKill(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(true); } catch { }
     }
 
     static string Error(string details) => JsonSerializer.Serialize(new
