@@ -321,4 +321,132 @@ public class SpecRoundTripTests
             view.StopTimers();
         }
     }
+
+    [Fact]
+    public void ClearingPayloadRemovesStaleMaxMass()
+    {
+        var input = JsonNode.Parse("""
+        {
+            "name": "payload_clear",
+            "frame": {"class": 1, "type": 1, "size_m": 0.5},
+            "mass": {"min_kg": 1.2, "max_kg": 2.0},
+            "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+            "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+            "battery": {"cells": 4}
+        }
+        """)!.AsObject();
+
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(input));
+            view.SetFieldForTest("payload", "");
+            var (rt, err) = view.Read();
+            Assert.Null(err);
+            Assert.Null(rt!["mass"]!["max_kg"]);
+            Assert.Equal(1.2, AsDouble(rt["mass"]!["min_kg"]), 6);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [Fact]
+    public void DualHeliAndNewSchemaFieldsRoundTripThroughUi()
+    {
+        var root = RepoRoot();
+        var dualHeli = JsonNode.Parse("""
+        {
+            "name": "chinook_test",
+            "frame": {"class": 11, "type": 0},
+            "mass": {"min_kg": 4.5, "max_kg": 6.0},
+            "heli": {
+                "rotor_diameter_m": 1.1, "blades": 2, "head_rpm": 1400, "blade_chord_m": 0.048,
+                "blade_mass_kg": 0.09, "cyclic_max_deg": 10, "collective_max_deg": 12,
+                "servo_tau_s": 0.04, "rotor_height_m": 0.16, "tail_arm_m": 0.7,
+                "dual_separation_m": 1.25, "head_type": "fbl"
+            }
+        }
+        """)!.AsObject();
+
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(dualHeli));
+            Assert.True(view.ModelOnlyBannerVisibleForTest);
+            view.SetFieldForTest("heli.dual_separation_m", "1350");
+            var (rt, err) = view.Read();
+            Assert.Null(err);
+            Assert.Equal(1.35, AsDouble(rt!["heli"]!["dual_separation_m"]), 6);
+            ValidateWithPython(root, rt);
+
+            var fastTilt = JsonNode.Parse("""
+            {
+                "name": "tilt_fields",
+                "frame": {"class": 1, "type": 1, "size_m": 0.72},
+                "mass": {"min_kg": 2.4, "max_kg": 2.9},
+                "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10},
+                "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
+                "battery": {"cells": 6},
+                "controller": {"loop_hz": 1000, "fast_rate": true, "gyro_rate_hz": 2000},
+                "aero": {"cruise_ms": 18, "airspeed_min_ms": 12, "airspeed_max_ms": 28},
+                "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45, "tilt_rate_dps": 55, "tilt_yaw_angle_deg": 20},
+                "wings": [
+                    {"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2, "sweep_deg": 12, "mass_kg": 0.45, "position_m": [0.02, 0, -0.02]},
+                    {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0, "dihedral_deg": 35, "mass_kg": 0.08, "position_m": [-0.65, 0, -0.04]}
+                ],
+                "surfaces": [
+                    {"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04},
+                    {"type": "ruddervator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22, "tau_s": 0.04}
+                ]
+            }
+            """)!.AsObject();
+            Assert.True(view.Load(fastTilt));
+            Assert.True(view.ModelOnlyBannerVisibleForTest);
+            view.SetFieldForTest("controller.gyro_rate_hz", "4000");
+            view.SetFieldForTest("aero.airspeed_max_ms", "30");
+            view.SetFieldForTest("vtol.tilt_rate_dps", "65");
+            var (rt2, err2) = view.Read();
+            Assert.Null(err2);
+            Assert.Equal(4000.0, AsDouble(rt2!["controller"]!["gyro_rate_hz"]), 6);
+            Assert.Equal(30.0, AsDouble(rt2["aero"]!["airspeed_max_ms"]), 6);
+            Assert.Equal(65.0, AsDouble(rt2["vtol"]!["tilt_rate_dps"]), 6);
+            Assert.Equal(12.0, AsDouble(rt2["wings"]![0]!["sweep_deg"]), 6);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [Fact]
+    public void NegativeFrameIndexDoesNotThrowAndQuadIsNotModelOnly()
+    {
+        var quad = JsonNode.Parse("""
+        {
+            "name": "quad_safe",
+            "frame": {"class": 1, "type": 1, "size_m": 0.5},
+            "mass": {"min_kg": 1.1, "max_kg": 2.1},
+            "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+            "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+            "battery": {"cells": 4}
+        }
+        """)!.AsObject();
+
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(quad));
+            Assert.False(view.ModelOnlyBannerVisibleForTest);
+            view.SetFrameSelectedIndexForTest(-1);
+            var (rt, err) = view.Read();
+            Assert.Null(err);
+            Assert.NotNull(rt);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
 }

@@ -72,12 +72,12 @@ public partial class MainView
         tbl[keys[^1]] = value;
     }
 
-    bool Custom => Frames[frame.SelectedIndex].Class == 0;
+    bool Custom => Frames[FrameIdx].Class == 0;
 
     internal (JsonObject? Spec, string? Error) Read()
     {
         var d = spec.DeepClone().AsObject();
-        var cls = Frames[frame.SelectedIndex].Class;
+        var cls = Frames[FrameIdx].Class;
         var isHeli = cls is 6 or 11;
         var isPlane = cls == -2;
         var wing = isPlane || hasWing.IsChecked == true;
@@ -92,6 +92,8 @@ public partial class MainView
             if (group == "bi" && cls != 10) continue;
             if (group == "vane" && cls is not (8 or 9)) continue;
             if (group == "heli" && !isHeli) continue;
+            if (group == "heli_dual" && cls != 11) continue;
+            if (group == "fstrate" && fastRate.IsChecked != true) continue;
             if (group == "vtol_common" && vtolKind is not ("quadplane" or "tiltrotor")) continue;
             if (group == "vtol" && vtolKind != "tiltrotor") continue;
             var text = boxes[i].Select(b => (b.Text ?? "").Trim()).ToArray();
@@ -104,7 +106,10 @@ public partial class MainView
         if (cls != 10) d.Remove("tilt");
         if (cls is not (8 or 9)) d.Remove("vanes");
         if (isHeli)
+        {
             Set(d, "heli.head_type", JsonValue.Create(HeliHeads[Math.Max(0, heliHead.SelectedIndex)]));
+            if (cls != 11) Set(d, "heli.dual_separation_m", null);
+        }
         else
             d.Remove("heli");
         if (isHeli || isPlane) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }
@@ -122,17 +127,19 @@ public partial class MainView
                 for (var j = 0; j < WingColumns.Length; j++)
                 {
                     var raw = (row.Boxes[j].Text ?? "").Trim();
-                    if (j == 3 && raw == "") { x[j] = 0.0; continue; } // dihedral_deg defaults to 0
+                    if (j is 4 or 5 && raw == "") { x[j] = 0.0; continue; } // dihedral_deg and sweep_deg default to 0
                     x[j] = Number(raw, WingColumns[j].Scale);
-                    if (x[j] == null) return (null, $"Wing {i + 1}: enter span, area, angle, dihedral, weight, and position.");
+                    if (x[j] == null) return (null, $"Wing {i + 1}: enter span, area, weight, angle, dihedral, sweep, and position.");
                 }
                 t["span_m"] = x[0]!.Value;
                 t["area_m2"] = x[1]!.Value;
-                t["incidence_deg"] = x[2]!.Value;
-                if (Math.Abs(x[3]!.Value) > 1e-9 || row.Extra["dihedral_deg"] != null) t["dihedral_deg"] = x[3]!.Value;
+                t["mass_kg"] = x[2]!.Value;
+                t["incidence_deg"] = x[3]!.Value;
+                if (Math.Abs(x[4]!.Value) > 1e-9 || row.Extra["dihedral_deg"] != null) t["dihedral_deg"] = x[4]!.Value;
                 else t.Remove("dihedral_deg");
-                t["mass_kg"] = x[4]!.Value;
-                t["position_m"] = new JsonArray([.. x.Skip(5).Select(v => JsonValue.Create(v!.Value))]);
+                if (Math.Abs(x[5]!.Value) > 1e-9 || row.Extra["sweep_deg"] != null) t["sweep_deg"] = x[5]!.Value;
+                else t.Remove("sweep_deg");
+                t["position_m"] = new JsonArray([.. x.Skip(6).Select(v => JsonValue.Create(v!.Value))]);
                 wings.Add((JsonNode)t);
             }
             d["wings"] = wings;
@@ -147,14 +154,15 @@ public partial class MainView
 
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
         Set(d, "controller.fast_rate", fastRate.IsChecked == true ? JsonValue.Create(true) : null);
+        if (fastRate.IsChecked != true) Set(d, "controller.gyro_rate_hz", null);
 
         var payload = AsDouble(d["payload"]);
         d.Remove("payload");
         var minMass = AsDouble(Get(d, "mass.min_kg"));
         if (payload != null && minMass != null) Set(d, "mass.max_kg", payload.Value + minMass.Value);
-        else if (spec["mass"]?["max_kg"] == null) Set(d, "mass.max_kg", null);
+        else Set(d, "mass.max_kg", null);
 
-        var (_, kind, type) = Frames[frame.SelectedIndex];
+        var (_, kind, type) = Frames[FrameIdx];
         if (kind == -2)
         {
             d.Remove("frame");
@@ -346,8 +354,10 @@ public partial class MainView
                 boxes[i][j].Text = AsDouble(size == 1 ? value : value?[j]) is double v && !double.IsNaN(v) ? Show(v * scale) : "";
         }
         fastRate.IsChecked = (bool?)Get(d, "controller.fast_rate") == true;
+        fastRatePanel.IsVisible = fastRate.IsChecked == true;
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
         hasWing.IsChecked = d["wings"] != null;
+        UpdateModelOnlyBanner();
         tune.Content = Get(d, "motor.tau_s") == null ? "First-Flight Tune" : "Final Tune";
         result.Text = "";
         lastReport = lastSummary = null;
@@ -477,10 +487,11 @@ public partial class MainView
     {
         var extra = w?.DeepClone().AsObject() ?? new JsonObject();
         double?[] x = w == null ? new double?[WingColumns.Length]
-            : [.. WingColumns.Take(5).Select(c => AsDouble(w[c.Key])), .. (w["position_m"] as JsonArray ?? [null, null, null]).Select(AsDouble)];
-        NumericKind[] kinds = [NumericKind.UnsignedFloat, NumericKind.UnsignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat,
-                               NumericKind.UnsignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat];
-        var wingBoxes = WingColumns.Select((c, j) => UiTheme.NumericBox(kinds[j], x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : (j == 3 ? "0" : ""))).ToArray();
+            : [.. WingColumns.Take(6).Select(c => AsDouble(w[c.Key])), .. (w["position_m"] as JsonArray ?? [null, null, null]).Select(AsDouble)];
+        NumericKind[] kinds = [NumericKind.UnsignedFloat, NumericKind.UnsignedFloat, NumericKind.UnsignedFloat,
+                               NumericKind.SignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat,
+                               NumericKind.SignedFloat, NumericKind.SignedFloat, NumericKind.SignedFloat];
+        var wingBoxes = WingColumns.Select((c, j) => UiTheme.NumericBox(kinds[j], x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : (j is 4 or 5 ? "0" : ""))).ToArray();
         var remove = UiTheme.RemoveButton("Remove");
 
         var title = new TextBlock { Text = $"Wing {wingRows.Count + 1}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
@@ -488,31 +499,38 @@ public partial class MainView
         head.Children.Add(title);
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
-        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*,8,*") };
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         (string Label, string Tip)[] l1 =
         [
             ("Span (mm)", "Tip-to-tip wingspan (mm)."),
             ("Area (m²)", "Planform wing area in square metres (span × mean chord)."),
-            ("Angle (°)", "Wing chord incidence relative to the hover rotor plane (deg): ~0–5° for planes/QuadPlanes, 45–90° for tailsitters."),
-            ("Dihedral (°)", "Wing dihedral angle (deg): 0° horizontal, ±35° V-tail, 90° vertical stabilizer."),
+            ("Mass (g)", "Mass of this wing panel (g)."),
         ];
-        for (var j = 0; j < 4; j++) { var c = LabeledInput(l1[j].Label, wingBoxes[j], l1[j].Tip); Grid.SetColumn(c, j * 2); r1.Children.Add(c); }
+        for (var j = 0; j < 3; j++) { var c = LabeledInput(l1[j].Label, wingBoxes[j], l1[j].Tip); Grid.SetColumn(c, j * 2); r1.Children.Add(c); }
 
-        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*,8,*") };
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         (string Label, string Tip)[] l2 =
         [
-            ("Mass (g)", "Mass of this wing panel (g)."),
+            ("Angle (°)", "Wing chord incidence relative to the hover rotor plane (deg): ~0–5° for planes/QuadPlanes, 45–90° for tailsitters."),
+            ("Dihedral (°)", "Wing dihedral angle (deg): 0° horizontal, ±35° V-tail, 90° vertical stabilizer."),
+            ("Sweep (°)", "Wing sweepback angle (deg): positive sweeps wing tips aft (typical 15–30° on flying wings)."),
+        ];
+        for (var j = 0; j < 3; j++) { var c = LabeledInput(l2[j].Label, wingBoxes[3 + j], l2[j].Tip); Grid.SetColumn(c, j * 2); r2.Children.Add(c); }
+
+        var r3 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
+        (string Label, string Tip)[] l3 =
+        [
             ("Fwd (mm)", "Quarter-chord mid-span forward offset from empty CG (+X forward, mm)."),
             ("Right (mm)", "Quarter-chord mid-span lateral offset from empty CG (+Y right, mm)."),
             ("Down (mm)", "Quarter-chord mid-span vertical offset from empty CG (+Z down, mm)."),
         ];
-        for (var j = 0; j < 4; j++) { var c = LabeledInput(l2[j].Label, wingBoxes[4 + j], l2[j].Tip); Grid.SetColumn(c, j * 2); r2.Children.Add(c); }
+        for (var j = 0; j < 3; j++) { var c = LabeledInput(l3[j].Label, wingBoxes[6 + j], l3[j].Tip); Grid.SetColumn(c, j * 2); r3.Children.Add(c); }
 
         var box = new Border
         {
             Classes = { "subpanel" }, CornerRadius = UiTheme.Radius, BorderThickness = new Thickness(1),
             Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
-            Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2 } },
+            Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2, r3 } },
         };
         var row = new WingRow(box, title, wingBoxes, extra);
         remove.Click += (_, _) =>
@@ -573,11 +591,12 @@ public partial class MainView
             Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2 } },
         };
         var row = new SurfaceRow(box, typeBox, wingIdx, span0, span1, chord, maxDeg, tauMs, extra);
-        remove.Click += (_, _) => { surfaceTable.Children.Remove(box); surfaceRows.Remove(row); Changed(); };
+        remove.Click += (_, _) => { surfaceTable.Children.Remove(box); surfaceRows.Remove(row); UpdateModelOnlyBanner(); Changed(); };
         typeBox.SelectionChanged += (_, _) => Changed();
         foreach (var b in new[] { wingIdx, span0, span1, chord, maxDeg, tauMs }) b.TextChanging += (_, _) => Changed();
         surfaceRows.Add(row);
         surfaceTable.Children.Add(box);
+        if (!loading) UpdateModelOnlyBanner();
     }
 
     void EnsureDefaultSurfaces()
@@ -610,6 +629,10 @@ public partial class MainView
         if (idx < 0) throw new ArgumentException($"Unknown VTOL kind: {kind}");
         vtolMode.SelectedIndex = idx;
     }
+
+    internal void SetFrameSelectedIndexForTest(int idx) => frame.SelectedIndex = idx;
+
+    internal bool ModelOnlyBannerVisibleForTest => modelOnlyBanner.IsVisible;
 
     void MotorsChanged()
     {

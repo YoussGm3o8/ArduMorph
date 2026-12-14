@@ -29,7 +29,7 @@ public partial class MainView
         return (reply["result"], reply["details"] is { } details ? $"{reply["error"]}\n{details}" : (string?)reply["error"]);
     }
 
-    async Task<(JsonNode? Result, string? Error)> Long(string name, JsonNode?[] arguments, bool steps = true)
+    async Task<(JsonNode? Result, string? Error)> Long(string name, JsonNode?[] arguments, bool steps = true, byte[]? log = null)
     {
         if (!tune.IsEnabled) return (null, "Wait until the current operation ends.");
         tune.IsEnabled = false;
@@ -38,7 +38,7 @@ public partial class MainView
         bar.IsIndeterminate = !steps;
         bar.Value = 0;
         stop.IsVisible = Desktop;
-        try { return await Call(name, arguments, null, stopping.Token); }
+        try { return await Call(name, arguments, log, stopping.Token); }
         finally
         {
             var old = stopping;
@@ -52,45 +52,64 @@ public partial class MainView
     async Task Check()
     {
         var mine = ++round;
-        var prev = checkCts;
-        checkCts = new CancellationTokenSource();
-        if (prev != null) { prev.Cancel(); prev.Dispose(); }
-        var token = checkCts.Token;
-        var (d, error) = Read();
-        var (c, problem) = d == null ? (null, error) : await Call("check", [d], stop: token);
-        if (mine != round || token.IsCancellationRequested) return;
-        shownWings = d?["wings"] as JsonArray;
-        if (c == null)
+        var cts = new CancellationTokenSource();
+        var prev = Interlocked.Exchange(ref checkCts, cts);
+        if (prev != null)
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+        try
         {
-            hudText.Text = "HOVER —   ·   TWR —";
-            ShowBanner(problem, isError: true);
-            if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
-            return;
+            var token = cts.Token;
+            var (d, error) = Read();
+            var (c, problem) = d == null ? (null, error) : await Call("check", [d], stop: token);
+            if (mine != round || token.IsCancellationRequested) return;
+            shownWings = d?["wings"] as JsonArray;
+            if (c == null)
+            {
+                hudText.Text = "HOVER —   ·   TWR —";
+                ShowBanner(problem, isError: true);
+                if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
+                return;
+            }
+            double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
+            var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
+            var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
+            hudText.Text = $"HOVER {hoverStr}   ·   TWR {twrStr}";
+            var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
+            ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
+            for (var i = 0; i < Fields.Length; i++)
+                if (Fields[i].Size == 1)
+                    boxes[i][0].PlaceholderText = c["estimated"]?[Fields[i].Path] is JsonNode v
+                        ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
+                        : null;
+            tune.Content = Get(d!, "motor.tau_s") == null ? "First-Flight Tune" : "Final Tune";
+            Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
         }
-        double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
-        var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
-        var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
-        hudText.Text = $"HOVER {hoverStr}   ·   TWR {twrStr}";
-        var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
-        ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
-        for (var i = 0; i < Fields.Length; i++)
-            if (Fields[i].Size == 1)
-                boxes[i][0].PlaceholderText = c["estimated"]?[Fields[i].Path] is JsonNode v
-                    ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
-                    : null;
-        tune.Content = Get(d!, "motor.tau_s") == null ? "First-Flight Tune" : "Final Tune";
-        Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
+        finally
+        {
+            Interlocked.CompareExchange(ref checkCts, null, cts);
+            cts.Dispose();
+        }
     }
 
-    static (double X, double Y, bool Cw)[] Motors(JsonNode c) =>
-        [.. c["motors"]!.AsArray().Select(n => ((double)n!["x"]!, (double)n["y"]!, (string?)n["spin"] == "cw"))];
+    static MotorGeom[] Motors(JsonNode c) =>
+        [.. c["motors"]!.AsArray().Select(n =>
+        {
+            var ax = n!["axis"] as JsonArray;
+            return new MotorGeom(
+                (double)n["x"]!, (double)n["y"]!, AsDouble(n["z"]) ?? 0.0,
+                (string?)n["spin"] == "cw",
+                ax is { Count: 3 } ? AsDouble(ax[0]) ?? 0.0 : 0.0,
+                ax is { Count: 3 } ? AsDouble(ax[1]) ?? 0.0 : 0.0,
+                ax is { Count: 3 } ? AsDouble(ax[2]) ?? -1.0 : -1.0);
+        })];
 
     async Task Tune()
     {
         var (d, error) = Read();
         if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
         var wing = d["wings"] != null;
-        var hasRotors = Frames[frame.SelectedIndex].Class != -2;
+        var hasRotors = Frames[FrameIdx].Class != -2;
+        var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
         var first = Get(d, "motor.tau_s") == null;
         var mine = edits;
         files.Children.Clear();
@@ -104,8 +123,11 @@ public partial class MainView
         var minPm = r["phase_margin"]!.AsArray().Min(x => (double)x!);
         var minGm = r["gain_margin"]!.AsArray().Min(x => (double)x!);
         var factor = (double?)r["factor"] ?? 1.0;
+        var crossTag = r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm
+            ? $"   ·   Cross PM {cpm.Min(x => (double)x!):0}° (≥ 25°) / GM {cgm.Min(x => (double)x!):0.0} dB (≥ 3 dB)"
+            : "";
         var bwTag = factor < 0.999 ? $"   ·   BW ×{factor:0.00}" : "";
-        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB){bwTag}";
+        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB){crossTag}{bwTag}";
         marginLine.IsVisible = true;
 
         var outFiles = r["files"]!.AsObject();
@@ -116,7 +138,9 @@ public partial class MainView
             headline,
             (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
             "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
-                + (wing && hasRotors ? " Reboot, then load and write once more after Q_ENABLE = 1." : ""),
+                + (wing && hasRotors ? (isTiltrotor
+                    ? " Reboot after Q_ENABLE = 1, load and write again, then reboot once more after Q_TILT_ENABLE = 1 and write a final time."
+                    : " Reboot, then load and write once more after Q_ENABLE = 1.") : ""),
             hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"."
                 + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : "") : null,
             hasRotors ? (hasLua ? "3." : "2.") + " Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction." : null,
@@ -180,7 +204,7 @@ public partial class MainView
         if (Desktop && picked[0].TryGetLocalPath() is string localPath && File.Exists(localPath))
         {
             result.Text = "Analyzing flight log…";
-            reply = await Call("calibrate", [d, JsonValue.Create(localPath)]);
+            reply = await Long("calibrate", [d, JsonValue.Create(localPath)], steps: false);
         }
         else
         {
@@ -194,7 +218,7 @@ public partial class MainView
             using var bytes = new MemoryStream();
             await stream.CopyToAsync(bytes);
             result.Text = "Analyzing flight log…";
-            reply = await Call("calibrate", [d], bytes.ToArray());
+            reply = await Long("calibrate", [d], steps: false, log: bytes.ToArray());
         }
         var (r, problem) = reply;
         if (mine != edits) problem = "Airframe changed during calibration. Open the log again.";

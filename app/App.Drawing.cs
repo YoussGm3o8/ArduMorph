@@ -1,4 +1,4 @@
-// Technical blueprint 2D motor layout and shaded 3D wing orbit viewport.
+// Technical blueprint 2D motor layout and shaded 3D orbit viewport (wings, coaxial Z, and canted thrust axes).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,7 +17,18 @@ public partial class MainView
 
     void DrawTable()
     {
-        var m = rows.Select(r => (Number(r.Position[0].Text, 1000) ?? 0, Number(r.Position[1].Text, 1000) ?? 0, r.Spin.SelectedIndex == 1)).ToArray();
+        var m = rows.Select(r =>
+        {
+            var ax = r.Extra["axis"] as JsonArray;
+            return new MotorGeom(
+                Number(r.Position[0].Text, 1000) ?? 0,
+                Number(r.Position[1].Text, 1000) ?? 0,
+                Number(r.Position[2].Text, 1000) ?? 0,
+                r.Spin.SelectedIndex == 1,
+                ax is { Count: 3 } ? AsDouble(ax[0]) ?? 0 : 0,
+                ax is { Count: 3 } ? AsDouble(ax[1]) ?? 0 : 0,
+                ax is { Count: 3 } ? AsDouble(ax[2]) ?? -1 : -1);
+        }).ToArray();
         Draw(m, (Number(boxes[Prop][0].Text) ?? 10) * 0.0254, false, spec["frame"] == null);
     }
 
@@ -36,7 +47,7 @@ public partial class MainView
         Redraw();
     }
 
-    void Draw((double X, double Y, bool Cw)[] motors, double prop, bool letters, bool lua)
+    void Draw(MotorGeom[] motors, double prop, bool letters, bool lua)
     {
         (shown, shownProp, shownLetters, shownLua) = (motors, prop, letters, lua);
         Redraw();
@@ -93,44 +104,84 @@ public partial class MainView
             about.Text = Custom ? "Click canvas to add motor" : m.Length > 0 ? "Click a motor to inspect" : "";
         else
         {
-            var (fx, fy, cw) = m[selected];
-            about.Text = $"M{selected + 1}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(fx) * 1000:0} mm {(fx >= 0 ? "fwd" : "aft")}, {Math.Abs(fy) * 1000:0} mm {(fy >= 0 ? "right" : "left")} · {(cw ? "CW" : "CCW")}";
+            var sel = m[selected];
+            var zPart = Math.Abs(sel.Z) > 1e-4 ? $", {Math.Abs(sel.Z) * 1000:0} mm {(sel.Z >= 0 ? "down" : "up")}" : "";
+            about.Text = $"M{selected + 1}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(sel.X) * 1000:0} mm {(sel.X >= 0 ? "fwd" : "aft")}, {Math.Abs(sel.Y) * 1000:0} mm {(sel.Y >= 0 ? "right" : "left")}{zPart} · {(sel.Cw ? "CW" : "CCW")}";
         }
+    }
+
+    static ((double X, double Y, double Z) U, (double X, double Y, double Z) V) DiscBasis(double ax, double ay, double az)
+    {
+        var norm = Math.Sqrt(ax * ax + ay * ay + az * az);
+        var (nx, ny, nz) = norm > 1e-9 ? (ax / norm, ay / norm, az / norm) : (0.0, 0.0, -1.0);
+        var (hx, hy, hz) = Math.Abs(nx) < 0.9 ? (1.0, 0.0, 0.0) : (0.0, 1.0, 0.0);
+        var (ux, uy, uz) = (ny * hz - nz * hy, nz * hx - nx * hz, nx * hy - ny * hx);
+        var un = Math.Sqrt(ux * ux + uy * uy + uz * uz);
+        (ux, uy, uz) = (ux / un, uy / un, uz / un);
+        var (vx, vy, vz) = (ny * uz - nz * uy, nz * ux - nx * uz, nx * uy - ny * ux);
+        return ((ux, uy, uz), (vx, vy, vz));
     }
 
     void DrawWing()
     {
         view.Children.Clear();
-        viewBorder.IsVisible = shownWings is { Count: > 0 };
-        if (shownWings is not { Count: > 0 } wings) return;
-        var reach = shown.Select(m => Math.Sqrt(m.X * m.X + m.Y * m.Y)).DefaultIfEmpty(0.1).Max() + shownProp / 2;
+        var has3dMotors = shown.Any(m => Math.Abs(m.Z) > 0.005 || Math.Abs(m.Ax) > 0.02 || Math.Abs(m.Ay) > 0.02);
+        var hasWings = shownWings is { Count: > 0 };
+        viewBorder.IsVisible = hasWings || has3dMotors;
+        if (!viewBorder.IsVisible) return;
+        var reach = shown.Select(m => Math.Sqrt(m.X * m.X + m.Y * m.Y + m.Z * m.Z)).DefaultIfEmpty(0.1).Max() + shownProp / 2;
         var armStroke = darkMode ? new SolidColorBrush(Color.Parse("#71717A")) : new SolidColorBrush(Color.Parse("#52525B"));
         var leadStroke = UiTheme.Ink(darkMode);
         var lines = new List<((double X, double Y, double Z)[] Points, double Width, IBrush Stroke)> { ([(0, 0, 0), (reach, 0, 0)], 1.2, armStroke) };
         var plates = new List<(double X, double Y, double Z)[]>();
-        foreach (var w in wings.OfType<JsonObject>())
+        if (shownWings is { Count: > 0 } wings)
         {
-            double N(string key) => w[key] is JsonValue v && v.TryGetValue(out double x) ? x : 0;
-            double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6);
-            double a = N("incidence_deg") * Math.PI / 180, dih = N("dihedral_deg") * Math.PI / 180;
-            double[] c = w["position_m"] is JsonArray { Count: 3 } p ? [.. p.Select(x => x is JsonValue v && v.TryGetValue(out double d) ? d : 0)] : [0, 0, 0];
-            var (ux, uz) = (Math.Cos(a), -Math.Sin(a));
-            var (nx0, nz0) = (-Math.Sin(a), -Math.Cos(a));
-            var (cd, sd) = (Math.Cos(dih), Math.Sin(dih));
-            var (wx, wy, wz) = (sd * nx0, cd, sd * nz0);
-            (double X, double Y, double Z) Wing(double along, double side) =>
-                (c[0] + along * chord / 2 * ux + side * span / 2 * wx,
-                 c[1] + side * span / 2 * wy,
-                 c[2] + along * chord / 2 * uz + side * span / 2 * wz);
-            plates.Add([Wing(1, 1), Wing(-1, 1), Wing(-1, -1), Wing(1, -1)]);
-            lines.Add(([Wing(1, -1), Wing(1, 1)], 2.6, leadStroke));
-            lines.Add((plates[^1], 1.1, UiTheme.Wing));
+            foreach (var w in wings.OfType<JsonObject>())
+            {
+                double N(string key) => AsDouble(w[key]) ?? 0;
+                double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6);
+                double a = N("incidence_deg") * Math.PI / 180, dih = N("dihedral_deg") * Math.PI / 180, sw = N("sweep_deg") * Math.PI / 180;
+                double[] c = w["position_m"] is JsonArray { Count: 3 } p ? [.. p.Select(x => AsDouble(x) ?? 0)] : [0, 0, 0];
+                var (ux, uz) = (Math.Cos(a), -Math.Sin(a));
+                var (nx0, nz0) = (-Math.Sin(a), -Math.Cos(a));
+                var (cd, sd) = (Math.Cos(dih), Math.Sin(dih));
+                var (wx, wy, wz) = (sd * nx0, cd, sd * nz0);
+                var sweepTan = Math.Tan(sw);
+                (double X, double Y, double Z) Wing(double along, double side)
+                {
+                    var aft = Math.Abs(side) * span / 2 * sweepTan;
+                    return (c[0] + (along * chord / 2 - aft) * ux + side * span / 2 * wx,
+                            c[1] + side * span / 2 * wy,
+                            c[2] + (along * chord / 2 - aft) * uz + side * span / 2 * wz);
+                }
+                if (Math.Abs(sw) > 1e-4)
+                {
+                    var poly = new[] { Wing(1, -1), Wing(1, 0), Wing(1, 1), Wing(-1, 1), Wing(-1, 0), Wing(-1, -1) };
+                    plates.Add(poly);
+                    lines.Add(([Wing(1, -1), Wing(1, 0), Wing(1, 1)], 2.6, leadStroke));
+                    lines.Add(([.. poly, poly[0]], 1.1, UiTheme.Wing));
+                }
+                else
+                {
+                    var poly = new[] { Wing(1, 1), Wing(-1, 1), Wing(-1, -1), Wing(1, -1) };
+                    plates.Add(poly);
+                    lines.Add(([Wing(1, -1), Wing(1, 1)], 2.6, leadStroke));
+                    lines.Add(([.. poly, poly[0]], 1.1, UiTheme.Wing));
+                }
+            }
         }
         foreach (var m in shown)
         {
             var rStroke = m.Cw ? UiTheme.Cw : UiTheme.Ccw;
-            lines.Add(([(0, 0, 0), (m.X, m.Y, 0)], 1.3, armStroke));
-            lines.Add(([.. Enumerable.Range(0, 25).Select(i => (m.X + shownProp / 2 * Math.Cos(i * Math.PI / 12), m.Y + shownProp / 2 * Math.Sin(i * Math.PI / 12), 0.0))], 1.3, rStroke));
+            var (u, v) = DiscBasis(m.Ax, m.Ay, m.Az);
+            lines.Add(([(0, 0, 0), (m.X, m.Y, m.Z)], 1.3, armStroke));
+            var r = shownProp / 2;
+            lines.Add(([.. Enumerable.Range(0, 25).Select(i =>
+            {
+                var ang = i * Math.PI / 12;
+                var (ca, sa) = (Math.Cos(ang), Math.Sin(ang));
+                return (m.X + r * (ca * u.X + sa * v.X), m.Y + r * (ca * u.Y + sa * v.Y), m.Z + r * (ca * u.Z + sa * v.Z));
+            })], 1.3, rStroke));
         }
         var (cy, sy, ct, st) = (Math.Cos(yaw), Math.Sin(yaw), Math.Cos(tilt), Math.Sin(tilt));
         (double X, double Y) Project((double X, double Y, double Z) q) => (cy * q.X + sy * q.Y, -sy * st * q.X + cy * st * q.Y + ct * q.Z);

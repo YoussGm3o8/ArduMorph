@@ -1,8 +1,9 @@
-// Desktop build: the tuner is the ardumorph Python package, run as a child process.
+// Desktop build: the tuner is the ardumorph Python package, with a warm worker for fast checks and isolated processes for long jobs.
 using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -13,6 +14,11 @@ namespace ArduMorph;
 
 static class Program
 {
+    static readonly SemaphoreSlim WorkerLock = new(1, 1);
+    static Process? worker;
+    static StringBuilder workerStderr = new();
+    static bool workerExitHooked;
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -20,7 +26,117 @@ static class Program
         AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
     }
 
+    internal static string ResolvePython(string? envOverride = null, string? cwd = null, string? baseDir = null)
+    {
+        var configured = envOverride ?? Environment.GetEnvironmentVariable("ARDUMORPH_PYTHON");
+        if (!string.IsNullOrWhiteSpace(configured)) return configured;
+        var rel = OperatingSystem.IsWindows()
+            ? Path.Combine(".venv", "Scripts", "python.exe")
+            : Path.Combine(".venv", "bin", "python");
+        foreach (var start in new[] { cwd ?? Environment.CurrentDirectory, baseDir ?? AppContext.BaseDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(start)) continue;
+            var dir = new DirectoryInfo(start);
+            while (dir != null)
+            {
+                var candidate = Path.Combine(dir.FullName, rel);
+                if (File.Exists(candidate)) return candidate;
+                dir = dir.Parent;
+            }
+        }
+        return OperatingSystem.IsWindows() ? "python" : "python3";
+    }
+
     static async Task<string> Run(string name, string arguments, byte[]? log, Action<double> progress, CancellationToken stop)
+    {
+        if (log == null && name is "check" or "read" or "write")
+            return await RunWorker(name, arguments, stop);
+        return await RunOnce(name, arguments, log, progress, stop);
+    }
+
+    static async Task<string> RunWorker(string name, string arguments, CancellationToken stop)
+    {
+        try
+        {
+            await WorkerLock.WaitAsync(stop);
+        }
+        catch (OperationCanceledException)
+        {
+            return JsonSerializer.Serialize(new { error = "Stopped." });
+        }
+        try
+        {
+            if (stop.IsCancellationRequested) return JsonSerializer.Serialize(new { error = "Stopped." });
+            var request = JsonSerializer.Serialize(new { name, arguments });
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                if (worker == null || worker.HasExited)
+                {
+                    DisposeWorker();
+                    var python = ResolvePython();
+                    var stderrBuf = new StringBuilder();
+                    workerStderr = stderrBuf;
+                    var proc = Process.Start(new ProcessStartInfo(python, ["-m", "ardumorph.app", "--serve"])
+                    {
+                        RedirectStandardInput = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true,
+                    })!;
+                    proc.ErrorDataReceived += (_, e) =>
+                    {
+                        if (e.Data == null) return;
+                        lock (stderrBuf)
+                            if (stderrBuf.Length < 16384) stderrBuf.AppendLine(e.Data);
+                    };
+                    proc.BeginErrorReadLine();
+                    worker = proc;
+                    if (!workerExitHooked)
+                    {
+                        AppDomain.CurrentDomain.ProcessExit += (_, _) => DisposeWorker();
+                        workerExitHooked = true;
+                    }
+                }
+                try
+                {
+                    await worker.StandardInput.WriteLineAsync(request);
+                    await worker.StandardInput.FlushAsync();
+                    var reply = await worker.StandardOutput.ReadLineAsync();
+                    if (reply != null)
+                        return stop.IsCancellationRequested ? JsonSerializer.Serialize(new { error = "Stopped." }) : reply;
+                    string err;
+                    lock (workerStderr) err = workerStderr.ToString().Trim();
+                    DisposeWorker();
+                    if (attempt == 1) return Error(err);
+                }
+                catch (IOException)
+                {
+                    DisposeWorker();
+                    if (attempt == 1) throw;
+                }
+            }
+            return Error("Worker terminated unexpectedly.");
+        }
+        catch (Exception e)
+        {
+            DisposeWorker();
+            return Error(e.Message);
+        }
+        finally
+        {
+            WorkerLock.Release();
+        }
+    }
+
+    static void DisposeWorker()
+    {
+        var proc = Interlocked.Exchange(ref worker, null);
+        if (proc == null) return;
+        TryKill(proc);
+        proc.Dispose();
+    }
+
+    static async Task<string> RunOnce(string name, string arguments, byte[]? log, Action<double> progress, CancellationToken stop)
     {
         var temp = log == null ? null : Path.GetTempFileName();
         try
@@ -30,7 +146,7 @@ static class Program
                 await File.WriteAllBytesAsync(temp, log!);
                 arguments = new JsonArray([.. JsonNode.Parse(arguments)!.AsArray().Select(x => x?.DeepClone()), temp]).ToJsonString();
             }
-            var python = Environment.GetEnvironmentVariable("ARDUMORPH_PYTHON") ?? (OperatingSystem.IsWindows() ? "python" : "python3");
+            var python = ResolvePython();
             using var process = Process.Start(new ProcessStartInfo(python, ["-m", "ardumorph.app", name])
                 { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true })!;
             using var kill = stop.Register(() => TryKill(process));

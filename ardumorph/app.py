@@ -140,6 +140,25 @@ def call(name: str, arguments: str, progress=None) -> str:
         return json.dumps({"error": "The tuner stopped with an error.", "details": f"{type(error).__name__}: {error}"})
 
 
+def _serve():
+    """Persistent JSON-lines worker for fast desktop check/read/write requests."""
+    for raw in sys.stdin:
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+            name = req["name"]
+            args = req["arguments"]
+            args_str = args if isinstance(args, str) else json.dumps(args)
+            print(call(name, args_str), flush=True)
+        except Exception as error:  # noqa: BLE001 - keep worker alive on malformed request
+            print(json.dumps({"error": "Invalid request.", "details": f"{type(error).__name__}: {error}"}), flush=True)
+
+
 if __name__ == "__main__":
-    progress = lambda x: print(json.dumps({"progress": x}), flush=True)
-    print(call(sys.argv[1], sys.stdin.read(), progress if sys.argv[1] in ("tune", "train") else None))
+    if len(sys.argv) > 1 and sys.argv[1] == "--serve":
+        _serve()
+    else:
+        progress = lambda x: print(json.dumps({"progress": x}), flush=True)
+        print(call(sys.argv[1], sys.stdin.read(), progress if sys.argv[1] in ("tune", "train") else None))

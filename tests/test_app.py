@@ -73,3 +73,26 @@ def test_a_tandem_round_trips_and_a_wing_error_names_the_wing():
     assert call("check", d)["result"]["wing"]
     d["wings"][1]["span_m"] = 0
     assert call("check", d) == {"error": "The wing span (wing 2) must be > 0, got 0.0"}
+
+
+def test_the_desktop_worker_serve_protocol():
+    reqs = [
+        json.dumps({"name": "check", "arguments": [SHORT]}),
+        "{not valid json",
+        json.dumps({"name": "write", "arguments": [SHORT]}),
+    ]
+    out = subprocess.run(
+        [sys.executable, "-m", "ardumorph.app", "--serve"],
+        input="\n".join(reqs) + "\n",
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).parent.parent,
+        check=True,
+    )
+    lines = [json.loads(line) for line in out.stdout.splitlines() if line.strip()]
+    assert len(lines) == 3
+    assert len(lines[0]["result"]["motors"]) == 4
+    assert "z" in lines[0]["result"]["motors"][0] and len(lines[0]["result"]["motors"][0]["axis"]) == 3
+    assert "error" in lines[1]
+    assert "min_kg" in lines[2]["result"]
+

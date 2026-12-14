@@ -27,7 +27,7 @@ Issues = "https://github.com/YoussGm3o8/ArduMorph/issues"
 ardumorph = "ardumorph.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "torch>=2.2", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6"]
 docs = ["mkdocs-material>=9.5"]
 
 [build-system]
