@@ -30,8 +30,7 @@ def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | 
     spec = vehicle.spec
     plane = bool(spec.wings) if plane is None else plane
     view = (spec.incidence if (spec.vtol is None or spec.vtol.kind == "tailsitter") else 0.0) if (plane and spec.wings) else (math.pi / 2 if plane else 0.0)  # rad, pitch of the hover frame from the body frame of the firmware
-    v_stall = spec.airspeed_min if spec.airspeed_min is not None else (spec.cruise * 0.65 if spec.cruise else 0.0)
-    hover_airspeed = max(3.0, min(8.0, 0.5 * v_stall)) if (plane and spec.wings and spec.vtol is not None and spec.vtol.kind != "tailsitter") else 3.0
+    hover_airspeed = 3.0
     floor = {name: BOUNDS_RP[5][0] for name in low if name.startswith("ATC_ANG_")}  # lower range of the angle P parameters
     names = {"input_tc": "ATC_INPUT_TC", "frame_class": "FRAME_CLASS"}
     if plane:
