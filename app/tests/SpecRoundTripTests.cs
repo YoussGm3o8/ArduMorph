@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
@@ -637,14 +638,15 @@ public class SpecRoundTripTests
                 "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
                 "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
                 "battery": {"cells": 4},
-                "yaw_servo": {"max_deg": 30, "tau_s": 0.04}
+                "yaw_servo": {"max_deg": 30, "tau_s": 0.04},
+                "motors": [{"index": 3, "diameter_in": 14, "kv": 420}]
             }
             """)!.AsObject();
             Assert.True(view.Load(tri));
             await view.InvokeCheckForTest();
             Assert.Equal([(1, "A"), (2, "B"), (4, "D")], view.ShownMotorsForTest);
 
-            // Switching to Custom layout preserves non-vertical 3D cant axes from shown motors.
+            // Switching to Custom layout preserves both non-vertical 3D cant axes and per-motor propulsion overrides.
             view.SetFrameByClassForTest(0);
             var (rt, err) = view.Read();
             Assert.Null(err);
@@ -653,11 +655,164 @@ public class SpecRoundTripTests
             var ax1 = Assert.IsType<JsonArray>(motors[1]!["axis"]);
             Assert.Equal(0.64279, AsDouble(ax1[1]), 4);
             Assert.Equal(-0.76604, AsDouble(ax1[2]), 4);
+            Assert.Equal(14.0, AsDouble(motors[2]!["diameter_in"]), 4);
+            Assert.Equal(420.0, AsDouble(motors[2]!["kv"]), 4);
+            Assert.Null(motors[2]!["index"]);
         }
         finally
         {
             App.Tuner = prevTuner;
             view.StopTimers();
+        }
+    }
+
+    [Fact]
+    public async Task HybridVtolTuneIncludesSurfaceAndTiltBenchInstructions()
+    {
+        var prevTuner = App.Tuner;
+        App.Tuner = (name, _, _, _, _) =>
+        {
+            if (name == "tune")
+            {
+                return Task.FromResult("""
+                {"result":{"phase_margin":[52,51,50],"gain_margin":[8.5,8.2,7.9],"factor":0.7,"maiden":false,"lua_mixer":false,"prop_m":0.254,"motors":[],"files":{"ardumorph.param":"Q_ENABLE,1\n","ardumorph.lua":"-- lua","report.md":"# Report"}}}
+                """);
+            }
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var tilt = JsonNode.Parse("""
+            {
+                "name": "tilt_bench",
+                "frame": {"class": 1, "type": 1, "size_m": 0.72},
+                "mass": {"min_kg": 2.4, "max_kg": 2.9},
+                "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10},
+                "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
+                "battery": {"cells": 6},
+                "aero": {"cruise_ms": 18, "airspeed_min_ms": 12, "airspeed_max_ms": 28},
+                "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45},
+                "wings": [
+                    {"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2, "mass_kg": 0.45, "position_m": [0.02, 0, -0.02]},
+                    {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0, "dihedral_deg": 35, "mass_kg": 0.08, "position_m": [-0.65, 0, -0.04]}
+                ],
+                "surfaces": [
+                    {"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04},
+                    {"type": "ruddervator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22, "tau_s": 0.04}
+                ]
+            }
+            """)!.AsObject();
+            Assert.True(view.Load(tilt));
+            await view.InvokeTuneForTest();
+            Assert.Contains("Q_TILT_ENABLE = 1", view.ResultTextForTest);
+            Assert.Contains("control-surface directions/throws", view.ResultTextForTest);
+            Assert.Contains("tilt-servo directions", view.ResultTextForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
+    }
+
+    [Fact]
+    public void ResolvePythonPrefersEnvOverrideAndWalksParentVenv()
+    {
+        var prevEnv = Environment.GetEnvironmentVariable("ARDUMORPH_PYTHON");
+        var tmp = Path.Combine(Path.GetTempPath(), $"ardumorph_py_{Guid.NewGuid():N}");
+        try
+        {
+            Assert.Equal("/custom/python", DesktopTuner.ResolvePython(envOverride: "/custom/python", cwd: tmp, baseDir: tmp));
+
+            Environment.SetEnvironmentVariable("ARDUMORPH_PYTHON", null);
+            var nested = Path.Combine(tmp, "a", "b");
+            Directory.CreateDirectory(nested);
+            var rel = OperatingSystem.IsWindows()
+                ? Path.Combine(".venv", "Scripts", "python.exe")
+                : Path.Combine(".venv", "bin", "python");
+            var fakePy = Path.Combine(tmp, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(fakePy)!);
+            File.WriteAllText(fakePy, "");
+
+            Assert.Equal(fakePy, DesktopTuner.ResolvePython(envOverride: null, cwd: nested, baseDir: nested));
+
+            var noVenv = Path.Combine(Path.GetTempPath(), $"ardumorph_novenv_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(noVenv);
+            try
+            {
+                var fallback = DesktopTuner.ResolvePython(envOverride: null, cwd: noVenv, baseDir: noVenv);
+                Assert.Equal(OperatingSystem.IsWindows() ? "python" : "python3", fallback);
+            }
+            finally
+            {
+                try { Directory.Delete(noVenv, true); } catch { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ARDUMORPH_PYTHON", prevEnv);
+            try { Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task WorkerTimeoutKillsHungWorkerAndRecoversOnRestart()
+    {
+        var root = RepoRoot();
+        var py = FindPython(root)!;
+        var prevTimeout = DesktopTuner.WorkerTimeout;
+        var prevFactory = DesktopTuner.WorkerStartInfoFactory;
+        try
+        {
+            DesktopTuner.ResetWorkerForTest();
+            DesktopTuner.WorkerTimeout = TimeSpan.FromMilliseconds(900);
+            var starts = 0;
+            DesktopTuner.WorkerStartInfoFactory = () =>
+            {
+                var n = ++starts;
+                var code = n == 1
+                    ? "import time; time.sleep(10)"
+                    : "import sys; sys.stdin.readline(); print('{\"result\":\"recovered\"}', flush=True)";
+                return new ProcessStartInfo(py, ["-u", "-c", code])
+                {
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+            };
+
+            var reply = await DesktopTuner.RunWorker("check", "[]", CancellationToken.None);
+            Assert.Equal(2, starts);
+            Assert.Contains("\"recovered\"", reply);
+
+            // Two consecutive hangs must return a clear timeout error after restarting once.
+            DesktopTuner.ResetWorkerForTest();
+            DesktopTuner.WorkerTimeout = TimeSpan.FromMilliseconds(600);
+            var hangStarts = 0;
+            DesktopTuner.WorkerStartInfoFactory = () =>
+            {
+                hangStarts++;
+                return new ProcessStartInfo(py, ["-u", "-c", "import time; time.sleep(10)"])
+                {
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+            };
+
+            var errReply = await DesktopTuner.RunWorker("check", "[]", CancellationToken.None);
+            Assert.Equal(2, hangStarts);
+            Assert.Contains("timed out", errReply);
+        }
+        finally
+        {
+            DesktopTuner.ResetWorkerForTest();
+            DesktopTuner.WorkerTimeout = prevTimeout;
+            DesktopTuner.WorkerStartInfoFactory = prevFactory;
         }
     }
 }

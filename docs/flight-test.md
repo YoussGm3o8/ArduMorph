@@ -71,11 +71,11 @@ If the vehicle oscillates:
 3. Check the specification file. If you can, measure `motor.tau_s`, `mass.inertia_kgm2` and `prop.thrust_max_n`. Then run `predict` again.
 
 The oscillation guard compares the slew rate of each rate controller output (`SRate` in the PID messages) with its level in normal flight.
-Gyro noise and rotor vibration give a high level, but the vehicle does not move. The level starts when you arm.
-It changes only while the body rate is less than 6 deg/s RMS.
-The guard operates when the slew rate stays above 3 times the level, and above `AMRF_OSC`, for 1.5 s (or fast-trips in 0.4 s during severe divergence when body rate is 45 deg/s or more and slew rate exceeds 5 times the limit).
-It does not operate in the first 3 s after lift-off. Refer to [method.md](method.md), Layer 3, for the lift-off of ArduPlane.
-It multiplies rate P, rate D and angle P of the axis by 0.7 for each event, and rate I by 0.49.
+Gyro noise and rotor vibration give a high level, but the vehicle does not move. The level initializes after 1.0 s airborne (avoiding ground-idle zero bias).
+It updates only while the 1 s RMS body rate is less than 6 deg/s.
+The guard accumulates time above the limit (3 times the level, or `AMRF_OSC` if higher) using a leaky timer that decays at `-dt` rather than resetting on a single quiet sample, and trips after 1.5 s (or fast-trips in 0.4 s past the 1.0 s warmup during severe divergence when 0.2 s RMS body rate is 45 deg/s or more and slew rate exceeds 5 times the limit).
+The normal 1.5 s path does not operate in the first 3 s after lift-off. Refer to [method.md](method.md), Layer 3, for the lift-off of ArduPlane.
+It multiplies rate P, rate D, rate FF, and angle P of the axis by 0.7 for each event, and rate I by 0.49.
 The minimum factor is 0.25. The factor goes back to 1 when you disarm.
 
 > **WARNING: Do not take off again before you disarm. With the minimum factor, some vehicles tip over at takeoff with a payload.**

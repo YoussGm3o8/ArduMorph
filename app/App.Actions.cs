@@ -142,6 +142,14 @@ public partial class MainView
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
                 ? $"first-flight tune (bandwidth ×{factor:0.00})."
                 : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready.");
+        var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
+        var benchExtra = hasSurfaces && isTiltrotor
+            ? " Also verify control-surface directions/throws and tilt-servo directions on the bench."
+            : hasSurfaces
+                ? " Also verify control-surface directions and throws on the bench."
+                : isTiltrotor
+                    ? " Also verify tilt-servo directions on the bench."
+                    : "";
         var step3 = hasLua ? "3." : "2.";
         var step4 = hasLua ? "4." : "3.";
         string?[] lines = isHeli
@@ -164,7 +172,7 @@ public partial class MainView
                     + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : "") : null,
                 isPlane
                     ? $"{step3} Verify control-surface directions and throws on the bench before maiden."
-                    : $"{step3} Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction.",
+                    : $"{step3} Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction.{benchExtra}",
                 isPlane ? null :
                     wing ? $"{step4} Fly with care (see docs/wing.md)." :
                     first && canCalibrate ? $"{step4} Hover 30 s (minimum 25 s airborne) in AltHold (no payload) with 4 quick roll/pitch/yaw inputs, then click Calibrate .bin." :

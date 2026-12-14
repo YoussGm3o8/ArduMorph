@@ -591,15 +591,32 @@ public partial class MainView : UserControl
             var cls = Frames[FrameIdx].Class;
             if (cls == 0 && !loading)
             {
+                var (ovs, _) = ReadOverrides();
+                var byIndex = new Dictionary<int, JsonObject>();
+                if (ovs != null)
+                    foreach (var ov in ovs.OfType<JsonObject>())
+                        if (AsDouble(ov["index"]) is double idx)
+                            byIndex[(int)idx] = ov;
                 table.Children.Clear();
                 rows.Clear();
-                foreach (var m in shown)
+                for (var i = 0; i < shown.Length; i++)
                 {
+                    var m = shown[i];
                     JsonObject? extra = null;
-                    if (Math.Abs(m.Ax) > 1e-4 || Math.Abs(m.Ay) > 1e-4 || Math.Abs(m.Az + 1.0) > 1e-4)
-                        extra = new JsonObject { ["axis"] = new JsonArray(Math.Round(m.Ax, 5), Math.Round(m.Ay, 5), Math.Round(m.Az, 5)) };
+                    if (byIndex.TryGetValue(i + 1, out var ov))
+                    {
+                        extra = ov.DeepClone().AsObject();
+                        extra.Remove("index");
+                    }
+                    if (extra?["axis"] == null && (Math.Abs(m.Ax) > 1e-4 || Math.Abs(m.Ay) > 1e-4 || Math.Abs(m.Az + 1.0) > 1e-4))
+                    {
+                        extra ??= new JsonObject();
+                        extra["axis"] = new JsonArray(Math.Round(m.Ax, 5), Math.Round(m.Ay, 5), Math.Round(m.Az, 5));
+                    }
                     AddRow([m.X * 1000, m.Y * 1000, m.Z * 1000], m.Cw, extra);
                 }
+                overrideTable.Children.Clear();
+                overrideRows.Clear();
                 spec.Remove("frame");
             }
             else if (cls == -2 && !loading)

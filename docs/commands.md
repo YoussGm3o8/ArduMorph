@@ -45,7 +45,7 @@ ardumorph train [--vehicles 5000] [--seed 0] [--chunk 84] [--device cuda]
 
 ## `sitl`
 
-Fly the test flight in ArduCopter or ArduPlane SITL. Set `ARDUMORPH_SITL_BIN` to the `arducopter` SITL binary. The `arduplane` binary must be in the same folder.
+Fly the test flight in ArduCopter or ArduPlane SITL (`uv sync --extra sitl` required for `pymavlink`). Set `ARDUMORPH_SITL_BIN` to the `arducopter` SITL binary. The `arduplane` binary must be in the same folder.
 
 ```sh
 ardumorph sitl SPEC [-o RUN_DIR] [--mode ardumorph]
@@ -53,7 +53,7 @@ ardumorph sitl SPEC [-o RUN_DIR] [--mode ardumorph]
 
 ## `view`
 
-Run a visual Gazebo SITL comparison with a mid-flight payload drop:
+Run a visual Gazebo SITL comparison with a mid-flight payload drop (`uv sync --extra sitl` required for `pymavlink`):
 
 ```sh
 ardumorph view SPEC [--compare BASELINE] [--follow] [--flex] [--stock-frame CLASS,TYPE]

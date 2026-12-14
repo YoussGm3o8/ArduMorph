@@ -422,19 +422,19 @@ For a fixed-mass multirotor, the script does not change these three parameters. 
 ### 3. Oscillation guard
 
 The firmware calculates the slew rate of each rate controller output.
-For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level starts when the motors arm.
+For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level initializes after 1.0 s airborne (`OSC_WARMUP = 1.0 s`), avoiding ground-idle zero bias.
 The limit is 3 times the level, or `AMRF_OSC` if `AMRF_OSC` is higher.
-The level does not change while the RMS body rate is 6 deg/s or more. The RMS body rate is the norm of the gyro vector, with a 1 s low-pass.
-If the slew rate of an axis is above the limit for 1.5 s, the script cuts the gains of that axis. During severe divergence (body rate 45 deg/s or more and slew rate above 5 times the limit), the guard fast-trips in 0.4 s instead of 1.5 s. In the first 3 s after lift-off, the script does not count this time.
+The level updates only while the 1 s RMS body rate is below 6 deg/s.
+A leaky timer (`osc_time`) counts up while the slew rate exceeds the limit and decays at `-dt` otherwise (so beating oscillations still trip the guard). When it reaches 1.5 s, the script cuts the gains of that axis. Past the 1.0 s airborne warmup, during severe divergence (0.2 s RMS body rate 45 deg/s or more and slew rate above 5 times the limit), the guard fast-trips in 0.4 s instead of 1.5 s. In the first 3 s after lift-off, the normal 1.5 s path does not count time.
 The guard factor is 0.7 after the first event. Each new event multiplies it by 0.7 again. The minimum is 0.25.
-The script multiplies rate P, rate D and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
+The script multiplies rate P, rate D, rate FF, and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
 The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each event. `<axis>` is `RLL`, `PIT` or `YAW`.
 The factor stays until disarm.
 
 The guard is for a vehicle that has more loop gain than the model, for example from wrong specification data.
 Gyro noise and rotor vibration give a high slew rate, but the body rate stays low. Thus they go into the level, and the guard does not operate.
 An oscillation from too much loop gain moves the vehicle. Thus the level stops and the slew rate goes above the limit. Stick movements also stop the level.
-The level starts on the ground because a vehicle can oscillate from lift-off. The delay of 3 s after takeoff is for the lift-off transient.
+The 1.0 s airborne warmup seeds the baseline from real hover vibration instead of ground-idle zeros, while the 3 s delay protects normal lift-off transients and the 0.4 s severe-divergence path catches runaway gain errors early.
 The level also learns while the slew rate is above the limit, if the vehicle does not move. Thus a sudden increase of vibration at lift-off goes into the level.
 Limit: if the vibration in the gyro signal is 6 deg/s RMS or more, the level stops, and the guard operates.
 In SITL, this occurred on 1 of 3 vehicles with 3 times the vibration of the noise plant (refer to section 3 of [results.md](results.md)).
@@ -462,13 +462,14 @@ It moves the throttle factors until the steady roll and pitch demand is zero.
 ```
 demand_lp = low-pass (2 s) of the roll or pitch mixer demand
 c        += dt * demand_lp / (2 * throttle * 5 s)          limit: -0.3 to 0.3
-raw_i     = max(0.05, T_i * (1 + 2 * c_roll * R_i + 2 * c_pitch * P_i))
-th_scale  = max(1, max_i(raw_i))                           (or collective-preserving mean scale)
-throttle_factor_i = raw_i / th_scale                       (clamped to [0.05, 1.0])
+raw_i     = max(0, T_i * (1 + 2 * c_roll * R_i + 2 * c_pitch * P_i))
+norm      = (sum T_i / sum raw_i), capped so max_i(raw_i * norm) <= 1.0
+th_scale  = (sum raw_i * norm) / sum T_i
+throttle_factor_i = raw_i * norm
 ```
 
 `T_i`, `R_i`, `P_i` are the throttle, roll and pitch factors of motor `i`.
-When the trimmed factors exceed `1.0`, the script normalizes all motors by `th_scale` so every throttle factor stays within `[0.05, 1.0]`, and scales the measured hover throttle by `th_scale` before updating `lambda` so CG trim does not bias mass estimation.
+When clamping `max_i(raw_i * norm) <= 1.0` shrinks collective authority (`th_scale < 1`), the script scales the measured throttle by `th_scale` when updating `hover` and `lambda` (so mass estimation stays unbiased), while writing `hover / max(th_scale, 0.5)` to `MOT_THST_HOVER` and `PSC_D_ACC_P/I` so they track the actual collective hover throttle.
 The script loads new factors when `c_roll` or `c_pitch` is 0.001 or more away from the loaded value.
 
 ### 5. Feel dial
