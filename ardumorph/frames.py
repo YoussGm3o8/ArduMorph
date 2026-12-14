@@ -89,7 +89,7 @@ def frame_motors(frame: dict, prop_diameter: float, num, positive) -> list:
         if typ not in (0, 6):
             raise SpecError(f"frame class/type {key} is not supported")
         spins = ("cw", "ccw", "ccw") if typ == 6 else ("ccw", "cw", "ccw")
-        angs = (math.radians(60), math.radians(-60), math.pi)
+        angs = (math.radians(120), math.radians(-120), 0.0) if typ == 6 else (math.radians(60), math.radians(-60), math.pi)
         return [{"position_m": [radius * math.cos(a), radius * math.sin(a), 0.0], "spin": s} for a, s in zip(angs, spins)]
     if cls == 8:
         return [{"position_m": [0.0, 0.0, 0.0], "spin": "ccw"}]

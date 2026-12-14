@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import aero
-from .physics import G, Vehicle, headroom, mass_properties, vertical_gains
+from .physics import G, Vehicle, headroom, mass_properties, rotor_omegas, rotor_taus, vertical_gains
 from .spec import SpecError, wing_axes
 
 
@@ -57,8 +57,7 @@ class _Body:
         batch = np.broadcast_shapes(np.shape(x)[:-1], np.shape(u)[:-1])
         x, u = np.broadcast_to(x, (*batch, 8)), np.broadcast_to(u, (*batch, 4))
         v, omega, roll, pitch = x[..., :3], x[..., 3:6], x[..., 6], x[..., 7]
-        prop = self.vehicle.prop
-        rotor = prop.omega(prop.duty(self.demand(u)))
+        rotor = rotor_omegas(self.vehicle, self.demand(u))
         force, moment = aero.loads(self.vehicle, self.cg, v, omega, rotor)
         gravity = G * _rotation(roll, pitch)[..., 2, :]
         v_dot = force / self.mass + gravity - aero.cross(omega, v)
@@ -131,10 +130,11 @@ def altitude_hold(vehicle: Vehicle, t: Trim) -> Trim:
     Added states: altitude loss (m), filtered speed error, filtered acceleration error, integrator, filtered throttle,
     throttle after the motor lag. The throttle column of b is zero.
     """
-    spec, prop = vehicle.spec, vehicle.prop
+    spec = vehicle.spec
     case = vehicle.at_payload(t.payload / max(spec.mass_max - spec.mass_min, 1e-9))
     _, kp, ki = vertical_gains(case.hover)
-    tau = float(prop.tau(np.mean(prop.omega(prop.duty(vehicle.demand(t.command, t.throttle))))))
+    omegas = rotor_omegas(vehicle, vehicle.demand(t.command, t.throttle))
+    tau = float(np.mean(rotor_taus(vehicle, omegas)))
     boost = 1 / max(np.cos(t.roll) * np.cos(t.pitch), 0.1)  # angle boost: the firmware divides the throttle by the cosine of the target tilt
     x = np.concatenate([_rotation(t.roll, t.pitch).T @ [t.airspeed, 0.0, 0.0], np.zeros(3), [t.roll, t.pitch]])
     sink = _jacobian(lambda s: (_rotation(s[..., 6], s[..., 7]) @ s[..., :3, None])[..., 0], x, 1e-4)[2]  # sink rate (m/s) for each state
