@@ -87,10 +87,9 @@ def wing_frame(wing):
     return chord, span_dir, normal
 
 
-def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, surface_cl=None):
+def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
     """Force and moment about the CG from the wing, for the velocity of the CG through the air and the body rate.
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
-    surface_cl: optional [STRIPS] or [..., STRIPS] delta-CL from control surfaces.
     Also returns the downwash [...] of this wing on the wings behind it."""
     p = wing.position
     chord, _, normal, aspect, strip_pos = _wing_geom(
@@ -106,8 +105,6 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, surface_cl=None):
         alpha = alpha - np.asarray(downwash)[..., None]
         vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
     cl, cd = coefficients(alpha, aspect, cd0)
-    if surface_cl is not None:
-        cl = cl + (1 - separated(alpha)) * surface_cl
     q_area = 0.5 * RHO * speed * wing.area / STRIPS  # dynamic pressure * strip area / speed
     lift = -vn[..., None] * chord + vc[..., None] * normal  # speed * unit vector at 90 deg to the airflow
     drag = -(vc[..., None] * chord + vn[..., None] * normal)

@@ -12,52 +12,91 @@ from .spec import SpecError, TuneError
 FW_SCALE = math.degrees(1.0) / 45.0  # 4 / pi
 
 
-def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airspeed: float) -> tuple[np.ndarray, np.ndarray]:
-    """Roll, pitch, yaw control authority (rad/s^2 per unit command in [-1, 1]) and actuated axis mask [3]."""
+def glauert_tau_f(chord_fraction: float) -> float:
+    """Thin-airfoil Glauert flap effectiveness factor for trailing-edge chord fraction E in [0, 1]."""
+    theta_f = math.acos(max(-1.0, min(1.0, 1.0 - 2.0 * chord_fraction)))
+    return (theta_f + math.sin(theta_f)) / math.pi
+
+
+def glauert_cm_delta(chord_fraction: float, cl_alpha: float) -> float:
+    """Thin-airfoil quarter-chord pitching-moment derivative dCm/ddelta scaled by finite-span cl_alpha."""
+    theta_f = math.acos(max(-1.0, min(1.0, 1.0 - 2.0 * chord_fraction)))
+    return -0.5 * math.sin(theta_f) * (1.0 + math.cos(theta_f)) * (cl_alpha / (2.0 * math.pi))
+
+
+def _fw_frame(spec) -> np.ndarray:
+    """Rotation matrix R_fw (spec frame -> ArduPlane fixed-wing body frame, rows = [X_fw, Y_fw, Z_fw])."""
+    is_tailsit = (spec.vtol is not None and spec.vtol.kind == "tailsitter") or (spec.vtol is None and bool(spec.rotors))
+    if not is_tailsit:
+        return np.eye(3)
+    c, s = math.cos(spec.incidence), math.sin(spec.incidence)
+    return np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])
+
+
+def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airspeed: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Fixed-wing roll, pitch, yaw authority (rad/s^2 per unit command), active mask [3], and per-axis servo lag [3]."""
     spec = vehicle.spec
-    j = np.diag(inertia)
+    r_fw = _fw_frame(spec)
+    j = np.diag(r_fw @ inertia @ r_fw.T)
     ka, active = np.zeros(3), np.zeros(3, dtype=bool)
+    tau_num = np.zeros(3)
     y_frac = (np.arange(aero.STRIPS) + 0.5) / aero.STRIPS - 0.5
     abs_frac = np.abs(y_frac) * 2.0
 
     for s in spec.surfaces:
         w = spec.wings[s.wing]
-        _, span_dir, normal = aero.wing_frame(w)
+        chord_dir, span_dir, normal = aero.wing_frame(w)
+        chord_len = w.area / w.span
         aspect = w.span**2 / w.area
         cl_alpha = 2 * math.pi * aspect / (2 + math.sqrt(4 + aspect**2))
-        theta_f = math.acos(max(-1.0, min(1.0, 1.0 - 2.0 * s.chord_fraction)))
-        tau_f = 1.0 - (theta_f - math.sin(theta_f)) / math.pi
+        tau_f = glauert_tau_f(s.chord_fraction)
+        cm_delta = glauert_cm_delta(s.chord_fraction, cl_alpha)
         q_strip = 0.5 * RHO * airspeed**2 * (w.area / aero.STRIPS)
         strip_pos = w.position + np.outer(y_frac * w.span, span_dir)
-        dmoment = np.cross(strip_pos - cg, q_strip * (cl_alpha * tau_f * s.max_deflection) * normal[None, :])
+        if w.sweep != 0.0:
+            strip_pos = strip_pos - np.outer(np.abs(y_frac) * w.span * math.tan(w.sweep), chord_dir)
+        dm_lift = np.cross(strip_pos - cg, q_strip * (cl_alpha * tau_f * s.max_deflection) * normal[None, :])
+        dm_qc = (q_strip * chord_len * (cm_delta * s.max_deflection)) * span_dir[None, :]
+        dmoment = (dm_lift + dm_qc) @ r_fw.T
 
         span_coord = (y_frac + 0.5) if s.kind == "rudder" else abs_frac
         mask = (span_coord >= s.span_fraction[0]) & (span_coord <= s.span_fraction[1])
         if s.kind in ("aileron", "elevon"):
             roll_m = float(np.sum(np.abs(dmoment[mask, 0])))
             if roll_m > 0:
-                ka[0] += roll_m / j[0]
+                dk = roll_m / j[0]
+                ka[0] += dk
+                tau_num[0] += dk * s.tau_servo
                 active[0] = True
         if s.kind in ("elevator", "elevon", "ruddervator"):
             pitch_m = abs(float(np.sum(dmoment[mask, 1])))
             if pitch_m > 0:
-                ka[1] += pitch_m / j[1]
+                dk = pitch_m / j[1]
+                ka[1] += dk
+                tau_num[1] += dk * s.tau_servo
                 active[1] = True
         if s.kind in ("rudder", "ruddervator"):
             yaw_m = abs(float(np.sum(dmoment[mask, 2])))
             if yaw_m > 0:
-                ka[2] += yaw_m / j[2]
+                dk = yaw_m / j[2]
+                ka[2] += dk
+                tau_num[2] += dk * s.tau_servo
                 active[2] = True
-    return ka, active
+
+    mean_tau = float(np.mean([s.tau_servo for s in spec.surfaces])) if spec.surfaces else 0.04
+    tau_axis = np.where(ka > 0, tau_num / np.maximum(ka, 1e-12), mean_tau)
+    return ka, active, tau_axis
 
 
 def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -> float:
-    """Body pitch angle (rad) where wing lift balances weight in level flight."""
+    """Fixed-wing pitch angle of attack (rad) where wing lift balances weight in level cruise."""
     spec = vehicle.spec
+    r_fw = _fw_frame(spec)
 
-    def lift_z(theta):
-        v = airspeed * np.array([math.cos(theta), 0.0, math.sin(theta)])
-        return -float(sum(aero.wing_loads(w, cg, v, np.zeros(3), spec.cd0)[0][2] for w in spec.wings))
+    def lift_z(alpha):
+        v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
+        f_spec = sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), spec.cd0)[0] for w in spec.wings), np.zeros(3))
+        return -float((r_fw @ f_spec)[2])
 
     lo, hi = math.radians(-15.0), math.radians(20.0)
     if lift_z(hi) < mass * G * 0.5:
@@ -68,18 +107,44 @@ def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -
     return 0.5 * (lo + hi)
 
 
-def _aero_damping(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airspeed: float, theta: float) -> np.ndarray:
-    """Natural aerodynamic rate damping [3] (1/s) about roll, pitch, yaw."""
-    spec, j = vehicle.spec, np.diag(inertia)
-    v = airspeed * np.array([math.cos(theta), 0.0, math.sin(theta)])
+def _aero_damping(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airspeed: float, alpha: float) -> np.ndarray:
+    """Natural aerodynamic rate damping [3] (1/s) in the fixed-wing body frame (roll, pitch, yaw)."""
+    spec = vehicle.spec
+    r_fw = _fw_frame(spec)
+    j = np.diag(r_fw @ inertia @ r_fw.T)
+    v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
     eps = 0.05
     damp = np.zeros(3)
     for ax in range(3):
-        w_vec = np.zeros(3)
-        w_vec[ax] = eps
-        dm = sum(aero.wing_loads(w, cg, v, w_vec, spec.cd0)[1][ax] - aero.wing_loads(w, cg, v, -w_vec, spec.cd0)[1][ax] for w in spec.wings)
-        damp[ax] = max(-float(dm) / (2 * eps * j[ax]), 0.0)
+        w_fw = np.zeros(3)
+        w_fw[ax] = eps
+        w_spec = r_fw.T @ w_fw
+        dm_spec = sum(
+            aero.wing_loads(w, cg, v_spec, w_spec, spec.cd0)[1] - aero.wing_loads(w, cg, v_spec, -w_spec, spec.cd0)[1]
+            for w in spec.wings
+        )
+        damp[ax] = max(-float((r_fw @ dm_spec)[ax]) / (2 * eps * j[ax]), 0.0)
     return damp
+
+
+def _aero_stiffness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airspeed: float, alpha: float) -> np.ndarray:
+    """Natural aerodynamic restoring stiffness [3] (rad^2/s^2) in FW frame: [0, -M_alpha/Iyy, -N_beta/Izz]."""
+    spec = vehicle.spec
+    r_fw = _fw_frame(spec)
+    j = np.diag(r_fw @ inertia @ r_fw.T)
+    eps = math.radians(1.0)
+    stiff = np.zeros(3)
+    # Pitch stiffness -dM/dalpha / Iyy
+    v_p = r_fw.T @ (airspeed * np.array([math.cos(alpha + eps), 0.0, math.sin(alpha + eps)]))
+    v_m = r_fw.T @ (airspeed * np.array([math.cos(alpha - eps), 0.0, math.sin(alpha - eps)]))
+    dm_a = sum(aero.wing_loads(w, cg, v_p, np.zeros(3), spec.cd0)[1] - aero.wing_loads(w, cg, v_m, np.zeros(3), spec.cd0)[1] for w in spec.wings)
+    stiff[1] = max(-float((r_fw @ dm_a)[1]) / (2 * eps * j[1]), 0.0)
+    # Directional weathercock stiffness dN/dbeta / Izz (positive sideslip +v_y restores with +N_z)
+    vb_p = r_fw.T @ (airspeed * np.array([math.cos(alpha) * math.cos(eps), math.sin(eps), math.sin(alpha) * math.cos(eps)]))
+    vb_m = r_fw.T @ (airspeed * np.array([math.cos(alpha) * math.cos(eps), -math.sin(eps), math.sin(alpha) * math.cos(eps)]))
+    dm_b = sum(aero.wing_loads(w, cg, vb_p, np.zeros(3), spec.cd0)[1] - aero.wing_loads(w, cg, vb_m, np.zeros(3), spec.cd0)[1] for w in spec.wings)
+    stiff[2] = max(float((r_fw @ dm_b)[2]) / (2 * eps * j[2]), 0.0)
+    return stiff
 
 
 def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
@@ -92,49 +157,53 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     return float(v_min), float(cruise), float(v_max)
 
 
-def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, v: float, v_cruise: float) -> tune.Plant:
-    tau_servo = float(np.mean([s.tau_servo for s in vehicle.spec.surfaces]))
+def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v: float, v_cruise: float) -> tune.Plant:
     scaler = v_cruise / v
+    notch = float(np.clip(vehicle.min.hover_hz, 10.0, 495.0)) if vehicle.spec.rotors else 0.0
+    # ArduPlane scales P/I/D by scaler^2 and FF linearly by scaler; inside Plant (where ka already includes scaler^2),
+    # effective FF per unit plant input is ff_rp / scaler.
     return tune.Plant(
-        ka=ka_rp * FW_SCALE * scaler**2, tau_m=np.full(2, tau_servo), tau_z=np.zeros(2),
-        delay=np.full(2, tune.NOMINAL_DELAY), sat=np.ones(2), gyro_hz=np.full(2, vehicle.gyro_filter_hz),
-        notch_hz=np.full(2, 100.0), fltt_hz=np.array([10.0, 10.0]), acc_max=np.minimum(0.5 * ka_rp, ACC_MAX_RANGE[:2]),
-        flex_hz=np.full(2, 50.0), flex_gain=np.zeros(2), yaw=np.array([False, False]), damping=damp_rp,
+        ka=ka_rp * FW_SCALE * scaler**2, tau_m=np.asarray(tau_rp, float), tau_z=np.zeros(2),
+        delay=np.full(2, tune.NOMINAL_DELAY), sat=np.full(2, 0.35), gyro_hz=np.full(2, vehicle.gyro_filter_hz),
+        notch_hz=np.full(2, notch), fltt_hz=np.array([5.0, 5.0]), acc_max=np.minimum(0.5 * ka_rp, ACC_MAX_RANGE[:2]),
+        flex_hz=np.full(2, 50.0), flex_gain=np.zeros(2), yaw=np.array([False, False]),
+        damping=damp_rp, stiffness=stiff_rp, ff=np.asarray(ff_rp, float) / scaler,
     )
 
 
-def _robust_variants(make_fn, items: list) -> tune.Plant:
+def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
     return tune.Plant.cat([
         var for item in items for var in (
             make_fn(*item),
             make_fn(*item).replace(flex_gain=np.full(len(make_fn(*item)), tune.sim.FLEX_GAIN)),
             make_fn(*item).replace(flex_gain=np.full(len(make_fn(*item)), tune.sim.FLEX_GAIN), flex_hz=np.full(len(make_fn(*item)), 100.0)),
-            make_fn(*item).replace(delay=np.full(len(make_fn(*item)), tune.NOMINAL_DELAY + tune.EXTRA_DELAY)),
+            make_fn(*item).replace(delay=np.full(len(make_fn(*item)), tune.NOMINAL_DELAY + dt)),
         )
     ])
 
 
 def _tune_yaw_damper(vehicle: Vehicle, conds: list, v_cruise: float, z: np.ndarray) -> tuple[float, float, float]:
-    """Select YAW2SRV_DAMP up to 0.5 that preserves >= 45 deg PM and >= 6 dB GM across the envelope."""
-    if not conds[1][4][2]:
+    """Select YAW2SRV_DAMP up to 0.5 for ArduPlane's rate-only yaw damper (ang_p = 0) across the envelope."""
+    if not conds[1][5][2]:
         return 0.0, 180.0, 60.0
-    tau_servo = float(np.mean([s.tau_servo for s in vehicle.spec.surfaces]))
     dt = vehicle.dt
+    notch = float(np.clip(vehicle.min.hover_hz, 10.0, 495.0)) if vehicle.spec.rotors else 0.0
 
-    def make_yaw(ka_y, damp_y, v):
+    def make_yaw(ka_y, damp_y, stiff_y, tau_y, v):
         scaler = v_cruise / v
         return tune.Plant(
-            ka=np.array([ka_y * FW_SCALE * scaler**2]), tau_m=np.array([tau_servo]), tau_z=np.array([0.0]),
+            ka=np.array([ka_y * scaler**2]), tau_m=np.array([tau_y]), tau_z=np.array([0.0]),
             delay=np.array([tune.NOMINAL_DELAY]), sat=np.array([1.0]), gyro_hz=np.array([vehicle.gyro_filter_hz]),
-            notch_hz=np.array([100.0]), fltt_hz=np.array([10.0]), acc_max=np.array([ACC_MAX_RANGE[2]]),
-            flex_hz=np.array([50.0]), flex_gain=np.array([0.0]), yaw=np.array([True]), damping=np.array([damp_y]),
+            notch_hz=np.array([notch]), fltt_hz=np.array([5.0]), acc_max=np.array([ACC_MAX_RANGE[2]]),
+            flex_hz=np.array([50.0]), flex_gain=np.array([0.0]), yaw=np.array([True]),
+            damping=np.array([damp_y]), stiffness=np.array([stiff_y]),
         )
 
-    yaw_nom = make_yaw(conds[1][2][2], conds[1][3][2], v_cruise)
-    yaw_all = _robust_variants(make_yaw, [(ka[2], damp[2], v) for _, v, ka, damp, _ in conds])
+    yaw_nom = make_yaw(conds[1][2][2], conds[1][3][2], conds[1][4][2], conds[1][6][2], v_cruise)
+    yaw_all = _robust_variants(make_yaw, [(ka[2], damp[2], stiff[2], tau[2], v) for _, v, ka, damp, stiff, _, tau, _ in conds], dt)
     resp_y = tune.sim.plant_response(tune.sim.discretize(yaw_all, dt), z)
     for cand in (0.5, 0.35, 0.25, 0.15, 0.05):
-        pm_y, gm_y, st_y = tune.worst_margins(yaw_nom, np.array([[cand, 0.0, 0.0, 5.0, 0.0, 3.0]]), resp_y, dt=dt)
+        pm_y, gm_y, st_y = tune.worst_margins(yaw_nom, np.array([[cand, 0.0, 0.0, 5.0, 0.0, 0.0]]), resp_y, dt=dt)
         if bool(st_y[0]) and float(pm_y[0]) >= tune.PM_LIMIT and float(gm_y[0]) >= tune.GM_LIMIT:
             return cand, float(pm_y[0]), float(gm_y[0])
     return 0.0, 180.0, 60.0
@@ -148,41 +217,54 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
     for label, payload in (("min", 0.0), ("max", spec.mass_max - spec.mass_min)):
         mass, cg, inertia = mass_properties(spec, payload)
         for v in (v_min, v_cruise, v_max):
-            theta = _level_aoa(vehicle, cg, mass, v)
-            conds.append((label, v, _surface_effectiveness(vehicle, cg, inertia, v)[0], _aero_damping(vehicle, cg, inertia, v, theta), _surface_effectiveness(vehicle, cg, inertia, v)[1]))
-    if not (conds[0][4][0] and conds[0][4][1]):
+            alpha = _level_aoa(vehicle, cg, mass, v)
+            ka, active, tau_axis = _surface_effectiveness(vehicle, cg, inertia, v)
+            damp = _aero_damping(vehicle, cg, inertia, v, alpha)
+            stiff = _aero_stiffness(vehicle, cg, inertia, v, alpha)
+            conds.append((label, v, ka, damp, stiff, active, tau_axis, alpha))
+    if not (conds[0][5][0] and conds[0][5][1]):
         raise SpecError("fixed-wing tuning needs roll (aileron/elevon) and pitch (elevator/elevon/ruddervator) control surfaces")
 
-    nom = _make_rp_plant(vehicle, conds[1][2][:2], conds[1][3][:2], v_cruise, v_cruise)
-    all_robust = _robust_variants(lambda ka_rp, damp_rp, v: _make_rp_plant(vehicle, ka_rp, damp_rp, v, v_cruise), [(ka[:2], damp[:2], v) for _, v, ka, damp, _ in conds])
+    _, _, ka_c, damp_c, stiff_c, _, tau_c, alpha_c = conds[1]
+    ff_rp = np.clip((damp_c[:2] / ka_c[:2]) / FW_SCALE, 0.0, 3.0)
+    nom = _make_rp_plant(vehicle, ka_c[:2], damp_c[:2], stiff_c[:2], tau_c[:2], ff_rp, v_cruise, v_cruise)
+    all_robust = _robust_variants(
+        lambda ka_rp, damp_rp, stiff_rp, tau_rp, v: _make_rp_plant(vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v, v_cruise),
+        [(ka[:2], damp[:2], stiff[:2], tau[:2], v) for _, v, ka, damp, stiff, _, tau, _ in conds],
+        dt,
+    )
     _, z, z_fft, *_ = tune._grid(dt)
-    q = tune.Problem(nom, tune.sim.plant_response(tune.sim.discretize(all_robust, dt), z), None,
-                     tune.sim.plant_response(tune.sim.discretize(nom, dt), z_fft), *tune.fft_signals(tune.scenarios(nom, dt), dt), dt=dt)
+    q = tune.Problem(
+        nom, tune.sim.plant_response(tune.sim.discretize(all_robust, dt), z), None,
+        tune.sim.plant_response(tune.sim.discretize(nom, dt), z_fft),
+        *tune.fft_signals(tune.scenarios(nom, dt), dt), dt=dt, robust_ff=all_robust.ff,
+    )
 
-    result = tune.tune(nom, init=tune.initial_guess(nom, dt), iters=iters, q=q, progress=progress)
     lo, hi = tune.bounds(nom.yaw)
-    lo[:, 5], hi[:, 5] = 0.5, 10.0
+    lo[:, 5], hi[:, 5] = 1.0, 3.0  # RLL2SRV_TCONST / PTCH2SRV_TCONST in [0.333, 1.0] s
+    hi[:, 3] = np.minimum(hi[:, 3], 0.45 / dt)  # keep FLTD below Nyquist (especially at 50 Hz)
+    init = np.clip(tune.initial_guess(nom, dt), lo, hi)
+    result = tune.tune(nom, init=init, iters=iters, q=q, progress=progress, bounds_override=(lo, hi))
+    lo_ff = lo.copy()
+    lo_ff[:, 5] = 0.5  # allow TCONST up to 2.0 s under first-flight scaling
     for factor in (0.70, 0.85, 1.0) if first_flight else (1.0,):
-        params = np.clip(result.params * np.array([factor, factor**2, 1.0, 1.0, 1.0, factor]), lo, hi)
+        params = np.clip(result.params * np.array([factor, factor**2, 1.0, 1.0, 1.0, factor]), lo_ff, hi)
         checked = tune.check(nom, params, q=q)
         if checked.ok.all():
             break
     if not checked.ok.all():
         raise TuneError(f"{spec.name}: fixed-wing margin limits not met (PM {checked.pm.round(1)}, GM {checked.gm.round(1)})")
 
-    _, _, ka_c, damp_c, _ = conds[1]
     yaw_damp, yaw_pm, yaw_gm = _tune_yaw_damper(vehicle, conds, v_cruise, z)
-    theta_cruise_deg = math.degrees(_level_aoa(vehicle, vehicle.max.cg, vehicle.max.mass, v_cruise))
-    is_tailsit = spec.vtol is not None and spec.vtol.kind == "tailsitter"
-    ptch_trim = theta_cruise_deg + math.degrees(spec.incidence) if is_tailsit else theta_cruise_deg
+    ptch_trim = math.degrees(alpha_c)
     fw_params = {
         "RLL_RATE_P": float(params[0, 0]), "RLL_RATE_I": float(params[0, 1]), "RLL_RATE_D": float(params[0, 2]),
-        "RLL_RATE_FF": float(np.clip((damp_c[0] / ka_c[0]) / FW_SCALE, 0.0, 3.0)),
-        "RLL_RATE_FLTT": 10.0, "RLL_RATE_FLTE": float(params[0, 4]), "RLL_RATE_FLTD": float(params[0, 3]),
+        "RLL_RATE_FF": float(ff_rp[0]),
+        "RLL_RATE_FLTT": 5.0, "RLL_RATE_FLTE": float(params[0, 4]), "RLL_RATE_FLTD": float(params[0, 3]),
         "RLL2SRV_TCONST": float(np.clip(1.0 / params[0, 5], 0.1, 2.0)),
         "PTCH_RATE_P": float(params[1, 0]), "PTCH_RATE_I": float(params[1, 1]), "PTCH_RATE_D": float(params[1, 2]),
-        "PTCH_RATE_FF": float(np.clip((damp_c[1] / ka_c[1]) / FW_SCALE, 0.0, 3.0)),
-        "PTCH_RATE_FLTT": 10.0, "PTCH_RATE_FLTE": float(params[1, 4]), "PTCH_RATE_FLTD": float(params[1, 3]),
+        "PTCH_RATE_FF": float(ff_rp[1]),
+        "PTCH_RATE_FLTT": 5.0, "PTCH_RATE_FLTE": float(params[1, 4]), "PTCH_RATE_FLTD": float(params[1, 3]),
         "PTCH2SRV_TCONST": float(np.clip(1.0 / params[1, 5], 0.1, 2.0)),
         "YAW2SRV_DAMP": yaw_damp, "YAW2SRV_RLL": 1.0, "YAW2SRV_INT": 0.0,
         "AIRSPEED_MIN": round(v_min, 1), "AIRSPEED_CRUISE": round(v_cruise, 1), "AIRSPEED_MAX": round(v_max, 1),
@@ -204,6 +286,9 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
     if vtol_kind == "tiltrotor":
         vt = spec.vtol
         setup |= {"Q_TILT_ENABLE": 1, "Q_TILT_MASK": vt.tilt_mask, "Q_TILT_TYPE": vt.tilt_type, "Q_TILT_MAX": vt.tilt_max_deg}
+        if vt.tilt_type == 2:
+            yaw_ang = float(np.clip(vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0, 0.0, 30.0))
+            setup["Q_TILT_YAW_ANGLE"] = export._round(yaw_ang)
     elif vtol_kind == "tailsitter":
         view_deg = float(np.degrees(spec.incidence))
         ang = round(min(45.0, max(10.0, 0.7 * view_deg)))
@@ -219,17 +304,11 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
 def _predict_pure_plane(vehicle: Vehicle, fw_values: dict, fw_checks: dict, fw_params, fw_result, factor: float):
     from . import predict as pred_mod
     spec = vehicle.spec
-    values = {"INS_GYRO_FILTER": int(vehicle.gyro_filter_hz), "SCR_ENABLE": 1, "SCR_HEAP_SIZE": 204800} | fw_values
-    if spec.controller.fast_rate:
-        div = max(1, min(10, round(spec.controller.gyro_rate_hz / spec.controller.loop_hz)))
-        values |= {"FSTRATE_ENABLE": 1, "FSTRATE_DIV": div}
-    else:
-        values["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))
+    values = {"INS_GYRO_FILTER": int(vehicle.gyro_filter_hz), "SCHED_LOOP_RATE": int(round(spec.controller.loop_hz))} | fw_values
     tuned_arr = np.vstack([fw_params, np.array([[fw_values["YAW2SRV_DAMP"], 0.0, 0.0, 5.0, 5.0, 3.0]])])
     tuned = {"min": tuned_arr, "max": tuned_arr}
-    script = f"-- Generated for {spec.name} (fixed-wing ArduPlane 4.7).\ngcs:send_text(6, \"ArduMorph fixed-wing tune loaded\")\n"
     report = export.report(vehicle, tuned, fw_checks, False, fw_params, fw_result, factor=factor)
-    return pred_mod.Prediction(vehicle, tuned, fw_checks, False, values, {}, {}, script, report, factor=factor)
+    return pred_mod.Prediction(vehicle, tuned, fw_checks, False, values, {}, {}, "", report, factor=factor)
 
 
 def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first_flight: bool = False, progress=None):

@@ -78,8 +78,9 @@ def test_wing_spec_errors():
     assert parse_spec(d).incidence == pytest.approx(np.radians(45))
     with pytest.raises(SpecError, match="incidence_deg"):
         parse_spec(d | {"wing": d["wing"] | {"incidence_deg": 5}})
+    assert parse_spec(d | {"wing": d["wing"] | {"sweep_deg": 10}}).wings[0].sweep == pytest.approx(np.radians(10.0))
     with pytest.raises(SpecError, match="unknown field in wing"):
-        parse_spec(d | {"wing": d["wing"] | {"sweep_deg": 10}})
+        parse_spec(d | {"wing": d["wing"] | {"unknown_field": 10}})
     with pytest.raises(SpecError, match="missing field wing.span_m"):
         parse_spec(d | {"wing": {k: v for k, v in d["wing"].items() if k != "span_m"}})
 
