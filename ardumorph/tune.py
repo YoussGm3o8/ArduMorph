@@ -50,9 +50,9 @@ REF_STEPS = 800  # costs are means over 2 s
 BOUNDS_RP = ((0.002, 0.5), (0.002, 2.0), (2e-5, 0.05), (5.0, 100.0), 0, (3.0, 12.0))
 BOUNDS_YAW = ((0.002, 2.5), (0.002, 1.0), 0, 0, (1.0, 20.0), (3.0, 12.0))
 BOUNDS_YAW_D = ((0.002, 2.5), (0.002, 1.0), (2e-5, 0.02), (5.0, 50.0), 0, (3.0, 12.0))
-# ArduCopter-Heli 4.7 (AC_AttitudeControl_Heli) parameter ranges: P<=0.35, I<=0.6, D<=0.03, FLTD/FLTE in [5, 50] Hz.
+# ArduCopter-Heli 4.7 (AC_AttitudeControl_Heli): RLL/PIT P<=0.35, I<=0.6, D<=0.03; YAW P<=0.60, I<=0.20.
 BOUNDS_HELI_RP = ((0.002, 0.35), (0.002, 0.6), (2e-5, 0.03), (5.0, 50.0), (5.0, 50.0), (3.0, 12.0))
-BOUNDS_HELI_YAW = ((0.002, 0.35), (0.002, 0.6), 0, 0, (5.0, 20.0), (3.0, 12.0))
+BOUNDS_HELI_YAW = ((0.002, 0.60), (0.002, 0.20), 0, 0, (5.0, 20.0), (3.0, 12.0))
 
 
 def _yaw_d(p: Plant) -> np.ndarray:

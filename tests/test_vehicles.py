@@ -98,11 +98,26 @@ def test_fast_rate_and_custom_loop_rate_export():
 
 
 def test_tricopter_y6_predict_and_export():
-    tri = predict.predict(load_spec(EXAMPLES / "tricopter.toml"), iters=120)
+    tri_spec = load_spec(EXAMPLES / "tricopter.toml")
+    tri = predict.predict(tri_spec, iters=120)
     assert tri.values["FRAME_CLASS"] == 7
     assert tri.values["MOT_YAW_SV_ANGLE"] == pytest.approx(30.0)
+    # AP_MotorsTri hardcoded factors: equal throttle 1.0 and +-0.5 pitch factors (not pinv 0.25/0.25/-0.5)
+    assert np.allclose(tri.vehicle.factors[:, 1], [0.5, 0.5, -0.5])
+    assert np.allclose(tri.vehicle.factors[:, 3], [1.0, 1.0, 1.0])
     for pm, gm in tri.checks.values():
         assert (pm >= tune.PM_CROSS_LIMIT).all() and (gm >= tune.GM_CROSS_LIMIT).all()
+
+    # Severely unbalanced heterogeneous tricopter on FRAME_CLASS = 7 must be rejected
+    bad_tri = {
+        "name": "bad_tri", "frame": {"class": 7, "type": 0, "size_m": 0.6},
+        "mass": {"min_kg": 1.6, "max_kg": 1.8},
+        "motor": {"kv": 900, "stator_diameter_mm": 22, "stator_height_mm": 12},
+        "prop": {"diameter_in": 8, "pitch_in": 4.0, "blades": 2}, "battery": {"cells": 4},
+        "motors": [{"index": 3, "diameter_in": 15, "pitch_in": 6.0, "kv": 850, "stator_diameter_mm": 35, "stator_height_mm": 14}],
+    }
+    with pytest.raises(spec.SpecError, match="pitch trim"):
+        physics.analyze(parse_spec(bad_tri))
 
     y6 = predict.predict(load_spec(EXAMPLES / "y6.toml"), iters=120)
     assert y6.values["FRAME_CLASS"] == 5 and y6.values["FRAME_TYPE"] == 10
@@ -140,8 +155,9 @@ def test_traditional_and_tandem_helicopter():
     assert "ATC_RAT_RLL_FF" in heli.values and "ATC_RAT_PIT_FF" in heli.values
     assert "MOT_SPIN_MIN" not in heli.values and "MOT_THST_EXPO" not in heli.values
     assert "Main rotor head speed" in heli.report and "arducopter-heli" in heli.report
+    assert "lambda = 0" in heli.report
     assert "hub_stiffness_nm_rad" in heli.report
-    for ax in ("RLL", "PIT", "YAW"):
+    for ax in ("RLL", "PIT"):
         assert heli.values[f"ATC_RAT_{ax}_P"] <= 0.35
         assert heli.values[f"ATC_RAT_{ax}_I"] <= 0.6
         assert heli.values[f"ATC_RAT_{ax}_D"] <= 0.03
@@ -149,6 +165,10 @@ def test_traditional_and_tandem_helicopter():
         assert 5.0 <= heli.values[f"ATC_RAT_{ax}_FLTT"] <= 50.0
         assert 5.0 <= heli.values[f"ATC_RAT_{ax}_FLTD"] <= 50.0
         assert 5.0 <= heli.values[f"ATC_RAT_{ax}_FLTE"] <= 50.0
+    assert heli.values["ATC_RAT_YAW_P"] <= 0.60
+    assert heli.values["ATC_RAT_YAW_I"] <= 0.20
+    assert heli.values["ATC_RAT_YAW_FF"] == 0.0
+    assert 0.15 <= heli.vehicle.min.hover <= 0.65
     for name, (pm, gm) in heli.checks.items():
         lim_pm, lim_gm = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if "gains at" in name else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= lim_pm).all() and (gm >= lim_gm).all()

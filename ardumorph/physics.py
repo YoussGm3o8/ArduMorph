@@ -275,15 +275,19 @@ def mixer_factors(spec: Spec, b: np.ndarray):
             raise SpecError("the motor layout needs negative thrust on a motor to hover")
         return f
 
-    if spec.frame_class == 7:  # Tricopter: roll/pitch from 3 lift rotors, yaw from tail servo
+    if spec.frame_class == 7:  # Tricopter (AP_MotorsTri): fixed symmetric roll/pitch factors and equal throttle 1.0
         if len(spec.rotors) != 3:
             raise SpecError("frame class 7 (tricopter) needs 3 motors")
-        f_rp_t = np.linalg.pinv(b[[0, 1, 3], :])
-        f = np.zeros((3, 4))
-        f[:, [0, 1]] = f_rp_t[:, :2] * (0.5 / np.abs(f_rp_t[:, :2]).max(axis=0))
-        f[:, 3] = f_rp_t[:, 2] / f_rp_t[:, 2].max()
-        if f[:, 3].min() <= 0:
-            raise SpecError("the tricopter motor layout needs negative thrust on a motor to hover")
+        p_sign = -1.0 if spec.frame_type == 6 else 1.0  # PLUSREV sets _pitch_reversed = true in AP_MotorsTri
+        f = np.array([
+            [-0.5, 0.5 * p_sign, 0.0, 1.0],
+            [0.5, 0.5 * p_sign, 0.0, 1.0],
+            [0.0, -0.5 * p_sign, 0.0, 1.0],
+        ], dtype=float)
+        for i, (row, fw) in enumerate(zip(b[:2].T, f[:, :2])):
+            for axis, name in enumerate(("roll", "pitch")):
+                if abs(fw[axis]) > 0.1 and row[axis] * fw[axis] <= 0:
+                    raise SpecError(f"motors[{i}] does not match frame class 7 (tricopter): wrong {name} direction")
         return f
 
     if spec.frame_class in (8, 9):  # SingleCopter: thrust only; CoaxCopter: thrust + differential motor-torque yaw
@@ -443,6 +447,15 @@ def _invariants(ka, tau_axes, j, twr, tau_m, gyro_filter_hz, dt):
 
 
 def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=None):
+    dm_dpitch = float(b[1] @ (slope * factors[:, 1]))
+    if dm_dpitch <= 0:
+        raise SpecError("tricopter pitch axis has no control authority")
+    pitch_trim = -float(b[1] @ t_hover) / dm_dpitch
+    if abs(pitch_trim) > 0.35:
+        raise SpecError(
+            f"FRAME_CLASS = 7 (AP_MotorsTri) sends equal throttle to all 3 motors and needs {abs(pitch_trim):.2f} "
+            "hover pitch trim (> 0.35); shift CG proportionally or remove [frame] to use the FRAME_CLASS = 17 Lua mixer"
+        )
     ka_rp = np.array([b[a] @ (slope * factors[:, a]) for a in range(2)]) / j[:2]
     vectored_yaw = spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2
     if vectored_yaw:
@@ -452,7 +465,8 @@ def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=
         max_rad, tau_s, idx = (ys.max_deflection, ys.tau_servo, ys.motor_index) if ys else (math.radians(30.0), 0.04, 2)
         tail_arm = abs(float(spec.rotors[idx].position[0] - cg[0]))
         ka_y = float(t_hover[idx]) * math.sin(max_rad) * max(tail_arm, 0.05) / j[2]
-    room_rp = (np.minimum(x, 1 - x)[:, None] / np.maximum(np.abs(factors[:, :2]), 1e-9)).min(axis=0)
+    x_trim = np.clip(x + pitch_trim * factors[:, 1], 0.0, 1.0)
+    room_rp = (np.minimum(x_trim, 1 - x_trim)[:, None] / np.maximum(np.abs(factors[:, :2]), 1e-9)).min(axis=0)
     sat = np.array([min(float(room_rp[0]), 1.0), min(float(room_rp[1]), 1.0), 1.0])
     tr = tau_axes[0] if tau_axes is not None else tau_m
     tp = tau_axes[1] if tau_axes is not None else tau_m
@@ -532,7 +546,7 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
     t_max = 0.5 * RHO * area_disk * (omega * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0)) * (2 if h.dual_separation else 1)
     if t_max <= thrust:
         raise SpecError(f"helicopter rotor cannot lift {mass:.2f} kg (max thrust {t_max / G:.2f} kg)")
-    hover = min(max(0.35 * (mass / spec.mass_min), HOVER_MIN), HOVER_MAX)
+    hover = min(max(thrust / t_max, 0.15), 0.65)
     twr = t_max / thrust
     if h.hub_stiffness is not None:
         hub_k = h.hub_stiffness
@@ -564,6 +578,8 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
     damping = np.array([damp_r, damp_p, damp_y])
     tau_axes = np.array([tau_cyclic, tau_cyclic, h.servo_tau])
     ff = np.clip(damping / np.maximum(ka, 1e-6), 0.05, 0.5)
+    if not h.dual_separation:
+        ff[2] = 0.0  # ArduPilot TradHeli tail rotor uses zero yaw FF by default
     tau_filt = np.sqrt(2) / (2 * np.pi * gyro_filter_hz)
     tau_loop = 1.5 * dt
     invariants = np.array([

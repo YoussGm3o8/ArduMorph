@@ -282,9 +282,11 @@ def _report_margins(spec, checks: dict, speed) -> list[str]:
         lua_note = "`ardumorph.lua` is **required**: it provides the motor mixer (`FRAME_CLASS` = 17)."
     elif speed:
         lua_note = "`ardumorph.lua` is **required** for airspeed gain scheduling in forward flight."
+    elif spec.heli is not None:
+        lua_note = "`ardumorph.lua` is **optional** for helicopters: it keeps the fixed minimum-mass gains (`lambda = 0`, no collective mass estimation) and adds the oscillation guard and feel dial."
     elif spec.mass_max > spec.mass_min:
         lua_note = "`ardumorph.lua` schedules the gains with payload mass and runs the oscillation guard."
-    elif spec.heli is not None or spec.vtol is not None or spec.surfaces:
+    elif spec.vtol is not None or spec.surfaces:
         lua_note = "`ardumorph.lua` is **optional** for this fixed-mass configuration; the script adds the oscillation guard and feel dial."
     else:
         lua_note = "`ardumorph.lua` is **optional** for this fixed-mass standard frame (`MOT_HOVER_LEARN` is enabled in `.param`); the script adds the oscillation guard and feel dial."
