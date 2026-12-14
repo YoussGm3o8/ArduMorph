@@ -25,7 +25,8 @@ body_drag_area_m2 = 0.02
 span_m = 1.8
 area_m2 = 0.42
 incidence_deg = 2.0             # -10 to 90 deg with surfaces/VTOL; 20 to 90 deg for motors-only tailsitter
-dihedral_deg = 0.0              # 90 deg for a vertical tail; +-35 deg for a V-tail
+dihedral_deg = 0.0              # Symmetric V-dihedral on centered wings (|y| = 0, |deg| < 85); 90 deg vertical fin; +-35 deg offset V-tail halves
+sweep_deg = 0.0                 # Optional wingtip sweepback angle (deg, positive aft; e.g. 15-30 deg on flying wings)
 position_m = [0.02, 0.0, 0.0]
 mass_kg = 0.45                  # Required: mass of this wing panel (kg)
 ```
@@ -49,10 +50,12 @@ tau_s = 0.04
 ```toml
 [vtol]
 type = "tiltrotor"              # "quadplane", "tiltrotor", or "tailsitter"
-tilt_mask = 3                   # Bitmask of tilting motors (bits 0 and 1 = motors 1 and 2)
-tilt_type = 2                   # ArduPlane Q_TILT_TYPE
-tilt_max_deg = 45
-tilt_rate_dps = 60
+tilt_mask = 5                   # Bitmask of tilting ArduPilot motor channels (Quad X front = 5 [M1+M3]; Tricopter front = 3 [M1+M2], all-3 Tricopter = 11 [M1+M2+M4])
+tilt_type = 2                   # ArduPlane Q_TILT_TYPE (0 continuous, 1 binary, 2 vectored yaw)
+tilt_max_deg = 45               # Q_TILT_MAX (10..80 deg)
+tilt_rate_dps = 60              # Q_TILT_RATE_DN / Q_TILT_RATE_UP
+tilt_tau_s = 0.05               # Optional tilt servo time constant (s)
+tilt_yaw_angle_deg = 20         # Optional Q_TILT_YAW_ANGLE (0..30 deg, used with tilt_type = 2)
 assist_speed_ms = 11.0          # Q_ASSIST_SPEED (must be < airspeed_min_ms; defaults to ~2 m/s below airspeed_min_ms)
 ```
 
@@ -62,3 +65,4 @@ When `[[wings]]` is present without `[[surfaces]]` or `[vtol]`, ArduMorph tunes 
 
 - Add `--first-flight` on `ardumorph predict` to reduce loop bandwidth when the airframe is uncalibrated.
 - Run `ardumorph calibrate` on a calm hover `.bin` log to calibrate motor thrust, lag, and body inertia before forward-flight flights.
+- **GCS `Q_TRIM_PITCH` warning**: Tailsitters with wing `incidence_deg < 80` deg export `Q_TRIM_PITCH = incidence_deg - 90` (for example `-45` on `wing45`), which is outside ArduPlane's documented `[-10, 10]` deg metadata range. Accept the red range warning in Mission Planner or QGroundControl when loading `ardumorph.param`.

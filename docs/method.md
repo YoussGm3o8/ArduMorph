@@ -135,7 +135,7 @@ The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |
 | `ATC_ACC_R_MAX`, `ATC_ACC_P_MAX`, `ATC_ACC_Y_MAX` | `0.5 * ka * sat`. Maximum 1800, 1800 and 720 deg/s^2. |
 | `ATC_INPUT_TC` | 0.15 s. |
-| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 102400 (omitted on rotorless fixed-wing planes). |
+| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 81920 for standard multirotors and helicopters; 102400 for winged vehicles or `FRAME_CLASS` = 17 custom mixers (omitted on rotorless fixed-wing planes). |
 | `FRAME_CLASS`, `FRAME_TYPE` | From `[frame]`. Without `[frame]`: `FRAME_CLASS` = 17. |
 
 Values in the parameter file have 4 significant digits and a maximum of 9 decimal places.
@@ -173,6 +173,8 @@ The model is one axis of the ArduCopter 4.7 attitude controller at 400 Hz:
 - Angle loop: angle P with the square-root controller.
 - Input shaping of stabilize mode with `ATC_INPUT_TC`.
 
+Note on ArduCopter 4.7 input shaping: ArduCopter 4.7 replaces the 4.6 `sqrt_controller` pilot attitude shaper with a Real-Time S-Curve shaper during large step commands. Because open-loop stability margins (`L`) and closed-loop disturbance rejection depend on the inner feedback loop after the input shaper, the frequency-domain stability margins remain unchanged while large-angle pilot step shapes differ slightly from the 4.6 `sqrt_controller` rollout.
+
 The plant is:
 
 ```
@@ -192,7 +194,7 @@ ArduMorph checks each axis with four plant variants:
 | Nominal | None. |
 | Soft arm mode | Bending mode at `15 / arm length` Hz. |
 | Stiff arm mode | Bending mode at two times the soft frequency. |
-| More delay | One more loop of delay (2.5 ms). |
+| More delay | Extra output delay of `max(dt, 5 ms)` (5 ms at 400 Hz and above; one loop below 200 Hz). |
 
 Arm length is in metres. The bending mode has a damping ratio of 0.03.
 Its peak is 3 times the rigid response, out of phase.
@@ -423,7 +425,7 @@ The firmware calculates the slew rate of each rate controller output.
 For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level starts when the motors arm.
 The limit is 3 times the level, or `AMRF_OSC` if `AMRF_OSC` is higher.
 The level does not change while the RMS body rate is 6 deg/s or more. The RMS body rate is the norm of the gyro vector, with a 1 s low-pass.
-If the slew rate of an axis is above the limit for 1.5 s, the script cuts the gains of that axis. In the first 3 s after lift-off, the script does not count this time.
+If the slew rate of an axis is above the limit for 1.5 s, the script cuts the gains of that axis. During severe divergence (body rate 45 deg/s or more and slew rate above 5 times the limit), the guard fast-trips in 0.4 s instead of 1.5 s. In the first 3 s after lift-off, the script does not count this time.
 The guard factor is 0.7 after the first event. Each new event multiplies it by 0.7 again. The minimum is 0.25.
 The script multiplies rate P, rate D and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
 The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each event. `<axis>` is `RLL`, `PIT` or `YAW`.
@@ -460,10 +462,13 @@ It moves the throttle factors until the steady roll and pitch demand is zero.
 ```
 demand_lp = low-pass (2 s) of the roll or pitch mixer demand
 c        += dt * demand_lp / (2 * throttle * 5 s)          limit: -0.3 to 0.3
-throttle_factor_i = T_i * (1 + 2 * c_roll * R_i + 2 * c_pitch * P_i)
+raw_i     = max(0.05, T_i * (1 + 2 * c_roll * R_i + 2 * c_pitch * P_i))
+th_scale  = max(1, max_i(raw_i))                           (or collective-preserving mean scale)
+throttle_factor_i = raw_i / th_scale                       (clamped to [0.05, 1.0])
 ```
 
 `T_i`, `R_i`, `P_i` are the throttle, roll and pitch factors of motor `i`.
+When the trimmed factors exceed `1.0`, the script normalizes all motors by `th_scale` so every throttle factor stays within `[0.05, 1.0]`, and scales the measured hover throttle by `th_scale` before updating `lambda` so CG trim does not bias mass estimation.
 The script loads new factors when `c_roll` or `c_pitch` is 0.001 or more away from the loaded value.
 
 ### 5. Feel dial

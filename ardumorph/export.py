@@ -194,6 +194,14 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
             "(CPU saturation under `FSTRATE_ENABLE = 2` can starve RC and disarm handling).",
             "",
         ]
+    if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces:
+        trim_deg = float(np.degrees(spec.incidence)) - 90.0
+        if abs(trim_deg) > 10.0:
+            lines += [
+                f"**Note:** `Q_TRIM_PITCH = {trim_deg:.0f}` deg is outside ArduPlane's documented `[-10, 10]` deg metadata range "
+                "because the wing incidence is below 80 deg; accept the red range warning in Mission Planner or QGroundControl when loading `ardumorph.param`.",
+                "",
+            ]
     if spec.estimated:
         lines += ["**Estimated values:** " + ", ".join(f"`{name}`" for name in spec.estimated) + ". Give the measured values if you have them.", ""]
     return lines

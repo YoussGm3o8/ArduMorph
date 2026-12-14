@@ -2,7 +2,7 @@
 
 ## Stability and margin criteria
 
-Every exported tune satisfies these frequency-domain margins over nominal, soft flexible arm, stiff flexible arm, and +1 loop delay variants:
+Every exported tune satisfies these frequency-domain margins over nominal, soft flexible arm, stiff flexible arm, and +5 ms extra delay (or +1 loop below 200 Hz) variants:
 
 - Minimum phase margin: `45 deg` (`25 deg` for cross-mass or cross-airspeed transition checks).
 - Minimum gain margin: `6 dB` (`3 dB` for cross-mass or cross-airspeed transition checks).
@@ -20,7 +20,7 @@ ArduMorph enforces all ArduPilot 4.7 parameter bounds in `ardumorph/params.py`:
 
 - Rate P, I, and D lower bounds extend down to `0.002` / `2e-5` to tune high-authority airframes cleanly.
 - Hover throttle `MOT_THST_HOVER` clips at the firmware range `[0.125, 0.6875]`.
-- Loop rate `controller.loop_hz` supports `50 Hz` to `4000 Hz`; rates above `400 Hz` use `FSTRATE_ENABLE = 1` on supported ArduPilot 4.7 flight controllers.
+- Loop rate `controller.loop_hz` supports `50 Hz` to `4000 Hz` (default `400 Hz` for rotorcraft/VTOL, `50 Hz` for rotorless fixed-wing planes). Rates above `400 Hz` require `fast_rate = true` (`FSTRATE_ENABLE = 1`, ArduCopter only — not supported on ArduPlane/VTOL) with `gyro_rate_hz / loop_hz` matching an integer `FSTRATE_DIV` in `1..10`.
 
 ## Hardware safety
 

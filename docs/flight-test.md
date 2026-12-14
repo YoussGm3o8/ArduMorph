@@ -27,7 +27,7 @@ For a vehicle with a wing, refer to [wing.md](wing.md). Winged vehicles also sup
 3. Copy `out/ardumorph.lua` to the `APM/scripts` folder on the SD card.
 4. Restart the flight controller.
 5. Make sure that the message `ArduMorph adapter loaded` shows.
-6. Do the motor test of the ground station.
+6. Do the motor test of the ground station (for helicopters on `arducopter-heli`, skip Motor Test and bench-verify swashplate cyclic/collective directions, pitch range, tail rotor direction, and head-speed governor blades-off).
 7. Make sure that each motor number is at the position given in the specification file.
 8. Make sure that each motor turns in the direction given in the specification file.
 9. Verify battery voltage compensation: confirm `BATT_MONITOR` is configured, live pack voltage matches a multimeter, and `MOT_BAT_IDX` points to the flight battery so `MOT_BAT_VOLT_MAX`/`MIN` compensate for in-flight voltage sag.
@@ -73,7 +73,7 @@ If the vehicle oscillates:
 The oscillation guard compares the slew rate of each rate controller output (`SRate` in the PID messages) with its level in normal flight.
 Gyro noise and rotor vibration give a high level, but the vehicle does not move. The level starts when you arm.
 It changes only while the body rate is less than 6 deg/s RMS.
-The guard operates when the slew rate stays above 3 times the level, and above `AMRF_OSC`, for 1.5 s.
+The guard operates when the slew rate stays above 3 times the level, and above `AMRF_OSC`, for 1.5 s (or fast-trips in 0.4 s during severe divergence when body rate is 45 deg/s or more and slew rate exceeds 5 times the limit).
 It does not operate in the first 3 s after lift-off. Refer to [method.md](method.md), Layer 3, for the lift-off of ArduPlane.
 It multiplies rate P, rate D and angle P of the axis by 0.7 for each event, and rate I by 0.49.
 The minimum factor is 0.25. The factor goes back to 1 when you disarm.

@@ -22,7 +22,7 @@ ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transiti
 <div align="center">
   <img src="docs/images/app-tune.png" alt="ArduMorph GUI showing frame layout, hover throttle, stability margins, and parameter export" width="880" />
   <br />
-  <sub><em>ArduMorph desktop and WebAssembly browser interface: airframe inputs, motor test diagram, stability margins, and one-click export.</em></sub>
+  <sub><em>ArduMorph desktop and WebAssembly browser interface: airframe inputs, motor test diagram, stability margins, and one-click export (screenshot from an earlier UI revision; current builds add the First-flight margin toggle, Export All, View Report, and 30 s calibration hover prompt).</em></sub>
 </div>
 
 ## Supported Vehicles
@@ -32,7 +32,7 @@ ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transiti
 | **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) | **SITL-verified** (100+ unseen frames) |
 | **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer | **SITL-verified** (`deadcat7`, `tquad`) |
 | **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) | Model-space only (bench & careful maiden required) |
-| **ArduCopter 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli`) | Model-space only (bench & careful maiden required) |
+| **ArduCopter-Heli 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli` build) | Model-space only (bench & careful maiden required) |
 | **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` | Model-space only (bench & careful maiden required) |
 | **ArduPlane 4.7** | VTOL aircraft | Motors-only tailsitters (**SITL-verified**); lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters | Motors-only tailsitters: **SITL-verified**; others: model-space only |
 | **Both** | Fast rate loops | Custom loop rates (`50–400 Hz` standard; `FSTRATE_ENABLE` fast rate loops on ArduCopter only) | Model-space + schema-verified |

@@ -22,10 +22,11 @@ Verify the installation:
 uv run ardumorph --help
 ```
 
-To install PyTorch for surrogate model training:
+To install PyTorch for surrogate model training or `pymavlink` for SITL/Gazebo verification:
 
 ```sh
 uv sync --extra torch
+uv sync --extra sitl    # or: pip install 'ardumorph[sitl]'
 ```
 
 ## Desktop app

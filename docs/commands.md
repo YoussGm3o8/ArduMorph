@@ -24,7 +24,7 @@ ardumorph calibrate SPEC LOG [-o OUT_SPEC]
 ```
 
 - `SPEC`: Path to input `.toml` specification.
-- `LOG`: Dataflash `.bin` file with `RATE` and `ATT` messages at 90 Hz or faster.
+- `LOG`: Dataflash `.bin` file with `RATE` messages at 90 Hz or faster (`ATT` at 25 Hz or faster is used for roll/pitch desired-angle regression when present; otherwise falls back to `RATE.RDes/PDes` above 1 Hz).
 - `-o`, `--out`: Output `.toml` path (default: `<spec>_calibrated.toml`).
 
 ## `analyze`

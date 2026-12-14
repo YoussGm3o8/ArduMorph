@@ -32,13 +32,13 @@ Review `out/report.md` for warnings, estimated parameters, and stability margins
 1. Remove all propellers before bench testing.
 2. In Mission Planner, open **Config > Full Parameter List**.
 3. Load `out/ardumorph.param` and click **Write Params**.
-4. For QuadPlanes or tailsitters, reboot the flight controller and write `ardumorph.param` a second time so `Q_` parameters apply. For helicopters (`FRAME_CLASS` 6 or 11), flash the `arducopter-heli` firmware build (standard `arducopter` rejects helicopter frames).
+4. For QuadPlanes or tailsitters, reboot the flight controller and write `ardumorph.param` a second time so `Q_` parameters apply. For **Tiltrotors**, reboot a **second time** after `Q_TILT_ENABLE = 1` and write `ardumorph.param` a third time so `Q_TILT_*` parameters apply. For helicopters (`FRAME_CLASS` 6 or 11), flash the `arducopter-heli` firmware build (standard `arducopter` rejects helicopter frames).
 5. Copy `out/ardumorph.lua` to `APM/scripts` on the SD card (not needed for rotorless fixed-wing planes), then reboot.
-6. Confirm `"ArduMorph"` messages appear in **Messages** and verify motor spin directions in **Motor Test**.
+6. Confirm `"ArduMorph"` messages appear in **Messages** and verify motor spin directions in **Motor Test** (for helicopters, bench-verify swashplate, tail, and governor blades-off instead).
 
 ## 4. Calibrate from a flight log
 
-For rotorcraft and VTOLs with lift rotors, hover **30 s (minimum 25 s airborne)** in AltHold or QLoiter without payload, applying four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
+For matrix multirotors, Tricopters, and VTOL hover frames (not fixed-wing planes, helicopters, SingleCopter, CoaxCopter, or Bicopter), hover **30 s (minimum 25 s airborne)** in AltHold or QLoiter without payload, applying four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
 
 ```sh
 uv run ardumorph calibrate my_drone.toml flight.bin
@@ -55,3 +55,12 @@ Write the updated `out/ardumorph.param` and `out/ardumorph.lua` to the vehicle.
 - `AMRF_OSC` (default `5`): Minimum slew-rate threshold (`SRate` in `PIDR/P/Y`) for the oscillation guard. The guard trips only when slew rate exceeds both `AMRF_OSC` and 3× the learned normal-flight level for 1.5 s. Set to `1000000` during SYSID chirps and restore immediately afterward.
 - `AMRF_CG` (default `1`): Enable (`1`) or disable (`0`) continuous CG throttle-factor trim on custom `FRAME_CLASS = 17` mixers.
 - **Feel dial (`RCx_OPTION = 300`)**: Assign a spare RC knob/switch to Scripting1 (`300`) to blend in flight between gentle (`0`) and full tuned (`1`) attitude response.
+
+## 6. Desktop and browser app
+
+Both the Avalonia desktop app and WebAssembly browser app share the same split-pane workbench:
+
+- **Top toolbar**: Pick a starting preset, **Open…** / **Save…** `.toml` specs, run **Calibrate .bin…** (enabled for supported rotorcraft/VTOL frames), toggle **First-flight margin** (`0.70×` conservative bandwidth vs. full bandwidth), click **First-Flight Tune** / **Final Tune**, or switch **Dark** / **Light** mode.
+- **Left inspector**: Configure **Frame & Mass**, **Propulsion & Battery** (or helicopter rotor / servo / vane panels), **Per-motor overrides**, **Wing & VTOL (ArduPlane 4.7)** (wings, control surfaces, and VTOL mode), and **Controller & Measured Data** (loop rate, `FSTRATE_ENABLE` on Copter, ESC RPM telemetry, CAD inertia, and thrust-stand data).
+- **Center viewport**: Inspect the 2D motor layout (with ArduPilot motor numbers, Motor Test letters after tuning, and spin colors) alongside the interactive 3D orbit view for wings, coaxial Z offsets, and canted thrust axes.
+- **Output drawer**: Displays worst-case phase/gain margins, vehicle-specific bench instructions, **Export All…** (desktop), **View Report**, and individual `Save` buttons for `ardumorph.param`, `ardumorph.lua`, and `report.md`.

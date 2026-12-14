@@ -117,21 +117,21 @@ telemetry = false               # true enables ESC RPM notch mode (INS_HNTCH_MOD
 
 ## `[controller]`
 
-Configures control loop timing and ArduPilot 4.7 fast rate loops:
+Configures control loop timing and ArduCopter 4.7 fast rate loops:
 
 ```toml
 [controller]
-loop_hz = 1000                  # 50 to 4000 Hz (default 400)
-fast_rate = true                # Exports FSTRATE_ENABLE = 1 and FSTRATE_DIV
-gyro_rate_hz = 2000             # Gyro sample rate for FSTRATE_DIV calculation (default 4000)
+loop_hz = 1000                  # 50 to 4000 Hz (default 400 for rotorcraft/VTOL, 50 for rotorless fixed-wing planes)
+fast_rate = true                # ArduCopter only (not ArduPlane/VTOL): exports FSTRATE_ENABLE = 1 and FSTRATE_DIV
+gyro_rate_hz = 2000             # Gyro sample rate (INS_GYRO_RATE); gyro_rate_hz / loop_hz must match an integer FSTRATE_DIV in 1..10 (within 5%)
 ```
 
 ## Special rotorcraft sections
 
 - **`[yaw_servo]`** (Tricopter, `frame.class = 7`): `max_deg`, `tau_s`, `motor_index` (0-based tail motor index, default `2`).
 - **`[vanes]`** (SingleCopter `8`, CoaxCopter `9`): `area_m2`, `arm_m`, `max_deg`, `tau_s`, `aspect`, `count`.
-- **`[tilt]`** (Bicopter `10`): `max_deg`, `tau_s`, `mask`.
-- **`[heli]`** (Traditional `6` or Tandem `11` helicopter): `rotor_diameter_m`, `blades`, `blade_chord_m`, `blade_mass_kg`, `head_rpm`, `cyclic_max_deg`, `collective_max_deg`, `servo_tau_s`, `rotor_height_m`, optional `tail_arm_m`, `tail_thrust_max_n`, `hub_stiffness_nm_rad`, `dual_separation_m`.
+- **`[tilt]`** (Bicopter `10`): `max_deg`, `tau_s`, `cg_below_rotors_m` (vertical CG offset below tilt axis, m), `mask`.
+- **`[heli]`** (Traditional `6` or Tandem `11` helicopter): `rotor_diameter_m`, `blades`, `blade_chord_m`, `blade_mass_kg`, `head_rpm`, `cyclic_max_deg`, `collective_max_deg`, `servo_tau_s`, `rotor_height_m`, optional `head_type` (`"fbl"` or `"teetering"`, default `"fbl"`), `tail_arm_m`, `tail_thrust_max_n`, `hub_stiffness_nm_rad`, `dual_separation_m`.
 
 ## Wings, control surfaces, and VTOLs
 
