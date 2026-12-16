@@ -84,11 +84,11 @@ public partial class MainView
             else
             {
                 double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
-                items.Add(("Hover throttle", Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%} to {hover[1]:0%}"));
-                items.Add(("Thrust to weight", Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}" : $"{lift[1]:0.0} to {lift[0]:0.0}"));
+                items.Add(("Hover throttle", Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0] * 100:0}–{hover[1]:0%}"));
+                items.Add(("Thrust to weight", Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×"));
             }
             if (AsDouble(Get(d!, "mass.min_kg")) is double lo)
-                items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#} to {hi:0.0#} kg" : $"{lo:0.0#} kg"));
+                items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#}–{hi:0.0#} kg" : $"{lo:0.0#} kg"));
             if (AsDouble(Get(d!, "aero.cruise_ms")) is double cruise)
                 items.Add(("Cruise airspeed", $"{cruise:0.#} m/s"));
             ShowStats([.. items]);

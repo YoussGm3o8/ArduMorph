@@ -48,8 +48,8 @@ static class UiTheme
     public static IBrush Hairline(bool d) => Brush(d ? "#27272A" : "#E4E4E7");
     public static IBrush Ink(bool d) => Brush(d ? "#F4F4F5" : "#18181B");
     public static IBrush Muted(bool d) => Brush(d ? "#A1A1AA" : "#71717A");
-    public static IBrush PrimaryBg(bool d) => Brush(d ? "#F4F4F5" : "#18181B");
-    public static IBrush PrimaryFg(bool d) => Brush(d ? "#18181B" : "#FFFFFF");
+    public static IBrush PrimaryBg(bool d) => Brush("#0067C0");  // the Fluent accent of the selected toggle buttons: one accent
+    public static IBrush PrimaryFg(bool d) => Brush("#FFFFFF");
     public static IBrush OkFg(bool d) => Brush(d ? "#4ADE80" : "#15803D");
     public static IBrush WarnBg(bool d) => Brush(d ? "#29200A" : "#FEFCE8");
     public static IBrush WarnFg(bool d) => Brush(d ? "#FBBF24" : "#854D0E");
@@ -84,6 +84,15 @@ static class UiTheme
                 keys["ExpanderHeaderBackground" + state] = state == "" ? Brushes.Transparent : Brush(over);
                 keys["ExpanderHeaderBorderBrush" + state] = Brush(dark ? "#27272A" : "#E4E4E7");
             }
+            // the on state of a toggle button: the same blue as the primary button, whatever the Windows accent color
+            keys["ToggleButtonBackgroundChecked"] = PrimaryBg(dark);
+            keys["ToggleButtonBackgroundCheckedPointerOver"] = Brush("#005AA9");
+            keys["ToggleButtonBackgroundCheckedPressed"] = Brush("#004E93");
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+            {
+                keys["ToggleButtonForegroundChecked" + state] = PrimaryFg(dark);
+                keys["ToggleButtonBorderBrushChecked" + state] = Brushes.Transparent;
+            }
             keys["ExpanderContentBackground"] = Brushes.Transparent;
             keys["ExpanderContentBorderBrush"] = Brushes.Transparent;
             app.Resources.ThemeDictionaries[dark ? ThemeVariant.Dark : ThemeVariant.Light] = keys;
@@ -96,15 +105,14 @@ static class UiTheme
 
     public static TextBlock SectionLabel(string text) => new()
     {
-        Classes = { "muted" },
         Text = text,
-        FontSize = 12,
-        FontWeight = FontWeight.Medium,
+        FontSize = 13,
+        FontWeight = FontWeight.SemiBold,
         Margin = new Thickness(0, SpaceLg, 0, SpaceSm),
     };
 
     // The header of a collapsible section: the same look as SectionLabel
-    public static TextBlock SectionHeader(string text) => new() { Classes = { "muted" }, Text = text, FontSize = 12, FontWeight = FontWeight.Medium };
+    public static TextBlock SectionHeader(string text) => new() { Text = text, FontSize = 13, FontWeight = FontWeight.SemiBold };
 
     public static TextBlock Hint(string text) => new()
     {
@@ -139,7 +147,7 @@ static class UiTheme
             {
                 if (on)
                 {
-                    c.Resources[kind + "Background" + state] = state == "" ? PrimaryBg(dark) : Brush(dark ? (state == "Pressed" ? "#D4D4D8" : "#E4E4E7") : (state == "Pressed" ? "#3F3F46" : "#27272A"));
+                    c.Resources[kind + "Background" + state] = state == "" ? PrimaryBg(dark) : Brush(state == "Pressed" ? "#004E93" : "#005AA9");
                     c.Resources[kind + "Foreground" + state] = PrimaryFg(dark);
                     c.Resources[kind + "BorderBrush" + state] = Brushes.Transparent;
                 }

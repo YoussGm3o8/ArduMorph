@@ -20,11 +20,11 @@ public partial class MainView
 {
     readonly TabControl tabs = new() { Padding = new Thickness(0) };
     readonly TabItem airframeTab = Tab("Airframe"), tuneTab = Tab("Tune");
-    readonly StackPanel tunePanel = new() { Margin = UiTheme.PadPage, MaxWidth = Column, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly StackPanel tunePanel = new() { Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, 24, UiTheme.SpaceLg), MaxWidth = Column, HorizontalAlignment = HorizontalAlignment.Left };  // 24 on the right: clear of the scroll bar
     readonly List<string> safetyText = [];
     const double Column = 720;  // most width of the Tune tab content: the rows, the tables and the chart fill it and end on one line
     const double Tick = 0.4;  // the limit tick is at this fraction of every safety bar
-    const double Near = 0.05;  // a passing row closer than this fraction to its limit is amber: it passes, but with little to spare
+    const double Near = 0.10;  // a passing row closer than this fraction to its limit is amber: it passes, but with little to spare
     readonly Canvas chart = new() { Width = 520, Height = 200 };
     readonly Border chartBox = new() { Height = 200, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };  // the chart is drawn again at its width
     Action? redrawChart;
@@ -32,7 +32,7 @@ public partial class MainView
     bool[] doneSteps = [];
     int chartAxis, gainPoint, failing, near;  // failing: safety rows that do not meet their limit; near: rows that pass within Near
 
-    static TabItem Tab(string header) => new() { Header = header, FontSize = 13, MinHeight = 36, Padding = new Thickness(UiTheme.SpaceMd, 0) };
+    static TabItem Tab(string header) => new() { Header = header, FontSize = 14, MinHeight = 36, Padding = new Thickness(UiTheme.SpaceMd, 0) };
 
     void ClearTune()
     {
@@ -109,7 +109,7 @@ public partial class MainView
         }
         if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
         {
-            Section("Predicted step response", "Model prediction at minimum mass for a 20° stick step, held for 1 s and then released.");
+            Section("Predicted step response", "Model prediction at minimum mass for a 20° stick step, held for 1 s. Dashed line: target. Blue line: predicted angle.");
             AddResponse(resp["t"]!.AsArray(), axes);
         }
         Section("Before the first flight", "Do these steps in order. The check marks are for your use only and are not saved.");
@@ -153,8 +153,8 @@ public partial class MainView
                 var f = Math.Clamp(headroom * Tick, 0.02, 1);
                 bar.Children.Add(Split(f, new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = color }));
                 bar.Children.Add(Split(Tick, new Border { Width = 2, Height = 12, Background = InkBrush, HorizontalAlignment = HorizontalAlignment.Right }));
-                if (headroom * Tick > 1)  // off the scale: a cap at the end
-                    bar.Children.Add(new Border { Width = 2, Height = 10, Background = color, HorizontalAlignment = HorizontalAlignment.Right });
+                if (headroom * Tick > 1)  // off the scale: an arrowhead at the end
+                    bar.Children.Add(new Path { Data = Geometry.Parse("M0,0 L6,4 L0,8 Z"), Fill = color, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, -6, 0) });
             }
             var unitText = Figure(unit.Length > 1 ? " " + unit : unit, pass ? InkBrush : bad);  // the figure font: "49°" and "9.4 dB" read as one value
             unitText.TextAlignment = TextAlignment.Left;
@@ -233,7 +233,6 @@ public partial class MainView
         }
         else if (chartBox.Bounds.Width > 0) chart.Width = chartBox.Bounds.Width;
         tunePanel.Children.Add(chartBox);
-        tunePanel.Children.Add(Text("Dashed line: target. Blue line: predicted angle.", UiTheme.Muted(darkMode)));
     }
 
     // The gains table, one airspeed point at a time.
@@ -243,7 +242,7 @@ public partial class MainView
         gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
         if (points.Count > 1)
             tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
-        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,*,*,*,*,*"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,96,96,96,96,96"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
         string[] keys = ["P", "I", "D", "FF", "angle_P"];
         string[] tips = ["Rate P: the push against a rate error.", "Rate I: removes a steady rate error (wind, off-centre weight).",
             "Rate D: damps fast rate changes.", "Rate FF: feed-forward from the rate target.", "Angle P: rate target for each degree of attitude error."];
@@ -266,7 +265,7 @@ public partial class MainView
             for (var c = 0; c < keys.Length; c++)
             {
                 var x = (double)axisGains[i]![keys[c]]!;
-                var cell = Figure(x == 0 ? "0" : F(x, c == 4 ? "0.00" : "0.0000"), x == 0 ? muted : null);
+                var cell = Figure(F(x, c == 4 ? "0.00" : "0.0000"), x == 0 ? muted : null);
                 cell.HorizontalAlignment = HorizontalAlignment.Right;
                 ToolTip.SetTip(cell, axisGains[i]!["names"] is JsonObject names
                     ? (string?)names[keys[c]] ?? "Not in the parameter file: the firmware default is used."

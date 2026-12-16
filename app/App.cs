@@ -237,8 +237,9 @@ public partial class MainView : UserControl
             const string frameTip = "ArduPilot FRAME_CLASS / FRAME_TYPE layout, Helicopter, Fixed-Wing Plane, or Custom layout (uses Lua mixer).";
             ToolTip.SetTip(lbl, frameTip); ToolTip.SetTip(frame, frameTip);
             frame.Margin = new Thickness(0, 0, 0, 8);
-            Grid.SetRow(lbl, 0); Grid.SetRow(frame, 0); Grid.SetColumn(frame, 1); Grid.SetColumnSpan(frame, 2);
-            form.Children.Add(lbl); form.Children.Add(frame);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, frame } };  // the dropdown does not widen the field column
+            Grid.SetColumn(frame, 1); Grid.SetColumnSpan(row, 3);
+            form.Children.Add(row);
         }
         if (group == "heli")
         {
@@ -247,8 +248,9 @@ public partial class MainView : UserControl
             const string headTip = "Main rotor head type used when hub stiffness is blank: 'fbl' (semi-rigid flybarless) or 'teetering'.";
             ToolTip.SetTip(lbl, headTip); ToolTip.SetTip(heliHead, headTip);
             heliHead.Margin = new Thickness(0, 0, 0, 8);
-            Grid.SetRow(lbl, 0); Grid.SetRow(heliHead, 0); Grid.SetColumn(heliHead, 1); Grid.SetColumnSpan(heliHead, 2);
-            form.Children.Add(lbl); form.Children.Add(heliHead);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, heliHead } };  // the dropdown does not widen the field column
+            Grid.SetColumn(heliHead, 1); Grid.SetColumnSpan(row, 3);
+            form.Children.Add(row);
         }
         for (var i = 0; i < Fields.Length; i++)
         {
@@ -260,6 +262,7 @@ public partial class MainView : UserControl
                 var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
                 ToolTip.SetTip(lbl, Fields[i].Tip); ToolTip.SetTip(boxes[i][0], Fields[i].Tip);
                 boxes[i][0].Margin = new Thickness(0, 0, 0, 8);
+                boxes[i][0].HorizontalAlignment = HorizontalAlignment.Right;  // every form: the fields end on one line, next to the units
                 var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 8) };
                 Grid.SetRow(lbl, r); Grid.SetRow(boxes[i][0], r); Grid.SetColumn(boxes[i][0], 1); Grid.SetRow(unit, r); Grid.SetColumn(unit, 2);
                 form.Children.Add(lbl); form.Children.Add(boxes[i][0]); form.Children.Add(unit);
@@ -505,7 +508,7 @@ public partial class MainView : UserControl
                 Children =
                 {
                     new TextBlock { Text = label, FontSize = 12, Foreground = UiTheme.Muted(darkMode) },
-                    new TextBlock { Text = value, FontSize = 18, FontFamily = UiTheme.Mono, Foreground = UiTheme.Ink(darkMode) },
+                    new TextBlock { Text = value, FontSize = 18, FontFamily = UiTheme.Mono, FontWeight = FontWeight.Normal, Foreground = UiTheme.Ink(darkMode) },
                 },
             });
     }
