@@ -9,29 +9,23 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Xunit;
+
+[assembly: AvaloniaTestApplication(typeof(ArduMorph.Tests.TestApp))]
 
 namespace ArduMorph.Tests;
 
-public sealed class AvaloniaFixture
+/// <summary>The headless app of the tests. [AvaloniaFact] runs each test on its UI thread: a view built on another thread throws.</summary>
+public static class TestApp
 {
-    static bool initialized;
-
-    public AvaloniaFixture()
+    public static AppBuilder BuildAvaloniaApp()
     {
-        if (initialized) return;
         App.Tuner = (_, _, _, _, _) => Task.FromResult("""{"result":null,"error":"stub"}""");
-        AppBuilder.Configure<App>()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions())
-            .SetupWithoutStarting();
-        initialized = true;
+        return AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
     }
 }
 
-[CollectionDefinition("Avalonia")]
-public sealed class AvaloniaCollection : ICollectionFixture<AvaloniaFixture>;
-
-[Collection("Avalonia")]
 public class SpecRoundTripTests
 {
     static double AsDouble(JsonNode? node) => node is JsonValue v
@@ -104,7 +98,7 @@ public class SpecRoundTripTests
             yield return [Path.GetFileName(file)];
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [MemberData(nameof(ExampleFiles))]
     public void AllExamplesRoundTripWithoutLoss(string filename)
     {
@@ -169,7 +163,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void MotorOverridePreserves3DAxisUntilEdited()
     {
         var input = JsonNode.Parse("""
@@ -201,7 +195,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void WingUnknownKeysArePreserved()
     {
         var input = JsonNode.Parse("""
@@ -237,7 +231,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void NumericFilterRespectsSelectedText()
     {
         // Replacing entire "-30" with "-" is allowed.
@@ -256,7 +250,7 @@ public class SpecRoundTripTests
         Assert.False(UiTheme.AcceptNumericInput("3", 1, 1, ".", NumericKind.UnsignedInt));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void EditingMotorKvClearsHiddenMeasuredResistanceAndNoLoadCurrent()
     {
         var input = JsonNode.Parse("""
@@ -288,7 +282,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void SwitchingToQuadPlaneAutoPopulatesValidSurfaces()
     {
         var root = RepoRoot();
@@ -323,7 +317,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void ClearingPayloadRemovesStaleMaxMass()
     {
         var input = JsonNode.Parse("""
@@ -353,7 +347,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void DualHeliAndNewSchemaFieldsRoundTripThroughUi()
     {
         var root = RepoRoot();
@@ -451,7 +445,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void NegativeFrameIndexDoesNotThrowAndQuadIsNotModelOnly()
     {
         var quad = JsonNode.Parse("""
@@ -481,7 +475,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task FirstFlightToggleAndCalibrateGatingWorkAcrossVehicleClasses()
     {
         var prevTuner = App.Tuner;
@@ -553,7 +547,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void CalibrationPreservedOnNonAirframeEditsAndClearedWithOverridesOnAirframeChange()
     {
         var calibrated = JsonNode.Parse("""
@@ -604,7 +598,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task MotorNumbersTestLettersAndCustomCantAxisArePreserved()
     {
         var prevTuner = App.Tuner;
@@ -666,7 +660,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task HybridVtolTuneIncludesSurfaceAndTiltBenchInstructions()
     {
         var prevTuner = App.Tuner;
@@ -717,7 +711,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void ResolvePythonPrefersEnvOverrideAndWalksParentVenv()
     {
         var prevEnv = Environment.GetEnvironmentVariable("ARDUMORPH_PYTHON");
@@ -757,7 +751,7 @@ public class SpecRoundTripTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task WorkerTimeoutKillsHungWorkerAndRecoversOnRestart()
     {
         var root = RepoRoot();
