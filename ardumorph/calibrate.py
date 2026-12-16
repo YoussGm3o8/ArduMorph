@@ -214,6 +214,9 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                 pr = vehicle.props[idx]
                 mot["thrust_max_n"] = float(f"{scale * pr.k_t * pr.omega(1.0) ** 2:.4g}")
     out["motor"]["tau_s"] = float(f"{m.tau * vehicle.min.tau_m:.4g}")
+    for mot in out.get("motors", []):  # a per-motor time constant overrides motor.tau_s, so it takes the same scale
+        if "tau_s" in mot:
+            mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
     case = analyze(parse_spec(out)).min
     # the authority errors that remain go into the inertia
     out["mass"]["inertia_kgm2"] = [float(f"{x:.4g}") for x in case.inertia * case.ka / (m.ka * vehicle.min.ka)]

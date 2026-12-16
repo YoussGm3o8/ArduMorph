@@ -370,3 +370,14 @@ def test_non_matrix_vane_tilt_calibration_rejected():
         with pytest.raises(calibrate.LogError, match="not supported"):
             calibrate.calibrate(d, "unused.bin")
 
+
+
+def test_calibration_scales_per_motor_time_constants(monkeypatch):
+    from pathlib import Path
+
+    raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+    raw["motors"][0]["tau_s"] = 0.03
+    v0 = analyze(parse_spec(raw))
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.ones(3), tau=1.5))
+    out, _ = calibrate.calibrate(raw, "unused.bin")
+    assert out["motors"][0]["tau_s"] == pytest.approx(0.045)
