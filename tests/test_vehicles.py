@@ -607,3 +607,11 @@ def test_fixed_wing_gains_stay_in_the_documented_arduplane_ranges():
         for axis in ("RLL", "PTCH"):
             assert values[f"{axis}_RATE_P"] <= 0.35 and values[f"{axis}_RATE_I"] <= 0.6 and values[f"{axis}_RATE_D"] <= 0.03, name
             assert 0.4 <= values[f"{axis}2SRV_TCONST"] <= 1.0, name
+
+
+@pytest.mark.parametrize("name, match", [("heli500", r"\[heli\] cannot be combined"), ("tricopter", "matrix frame")])
+def test_wings_on_a_helicopter_or_a_servo_frame_are_rejected_early(name, match):
+    raw = tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8"))
+    raw["wing"] = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))["wing"]
+    with pytest.raises(SpecError, match=match):
+        parse_spec(raw)
