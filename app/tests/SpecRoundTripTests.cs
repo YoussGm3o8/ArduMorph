@@ -557,7 +557,7 @@ public class SpecRoundTripTests
             disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
             await view.InvokeTuneForTest();
             Assert.True(view.MarginWarnForTest);
-            Assert.Contains("Disturbance\u00A0check\u00A0failed", view.MarginLineForTest);
+            Assert.Contains("Disturbance check failed", view.MarginLineForTest);
             Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
         }
         finally

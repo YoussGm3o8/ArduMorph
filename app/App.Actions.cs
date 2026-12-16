@@ -1,5 +1,6 @@
 // IPC calls to ardumorph/app.py, HUD telemetry readout, and toolbar command handlers.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -72,19 +73,19 @@ public partial class MainView
             shownWings = d?["wings"] as JsonArray;
             if (c == null)
             {
-                hudText.Text = Frames[FrameIdx].Class == -2 ? "Fixed-wing plane" : "Hover —  ·  thrust/weight —";
+                hudText.Text = Frames[FrameIdx].Class == -2 ? "Fixed-wing plane" : "Hover throttle —, thrust/weight —";
                 ShowBanner(problem, isError: true);
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
                 return;
             }
             if (Frames[FrameIdx].Class == -2)  // no lift rotors: no hover throttle or thrust/weight
-                hudText.Text = AsDouble(Get(d!, "aero.cruise_ms")) is double cruise ? $"Fixed-wing plane  ·  cruise {cruise:0.#} m/s" : "Fixed-wing plane";
+                hudText.Text = AsDouble(Get(d!, "aero.cruise_ms")) is double cruise ? $"Fixed-wing plane, cruise {cruise:0.#} m/s" : "Fixed-wing plane";
             else
             {
                 double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
                 var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
                 var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
-                hudText.Text = $"Hover {hoverStr}  ·  thrust/weight {twrStr}";
+                hudText.Text = $"Hover throttle {hoverStr}, thrust/weight {twrStr}";
             }
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
@@ -140,13 +141,14 @@ public partial class MainView
         var minPm = r["phase_margin"]!.AsArray().Min(x => (double)x!);
         var minGm = r["gain_margin"]!.AsArray().Min(x => (double)x!);
         var factor = (double?)r["factor"] ?? 1.0;
-        var crossTag = r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm
-            ? $"   ·   Cross PM {cpm.Min(x => (double)x!):0}° (≥ 25°) / GM {cgm.Min(x => (double)x!):0.0} dB (≥ 3 dB)"
-            : "";
-        var bwTag = factor < 0.999 ? $"   ·   BW ×{factor:0.00}" : "";
+        // one fact on each line: the margins at each mass, between the masses, the disturbance check (the headline has the bandwidth)
+        var margins = new List<string> { $"Phase margin {minPm:0}° (limit 45°), gain margin {minGm:0.0} dB (limit 6 dB)" };
+        if (r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm)
+            margins.Add($"Gains of one mass at the other: {cpm.Min(x => (double)x!):0}° (limit 25°), {cgm.Min(x => (double)x!):0.0} dB (limit 3 dB)");
         marginWarn = r["disturbance"] != null;
+        if (marginWarn) margins.Add("Disturbance check failed: read the report");
         marginLine.Foreground = marginWarn ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
-        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB){crossTag}{bwTag}" + (marginWarn ? "   ·   Disturbance check failed" : "");
+        marginLine.Text = string.Join("\n", margins);
         marginLine.IsVisible = true;
 
         var outFiles = r["files"]!.AsObject();
@@ -154,7 +156,7 @@ public partial class MainView
         var headline = Capitalize(isHeli
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"first-flight tune (bandwidth ×{factor:0.00})." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
-                ? $"first-flight tune (bandwidth ×{factor:0.00})."
+                ? (wing && VtolKind() == null ? $"first-flight tune (hover bandwidth ×{factor:0.00})." : $"first-flight tune (bandwidth ×{factor:0.00}).")
                 : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
@@ -280,9 +282,9 @@ public partial class MainView
         static string Change(double x, string more, string less) => Math.Abs(x - 1) < 0.03 ? "as expected" : $"{Math.Abs(x - 1):0%} {(x > 1 ? more : less)}";
         var ka = r["response"]!.AsArray().Select(x => (double)x!).ToArray();
         var warnLines = (r["warnings"] as JsonArray)?.Select(w => $"Warning: {w}").ToArray() ?? [];
-        var summary = $"Calibration: hover {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}) · "
-                      + $"roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")} · "
-                      + $"motors {Change((double)r["motor_lag"]!, "slower", "faster")}. Click Final tune.";
+        var summary = $"Calibration: hover throttle {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}).\n"
+                      + $"Response: roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")}.\n"
+                      + $"Motor lag: {Change((double)r["motor_lag"]!, "slower", "faster")}.\nClick Final tune.";
         result.Text = warnLines.Length > 0 ? summary + "\n" + string.Join("\n", warnLines) : summary;
     }
 

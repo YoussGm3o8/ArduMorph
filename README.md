@@ -11,8 +11,6 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-16a34a.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/Docs-Online-6366f1.svg)](https://youssgm3o8.github.io/ArduMorph/)
 
-[Quick Start](#quick-start) · [Supported Vehicles](#supported-vehicles) · [Desktop & Browser App](#desktop-and-browser-app) · [Measured Results](#measured-results) · [Documentation](#documentation)
-
 </div>
 
 ---

@@ -100,7 +100,7 @@ public partial class MainView
                 FontSize = 12, FontFamily = UiTheme.Mono, FontWeight = i == selected ? FontWeight.SemiBold : FontWeight.Normal, Foreground = ink,
             }, x - 42, y - 7 + (pair.Count > 1 ? (pair[0] == i ? -8 : 8) : 0));
         }
-        Add(new TextBlock { Text = "Blue: CCW  ·  amber: CW", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 340);
+        Add(new TextBlock { Text = "Blue: CCW, amber: CW", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 340);
         DrawWing();
 
         if (selected < 0)
@@ -109,7 +109,7 @@ public partial class MainView
         {
             var sel = m[selected];
             var zPart = Math.Abs(sel.Z) > 1e-4 ? $", {Math.Abs(sel.Z) * 1000:0} mm {(sel.Z >= 0 ? "down" : "up")}" : "";
-            about.Text = $"M{MotorNum(selected)}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(sel.X) * 1000:0} mm {(sel.X >= 0 ? "fwd" : "aft")}, {Math.Abs(sel.Y) * 1000:0} mm {(sel.Y >= 0 ? "right" : "left")}{zPart} · {(sel.Cw ? "CW" : "CCW")}";
+            about.Text = $"M{MotorNum(selected)}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(sel.X) * 1000:0} mm {(sel.X >= 0 ? "fwd" : "aft")}, {Math.Abs(sel.Y) * 1000:0} mm {(sel.Y >= 0 ? "right" : "left")}{zPart}, {(sel.Cw ? "CW" : "CCW")}";
         }
     }
 
@@ -213,7 +213,7 @@ public partial class MainView
         Canvas.SetLeft(label, Math.Min(front.X + 4, 330));
         Canvas.SetTop(label, front.Y - 8);
         view.Children.Add(label);
-        var title = new TextBlock { Text = "3D view  ·  drag to orbit", FontSize = 12, FontFamily = UiTheme.Mono, Foreground = UiTheme.Muted(darkMode) };
+        var title = new TextBlock { Text = "3D view (drag to orbit)", FontSize = 12, FontFamily = UiTheme.Mono, Foreground = UiTheme.Muted(darkMode) };
         Canvas.SetLeft(title, 4);
         Canvas.SetTop(title, 6);
         view.Children.Add(title);
