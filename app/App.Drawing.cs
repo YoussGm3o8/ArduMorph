@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 
@@ -103,7 +104,11 @@ public partial class MainView
             }, x - 42, y - 7 + (pair.Count > 1 ? (pair[0] == i ? -8 : 8) : 0));
         }
         if (cls is not (6 or 11))
-            Add(new TextBlock { Text = "Blue: CCW, amber: CW", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted }, 0, 340);
+            Add(new TextBlock
+            {
+                Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted,
+                Inlines = [new Run("● ") { Foreground = UiTheme.Ccw }, new Run("CCW    "), new Run("● ") { Foreground = UiTheme.Cw }, new Run("CW")],
+            }, 0, 340);
         DrawWing();
 
         if (selected < 0)

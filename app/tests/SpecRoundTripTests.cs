@@ -582,7 +582,7 @@ public class SpecRoundTripTests
             Assert.True(view.TuneTabSelectedForTest);
             Assert.Equal(2, view.ChartLinesForTest);
             Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
-            Assert.Contains("Phase margin from 1.6 to 2.1 kg: 30° (min 25°)", view.SafetyTextForTest);
+            Assert.Contains("Phase margin, any mass 1.6–2.1 kg: 30° (min 25°)", view.SafetyTextForTest);
             Assert.Contains("Phase margin through the stall: 35° (min 25°)", view.SafetyTextForTest);
             Assert.Contains("0.1000", view.TuneTextsForTest);  // roll P at the hover point
             Assert.Contains(view.TuneTextsForTest, t => t.StartsWith("Remove propellers.", StringComparison.Ordinal));

@@ -42,9 +42,9 @@ public partial class MainView : UserControl
         ("frame", "Size (motor-to-motor)", "mm", "frame.size_m", 1000, 1, NumericKind.UnsignedFloat, "Diagonal distance between opposite motor shafts (mm). Measure shaft-to-shaft across the center."),
         ("frame", "Takeoff weight (no payload)", "kg", "mass.min_kg", 1, 1, NumericKind.UnsignedFloat, "Ready-to-fly weight with battery installed and zero payload (kg). Weigh on a scale."),
         ("frame", "Max payload", "kg", "payload", 1, 1, NumericKind.UnsignedFloat, "Heaviest payload carried in flight (kg). Set 0 if constant mass; the Lua script schedules gains across payload."),
-        ("prop", "Stator diameter", "mm", "motor.stator_diameter_mm", 1, 1, NumericKind.UnsignedFloat, "Motor stator width from the datasheet (mm). E.g. '2212' is 22 mm; verify exceptions like MAD 1005 (100×5 mm)."),
+        ("prop", "Stator diameter", "mm", "motor.stator_diameter_mm", 1, 1, NumericKind.UnsignedFloat, "Stator diameter from the datasheet (mm): the first two of the four digits in the motor name. For example, 2212 is 22 mm by 12 mm. Some names differ, for example MAD 1005 is 100 mm by 5 mm."),
         ("prop", "Stator height", "mm", "motor.stator_height_mm", 1, 1, NumericKind.UnsignedFloat, "Motor stator height from the datasheet (mm). Used to estimate resistance, no-load current, and motor mass."),
-        ("prop", "Motor KV", "KV", "motor.kv", 1, 1, NumericKind.UnsignedFloat, "Unloaded RPM per volt from the motor datasheet (e.g. 920 KV)."),
+        ("prop", "Motor KV", "", "motor.kv", 1, 1, NumericKind.UnsignedFloat, "Unloaded RPM per volt from the motor datasheet (e.g. 920 KV)."),
         ("prop", "Propeller diameter", "in", "prop.diameter_in", 1, 1, NumericKind.UnsignedFloat, "Tip-to-tip propeller diameter in inches (e.g. '1045' = 10 in diameter)."),
         ("prop", "Propeller pitch", "in", "prop.pitch_in", 1, 1, NumericKind.UnsignedFloat, "Geometric pitch per revolution in inches (e.g. '1045' = 4.5 in pitch)."),
         ("prop", "Propeller blades", "", "prop.blades", 1, 1, NumericKind.UnsignedInt, "Number of blades per propeller (typically 2 or 3)."),
@@ -151,7 +151,7 @@ public partial class MainView : UserControl
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
     readonly CheckBox hasWing = new() { Content = "Enable wings", FontSize = 12 };
-    readonly CheckBox firstFlight = new() { Content = "Gentle first flight", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox firstFlight = new() { Content = "Gentle first flight", [ToolTip.TipProperty] = "On: the tune lowers the bandwidth (how fast the loops respond) to 70% for calmer gains on the first flight. Off: full bandwidth.", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
     readonly List<WingRow> wingRows = [];
@@ -386,7 +386,6 @@ public partial class MainView : UserControl
             Divider(),
             UiTheme.SectionLabel("Propulsion and battery"),
             BuildForm("prop"),
-            UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
         ]);
 
         var inspector = new StackPanel
@@ -465,7 +464,9 @@ public partial class MainView : UserControl
         Grid.SetRow(canvasCell, 1);
         Grid.SetRow(hudBar, 2);
         airframeTab.Content = airframe;
-        tuneTab.Content = new ScrollViewer { Content = tunePanel };
+        var tuneScroll = new ScrollViewer { Content = tunePanel };
+        WatchTuneWidth(tuneScroll);
+        tuneTab.Content = tuneScroll;
         tabs.ItemsSource = new[] { airframeTab, tuneTab };
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);

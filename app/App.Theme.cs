@@ -45,12 +45,13 @@ static class UiTheme
     public static IBrush CanvasBg(bool d) => Brush(d ? "#111113" : "#FAFAFA");
     public static IBrush PanelBg(bool d) => Brush(d ? "#18181B" : "#FFFFFF");
     public static IBrush SubPanelBg(bool d) => Brush(d ? "#1F1F23" : "#F8FAFC");
-    public static IBrush Hairline(bool d) => Brush(d ? "#27272A" : "#E4E4E7");
+    public static IBrush Hairline(bool d) => Brush(d ? "#3F3F46" : "#E4E4E7");
     public static IBrush Ink(bool d) => Brush(d ? "#F4F4F5" : "#18181B");
     public static IBrush Muted(bool d) => Brush(d ? "#A1A1AA" : "#71717A");
     public static IBrush PrimaryBg(bool d) => Brush("#0067C0");  // the Fluent accent of the selected toggle buttons: one accent
     public static IBrush PrimaryFg(bool d) => Brush("#FFFFFF");
     public static IBrush OkFg(bool d) => Brush(d ? "#4ADE80" : "#15803D");
+    public static IBrush OkBg(bool d) => Brush(d ? "#0B2A17" : "#F0FDF4");
     public static IBrush WarnBg(bool d) => Brush(d ? "#29200A" : "#FEFCE8");
     public static IBrush WarnFg(bool d) => Brush(d ? "#FBBF24" : "#854D0E");
     public static IBrush ErrBg(bool d) => Brush(d ? "#2A1215" : "#FEF2F2");

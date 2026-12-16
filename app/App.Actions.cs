@@ -89,8 +89,6 @@ public partial class MainView
             }
             if (AsDouble(Get(d!, "mass.min_kg")) is double lo)
                 items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#}–{hi:0.0#} kg" : $"{lo:0.0#} kg"));
-            if (AsDouble(Get(d!, "aero.cruise_ms")) is double cruise)
-                items.Add(("Cruise airspeed", $"{cruise:0.#} m/s"));
             ShowStats([.. items]);
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
