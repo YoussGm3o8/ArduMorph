@@ -88,6 +88,8 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 | `tandem` | QHOVER to FBWB | 4.86 / 1.91 | **4.29** / 1.30 (-12% loss) | Transition FW done |
 | `tandem` | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.02 / 10.45 | Transition VTOL done |
 
+This table uses the earlier `Q_TAILSIT_RAT_FW` of 35 to 50 deg/s. The current value is 10 to 20 deg/s (see `CHANGELOG.md`).
+
 ### Other ArduPilot 4.7 vehicle classes (model-space verification)
 
 Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helicopters, conventional/flying-wing/V-tail fixed-wing planes, lift+cruise QuadPlanes, tiltrotors, and heterogeneous per-motor frames (`examples/tricopter_tiltrotor.toml`) are verified across 31 deterministic randomized airframes in `tests/test_random_all_types.py` and `tests/test_vehicles.py` (all meeting `>= 45 deg` PM, `>= 6 dB` GM, and ArduPilot 4.7 parameter bounds).
