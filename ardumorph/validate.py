@@ -333,13 +333,7 @@ def fly_transitions(s, prediction: Prediction) -> list:
     """QHOVER to FBWB and back, with the sticks centred, as a pilot flies them. FBWB holds the altitude (TECS) and flies the airspeed of
     the throttle stick (centre: AIRSPEED_CRUISE = the cruise airspeed of the specification). QHOVER holds the altitude.
     The altitude is plant truth, against the altitude at the mode change."""
-    a = s.airframe
-    cruise = prediction.vehicle.spec.cruise
-    above = prediction.above_stall
-    stall = prediction.speed[above].trims[0].airspeed if above is not None else 0.0
-    low = min(max(0.7 * cruise, 1.1 * stall), 0.9 * cruise)
-    # AIRSPEED_MIN and AIRSPEED_MAX are integers in the firmware
-    s.set_params({"AIRSPEED_MIN": float(round(low)), "AIRSPEED_CRUISE": cruise, "AIRSPEED_MAX": float(round(2 * cruise - low))})
+    a = s.airframe  # the airspeed limits are the exported AIRSPEED_MIN, AIRSPEED_CRUISE and AIRSPEED_MAX
     s.rc[1] = s.rc[2] = 1500
     out = []
     for mode in ("FBWB", "QHOVER"):
