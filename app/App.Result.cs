@@ -86,6 +86,7 @@ public partial class MainView
         }
         Section("Safety");
         tunePanel.Children.Add(SafetyRows(r, d));
+        tunePanel.Children.Add(Text("Point at a row or a gain name to see what it means.", UiTheme.Muted(darkMode)));
         if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
         {
             Section("Predicted step response");
