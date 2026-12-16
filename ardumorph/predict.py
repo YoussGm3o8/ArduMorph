@@ -209,7 +209,11 @@ def _wing_checks(vehicle: Vehicle, trims: dict, index: list, stall, cases: dict,
     speed_name = lambda v: "hover" if v == 0 else f"{v:.1f} m/s"
     lo, _ = tune.bounds(coupling.plant.yaw)
     for factor in FIRST_FLIGHT_FACTORS if first_flight else (1.0,):
-        scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
+        # The first flights are hovers (then calibrate). At airspeed the full gains stay: a lower rate P there brings back the
+        # updraft limit cycle of the large-disturbance check (SITL wing45, 4 m/s updraft in QHOVER: 3.0 deg RMS error at 0.43 Hz
+        # with all points at 0.7, 1.5 deg with the hover point only).
+        hover = (np.arange(len(result.params)) // 3) % n == 0
+        scale = np.where(hover[:, None], np.array([factor, factor**2, 1.0, 1.0, 1.0, factor]), 1.0)
         params = np.maximum(result.params * scale, lo)
         grid = params.reshape(2, n, 3, 6)
         checks, failed = {}, []

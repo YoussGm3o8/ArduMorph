@@ -135,3 +135,16 @@ def test_a_quadplane_tune_reports_one_rising_progress():
     seen = []
     predict(load_spec(EXAMPLES / "quadplane.toml"), iters=20, progress=seen.append)
     assert seen and all(b >= a for a, b in zip(seen, seen[1:])) and seen[-1] <= 1.0 and max(seen) > 0.5
+
+
+def test_a_first_flight_tailsitter_scales_the_hover_gains_only():
+    """The first flights are hovers. At airspeed a lower rate P brings back the updraft limit cycle (upset.py), so the airspeed
+    points keep the gains of the full tune."""
+    s = load_spec(EXAMPLES / "wing45.toml")
+    full, first = predict(s, iters=40), predict(s, iters=40, first_flight=True)
+    assert first.factor < 1.0
+    hover_full, hover_first = full.speed[0].low["ATC_RAT_PIT_P"], first.speed[0].low["ATC_RAT_PIT_P"]
+    assert hover_first == pytest.approx(max(first.factor * hover_full, hover_first), rel=1e-6) and hover_first < hover_full
+    for a, b in zip(full.speed[1:], first.speed[1:]):
+        assert b.low["ATC_RAT_PIT_P"] == pytest.approx(a.low["ATC_RAT_PIT_P"], rel=1e-9)
+        assert b.high["ATC_RAT_RLL_P"] == pytest.approx(a.high["ATC_RAT_RLL_P"], rel=1e-9)

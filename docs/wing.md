@@ -63,7 +63,7 @@ assist_speed_ms = 11.0          # Q_ASSIST_SPEED (must be < airspeed_min_ms; def
 
 When `[[wings]]` is present without `[[surfaces]]` or `[vtol]`, ArduMorph tunes the coupled 6-DOF hover-through-cruise transition (`Q_TAILSIT_ENABLE = 2`) and schedules roll, pitch, and yaw gains continuously with airspeed in `ardumorph.lua`.
 
-- Add `--first-flight` on `ardumorph predict` to reduce loop bandwidth when the airframe is uncalibrated.
+- Add `--first-flight` on `ardumorph predict` to reduce loop bandwidth when the airframe is uncalibrated. On a motor-only tailsitter the factor applies to the hover gains only: the first flights are hovers, and a lower rate P at airspeed brings back the updraft limit cycle. In SITL (`wing45`, 4 m/s updraft in QHOVER) the error falls from 3.0 to 1.5 deg RMS, and the rate peak of a hard stop rises from 113 to 166 deg/s, as in the full tune.
 - Run `ardumorph calibrate` on a calm hover `.bin` log to calibrate motor thrust, lag, and body inertia before forward-flight flights.
 - **GCS `Q_TRIM_PITCH` warning**: Tailsitters with wing `incidence_deg < 80` deg export `Q_TRIM_PITCH = incidence_deg - 90` (for example `-45` on `wing45`), which is outside ArduPlane's documented `[-10, 10]` deg metadata range. Accept the red range warning in Mission Planner or QGroundControl when loading `ardumorph.param`.
 - **Large-disturbance check**: `predict` flies each tune through updrafts, gusts and a hard stop (`ardumorph/upset.py`). If no tune passes, the report and the app show a warning. Fly the first gusty flights with the oscillation guard on.
