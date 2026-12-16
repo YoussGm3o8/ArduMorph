@@ -294,23 +294,12 @@ def performance(q: Problem, params):
         rate_error = power(ratio) * (transient * (power(step) + power(gust)) + steady * power(r.n_gyro))
         command_step = rate_error * power(pid) * power(1 - 1 / z)
     else:
-        ga = path * r.u_angle
-        den = 1 + pid * (r.u_gyro + ang_p * ga) + ff * ang_p * ga
-        inv = 1 / den
-        step_s = path * (ang_p * q_angle + q_rate)
-        b1, b0 = path * r.d_angle * q_gust, r.d_gyro * q_gust
-        u_step = (pid + ff) * step_s * inv
-        u_gust = -(pid * (ang_p * b1 + b0) + ff * ang_p * b1) * inv
-        u_noise = -pid * r.n_gyro * inv
-        ang_step = (q_angle + pid * (r.u_gyro * q_angle - ga * q_rate) - ff * ga * q_rate) * inv
-        ang_gust = (r.d_angle * q_gust + pid * (r.u_gyro * r.d_angle - r.u_angle * r.d_gyro) * q_gust) * inv
-        ang_noise = pid * r.u_angle * r.n_gyro * inv
-        rate_step = (1 - ff * r.u_gyro) * step_s * inv
-        rate_gust = (-b0 + ang_p * (ff * (r.u_gyro * b1 - ga * b0) - b1)) * inv
-        rate_noise = -(1 + ff * ang_p * ga) * r.n_gyro * inv
-        angle_error = transient * (power(ang_step) + power(ang_gust)) + steady * power(ang_noise)
-        rate_error = transient * (power(rate_step) + power(rate_gust)) + steady * power(rate_noise)
-        command_step = (transient * (power(u_step) + power(u_gust)) + steady * power(u_noise)) * power(1 - 1 / z)
+        one, terms = _ff_terms(pid, ang_p, ff, r, path, q_angle, q_rate, q_gust)
+        parts = [0.0, 0.0, 0.0]  # angle, rate and command error
+        for group, noise, num, _, _ in terms:
+            parts[group] = parts[group] + (steady if noise else transient) * power(num)
+        angle_error, rate_error = parts[0] / power(one), parts[1] / power(one)
+        command_step = parts[2] / power(one) * power(1 - 1 / z)
     cost = W_ANGLE / ANGLE_STEP**2 * angle_error + W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2 * rate_error + W_JITTER * command_step
     return (w * cost).sum(1)
 
@@ -525,6 +514,30 @@ def _margins_with_slopes(loop, signed):
     return pm_min, gm_min, stable, soft_pm, soft_gm, (r_pm, m_pm, w_pm * pm_a, w_pm * pm_b), (r_gm, m_gm, w_gm * gm_a, w_gm * gm_b)
 
 
+def _ff_terms(c, k, ff, r, path, q_angle, q_rate, q_gust):
+    """Closed-loop responses with rate feedforward ff: each is a numerator over one = 1 + C (Gg + k Ga) + ff k Ga.
+
+    Returns one and the terms (group, noise, numerator, d numerator/dC, d numerator/dk): group 0 is the angle error, 1 the rate
+    error and 2 the rate command; noise marks the gyro noise terms (steady weight), the others are the step and the gust.
+    performance() and _cost_grad_ff() use the same terms."""
+    gg, ga = r.u_gyro, path * r.u_angle
+    a1, a0 = path * q_angle, path * q_rate
+    b1, b0 = path * r.d_angle * q_gust, r.d_gyro * q_gust
+    step_s = k * a1 + a0
+    one = 1 + c * (gg + k * ga) + ff * k * ga
+    return one, (
+        (0, False, q_angle + c * (gg * q_angle - ga * q_rate) - ff * ga * q_rate, gg * q_angle - ga * q_rate, 0.0),
+        (0, False, r.d_angle * q_gust + c * (gg * r.d_angle - r.u_angle * r.d_gyro) * q_gust, (gg * r.d_angle - r.u_angle * r.d_gyro) * q_gust, 0.0),
+        (0, True, c * r.u_angle * r.n_gyro, r.u_angle * r.n_gyro, 0.0),
+        (1, False, (1 - ff * gg) * step_s, 0.0, (1 - ff * gg) * a1),
+        (1, False, -b0 + k * (ff * (gg * b1 - ga * b0) - b1), 0.0, ff * (gg * b1 - ga * b0) - b1),
+        (1, True, -(1 + ff * k * ga) * r.n_gyro, 0.0, -ff * ga * r.n_gyro),
+        (2, False, (c + ff) * step_s, step_s, (c + ff) * a1),
+        (2, False, -(c * (k * b1 + b0) + ff * k * b1), -(k * b1 + b0), -(c + ff) * b1),
+        (2, True, -c * r.n_gyro, -r.n_gyro, 0.0),
+    )
+
+
 def _cost_grad_ff(q: Problem, params, c, k):
     """Exact cost [B], dCost/dC [B, M], and dCost/dk [B] when Plant.ff is non-zero."""
     p, r = q.plant, q.nominal
@@ -533,35 +546,16 @@ def _cost_grad_ff(q: Problem, params, c, k):
     ff = p.ff[:, None]
     gg, ga = r.u_gyro, path * r.u_angle
     h = gg + k * ga
-    one = 1 + c * h + ff * k * ga
-    den = power(one)
-    inv_den = 1.0 / den
+    one, terms = _ff_terms(c, k, ff, r, path, q.angle, q.rate, q.gust)
+    inv_den = 1.0 / power(one)
     d_dk = (c + ff) * ga
     transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 / steps
-    w_ang = w * (W_ANGLE / ANGLE_STEP**2)
-    w_rat = w * (W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2)
-    w_jit = w * (W_JITTER * power(1 - 1 / z_fft))
-
-    a1, a0 = path * q.angle, path * q.rate
-    b1, b0 = path * r.d_angle * q.gust, r.d_gyro * q.gust
-    step_s = k * a1 + a0
-
-    terms = (
-        # (weight, num, dnum_dc, dnum_dk)
-        (w_ang * transient, q.angle + c * (gg * q.angle - ga * q.rate) - ff * ga * q.rate, gg * q.angle - ga * q.rate, 0.0),
-        (w_ang * transient, r.d_angle * q.gust + c * (gg * r.d_angle - r.u_angle * r.d_gyro) * q.gust, (gg * r.d_angle - r.u_angle * r.d_gyro) * q.gust, 0.0),
-        (w_ang * steady, c * r.u_angle * r.n_gyro, r.u_angle * r.n_gyro, 0.0),
-        (w_rat * transient, (1 - ff * gg) * step_s, 0.0, (1 - ff * gg) * a1),
-        (w_rat * transient, -b0 + k * (ff * (gg * b1 - ga * b0) - b1), 0.0, ff * (gg * b1 - ga * b0) - b1),
-        (w_rat * steady, -(1 + ff * k * ga) * r.n_gyro, 0.0, -ff * ga * r.n_gyro),
-        (w_jit * transient, (c + ff) * step_s, step_s, (c + ff) * a1),
-        (w_jit * transient, -(c * (k * b1 + b0) + ff * k * b1), -(k * b1 + b0), -(c + ff) * b1),
-        (w_jit * steady, -c * r.n_gyro, -r.n_gyro, 0.0),
-    )
+    weight = (w * (W_ANGLE / ANGLE_STEP**2), w * (W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2), w * (W_JITTER * power(1 - 1 / z_fft)))
     cost = np.zeros(len(p))
     g_c = np.zeros_like(c)
     g_k = np.zeros(len(p))
-    for wt, num, dnc, dnk in terms:
+    for group, noise, num, dnc, dnk in terms:
+        wt = weight[group] * (steady if noise else transient)
         p_num = power(num)
         cost += (wt * p_num * inv_den).sum(1)
         g_c += wt * (2 * num * np.conj(dnc) * inv_den - 2 * p_num * inv_den**2 * one * h.conj())
