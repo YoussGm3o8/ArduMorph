@@ -90,6 +90,10 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
                      "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}
     if cross:
         out |= {"cross_phase_margin": worst(cross, 0), "cross_gain_margin": worst(cross, 1)}
+    if p.upset is not None and not p.upset.ok:  # no rung of WING_LADDER passes: the tune is the best of them
+        from . import upset
+        out["disturbance"] = {"error": float(p.upset.worst), "limit": upset.LIMIT, "dash": float(p.upset.dash),
+                              "dash_limit": upset.DASH_LIMIT, "ground": bool(p.upset.alt_min < upset.GROUND)}
     return out
 
 

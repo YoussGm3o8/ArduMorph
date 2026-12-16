@@ -139,7 +139,9 @@ public partial class MainView
             ? $"   ·   Cross PM {cpm.Min(x => (double)x!):0}° (≥ 25°) / GM {cgm.Min(x => (double)x!):0.0} dB (≥ 3 dB)"
             : "";
         var bwTag = factor < 0.999 ? $"   ·   BW ×{factor:0.00}" : "";
-        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB){crossTag}{bwTag}";
+        marginWarn = r["disturbance"] != null;
+        marginLine.Foreground = marginWarn ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
+        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB){crossTag}{bwTag}" + (marginWarn ? "   ·   Disturbance check failed" : "");
         marginLine.IsVisible = true;
 
         var outFiles = r["files"]!.AsObject();
@@ -157,6 +159,11 @@ public partial class MainView
                 : isTiltrotor
                     ? " Also verify tilt-servo directions on the bench."
                     : "";
+        var disturbance = r["disturbance"] is JsonObject dist
+            ? (bool)dist["ground"]!
+                ? "Warning: in the large-disturbance check the tune touches the ground. Do not fly it; read the report."
+                : $"Warning: the tune fails the large-disturbance check (attitude error {(double)dist["error"]!:0.0}° of {(double)dist["limit"]!:0.0}°, hard stop {(double)dist["dash"]!:0.0}° of {(double)dist["dash_limit"]!:0.0}°). Read the report before flight."
+            : null;
         var step3 = hasLua ? "3." : "2.";
         var step4 = hasLua ? "4." : "3.";
         string?[] lines = isHeli
@@ -171,6 +178,7 @@ public partial class MainView
             : [
                 headline,
                 (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
+                disturbance,
                 "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
                     + (wing && hasMultirotorMotors ? (isTiltrotor
                         ? " Reboot after Q_ENABLE = 1, load and write again, then reboot once more after Q_TILT_ENABLE = 1 and write a final time."

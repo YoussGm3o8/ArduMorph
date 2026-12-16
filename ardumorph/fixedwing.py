@@ -348,7 +348,8 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
     """Tune fixed-wing plane or combined QuadPlane / Tiltrotor / surface Tailsitter."""
     from . import predict as pred_mod
     spec = vehicle.spec
-    fw_values, fw_checks, fw_params, fw_result, factor = _tune_fixed_wing(vehicle, iters, first_flight, progress)
+    half = (lambda k: lambda f: progress(0.5 * (k + f))) if progress and spec.rotors else (lambda k: progress)  # one bar for both tunes
+    fw_values, fw_checks, fw_params, fw_result, factor = _tune_fixed_wing(vehicle, iters, first_flight, half(0))
     if not spec.rotors:
         return _predict_pure_plane(vehicle, fw_values, fw_checks, fw_params, fw_result, factor)
 
@@ -363,7 +364,7 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
             maiden = bool(outside.any())
         except FileNotFoundError:
             pass
-    vtol_res = tune.tune(plant, init=start, iters=iters, pair=pair, q=q, progress=progress)
+    vtol_res = tune.tune(plant, init=start, iters=iters, pair=pair, q=q, progress=half(1))
     if not vtol_res.ok.all():
         fb = tune.tune(plant, iters=iters, pair=pair, q=q)
         if fb.ok.sum() > vtol_res.ok.sum() or (fb.ok.all() and fb.cost.sum() < vtol_res.cost.sum()):

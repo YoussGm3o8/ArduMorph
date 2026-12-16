@@ -168,6 +168,7 @@ public partial class MainView : UserControl
     readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock facts = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
+    bool marginWarn; // the tune fails the large-disturbance check: the margin line is amber, not green
     readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false, TextWrapping = TextWrapping.Wrap };
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
     readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
@@ -514,7 +515,7 @@ public partial class MainView : UserControl
         tune.Background = UiTheme.PrimaryBg(darkMode);
         tune.Foreground = UiTheme.PrimaryFg(darkMode);
         bar.Foreground = UiTheme.Ink(darkMode);
-        marginLine.Foreground = UiTheme.OkFg(darkMode);
+        marginLine.Foreground = marginWarn ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
         modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
         modelOnlyText.Foreground = UiTheme.WarnFg(darkMode);
         factsBanner.Background = factsIsError ? UiTheme.ErrBg(darkMode) : UiTheme.WarnBg(darkMode);

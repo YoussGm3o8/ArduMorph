@@ -128,3 +128,10 @@ def test_stall_ignores_a_scan_with_no_stall():
     stalled = np.radians([0.0, 1.0, 2.0, 3.0, 10.0, 11.0])  # 7 deg jump at index 3
     assert _stall([smooth, stalled]) == (3, 4)
     assert _stall([smooth, smooth]) is None
+
+
+def test_a_quadplane_tune_reports_one_rising_progress():
+    """The fixed-wing tune and the VTOL tune share one progress bar: it does not go back to zero half way."""
+    seen = []
+    predict(load_spec(EXAMPLES / "quadplane.toml"), iters=20, progress=seen.append)
+    assert seen and all(b >= a for a, b in zip(seen, seen[1:])) and seen[-1] <= 1.0 and max(seen) > 0.5

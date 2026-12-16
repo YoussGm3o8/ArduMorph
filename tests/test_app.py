@@ -134,6 +134,28 @@ def test_the_cross_margins_leave_out_the_hover_gains_at_airspeed(monkeypatch):
     assert min(r.get("cross_phase_margin", [90.0])) > 1.0
 
 
+def test_a_tune_that_fails_the_disturbance_check_says_so(monkeypatch):
+    """No rung of WING_LADDER passes upset.check: the app gets the worst error to show a warning."""
+    from types import SimpleNamespace
+
+    from ardumorph import predict as pred
+    from ardumorph import upset
+
+    real = pred.predict
+    failed = SimpleNamespace(ok=False, worst=4.0, dash=3.0, alt_min=30.0)
+
+    def with_failed_check(*a, **k):
+        p = real(*a, **k)
+        p.upset = failed
+        return p
+
+    monkeypatch.setattr(pred, "predict", with_failed_check)
+    r = app.tune(SHORT, True, iters=30)
+    assert r["disturbance"] == {"error": 4.0, "limit": upset.LIMIT, "dash": 3.0, "dash_limit": upset.DASH_LIMIT, "ground": False}
+    failed.ok = True
+    assert "disturbance" not in app.tune(SHORT, True, iters=30)
+
+
 def test_the_tailsitter_motor_mask_skips_the_tricopter_tail_servo():
     from ardumorph import export
     assert export.plane_setup(3, 45.0, 400.0, 7)["Q_TAILSIT_MOTMX"] == 0b1011
