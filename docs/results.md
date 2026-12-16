@@ -83,12 +83,12 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 
 | Vehicle | Direction | ArduPlane defaults: loss / climb (m) | ArduMorph: loss / climb (m) | Firmware completion |
 |---|---|---:|---:|---|
-| `wing45` | QHOVER to FBWB | 4.78 / 1.79 | **4.06** / 2.40 (-15% loss) | Transition FW done |
-| `wing45` | FBWB to QHOVER | 0.01 / 8.13 | 0.01 / **6.30** (-22% climb) | Transition VTOL done |
-| `tandem` | QHOVER to FBWB | 4.86 / 1.91 | **4.29** / 1.30 (-12% loss) | Transition FW done |
-| `tandem` | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.02 / 10.45 | Transition VTOL done |
+| `wing45` | QHOVER to FBWB | 4.78 / 1.79 | **2.97** / 2.94 (-38% loss) | Transition FW done |
+| `wing45` | FBWB to QHOVER | 0.01 / 8.13 | 0.33 / **1.88** (-77% climb) | Transition VTOL done |
+| `tandem` | QHOVER to FBWB | 4.86 / 1.91 | **2.90** / 3.03 (-40% loss) | Transition FW done |
+| `tandem` | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.10 / 8.25 | Transition VTOL done |
 
-This table uses the earlier `Q_TAILSIT_RAT_FW` of 35 to 50 deg/s and no `Q_TAILSIT_THR_VT`. The current values are 10 to 20 deg/s and a quarter of hover thrust. With them, `validate.fly_transitions` on `wing45` gives 2.97 m loss in QHOVER to FBWB and 1.88 m climb in FBWB to QHOVER (both transitions done, no guard trip). See `CHANGELOG.md`.
+The ArduMorph column uses the current export: `Q_TAILSIT_RAT_FW` of 10 to 20 deg/s, `Q_TAILSIT_ANGLE` up to the wing angle, and `Q_TAILSIT_THR_VT` for a quarter of hover thrust (`ardumorph sitl`, 2026-12-16). The back transition of `tandem` still climbs 8.25 m: its quarter-hover throttle does not stop the climb as on `wing45`. See `CHANGELOG.md`.
 
 ### Other ArduPilot 4.7 vehicle classes (model-space verification)
 
