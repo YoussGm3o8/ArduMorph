@@ -145,8 +145,8 @@ public partial class MainView
                 bar.Children.Add(new Border { Width = Math.Clamp(headroom * Tick, 0.02, 1) * barWidth, Height = 4, CornerRadius = new CornerRadius(2), Background = color, [Canvas.TopProperty] = 4.0 });
                 bar.Children.Add(new Border { Width = 2, Height = 12, Background = InkBrush, [Canvas.LeftProperty] = Tick * barWidth - 1 });
             }
-            var unitText = Text(unit, pass ? InkBrush : bad);
-            unitText.Margin = new Thickness(2, 0, 0, 0);
+            var unitText = Figure(unit.Length > 1 ? " " + unit : unit, pass ? InkBrush : bad);  // the figure font: "49°" and "9.4 dB" read as one value
+            unitText.TextAlignment = TextAlignment.Left;
             Control[] cells = [Text(label), Figure(value, pass ? InkBrush : bad), unitText, bar, Text(limit, muted)];
             foreach (var cell in cells) ToolTip.SetTip(cell, tip);
             for (var c = 0; c < cells.Length; c++)
