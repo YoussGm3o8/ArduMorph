@@ -17,8 +17,10 @@ public partial class MainView
 
     void DrawTable()
     {
-        var m = rows.Select(r => (Number(r.Position[0].Text, 1000) ?? 0, Number(r.Position[1].Text, 1000) ?? 0, r.Spin.SelectedIndex == 1)).ToArray();
-        Draw(m, (Number(boxes[Prop][0].Text) ?? 10) * 0.0254, false, spec["frame"] == null);
+        var prop = (Number(boxes[Prop][0].Text) ?? 10) * 0.0254;
+        var m = rows.Select(r => new ShownMotor(Number(r.Position[0].Text, 1000) ?? 0, Number(r.Position[1].Text, 1000) ?? 0, Number(r.Position[2].Text, 1000) ?? 0,
+            0, 0, -1, r.Spin.SelectedIndex == 1, prop)).ToArray();
+        Draw(m, prop, false, spec["frame"] == null);
     }
 
     void Click(Point p)
@@ -36,7 +38,7 @@ public partial class MainView
         Redraw();
     }
 
-    void Draw((double X, double Y, bool Cw)[] motors, double prop, bool letters, bool lua)
+    void Draw(ShownMotor[] motors, double prop, bool letters, bool lua)
     {
         (shown, shownProp, shownLetters, shownLua) = (motors, prop, letters, lua);
         Redraw();
@@ -93,7 +95,7 @@ public partial class MainView
             about.Text = Custom ? "Click canvas to add motor" : m.Length > 0 ? "Click a motor to inspect" : "";
         else
         {
-            var (fx, fy, cw) = m[selected];
+            var (fx, fy, cw) = (m[selected].X, m[selected].Y, m[selected].Cw);
             about.Text = $"M{selected + 1}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(fx) * 1000:0} mm {(fx >= 0 ? "fwd" : "aft")}, {Math.Abs(fy) * 1000:0} mm {(fy >= 0 ? "right" : "left")} · {(cw ? "CW" : "CCW")}";
         }
     }

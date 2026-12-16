@@ -136,7 +136,8 @@ public partial class MainView : UserControl
     readonly Border hudBar = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = UiTheme.PadBar };
     readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
 
-    (double X, double Y, bool Cw)[] shown = [];
+    readonly record struct ShownMotor(double X, double Y, double Z, double Ax, double Ay, double Az, bool Cw, double PropM);
+    ShownMotor[] shown = [];
     double shownProp = 0.254, k = 1, yaw = 1.0, tilt = 0.5;
     bool shownLetters, shownLua;
     JsonArray? shownWings;
@@ -456,7 +457,7 @@ public partial class MainView : UserControl
             {
                 table.Children.Clear();
                 rows.Clear();
-                foreach (var m in shown) AddRow([m.X * 1000, m.Y * 1000, 0], m.Cw);
+                foreach (var m in shown) AddRow([m.X * 1000, m.Y * 1000, m.Z * 1000], m.Cw);
                 spec.Remove("frame");
             }
             Changed();

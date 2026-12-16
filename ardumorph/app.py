@@ -30,7 +30,12 @@ def check(d: dict) -> dict:
     s = spec.parse_spec(d)
     v = analyze(s)
     full, estimated = spec.complete(d)
-    motors = [{"x": m["position_m"][0], "y": m["position_m"][1], "spin": m["spin"]} for m in full.get("motors", [])]
+    motors = [{
+        "x": float(r.position[0]), "y": float(r.position[1]), "z": float(r.position[2]),
+        "ax": float(r.axis[0]), "ay": float(r.axis[1]), "az": float(r.axis[2]),
+        "spin": "ccw" if r.spin > 0 else "cw",
+        "prop_m": float(r.prop_diameter or s.prop_diameter),
+    } for r in s.rotors]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings),

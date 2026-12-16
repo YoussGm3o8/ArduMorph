@@ -170,7 +170,9 @@ public partial class MainView
                 var cant = Number(cantTxt);
                 if (cant is null || Math.Abs(cant.Value) > 85) return (null, $"Motor override #{(int)idx.Value}: cant angle must be between -85° and 85°.");
                 var rad = cant.Value * Math.PI / 180.0;
-                m["axis"] = new JsonArray(0.0, Math.Round(Math.Sin(rad), 5), Math.Round(-Math.Cos(rad), 5));
+                var motorIdx = (int)idx.Value - 1;
+                var outSign = (motorIdx >= 0 && motorIdx < shown.Length && shown[motorIdx].Y < -1e-6) ? -1.0 : 1.0;
+                m["axis"] = new JsonArray(0.0, Math.Round(outSign * Math.Sin(rad), 5), Math.Round(-Math.Cos(rad), 5));
             }
             else m.Remove("axis");
             arr.Add((JsonNode)m);
@@ -308,7 +310,9 @@ public partial class MainView
         if (m?["axis"] is JsonArray { Count: 3 } ax)
         {
             double ay = (double)ax[1]!, az = (double)ax[2]!;
-            cantInit = Show(Math.Round(Math.Atan2(ay, -az) * 180.0 / Math.PI, 1));
+            var motorIdx = (int)(m["index"] is JsonValue iv && iv.TryGetValue(out int mi) ? mi : 0) - 1;
+            var outSign = (motorIdx >= 0 && motorIdx < shown.Length && shown[motorIdx].Y < -1e-6) ? -1.0 : 1.0;
+            cantInit = Show(Math.Round(Math.Atan2(outSign * ay, -az) * 180.0 / Math.PI, 1));
         }
         var extra = m?.DeepClone().AsObject() ?? new JsonObject();
         var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
@@ -328,7 +332,7 @@ public partial class MainView
         var i1 = LabeledInput("Motor #", idx, "1-based ArduPilot motor output number to override (e.g. 3 for rear motor of a tricopter).");
         var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
         var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
-        var i4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt angle from vertical (deg, e.g. ±40° on a V-Tail). Positive tilts right/outward.");
+        var i4 = LabeledInput("Cant (°)", cantDeg, "Outward motor tilt from vertical (deg). Positive tilts outward (e.g. +40° on V-Tail M2 & M4), negative tilts inward (A-Tail).");
         Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(i4, 6);
         r1.Children.AddRange([i1, i2, i3, i4]);
 

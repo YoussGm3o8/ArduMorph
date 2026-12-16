@@ -76,8 +76,14 @@ public partial class MainView
         Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
     }
 
-    static (double X, double Y, bool Cw)[] Motors(JsonNode c) =>
-        [.. c["motors"]!.AsArray().Select(n => ((double)n!["x"]!, (double)n["y"]!, (string?)n["spin"] == "cw"))];
+    static ShownMotor[] Motors(JsonNode c)
+    {
+        var defProp = (double)c["prop_m"]!;
+        return [.. c["motors"]!.AsArray().Select(n => new ShownMotor(
+            (double)n!["x"]!, (double)n["y"]!, (double?)n["z"] ?? 0,
+            (double?)n["ax"] ?? 0, (double?)n["ay"] ?? 0, (double?)n["az"] ?? -1,
+            (string?)n["spin"] == "cw", (double?)n["prop_m"] ?? defProp))];
+    }
 
     async Task Tune()
     {
