@@ -179,8 +179,13 @@ def test_the_gyro_filter_is_stable_at_low_loop_rates_and_starts_at_the_input():
 def test_with_a_payload_range_the_hard_stop_is_also_flown_at_maximum_mass(monkeypatch):
     """The heavy hard stop uses the maximum-mass gains and hover throttle, and its error counts against DASH_LIMIT."""
     point = SimpleNamespace(sensor=0.0, low={"ATC_RAT_PIT_P": 0.1}, high={"ATC_RAT_PIT_P": 0.2})
+    cruise = SimpleNamespace(sensor=16.0, low={"ATC_RAT_PIT_P": 0.3}, high={"ATC_RAT_PIT_P": 0.4})
     p = SimpleNamespace(vehicle=SimpleNamespace(spec=SimpleNamespace(mass_min=1.6, mass_max=2.1), max=SimpleNamespace(hover=0.37)),
-                        values={}, speed=[point])
+                        values={}, speed=[point, cruise])
+    # as ardumorph.lua at lambda = 1: the cruise point of the heavy vehicle is at 16 * sqrt(2.1 / 1.6) m/s
+    heavy_cruise = 16.0 * math.sqrt(2.1 / 1.6)
+    assert upset.schedule(p, heavy=True)(heavy_cruise)["ATC_RAT_PIT_P"] == pytest.approx(0.4)
+    assert upset.schedule(p, heavy=True)(16.0)["ATC_RAT_PIT_P"] < 0.4
     score = lambda pitch: SimpleNamespace(score=lambda seconds: {"pitch_err_rms": pitch, "roll_err_rms": 0.0, "alt_min": 30.0, "q_rms": 0.0, "alt_dev": 0.0})
     monkeypatch.setattr(upset, "_fly_groups", lambda vehicle, values, gains, scenarios: [score(1.0) for _ in scenarios])
     heavy = []

@@ -664,6 +664,7 @@ public partial class MainView
     internal string MarginLineForTest => marginLine.Text ?? "";
     internal bool MarginWarnForTest => marginWarn;
     internal bool DrawingVisibleForTest => drawing.IsVisible;
+    internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];

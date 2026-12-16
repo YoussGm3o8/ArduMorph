@@ -135,18 +135,18 @@ public partial class MainView
         result.Text = "Computing tune…";
         var (r, problem) = await Long("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model)], true);
         if (mine != edits) problem = "Airframe changed during tuning. Run tune again.";
-        if (r == null || mine != edits) { result.Text = problem; return; }
+        if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
 
         var minPm = r["phase_margin"]!.AsArray().Min(x => (double)x!);
         var minGm = r["gain_margin"]!.AsArray().Min(x => (double)x!);
         var factor = (double?)r["factor"] ?? 1.0;
         var crossTag = r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm
-            ? $"   ·   Cross PM {cpm.Min(x => (double)x!):0}° (≥ 25°) / GM {cgm.Min(x => (double)x!):0.0} dB (≥ 3 dB)"
+            ? $"   ·   Cross PM {cpm.Min(x => (double)x!):0}° (≥ 25°) / GM {cgm.Min(x => (double)x!):0.0} dB (≥ 3 dB)"
             : "";
-        var bwTag = factor < 0.999 ? $"   ·   BW ×{factor:0.00}" : "";
+        var bwTag = factor < 0.999 ? $"   ·   BW ×{factor:0.00}" : "";
         marginWarn = r["disturbance"] != null;
         marginLine.Foreground = marginWarn ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
-        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB){crossTag}{bwTag}" + (marginWarn ? "   ·   Disturbance check failed" : "");
+        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB){crossTag}{bwTag}" + (marginWarn ? "   ·   Disturbance check failed" : "");
         marginLine.IsVisible = true;
 
         var outFiles = r["files"]!.AsObject();
@@ -274,7 +274,7 @@ public partial class MainView
         }
         var (r, problem) = reply;
         if (mine != edits) problem = "Airframe changed during calibration. Open the log again.";
-        if (r == null || mine != edits) { result.Text = problem; return; }
+        if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
         Load(r["spec"]!.DeepClone().AsObject());
         outputDrawer.IsVisible = true;
         static string Change(double x, string more, string less) => Math.Abs(x - 1) < 0.03 ? "as expected" : $"{Math.Abs(x - 1):0%} {(x > 1 ? more : less)}";

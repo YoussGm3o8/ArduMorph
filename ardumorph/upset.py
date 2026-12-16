@@ -151,8 +151,11 @@ def schedule(prediction, heavy: bool = False) -> Schedule:
     heavy: at maximum mass, with the maximum-mass gains (the Lua adapter at lambda = 1) and the hover throttle the firmware learns."""
     if not heavy:
         return Schedule([(0.0 if k == 0 else float(sp.sensor), dict(sp.low)) for k, sp in enumerate(prediction.speed)])
+    # the points are airspeeds at minimum mass: ardumorph.lua (segment) reads them at an airspeed higher by sqrt(mass ratio)
+    spec = prediction.vehicle.spec
+    scale = math.sqrt(spec.mass_max / spec.mass_min)
     hover = {"MOT_THST_HOVER": float(prediction.vehicle.max.hover)}
-    return Schedule([(0.0 if k == 0 else float(sp.sensor), dict(sp.high) | hover) for k, sp in enumerate(prediction.speed)])
+    return Schedule([(0.0 if k == 0 else float(sp.sensor) * scale, dict(sp.high) | hover) for k, sp in enumerate(prediction.speed)])
 
 
 def fly(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenario: str, strength: float, payload: float = 0.0) -> Result:
@@ -476,41 +479,72 @@ def use_workers():
         WORKERS = min(os.cpu_count() or 1, len(CHECK))
 
 
-def _fly_groups(vehicle, values, gains, scenarios) -> list:
-    """fly_all, with the branches in worker processes: the prefix is flown once here and its saved state goes to each worker."""
+def _workers():
+    """The pool of worker processes, or None when the check flies in turn (WORKERS 1, the browser, no processes here)."""
     global _pool
-    k = min(WORKERS, len(scenarios))
-    if k <= 1 or sys.platform == "emscripten":
-        return fly_all(vehicle, values, gains, scenarios)
-    f, starts = _prefix(vehicle, values, gains, 0.0, any(name != "hovergust" for name, _ in scenarios))
-    groups = [list(range(len(scenarios)))[i::k] for i in range(k)]
-    try:
-        if _pool is None:
+    if WORKERS <= 1 or sys.platform == "emscripten":
+        return None
+    if _pool is None:
+        try:
             import concurrent.futures
             import multiprocessing
             _pool = concurrent.futures.ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"))
             atexit.register(_pool.shutdown, cancel_futures=True)
-        jobs = [_pool.submit(_branches, f, starts, [scenarios[i] for i in g]) for g in groups]
-        out = [None] * len(scenarios)
-        for g, job in zip(groups, jobs):
-            for i, r in zip(g, job.result()):
-                out[i] = r
-        return out
-    except (OSError, NotImplementedError, RuntimeError):  # no processes here (sandbox, broken pool): fly them in turn
+        except (OSError, NotImplementedError, RuntimeError):
+            return None
+    return _pool
+
+
+def _start(fn, *args):
+    """Start fn(*args) in a worker process if there are workers. Returns a function that gives the result (fn here if the
+    pool cannot run it)."""
+    global _pool
+    pool = _workers()
+    if pool is None:
+        return lambda: fn(*args)
+    try:
+        job = pool.submit(fn, *args)
+    except (OSError, NotImplementedError, RuntimeError):
         _pool = None
-    return _branches(f, starts, scenarios)
+        return lambda: fn(*args)
+
+    def result():
+        global _pool
+        try:
+            return job.result()
+        except (OSError, NotImplementedError, RuntimeError):  # a broken pool: fly it here
+            _pool = None
+            return fn(*args)
+    return result
+
+
+def _fly_groups(vehicle, values, gains, scenarios) -> list:
+    """fly_all, with the branches in worker processes: the prefix is flown once here and its saved state goes to each worker."""
+    k = min(WORKERS, len(scenarios))
+    if k <= 1 or _workers() is None:
+        return fly_all(vehicle, values, gains, scenarios)
+    f, starts = _prefix(vehicle, values, gains, 0.0, any(name != "hovergust" for name, _ in scenarios))
+    groups = [list(range(len(scenarios)))[i::k] for i in range(k)]
+    jobs = [_start(_branches, f, starts, [scenarios[i] for i in g]) for g in groups]
+    out = [None] * len(scenarios)
+    for g, job in zip(groups, jobs):
+        for i, r in zip(g, job()):
+            out[i] = r
+    return out
 
 
 def check(prediction, scenarios=CHECK) -> Check:
     """Fly a tailsitter prediction through scenarios with its firmware values and Lua schedule at minimum mass (the lowest
     throttle, worst in an updraft). With a payload range, the hard stop is also flown at maximum mass (the most inertia)."""
     vehicle = prediction.vehicle
+    span = vehicle.spec.mass_max - vehicle.spec.mass_min
+    heavy = None
+    if span > 0 and any(name == "dash" for name, _ in scenarios):  # in a worker, while the minimum-mass flights run
+        heavy = _start(fly_all, vehicle, prediction.values, schedule(prediction, heavy=True), [("dash", 0.0)], span)
     results = _fly_groups(vehicle, prediction.values, schedule(prediction), scenarios)
     rows = [(name, g, r.score(WINDOW.get(name, 7.0))) for (name, g), r in zip(scenarios, results)]
-    span = vehicle.spec.mass_max - vehicle.spec.mass_min
-    if span > 0 and any(name == "dash" for name, _ in scenarios):
-        heavy = fly_all(vehicle, prediction.values, schedule(prediction, heavy=True), [("dash", 0.0)], payload=span)[0]
-        rows.append(("dash_max", 0.0, heavy.score(WINDOW["dash"])))
+    if heavy is not None:
+        rows.append(("dash_max", 0.0, heavy()[0].score(WINDOW["dash"])))
     err = lambda s: max(s["pitch_err_rms"], s["roll_err_rms"])
     worst = max([err(s) for name, _, s in rows if not name.startswith("dash")], default=0.0)
     dash = max([s["pitch_err_rms"] for name, _, s in rows if name.startswith("dash")], default=0.0)

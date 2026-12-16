@@ -557,8 +557,34 @@ public class SpecRoundTripTests
             disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
             await view.InvokeTuneForTest();
             Assert.True(view.MarginWarnForTest);
-            Assert.Contains("Disturbance check failed", view.MarginLineForTest);
+            Assert.Contains("Disturbance\u00A0check\u00A0failed", view.MarginLineForTest);
             Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AnEditDuringATuneLeavesTheMessageInView()
+    {
+        var root = RepoRoot();
+        var prevTuner = App.Tuner;
+        MainView? view = null;
+        App.Tuner = (name, _, _, _, _) =>
+        {
+            if (name == "tune") view!.SetFieldForTest("mass.min_kg", "1.7");  // the user edits while the tune runs
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"))));
+            await view.InvokeTuneForTest();
+            Assert.True(view.OutputDrawerVisibleForTest);
+            Assert.Contains("Airframe changed during tuning", view.ResultTextForTest);
         }
         finally
         {
