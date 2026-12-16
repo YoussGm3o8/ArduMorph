@@ -540,6 +540,7 @@ public class SpecRoundTripTests
             "check" => """{"result":{"hover":[0.35,0.35],"thrust_to_weight":[2.0,2.0],"warnings":[],"estimated":{},"prop_m":0.0,"lua_mixer":false,"motors":[]}}""",
             "tune" => "{\"result\":{\"phase_margin\":[52,51,50],\"gain_margin\":[8.5,8.2,7.9],\"factor\":1.0,\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
                       + "\"files\":{\"ardumorph.param\":\"Q_ENABLE,1\\n\",\"ardumorph.lua\":\"--\",\"report.md\":\"# Report\"},"
+                      + "\"cross_phase_margin\":[30,31,32],\"cross_gain_margin\":[6,6,7],\"stall_phase_margin\":[35,40,45],\"stall_gain_margin\":[9,9,9],"
                       + "\"gains\":[{\"label\":\"Hover\",\"axes\":[{\"axis\":\"Roll\",\"P\":0.1,\"I\":0.1,\"D\":0.004,\"FF\":0,\"angle_P\":6}]},{\"label\":\"14 m/s\",\"axes\":[]}],"
                       + "\"response\":{\"t\":[0,0.6,1.2],\"axes\":{\"Roll\":{\"target\":[0,1,1],\"angle\":[0,0.9,1]}}}" + disturbance + "}}",
             _ => """{"result":null,"error":"stub"}""",
@@ -560,6 +561,8 @@ public class SpecRoundTripTests
             Assert.True(view.TuneTabSelectedForTest);
             Assert.Equal(2, view.ChartLinesForTest);
             Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
+            Assert.Contains("Phase margin from 1.6 to 2.1 kg: 30° (min 25°)", view.SafetyTextForTest);
+            Assert.Contains("Phase margin through the stall: 35° (min 25°)", view.SafetyTextForTest);
             Assert.Contains("0.1000", view.TuneTextsForTest);  // roll P at the hover point
             Assert.Contains(view.TuneTextsForTest, t => t.StartsWith("Remove propellers.", StringComparison.Ordinal));
             view.SelectGainPointForTest(1);  // the 14 m/s point has no rows in the stub
@@ -580,6 +583,7 @@ public class SpecRoundTripTests
             Assert.Contains("Large disturbance: ground (touches the ground)", view.SafetyTextForTest);
             Assert.Contains("touches the ground. Do not fly it", view.ResultTextForTest);
             Assert.DoesNotContain("ready", view.ResultTextForTest);
+            Assert.Contains("ArduPlane 4.7 tune fails the large-disturbance check", view.TuneTextsForTest);
         }
         finally
         {

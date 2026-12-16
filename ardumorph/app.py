@@ -83,12 +83,7 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
     s = spec.parse_spec(d)
     checked = check(d)
     p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
-    # each mass, and each airspeed of a wing; not the cross checks, which have lower limits
-    cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")] or list(p.checks)
-    # "hover gains at": hover gains flown at airspeed, for the hover_limit warning only; they can fail by design.
-    # The other cross checks: the gains of one payload end at the other (only with a payload range) and through the wing stall.
-    cross = [name for name in p.checks if "gains at" in name and not name.startswith("hover gains at")] if s.mass_max > s.mass_min else []
-    stall = [name for name in p.checks if name.startswith("through the stall")]
+    cases, cross, stall = _margin_groups(list(p.checks), s.mass_max > s.mass_min)
     worst = lambda names, k: [min(float(p.checks[case][k][axis]) for case in names) for axis in range(3)]
     out = checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
                      "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}
@@ -103,6 +98,16 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
         out["disturbance"] = {"ok": bool(p.upset.ok), "error": float(p.upset.worst), "limit": upset.LIMIT, "dash": float(p.upset.dash),
                               "dash_limit": upset.DASH_LIMIT, "ground": bool(p.upset.alt_min < upset.GROUND)}
     return out
+
+
+def _margin_groups(names: list, payload_range: bool) -> tuple:
+    """The check names for the app rows: (each mass and airspeed, own limits), (the gains of one payload end at the other,
+    only with a payload range), (through the wing stall). The cross rows have lower limits. "hover gains at" (hover gains
+    flown at airspeed) is for the hover_limit warning only and can fail by design: in no group."""
+    cases = [n for n in names if "gains at" not in n and not n.startswith("through the stall")] or list(names)
+    cross = [n for n in names if "gains at" in n and not n.startswith("hover gains at")] if payload_range else []
+    stall = [n for n in names if n.startswith("through the stall")]
+    return cases, cross, stall
 
 
 _AXES = (("Roll", "RLL"), ("Pitch", "PIT"), ("Yaw", "YAW"))

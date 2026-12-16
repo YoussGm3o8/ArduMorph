@@ -174,6 +174,17 @@ def test_the_cross_margins_need_a_payload_range():
     assert "cross_phase_margin" not in r and "stall_phase_margin" not in r
 
 
+def test_the_margin_rows_keep_payload_and_stall_checks_apart():
+    names = ["hover, minimum mass", "9.3 m/s, minimum mass", "maximum-mass gains at minimum mass",
+             "9.3 m/s, minimum mass gains at maximum mass", "hover gains at 9.3 m/s, minimum mass",
+             "through the stall, between 5.2 m/s and 8.5 m/s, minimum mass", "between 8.5 m/s and 9.3 m/s, minimum mass"]
+    cases, cross, stall = app._margin_groups(names, True)
+    assert cases == ["hover, minimum mass", "9.3 m/s, minimum mass", "between 8.5 m/s and 9.3 m/s, minimum mass"]
+    assert cross == ["maximum-mass gains at minimum mass", "9.3 m/s, minimum mass gains at maximum mass"]
+    assert stall == ["through the stall, between 5.2 m/s and 8.5 m/s, minimum mass"]
+    assert app._margin_groups(names, False)[1] == [] and app._margin_groups(names, False)[2] == stall
+
+
 def test_a_plane_gets_its_fixed_wing_gains_and_no_step_response():
     r = app.tune(tomllib.loads((Path(__file__).parents[1] / "examples" / "plane.toml").read_text()), True, iters=30)
     assert r["response"] is None

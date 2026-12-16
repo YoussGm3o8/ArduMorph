@@ -85,8 +85,10 @@ public partial class MainView
             return;
         }
         Section("Safety");
-        tunePanel.Children.Add(SafetyRows(r, d));
-        tunePanel.Children.Add(Text("Point at a row or a gain name to see what it means.", UiTheme.Muted(darkMode)));
+        tunePanel.Children.Add(Sideways(SafetyRows(r, d)));
+        var hint = Text("Point at a row or a gain name to see what it means.", UiTheme.Muted(darkMode));
+        hint.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
+        tunePanel.Children.Add(hint);
         if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
         {
             Section("Predicted step response");
@@ -111,7 +113,7 @@ public partial class MainView
             var row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var color = pass ? ok : warn;
-            var bar = new Canvas { Width = 180, Height = 12, Margin = new Thickness(UiTheme.SpaceLg, 0, UiTheme.SpaceMd, 0), VerticalAlignment = VerticalAlignment.Center };
+            var bar = new Canvas { Width = 180, Height = 12, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceLg, 0, UiTheme.SpaceMd, 0), VerticalAlignment = VerticalAlignment.Center };
             bar.Children.Add(new Border { Width = 180, Height = 4, CornerRadius = new CornerRadius(2), Background = hair, [Canvas.TopProperty] = 4.0 });
             if (fraction >= 0)
                 bar.Children.Add(new Border { Width = Math.Clamp(fraction, 0.02, 1) * 180, Height = 4, CornerRadius = new CornerRadius(2), Background = color, [Canvas.TopProperty] = 4.0 });
@@ -208,8 +210,14 @@ public partial class MainView
             for (var c = 0; c < keys.Length; c++)
                 Cell(Figure(F((double)axisGains[i]![keys[c]]!, c == 4 ? "0.00" : "0.0000")), i + 1, c + 1);
         }
-        tunePanel.Children.Add(table);
+        tunePanel.Children.Add(Sideways(table));
     }
+
+    // A fixed-width table scrolls sideways in a narrow pane; the text around it wraps.
+    static ScrollViewer Sideways(Control content) => new()
+    {
+        Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+    };
 
     // The steps before the first flight as a checklist; removing the propellers is the safety step.
     void AddChecklist(string[] steps)
@@ -230,9 +238,9 @@ public partial class MainView
     }
 
     // A row of toggle buttons; one is on.
-    StackPanel Segments(string[] names, int on, Action<int> pick)
+    WrapPanel Segments(string[] names, int on, Action<int> pick)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceXs };
+        var row = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = UiTheme.SpaceXs, LineSpacing = UiTheme.SpaceXs };
         for (var i = 0; i < names.Length; i++)
         {
             var index = i;
@@ -252,15 +260,19 @@ public partial class MainView
             item.Click += async (_, _) => await Safe(() => SaveText(name, (string)text!));
             menu.Items.Add(item);
         }
-        var (bg, fg) = (UiTheme.PrimaryBg(darkMode), UiTheme.PrimaryFg(darkMode));
+        ContentControl button;
         if (Desktop)
         {
-            var split = new SplitButton { Content = "Export tune…", Flyout = menu, FontSize = 12, FontWeight = FontWeight.SemiBold, MinHeight = 28, CornerRadius = UiTheme.Radius, Background = bg, Foreground = fg };
+            var split = new SplitButton { Content = "Export tune…", Flyout = menu };
             ToolTip.SetTip(split, "Write all the files to a folder. The arrow saves one file.");
             split.Click += async (_, _) => await Safe(() => ExportAll(outFiles));
-            return split;
+            button = split;
         }
-        return new DropDownButton { Content = "Export tune", Flyout = menu, FontSize = 12, FontWeight = FontWeight.SemiBold, MinHeight = 28, CornerRadius = UiTheme.Radius, Background = bg, Foreground = fg };
+        else button = new DropDownButton { Content = "Export tune", Flyout = menu };
+        (button.FontSize, button.FontWeight, button.MinHeight, button.CornerRadius) = (12, FontWeight.SemiBold, 28, UiTheme.Radius);
+        if (!marginWarn)  // a tune that fails the disturbance check keeps the export, without the primary look
+            (button.Background, button.Foreground) = (UiTheme.PrimaryBg(darkMode), UiTheme.PrimaryFg(darkMode));
+        return button;
     }
 
     void DrawChart(double[] t, double[] target, double[] angle)
