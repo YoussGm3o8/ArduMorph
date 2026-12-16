@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import aero
-from .physics import G, RHO, Vehicle
+from .physics import G, RHO, SPIN_MAX, SPIN_MIN, Vehicle
 
 
 @dataclass
@@ -100,6 +100,13 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
         rat_fw = float(np.clip(round(view_deg / max(t_accel * 0.65, 0.90), 1), 10.0, 20.0))
         rat_vt = float(np.clip(round(view_deg / 0.85, 1), 40.0, 65.0))
         out |= {"Q_TAILSIT_RAT_FW": rat_fw, "Q_TAILSIT_RAT_VT": rat_vt}
+        if spec.vtol is None:
+            # Back transition: the firmware holds hover (or cruise) throttle until the nose is up, and the vehicle trades its
+            # speed for height. SITL (wing45, hwing, from 17 m/s): the climb fell from 7-9 m to about 2 m at a quarter of
+            # hover thrust, with 0.3 m loss and no guard trip. Q_TAILSIT_THR_VT is an actuator level (thrust_to_actuator).
+            t, e = 0.25 * float(vehicle.min.hover), float(vehicle.prop.expo)
+            curve = t if abs(e) < 1e-6 else ((e - 1) + math.sqrt((1 - e) ** 2 + 4 * e * t)) / (2 * e)
+            out["Q_TAILSIT_THR_VT"] = round(100 * (SPIN_MIN + (SPIN_MAX - SPIN_MIN) * curve))
     return out
 
 

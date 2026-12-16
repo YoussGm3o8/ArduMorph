@@ -95,3 +95,13 @@ def test_tiltrotor_rate_dn_forward_and_rate_up_back_respect_tilt_rate_dps():
     assert inherit.duration_s == pytest.approx(fast_fwd.duration_s, abs=1e-6)
 
 
+
+
+def test_motor_only_tailsitter_back_transition_throttle_is_a_quarter_of_hover_thrust():
+
+    v = physics.analyze(spec.load_spec(EXAMPLES / "wing45.toml"))
+    thr = transition.transition_params(v, 12.0, 17.0)["Q_TAILSIT_THR_VT"]
+    lin = lambda a: (a / 100 - physics.SPIN_MIN) / (physics.SPIN_MAX - physics.SPIN_MIN)  # actuator_to_thrust before the curve
+    thrust = lambda c: (1 - v.prop.expo) * c + v.prop.expo * c * c
+    assert 100 * physics.SPIN_MIN < thr < 100 * physics.SPIN_MAX
+    assert thrust(lin(thr)) == pytest.approx(0.25 * v.min.hover, abs=0.01)

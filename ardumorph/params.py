@@ -60,6 +60,7 @@ RANGES = {
     "Q_TAILSIT_ANG_VT": (5.0, 80.0),
     "Q_TAILSIT_RAT_FW": (10.0, 300.0),
     "Q_TAILSIT_RAT_VT": (10.0, 300.0),
+    "Q_TAILSIT_THR_VT": (-1.0, 100.0),
     "Q_OPTIONS": (0, 1048575),
     "Q_TRANSITION_MS": (1000, 30000),
     "Q_TRANS_DECEL": (0.5, 10.0),
