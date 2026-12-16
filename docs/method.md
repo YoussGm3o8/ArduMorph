@@ -129,7 +129,7 @@ The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 
 |---|---|
 | `MOT_THST_HOVER` | `x_h`, limited to 0.125 to 0.6875 as in the firmware. The report tells you when the value is at the minimum. |
 | `MOT_THST_EXPO` | Refer to Propulsion. |
-| `MOT_HOVER_LEARN` | 2 for a fixed-mass multirotor without a wing: the firmware learns the hover throttle. 0 for a payload range or a wing: the Lua adapter sets the hover throttle. |
+| `MOT_HOVER_LEARN` | 2 for a fixed mass (multirotor, QuadPlane, tiltrotor or control-surface tailsitter): the firmware learns the hover throttle. 0 for a payload range or a motor-only tailsitter: the Lua adapter sets the hover throttle. |
 | `MOT_SPIN_MIN`, `MOT_SPIN_MAX` | 0.15, 0.95. |
 | `MOT_BAT_VOLT_MAX`, `MOT_BAT_VOLT_MIN` | `cells * cell_v_max`, `cells * cell_v_min`. |
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |

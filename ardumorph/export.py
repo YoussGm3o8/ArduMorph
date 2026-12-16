@@ -296,7 +296,7 @@ def _report_margins(spec, checks: dict, speed) -> list[str]:
     for name, (pm, gm) in checks.items():
         lines.append(f"| {name} | " + ", ".join(f"{x:.1f}" for x in pm.tolist()) + " | " + ", ".join(f"{x:.1f}" for x in gm.tolist()) + " |")
     if not spec.rotors and spec.wings:
-        lua_note = "ArduPlane schedules fixed-wing rate gains by airspeed natively; `ardumorph.lua` is optional."
+        lua_note = "ArduPlane schedules fixed-wing rate gains by airspeed natively; no `ardumorph.lua` is generated or needed."
     elif spec.frame_class is None:
         lua_note = "`ardumorph.lua` is **required**: it provides the motor mixer (`FRAME_CLASS` = 17)."
     elif speed:

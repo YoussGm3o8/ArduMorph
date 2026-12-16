@@ -295,7 +295,7 @@ class Sitl:
             "LOG_DISARMED": 0,
             "LOG_FILE_DSRMROT": 1,
             "LOG_FILE_BUFSIZE": 16000,  # KiB: with the default 200 KiB, a slow disk (WSL /mnt/c) loses log rows
-            "SCHED_LOOP_RATE": int(round(spec.controller.loop_hz)),
+            "SCHED_LOOP_RATE": 400 if spec.controller.fast_rate else int(round(spec.controller.loop_hz)),  # FSTRATE runs the fast loop
             "RC_OVERRIDE_TIME": -1,
             "FLTMODE_CH": 0,
             "BARO_GND_TEMP": 15,  # standard atmosphere, so the firmware air-density gain is 1
