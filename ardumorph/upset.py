@@ -108,7 +108,7 @@ class _Biquad:
     """LowPassFilter2p of AP_Math (second-order Butterworth)."""
 
     def __init__(self, hz, dt):
-        fr = 1 / (hz * dt)
+        fr = 1 / (min(hz, 0.4 / dt) * dt)  # the firmware keeps the cutoff at or below 0.4 times the sample rate
         ohm = math.tan(math.pi / fr)
         c = 1 + 2 * math.cos(math.pi / 4) * ohm + ohm * ohm
         self.b0 = ohm * ohm / c
@@ -119,7 +119,7 @@ class _Biquad:
 
     def apply(self, x):
         if self.d1 is None:
-            self.d1 = self.d2 = x / (self.b0 + self.b1 + self.b2) * (1 + self.a1 + self.a2)
+            self.d1 = self.d2 = x / (1 + self.a1 + self.a2)
         d0 = x - self.d1 * self.a1 - self.d2 * self.a2
         out = d0 * self.b0 + self.d1 * self.b1 + self.d2 * self.b2
         self.d2, self.d1 = self.d1, d0

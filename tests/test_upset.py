@@ -1,5 +1,6 @@
 """The large-disturbance check of a tailsitter tune (ardumorph/upset.py) and its use in predict."""
 
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -153,3 +154,11 @@ def test_the_ladder_stops_at_the_first_tune_that_passes(monkeypatch):
 def test_a_flight_into_the_ground_fails_the_check():
     assert _check(1.0).ok
     assert not _check(1.0, alt_min=0.0).ok
+
+
+def test_the_gyro_filter_is_stable_at_low_loop_rates_and_starts_at_the_input():
+    for hz, dt in ((60.0, 1 / 100), (125.0, 1 / 200), (20.0, 1 / 400)):
+        f = upset._Biquad(hz, dt)
+        out = [f.apply(1.0) for _ in range(400)]
+        assert abs(out[0] - 1.0) < 1e-9  # starts in steady state, like DigitalBiquadFilter::reset
+        assert all(math.isfinite(y) for y in out) and abs(out[-1] - 1.0) < 1e-6
