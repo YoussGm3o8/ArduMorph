@@ -79,7 +79,7 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 
 ### VTOL transitions: ArduMorph parameters vs ArduPlane defaults
 
-`QHOVER -> FBWB` and `FBWB -> QHOVER` transitions in ArduPlane 4.7.3 SITL (`validate.fly_transitions`), comparing stock ArduPlane transition defaults against ArduMorph transition parameters (`Q_ASSIST_SPEED`, `Q_TRANSITION_MS`, `Q_TRANS_DECEL`, `Q_P_D_POS_P`, `Q_P_D_VEL_P`, `PTCH_TRIM_DEG`, `Q_TAILSIT_RAT_FW`, `Q_TAILSIT_RAT_VT`):
+`QHOVER -> FBWB` and `FBWB -> QHOVER` transitions in ArduPlane 4.7.3 SITL (`validate.fly_transitions`), comparing stock ArduPlane transition defaults against ArduMorph transition parameters (`Q_ASSIST_SPEED`, `Q_TRANSITION_MS`, `Q_TRANS_DECEL`, `Q_P_D_POS_P`, `Q_P_D_VEL_P`, `PTCH_TRIM_DEG`, `Q_TAILSIT_RAT_FW`, `Q_TAILSIT_RAT_VT`, `Q_TAILSIT_ANGLE`, `Q_TAILSIT_THR_VT`):
 
 | Vehicle | Direction | ArduPlane defaults: loss / climb (m) | ArduMorph: loss / climb (m) | Firmware completion |
 |---|---|---:|---:|---|
