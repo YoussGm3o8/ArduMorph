@@ -33,7 +33,13 @@ HOVER_GAINS = "hover gains at "  # prefix of hover gains flown at airspeed: for 
 
 def kind(name: str) -> str:
     """The group of a check name: own (own limits), cross (payload cross check), stall (across the wing stall) or hover."""
-    return "hover" if name.startswith(HOVER_GAINS) else "stall" if name.startswith(STALL) else "cross" if CROSS in name else "own"
+    if name.startswith(HOVER_GAINS):  # first: a hover name also holds CROSS
+        return "hover"
+    if name.startswith(STALL):
+        return "stall"
+    if CROSS in name:
+        return "cross"
+    return "own"
 
 
 @dataclass
