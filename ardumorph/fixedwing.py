@@ -6,6 +6,7 @@ from dataclasses import replace
 import numpy as np
 
 from . import aero, export, lua, surrogate, transition, tune
+from .frames import motor_channels
 from .physics import ACC_MAX_RANGE, G, RHO, Vehicle, mass_properties
 from .spec import SpecError, TuneError
 
@@ -325,7 +326,7 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
     elif vtol_kind == "tailsitter":
         view_deg = float(np.degrees(spec.incidence))
         ang = round(min(45.0, max(10.0, 0.7 * view_deg)))
-        setup |= {"Q_TAILSIT_ENABLE": 1, "Q_TAILSIT_MOTMX": (1 << len(spec.rotors)) - 1,
+        setup |= {"Q_TAILSIT_ENABLE": 1, "Q_TAILSIT_MOTMX": sum(1 << ch for ch in motor_channels(spec.frame_class, len(spec.rotors))),
                   "Q_TRIM_PITCH": export._round(view_deg - 90.0), "Q_TAILSIT_ANGLE": ang, "Q_TAILSIT_ANG_VT": ang, "Q_OPTIONS": 1 << 14}
     else:
         setup |= {"Q_TAILSIT_ENABLE": 0, "Q_TILT_ENABLE": 0}

@@ -116,3 +116,25 @@ def test_motor_numbers_and_test_letters_match_firmware():
 
 
 
+
+
+def test_the_cross_margins_leave_out_the_hover_gains_at_airspeed(monkeypatch):
+    """The "hover gains at" checks are for the hover_limit warning and can fail by design: they are not cross margins."""
+    from ardumorph import predict as pred
+
+    real = pred.predict
+
+    def with_bad_hover_check(*a, **k):
+        p = real(*a, **k)
+        p.checks["hover gains at 9.0 m/s, minimum mass"] = ([1.0, 1.0, 1.0], [0.5, 0.5, 0.5])
+        return p
+
+    monkeypatch.setattr(pred, "predict", with_bad_hover_check)
+    r = app.tune(SHORT, True, iters=30)
+    assert min(r.get("cross_phase_margin", [90.0])) > 1.0
+
+
+def test_the_tailsitter_motor_mask_skips_the_tricopter_tail_servo():
+    from ardumorph import export
+    assert export.plane_setup(3, 45.0, 400.0, 7)["Q_TAILSIT_MOTMX"] == 0b1011
+    assert export.plane_setup(4, 45.0)["Q_TAILSIT_MOTMX"] == 0b1111

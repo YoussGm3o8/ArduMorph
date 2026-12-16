@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from . import params as table
+from .frames import motor_channels
 from . import tune
 from .physics import HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
 from .sim import INPUT_TC
@@ -116,12 +117,12 @@ def fixed(vehicle: Vehicle) -> dict:
     return {k: _round(v) for k, v in out.items()}
 
 
-def plane_setup(motors: int, view_deg: float, loop_hz: float = 400.0) -> dict:
+def plane_setup(motors: int, view_deg: float, loop_hz: float = 400.0, frame_class: int | None = None) -> dict:
     """ArduPlane parameters of a motor-only QuadPlane tailsitter. view_deg: pitch of the hover frame from the fixed-wing frame."""
     return {
         "Q_ENABLE": 1,
         "Q_TAILSIT_ENABLE": 2,  # no control surfaces: the motors control the attitude in all modes
-        "Q_TAILSIT_MOTMX": (1 << motors) - 1,
+        "Q_TAILSIT_MOTMX": sum(1 << ch for ch in motor_channels(frame_class, motors)),  # a tricopter skips MOT_3
         "Q_TRIM_PITCH": view_deg - 90,  # the firmware adds this to the 90 deg of a tailsitter. The documented range is -10 to 10.
         "Q_TAILSIT_ANGLE": round(min(45.0, view_deg)),  # hand over to fixed-wing control near the fixed-wing attitude (transition.py)
         "Q_TAILSIT_ANG_VT": round(min(45.0, 0.7 * view_deg)),
@@ -140,7 +141,7 @@ def firmware_values(vehicle: Vehicle, values: dict) -> dict:
         return values
     if spec.vtol is not None or spec.surfaces:
         return table.plane(values)
-    return table.plane(values) | plane_setup(len(spec.rotors), float(np.degrees(spec.incidence)), spec.controller.loop_hz)
+    return table.plane(values) | plane_setup(len(spec.rotors), float(np.degrees(spec.incidence)), spec.controller.loop_hz, spec.frame_class)
 
 
 def _round(value):

@@ -83,7 +83,8 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
     p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
     # each mass, and each airspeed of a wing; not the cross checks, which have lower limits
     cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")] or list(p.checks)
-    cross = [name for name in p.checks if name not in cases]
+    # "hover gains at": hover gains flown at airspeed, for the hover_limit warning only; they can fail by design
+    cross = [name for name in p.checks if name not in cases and not name.startswith("hover gains at")]
     worst = lambda names, k: [min(float(p.checks[case][k][axis]) for case in names) for axis in range(3)]
     out = checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
                      "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}

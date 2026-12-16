@@ -305,7 +305,7 @@ class Sitl:
         if plane:
             sim_params |= {
                 "LOG_BITMASK": 65535 | 1 << 20,  # all + attitude and QuadPlane PID at the loop rate
-                **export.plane_setup(n, view_deg, spec.controller.loop_hz),
+                **export.plane_setup(n, view_deg, spec.controller.loop_hz, spec.frame_class),
                 "THR_FAILSAFE": 0,
                 f"RC{SYSID_SWITCH + 1}_OPTION": 184,
             }
