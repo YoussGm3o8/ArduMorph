@@ -174,88 +174,107 @@ def _clone(air):
     return out
 
 
-def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, payload: float = 0.0) -> list:
-    """fly for several (scenario, strength): the hover and the cruise before the disturbance are flown once."""
-    dt = vehicle.dt
-    air = sitl.Airframe(vehicle, payload)
-    air.pos[2] = -40.0
-    flight = {}
-    n = len(vehicle.spec.rotors)
-    factors = np.asarray(vehicle.factors, dtype=float)
-    spin_min, spin_max = float(values.get("MOT_SPIN_MIN", physics.SPIN_MIN)), float(values.get("MOT_SPIN_MAX", physics.SPIN_MAX))
-    expo = float(values.get("MOT_THST_EXPO", vehicle.prop.expo))
-    angle_max = math.radians(float(values.get("ATC_ANGLE_MAX", 45.0)))
-    input_tc = float(values.get("ATC_INPUT_TC", 0.15))
-    angle_boost = bool(values.get("ATC_ANGLE_BOOST", 1))
-    thr_mix = float(values.get("ATC_THR_MIX_MAX", THR_MIX))
-    pos_p, vel_p = float(values.get("Q_P_D_POS_P", 1.0)), float(values.get("Q_P_D_VEL_P", 5.0))
-    a_fltt = [alpha(float(values.get(f"ATC_RAT_{a}_FLTT", 20.0)), dt) for a in AXES]
-    rate_max = [math.radians(float(values.get(f"ATC_RATE_{c}_MAX", RATE_MAX))) for c in "RPY"]
-    # gain names of each axis: the schedule is a dict looked up at every step
-    acc_keys = [f"ATC_ACC_{c}_MAX" for c in "RPY"]
-    ang_keys = [f"ATC_ANG_{a}_P" for a in AXES]
-    pid_keys = [tuple(f"ATC_RAT_{a}_{t}" for t in ("P", "I", "D", "FLTD", "FLTE", "IMAX")) for a in AXES]
-    acc_lim = [(math.radians(40), math.radians(720))] * 2 + [(math.radians(10), math.radians(120))]
-    flight["filter"] = [_Biquad(vehicle.gyro_filter_hz, dt) for _ in range(3)]
-    inc = vehicle.spec.incidence
-    chord = np.array([math.cos(inc), 0.0, -math.sin(inc)])  # pitot axis in the hover frame: the fixed-wing x axis
+class _Flight:
+    """QHOVER control of one flight in the plant: the firmware values, the loop states and the mixer. Each method is one firmware
+    stage of step (attitude_command_model and the angle controller, AC_PID, AC_PosControl, AP_MotorsMatrix)."""
 
-    def actuator(thrust):
-        thrust = np.clip(thrust, 0.0, 1.0)
-        if expo == 0:
-            ratio = thrust
-        else:
-            ratio = ((expo - 1) + np.sqrt((1 - expo) ** 2 + 4 * expo * thrust)) / (2 * expo)
-        return spin_min + (spin_max - spin_min) * ratio
+    def __init__(self, vehicle: physics.Vehicle, values: dict, gains: Schedule, payload: float):
+        dt = self.dt = vehicle.dt
+        self.gains = gains
+        air = sitl.Airframe(vehicle, payload)
+        air.pos[2] = -40.0
+        self.n = len(vehicle.spec.rotors)
+        self.factors = np.asarray(vehicle.factors, dtype=float)
+        self.spin_min, self.spin_max = float(values.get("MOT_SPIN_MIN", physics.SPIN_MIN)), float(values.get("MOT_SPIN_MAX", physics.SPIN_MAX))
+        self.expo = float(values.get("MOT_THST_EXPO", vehicle.prop.expo))
+        self.angle_max = math.radians(float(values.get("ATC_ANGLE_MAX", 45.0)))
+        self.input_tc = float(values.get("ATC_INPUT_TC", 0.15))
+        self.angle_boost = bool(values.get("ATC_ANGLE_BOOST", 1))
+        self.thr_mix = float(values.get("ATC_THR_MIX_MAX", THR_MIX))
+        self.pos_p, self.vel_p = float(values.get("Q_P_D_POS_P", 1.0)), float(values.get("Q_P_D_VEL_P", 5.0))
+        self.a_fltt = [alpha(float(values.get(f"ATC_RAT_{a}_FLTT", 20.0)), dt) for a in AXES]
+        self.rate_max = [math.radians(float(values.get(f"ATC_RATE_{c}_MAX", RATE_MAX))) for c in "RPY"]
+        # gain names of each axis: the schedule is a dict looked up at every step
+        self.acc_keys = [f"ATC_ACC_{c}_MAX" for c in "RPY"]
+        self.ang_keys = [f"ATC_ANG_{a}_P" for a in AXES]
+        self.pid_keys = [tuple(f"ATC_RAT_{a}_{t}" for t in ("P", "I", "D", "FLTD", "FLTE", "IMAX")) for a in AXES]
+        self.acc_lim = [(math.radians(40), math.radians(720))] * 2 + [(math.radians(10), math.radians(120))]
+        inc = vehicle.spec.incidence
+        self.chord = np.array([math.cos(inc), 0.0, -math.sin(inc)])  # pitot axis in the hover frame: the fixed-wing x axis
+        self.a_thr = alpha(THROTTLE_FILTER_HZ, dt)
+        self.a_vel, self.a_acc = alpha(VEL_FILTER_HZ, dt), alpha(ACC_FILTER_HZ, dt)
+        # hover at rest: rotors and throttle at the hover trim
+        self.hover_thr = float(gains(0.0).get("MOT_THST_HOVER", vehicle.min.hover))
+        air.rotor = np.asarray(physics.rotor_omegas(vehicle, self.hover_thr * self.factors[:, 3]), dtype=float).reshape(self.n).copy()
+        self.air = air
+        self.filter = [_Biquad(vehicle.gyro_filter_hz, dt) for _ in range(3)]
+        self.st = {
+            "tgt": np.array([0.0, 0.0, 0.0]), "tgt_rate": np.zeros(3),
+            "fl_t": np.zeros(3), "fl_e": np.zeros(3), "der": np.zeros(3), "integ": np.zeros(3), "limit": np.zeros(3, bool),
+            "alt_tgt": -air.pos[2], "vel_e": 0.0, "acc_e": 0.0, "acc_i": 0.0, "thr": self.hover_thr,
+            "thr_lower": False, "thr_upper": False, "airspeed": 0.0,
+        }
 
-    # hover at rest: rotors and throttle at the hover trim
-    g0 = gains(0.0)
-    hover_thr = float(g0.get("MOT_THST_HOVER", vehicle.min.hover))
-    air.rotor = np.asarray(physics.rotor_omegas(vehicle, hover_thr * factors[:, 3]), dtype=float).reshape(n).copy()
+    def save(self):
+        return _clone(self.air), copy.deepcopy(self.st), copy.deepcopy(self.filter)
 
-    flight["air"] = air
-    flight["st"] = {
-        "tgt": np.array([0.0, 0.0, 0.0]), "tgt_rate": np.zeros(3),
-        "fl_t": np.zeros(3), "fl_e": np.zeros(3), "der": np.zeros(3), "integ": np.zeros(3), "limit": np.zeros(3, bool),
-        "alt_tgt": -air.pos[2], "vel_e": 0.0, "acc_e": 0.0, "acc_i": 0.0, "thr": hover_thr,
-        "thr_lower": False, "thr_upper": False, "airspeed": 0.0,
-    }
-    a_thr = alpha(THROTTLE_FILTER_HZ, dt)
-    a_vel, a_acc = alpha(VEL_FILTER_HZ, dt), alpha(ACC_FILTER_HZ, dt)
+    def restore(self, state):
+        self.air, self.st, self.filter = _clone(state[0]), copy.deepcopy(state[1]), copy.deepcopy(state[2])
 
-    def step(stick_pitch):
-        air, st, gyro_filter = flight["air"], flight["st"], flight["filter"]
-        st["airspeed"] += dt / AIRSPEED_TC * (_pitot(air, chord) - st["airspeed"])
-        gv = gains(st["airspeed"])
-        roll, pitch, _ = _euler(air.quat)
-        gyro = np.array([f.apply(x) for f, x in zip(gyro_filter, air.gyro)])
-        # input shaping of the pitch demand (attitude_command_model), roll held level, yaw held
-        acc_max = [math.radians(gv.get(k, 1000.0)) for k in acc_keys]
-        demand = (0.0, -stick_pitch * angle_max)
+    def run(self, seconds, stick, t0, rec):
+        """Fly seconds at a pitch stick; rec (a list or None) gets (t, attitude error [3], body rate [3], altitude) at each step."""
+        for k in range(int(round(seconds / self.dt))):
+            err = self.step(stick)
+            if rec is not None:
+                air = self.air
+                rec.append((t0 + k * self.dt, *err, *air.omega, -air.pos[2]))
+
+    def step(self, stick_pitch):
+        air, st, dt = self.air, self.st, self.dt
+        st["airspeed"] += dt / AIRSPEED_TC * (_pitot(air, self.chord) - st["airspeed"])
+        gv = self.gains(st["airspeed"])
+        gyro = np.array([f.apply(x) for f, x in zip(self.filter, air.gyro)])
+        err, rate_tgt = self._attitude(gv, stick_pitch)
+        out = self._rate_pids(gv, rate_tgt, gyro)
+        thr, thr_in = self._throttle(gv)
+        thrust = self._mix(out, thr, thr_in)
+        pwm = 1000 + 1000 * self._actuator(thrust)
+        air.step(np.concatenate([pwm, np.full(16 - self.n, 1000.0)]), dt)
+        return err
+
+    def _attitude(self, gv, stick_pitch):
+        """Input shaping of the pitch demand (attitude_command_model), roll held level, yaw held; then the attitude error in the
+        body frame, the sqrt angle controller and the feedforward of the shaped rate. Returns the error and the rate target."""
+        air, st, dt, rate_max = self.air, self.st, self.dt, self.rate_max
+        acc_max = [math.radians(gv.get(k, 1000.0)) for k in self.acc_keys]
+        demand = (0.0, -stick_pitch * self.angle_max)
         for i in (0, 1):
             err = demand[i] - st["tgt"][i]
-            want = _sqrt_controller(err, 1 / input_tc, acc_max[i], dt)
+            want = _sqrt_controller(err, 1 / self.input_tc, acc_max[i], dt)
             want = min(max(want, -rate_max[i]), rate_max[i])
             st["tgt_rate"][i] = min(max(want, st["tgt_rate"][i] - acc_max[i] * dt), st["tgt_rate"][i] + acc_max[i] * dt)
             st["tgt"][i] += st["tgt_rate"][i] * dt
         st["tgt_rate"][2] = 0.0
-        # attitude error in the body frame, sqrt angle controller, feedforward of the shaped rate
         q_t = _quat(*st["tgt"])
         q_c = np.array([air.quat[0], -air.quat[1], -air.quat[2], -air.quat[3]])
         err = _rotvec(_qmul(q_c, q_t))
         rate_tgt = np.empty(3)
         for i in range(3):
-            ang_p = float(gv[ang_keys[i]])
-            lim = min(max(acc_max[i] / 2, acc_lim[i][0]), acc_lim[i][1])
+            ang_p = float(gv[self.ang_keys[i]])
+            lim = min(max(acc_max[i] / 2, self.acc_lim[i][0]), self.acc_lim[i][1])
             rate_tgt[i] = _sqrt_controller(float(err[i]), ang_p, lim, dt) + (st["tgt_rate"][i] if i < 2 else 0.0)
             rate_tgt[i] = min(max(rate_tgt[i], -rate_max[i]), rate_max[i])  # ang_vel_limit
-        # rate PIDs (AC_PID::update_all)
+        return err, rate_tgt
+
+    def _rate_pids(self, gv, rate_tgt, gyro):
+        """Rate PIDs (AC_PID::update_all), with the integrator held while the mixer limits the axis."""
+        st, dt = self.st, self.dt
         out = np.empty(3)
         for i in range(3):
-            k_p, k_i, k_d, k_fd, k_fe, k_imax = pid_keys[i]
+            k_p, k_i, k_d, k_fd, k_fe, k_imax = self.pid_keys[i]
             kp, ki, kd = float(gv[k_p]), float(gv[k_i]), float(gv[k_d])
             fd, fe = float(gv.get(k_fd, 0.0)), float(gv.get(k_fe, 0.0))
-            st["fl_t"][i] += a_fltt[i] * (rate_tgt[i] - st["fl_t"][i])
+            st["fl_t"][i] += self.a_fltt[i] * (rate_tgt[i] - st["fl_t"][i])
             last = st["fl_e"][i]
             st["fl_e"][i] += alpha(fe, dt) * (st["fl_t"][i] - gyro[i] - st["fl_e"][i])
             st["der"][i] += alpha(fd, dt) * ((st["fl_e"][i] - last) / dt - st["der"][i])
@@ -264,31 +283,41 @@ def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, 
                 imax = float(gv.get(k_imax, IMAX))
                 st["integ"][i] = min(max(st["integ"][i] + e * ki * dt, -imax), imax)
             out[i] = kp * e + st["integ"][i] + kd * st["der"][i]
-        # vertical position, velocity and acceleration controllers (AC_PosControl::D_update_controller), in the up direction
+        return out
+
+    def _throttle(self, gv):
+        """Vertical position, velocity and acceleration controllers (AC_PosControl::D_update_controller) in the up direction,
+        angle boost (AC_AttitudeControl_Multi::get_throttle_boosted) and the motor throttle filter. Returns the filtered throttle
+        and the throttle demand before the boost."""
+        air, st, dt, hover_thr = self.air, self.st, self.dt, self.hover_thr
+        roll, pitch, _ = _euler(air.quat)
         alt, climb = -air.pos[2], -air.vel[2]
-        vel_tgt = pos_p * (st["alt_tgt"] - alt)
-        st["vel_e"] += a_vel * (vel_tgt - climb - st["vel_e"])
-        acc_tgt = vel_p * st["vel_e"]
+        vel_tgt = self.pos_p * (st["alt_tgt"] - alt)
+        st["vel_e"] += self.a_vel * (vel_tgt - climb - st["vel_e"])
+        acc_tgt = self.vel_p * st["vel_e"]
         acc_up = -float(air.accel_body @ np.array(_rotation_row(air.quat))) - physics.G
-        st["acc_e"] += a_acc * (acc_tgt - acc_up - st["acc_e"])
+        st["acc_e"] += self.a_acc * (acc_tgt - acc_up - st["acc_e"])
         acc_p, acc_i = float(gv.get("PSC_D_ACC_P", ACC_D_P)), float(gv.get("PSC_D_ACC_I", ACC_D_I))
         imax = max(ACC_D_IMAX, hover_thr)
         if not (st["thr_lower"] or st["thr_upper"]) or st["acc_e"] * st["acc_i"] < 0:
             st["acc_i"] = min(max(st["acc_i"] + st["acc_e"] * acc_i * dt, -imax), imax)
         thr_in = min(max(hover_thr + acc_p * st["acc_e"] + st["acc_i"], 0.0), 1.0)
-        # angle boost (AC_AttitudeControl_Multi::get_throttle_boosted, Q_A_ANGLE_BOOST = 1), then the motor throttle filter
         cos_tilt = math.cos(roll) * math.cos(pitch)
-        boosted = thr_in * min(max(10 * cos_tilt, 0.0), 1.0) / min(max(cos_tilt, 0.1), 1.0) if angle_boost else thr_in
-        st["thr"] += a_thr * (boosted - st["thr"])
-        # mixer (AP_MotorsMatrix::output_armed_stabilizing)
-        thr = min(max(st["thr"], 0.0), 1.0)
+        boosted = thr_in * min(max(10 * cos_tilt, 0.0), 1.0) / min(max(cos_tilt, 0.1), 1.0) if self.angle_boost else thr_in
+        st["thr"] += self.a_thr * (boosted - st["thr"])
+        return st["thr"], thr_in
+
+    def _mix(self, out, thr, thr_in):
+        """Mixer (AP_MotorsMatrix::output_armed_stabilizing): motor thrusts [n] and the limit flags of the PIDs and the throttle."""
+        st, factors = self.st, self.factors
+        thr = min(max(thr, 0.0), 1.0)
         st["thr_lower"], st["thr_upper"] = thr <= 0.0, thr >= 1.0
-        avg_max = max(thr, thr_in * (1 - thr_mix) + hover_thr * thr_mix)
+        avg_max = max(thr, thr_in * (1 - self.thr_mix) + self.hover_thr * self.thr_mix)
         avg_max = min(max(avg_max, thr), 1.0)
         best = min(0.5, avg_max)
         rp = factors[:, 0] * out[0] + factors[:, 1] * out[1]
         yaw_allowed = 1.0
-        for k in range(n):
+        for k in range(self.n):
             if factors[k, 2] != 0:
                 room = 1 - (best + rp[k]) if out[2] * factors[k, 2] > 0 else best + rp[k]
                 yaw_allowed = min(yaw_allowed, max(room, 0.0) / abs(factors[k, 2]))
@@ -318,61 +347,59 @@ def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, 
             adj = 1 - (best + hi)
             st["thr_upper"] = True
         st["limit"] = limit
-        thrust = (best + adj) * factors[:, 3] + scale * rpy
-        pwm = 1000 + 1000 * actuator(thrust)
-        air.step(np.concatenate([pwm, np.full(16 - n, 1000.0)]), dt)
-        return err
+        return (best + adj) * factors[:, 3] + scale * rpy
 
-    def run(seconds, stick, t0, rec):
-        for k in range(int(round(seconds / dt))):
-            err = step(stick)
-            if rec is not None:
-                air = flight["air"]
-                rec.append((t0 + k * dt, *err, *air.omega, -air.pos[2]))
+    def _actuator(self, thrust):
+        """Thrust [0, 1] to the motor output with MOT_THST_EXPO and the spin limits."""
+        thrust = np.clip(thrust, 0.0, 1.0)
+        expo = self.expo
+        if expo == 0:
+            ratio = thrust
+        else:
+            ratio = ((expo - 1) + np.sqrt((1 - expo) ** 2 + 4 * expo * thrust)) / (2 * expo)
+        return self.spin_min + (self.spin_max - self.spin_min) * ratio
 
-    def save():
-        return {"air": _clone(flight["air"]), "st": copy.deepcopy(flight["st"]), "filter": copy.deepcopy(flight["filter"])}
 
-    def branch(state, pre):
-        flight.update(air=_clone(state["air"]), st=copy.deepcopy(state["st"]), filter=copy.deepcopy(state["filter"]))
-        return list(pre)
-
-    run(3.0, 0.0, 0.0, None)  # hover
-    hover = save()
+def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, payload: float = 0.0) -> list:
+    """fly for several (scenario, strength): the hover and the cruise before the disturbance are flown once."""
+    f = _Flight(vehicle, values, gains, payload)
+    f.run(3.0, 0.0, 0.0, None)  # hover
+    hover = f.save()
     pre_hover = []
-    run(1.0, 0.0, -1.0, pre_hover)
-    hover_end = save()
-    cruise_pre = None
+    f.run(1.0, 0.0, -1.0, pre_hover)
+    hover_end = f.save()
+    cruise_end = cruise_pre = None
     results = []
     for scenario, strength in scenarios:
         if scenario == "hovergust":
-            rec = branch(hover_end, pre_hover)
+            f.restore(hover_end)
+            rec = list(pre_hover)
         else:
             if cruise_pre is None:  # full forward stick once, from the hover
-                branch(hover, [])
-                run(SETTLE - 1.0, 1.0, 0.0, None)
+                f.restore(hover)
+                f.run(SETTLE - 1.0, 1.0, 0.0, None)
                 cruise_pre = []
-                run(1.0, 1.0, -1.0, cruise_pre)
-                cruise_end = save()
-            rec = branch(cruise_end, cruise_pre)
-        air = flight["air"]
-        speed = float(np.linalg.norm(air.vel - air.wind))
+                f.run(1.0, 1.0, -1.0, cruise_pre)
+                cruise_end = f.save()
+            f.restore(cruise_end)
+            rec = list(cruise_pre)
+        speed = float(np.linalg.norm(f.air.vel - f.air.wind))
         if scenario == "updraft":
-            air.wind = np.array([0.0, 0.0, -strength])
-            run(7.0, 1.0, 0.0, rec)
+            f.air.wind = np.array([0.0, 0.0, -strength])
+            f.run(7.0, 1.0, 0.0, rec)
         elif scenario == "crosswind":
-            air.wind = np.array([0.0, strength, 0.0])
-            run(7.0, 1.0, 0.0, rec)
+            f.air.wind = np.array([0.0, strength, 0.0])
+            f.run(7.0, 1.0, 0.0, rec)
         elif scenario == "dash":
-            run(4.0, -1.0, 0.0, rec)
-            run(5.0, 0.0, 4.0, rec)
+            f.run(4.0, -1.0, 0.0, rec)
+            f.run(5.0, 0.0, 4.0, rec)
         elif scenario == "hovergust":
-            air.wind = np.array([strength, 0.0, 0.0])
-            run(4.0, 0.0, 0.0, rec)
-            flight["air"].wind = np.array([0.0, strength, 0.0])
-            run(4.0, 0.0, 4.0, rec)
-            flight["air"].wind = np.zeros(3)
-            run(4.0, 0.0, 8.0, rec)
+            f.air.wind = np.array([strength, 0.0, 0.0])
+            f.run(4.0, 0.0, 0.0, rec)
+            f.air.wind = np.array([0.0, strength, 0.0])
+            f.run(4.0, 0.0, 4.0, rec)
+            f.air.wind = np.zeros(3)
+            f.run(4.0, 0.0, 8.0, rec)
         else:
             raise ValueError(scenario)
         a = np.array(rec)
