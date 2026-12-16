@@ -229,7 +229,7 @@ public partial class MainView : UserControl
 
     Grid BuildForm(string group)
     {
-        var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,46") };
+        var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,52") };  // 52: room for "rpm/V"
         if (group == "frame")
         {
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));

@@ -99,7 +99,15 @@ public partial class MainView
         Grid.SetColumn(actions, 1);
         bar.Children.Add(actions);
         tunePanel.Children.Add(bar);
-        tunePanel.Children.Add(Badge(pass));
+        var verdict = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm, Children = { Badge(pass) } };
+        if (pass && near > 0)  // the verdict stays green; the close rows are a note next to it
+        {
+            var note = Text(near == 1 ? "1 check within 10% of its limit" : $"{near} checks within 10% of their limit", UiTheme.WarnFg(darkMode));
+            note.VerticalAlignment = VerticalAlignment.Bottom;
+            note.Margin = new Thickness(0, 0, 0, 3);
+            verdict.Children.Add(note);
+        }
+        tunePanel.Children.Add(verdict);
         foreach (var w in warnings)
         {
             var t = Text(w, UiTheme.WarnFg(darkMode));
@@ -111,7 +119,7 @@ public partial class MainView
             tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, FontFamily = UiTheme.Mono, LineHeight = 18, Foreground = InkBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
             return;
         }
-        Section("Safety", "The tick on each bar is the limit. Spare is the distance to it. Point at a row for details.");
+        Section("Safety", "A longer bar is safer. The tick is the limit, and Spare is the distance to it. Point at a row for details.");
         tunePanel.Children.Add(safety);
         var gains = r["gains"] as JsonArray is { Count: > 0 } g ? g : null;
         var resp = r["response"] is JsonObject o && o["axes"] is JsonObject { Count: > 0 } ? o : null;
@@ -143,14 +151,13 @@ public partial class MainView
     // The overall result in words, so that it does not depend on color only.
     Border Badge(bool pass)
     {
-        var color = !pass ? UiTheme.ErrFg(darkMode) : near > 0 ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
-        var text = !pass ? (marginWarn && failing == 0 ? "The large-disturbance check fails" : failing == 1 ? "1 safety check fails" : $"{failing} safety checks fail")
-            : near == 0 ? "All safety checks pass" : near == 1 ? "All safety checks pass, 1 close to its limit" : $"All safety checks pass, {near} close to their limit";
+        var color = pass ? UiTheme.OkFg(darkMode) : UiTheme.ErrFg(darkMode);
+        var text = pass ? "All safety checks pass" : marginWarn && failing == 0 ? "The large-disturbance check fails" : failing == 1 ? "1 safety check fails" : $"{failing} safety checks fail";
         return new Border
         {
             Child = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = color },
             BorderBrush = color, BorderThickness = new Thickness(1), CornerRadius = UiTheme.Radius,
-            Background = !pass ? UiTheme.ErrBg(darkMode) : near > 0 ? UiTheme.WarnBg(darkMode) : UiTheme.OkBg(darkMode),
+            Background = pass ? UiTheme.OkBg(darkMode) : UiTheme.ErrBg(darkMode),
             Padding = new Thickness(UiTheme.SpaceSm, 2), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
         };
     }
@@ -160,10 +167,10 @@ public partial class MainView
     {
         var (ok, close, bad, muted) = (UiTheme.OkFg(darkMode), darkMode ? UiTheme.CloseOnDark : UiTheme.Cw, UiTheme.ErrFg(darkMode), UiTheme.Muted(darkMode));  // close: the amber of the drawing, brighter than the amber text
         var track = darkMode ? UiTheme.Muted(false) : UiTheme.Hairline(false);  // the empty bar: visible on both themes
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,72,*,Auto,Auto") };  // label, value with its unit (right-aligned), bar, limit, spare
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions($"Auto,72,{(wideTune ? 260 : 120)},Auto,Auto"), HorizontalAlignment = HorizontalAlignment.Left };  // label, value with its unit (right-aligned), bar, limit, spare: the figures stay near their labels
         failing = near = 0;
         grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        string[] heads = ["Check", "Value", "Margin (longer is safer)", "Limit", "Spare"];
+        string[] heads = ["Check", "Value", "Margin", "Limit", "Spare"];
         for (var c = 0; c < heads.Length; c++)
         {
             var h = Text(heads[c], muted, 11);
@@ -181,7 +188,7 @@ public partial class MainView
             if (!pass) failing++;
             if (isNear) near++;
             var color = !pass ? bad : isNear ? close : ok;
-            var bar = new Grid { Height = 12, MinWidth = 120, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceSm, 0, UiTheme.SpaceLg, 0), VerticalAlignment = VerticalAlignment.Center };
+            var bar = new Grid { Height = 12, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceSm, 0, UiTheme.SpaceLg, 0), VerticalAlignment = VerticalAlignment.Center };
             bar.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = track, Opacity = darkMode ? 0.45 : 1 });
             if (headroom >= 0)
             {
@@ -384,7 +391,7 @@ public partial class MainView
     {
         chart.Children.Clear();
         var (muted, hair) = (UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
-        const double left = 44, right = 24, top = 8, bottom = 24;
+        const double left = 44, right = 24, top = 24, bottom = 24;  // top: room for the legend above the plot
         var (w, h) = (chart.Width - left - right, chart.Height - top - bottom);
         var tMax = t.Length > 0 && t[^1] > 0 ? t[^1] : 1;
         var yMax = Math.Max(1.25, angle.Concat(target).DefaultIfEmpty(1).Max() * 1.05);
@@ -407,10 +414,10 @@ public partial class MainView
         chart.Children.Add(new Polyline { Points = Line(target), Stroke = muted, StrokeThickness = 1.5, StrokeDashArray = new AvaloniaList<double> { 4, 3 } });
         // a legend in the plot, top right: the dash pattern and the line, with their names
         var lx = left + w - 150;
-        chart.Children.Add(new Line { StartPoint = new Point(lx, top + 8), EndPoint = new Point(lx + 18, top + 8), Stroke = muted, StrokeThickness = 1.5, StrokeDashArray = new AvaloniaList<double> { 4, 3 } });
-        Label("Target", lx + 22, top, TextAlignment.Left);
-        chart.Children.Add(new Line { StartPoint = new Point(lx + 74, top + 8), EndPoint = new Point(lx + 92, top + 8), Stroke = darkMode ? UiTheme.CcwOnDark : UiTheme.Ccw, StrokeThickness = 2 });
-        Label("Angle", lx + 96, top, TextAlignment.Left);
+        chart.Children.Add(new Line { StartPoint = new Point(lx, 8), EndPoint = new Point(lx + 18, 8), Stroke = muted, StrokeThickness = 1.5, StrokeDashArray = new AvaloniaList<double> { 4, 3 } });
+        Label("Target", lx + 22, 0, TextAlignment.Left);
+        chart.Children.Add(new Line { StartPoint = new Point(lx + 74, 8), EndPoint = new Point(lx + 92, 8), Stroke = darkMode ? UiTheme.CcwOnDark : UiTheme.Ccw, StrokeThickness = 2 });
+        Label("Angle", lx + 96, 0, TextAlignment.Left);
         chart.Children.Add(new Polyline { Points = Line(angle), Stroke = darkMode ? UiTheme.CcwOnDark : UiTheme.Ccw, StrokeThickness = 2 });
     }
 }

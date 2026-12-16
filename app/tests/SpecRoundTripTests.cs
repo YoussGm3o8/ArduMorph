@@ -595,7 +595,8 @@ public class SpecRoundTripTests
 
             disturbance = ",\"disturbance\":{\"ok\":true,\"error\":2.1,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
             await view.InvokeTuneForTest();
-            Assert.Contains("All safety checks pass, 1 close to its limit", view.TuneTextsForTest);  // 2.1 of 2.2: within Near
+            Assert.Contains("All safety checks pass", view.TuneTextsForTest);
+            Assert.Contains("1 check within 10% of its limit", view.TuneTextsForTest);  // 2.1 of 2.2: within Near
             Assert.True(view.ExportIsPrimaryForTest);
 
             disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
