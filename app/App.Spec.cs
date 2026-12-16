@@ -285,6 +285,8 @@ public partial class MainView
             var ft = (int?)AsDouble(Get(d, "frame.type")) ?? 0;
             index = Array.FindIndex(Frames, f => f.Class == fc && f.Type == ft);
         }
+        else if (d["heli"] is JsonObject heli)  // spec.py infers the helicopter frame from [heli]
+            index = Array.FindIndex(Frames, f => f.Class == (heli["dual_separation_m"] != null ? 11 : 6));
         else if (!hasPos && (d["wings"] != null || d["wing"] != null))
             index = Array.FindIndex(Frames, f => f.Class == -2);
         else

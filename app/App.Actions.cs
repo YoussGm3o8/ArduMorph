@@ -225,6 +225,8 @@ public partial class MainView
         foreach (var (name, text) in outFiles)
             await File.WriteAllTextAsync(Path.Combine(dir, name), (string)text!);
         result.Text = $"Exported {outFiles.Count} files to {dir}\n\n{lastSummary}";
+        showingReport = false;  // the text is the summary again
+        foreach (var b in files.Children.OfType<Button>().Where(b => (b.Content as string) == "Hide report")) b.Content = "View report";
     }
 
     async Task Log()

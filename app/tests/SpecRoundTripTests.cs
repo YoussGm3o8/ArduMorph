@@ -164,6 +164,20 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void HelicopterWithoutFrameLoadsAsHelicopter()
+    {
+        var root = RepoRoot();
+        var original = LoadTomlAsJson(root, Path.Combine(root, "examples", "heli500.toml"));
+        original.Remove("frame");  // spec.py infers FRAME_CLASS 6 from [heli]
+        var view = new MainView(autoCheck: false);
+        Assert.True(view.Load(original));
+        var (roundTripped, error) = view.Read();
+        Assert.Null(error);
+        Assert.NotNull(roundTripped!["heli"]);
+        Assert.Equal(6, (int)AsDouble(roundTripped["frame"]!["class"]));
+    }
+
+    [AvaloniaFact]
     public void MotorOverridePreserves3DAxisUntilEdited()
     {
         var input = JsonNode.Parse("""

@@ -179,7 +179,8 @@ internal static class DesktopTuner
         }
         catch (Exception e)
         {
-            return Error(e.Message);
+            // Stop kills the process: the pipe I/O can then throw
+            return stop.IsCancellationRequested ? JsonSerializer.Serialize(new { error = "Stopped." }) : Error(e.Message);
         }
         finally
         {

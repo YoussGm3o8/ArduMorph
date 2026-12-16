@@ -367,7 +367,7 @@ public partial class MainView : UserControl
                 UiTheme.ToolButton("+ Add wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
                 Divider(),
                 UiTheme.SectionLabel("Control surfaces"),
-                UiTheme.Hint("Required for Fixed-Wing Planes, QuadPlanes, Tiltrotors, and Surface Tailsitters."),
+                UiTheme.Hint("Required for fixed-wing planes, QuadPlanes, tiltrotors, and control-surface tailsitters."),
                 surfaceTable,
                 UiTheme.ToolButton("+ Add surface", () => { AddSurface(); Changed(); return Task.CompletedTask; }),
             },
@@ -438,7 +438,7 @@ public partial class MainView : UserControl
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Children = { drawing, viewBorder },
+            Children = { new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Child = drawing }, viewBorder },
         };
         var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };  // a short window clips the drawing; it does not overlap the toolbar
 
