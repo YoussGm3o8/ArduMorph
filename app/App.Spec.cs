@@ -397,11 +397,11 @@ public partial class MainView
         marginLine.IsVisible = false;
         outputDrawer.IsVisible = false;
         var hasCalibration = Get(spec, "motor.tau_s") != null
-            || overrideRows.Any(r => r.Extra["tau_s"] != null || r.Extra["thrust_max_n"] != null);
+            || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null || e["thrust_max_n"] != null);
         if (clearsCalibration && hasCalibration)
         {
             foreach (var p in Measured) Set(spec, p, null);
-            foreach (var r in overrideRows) { r.Extra.Remove("thrust_max_n"); r.Extra.Remove("tau_s"); }
+            foreach (var e in overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra))) { e.Remove("thrust_max_n"); e.Remove("tau_s"); }
             loading = true;
             foreach (var b in Fields.Select((f, i) => (f.Path, i)).Where(f => Measured.Contains(f.Path)).SelectMany(f => boxes[f.i]).Where(b => b != source))
                 b.Text = "";
@@ -433,7 +433,7 @@ public partial class MainView
         ToolTip.SetTip(remove, "Remove this motor");
         Grid.SetColumn(number, 0); Grid.SetColumn(position[0], 1); Grid.SetColumn(position[1], 3); Grid.SetColumn(position[2], 5); Grid.SetColumn(spin, 7); Grid.SetColumn(remove, 9);
         grid.Children.AddRange([number, position[0], position[1], position[2], spin, remove]);
-        var row = new MotorRow(new Border { Child = grid, Padding = new Thickness(2), CornerRadius = new CornerRadius(4) }, number, position, spin, extra ?? new JsonObject());
+        var row = new MotorRow(new Border { Child = grid, Padding = new Thickness(4), CornerRadius = new CornerRadius(4) }, number, position, spin, extra ?? new JsonObject());
         remove.Click += (_, _) => { table.Children.Remove(row.Row); rows.Remove(row); selected = -1; MotorsChanged(); };
         foreach (var control in grid.Children) control.GotFocus += (_, _) => Select(rows.IndexOf(row));
         foreach (var box in position) box.TextChanging += (_, _) => MotorsChanged();
@@ -503,7 +503,7 @@ public partial class MainView
         var wingBoxes = WingColumns.Select((c, j) => UiTheme.NumericBox(kinds[j], x.ElementAtOrDefault(j) is double v ? Show(v * c.Scale) : (j is 4 or 5 ? "0" : ""))).ToArray();
         var remove = UiTheme.RemoveButton("Remove");
 
-        var title = new TextBlock { Text = $"Wing {wingRows.Count + 1}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = $"Wing {wingRows.Count + 1}", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         head.Children.Add(title);
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
@@ -562,7 +562,7 @@ public partial class MainView
         var typeBox = new ComboBox
         {
             ItemsSource = SurfaceTypes, SelectedIndex = typeIdx >= 0 ? typeIdx : 0,
-            HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 28, FontSize = 11.5, Padding = new Thickness(6, 2),
+            HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 28, FontSize = 12, Padding = new Thickness(8, 4),
         };
         var span = s?["span_fraction"] as JsonArray;
         string Val(string k, double scale = 1, string def = "") => AsDouble(s?[k]) is double d ? Show(d * scale) : def;
@@ -575,7 +575,7 @@ public partial class MainView
         var remove = UiTheme.RemoveButton("Remove");
 
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        head.Children.Add(new TextBlock { Text = "Control Surface", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = "Control surface", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
         var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,54,8,54,8,54") };

@@ -27,7 +27,7 @@ public class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new Window { Title = "ArduMorph", Width = 1220, Height = 820, MinWidth = 860, MinHeight = 600, Content = new MainView() };
+            desktop.MainWindow = new Window { Title = "ArduMorph", Width = 1220, Height = 820, MinWidth = 960, MinHeight = 600, Content = new MainView() };
         else if (ApplicationLifetime is ISingleViewApplicationLifetime view)
             view.MainView = new MainView();
         base.OnFrameworkInitializationCompleted();
@@ -510,6 +510,8 @@ public partial class MainView : UserControl
         marginLine.Foreground = UiTheme.OkFg(darkMode);
         modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
         modelOnlyText.Foreground = UiTheme.WarnFg(darkMode);
+        factsBanner.Background = factsIsError ? UiTheme.ErrBg(darkMode) : UiTheme.WarnBg(darkMode);
+        facts.Foreground = factsIsError ? UiTheme.ErrFg(darkMode) : UiTheme.WarnFg(darkMode);
 
         var subBg = UiTheme.SubPanelBg(darkMode);
         void Walk(Control c)

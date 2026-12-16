@@ -15,8 +15,13 @@ namespace ArduMorph;
 
 public partial class MainView
 {
+    bool factsIsError;
+
+    static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
     void ShowBanner(string? text, bool isError)
     {
+        factsIsError = isError;
         factsBanner.IsVisible = !string.IsNullOrWhiteSpace(text);
         facts.Text = text ?? "";
         factsBanner.Background = isError ? UiTheme.ErrBg(darkMode) : UiTheme.WarnBg(darkMode);
@@ -137,11 +142,11 @@ public partial class MainView
 
         var outFiles = r["files"]!.AsObject();
         var hasLua = outFiles.ContainsKey("ardumorph.lua");
-        var headline = isHeli
+        var headline = Capitalize(isHeli
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"first-flight tune (bandwidth ×{factor:0.00})." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
                 ? $"first-flight tune (bandwidth ×{factor:0.00})."
-                : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready.");
+                : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
             ? " Also verify control-surface directions/throws and tilt-servo directions on the bench."
