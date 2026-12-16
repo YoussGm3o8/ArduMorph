@@ -161,6 +161,53 @@ mu_j = clip( 2 * (ln g_j - ln lo_j) / (ln hi_j - ln lo_j) - 1,  -1,  1 )
 
 `lo_j` and `hi_j` are the smallest and largest values in the training data.
 
+### Non-matrix rotorcraft
+
+The firmware does not mix these frames with a factor table on all three axes. A servo, a vane or a tilt gives one or more axes:
+
+| Frame | Roll | Pitch | Yaw |
+|---|---|---|---|
+| Tricopter (`FRAME_CLASS` 7) | motors | motors | tail servo |
+| SingleCopter (8) | vanes | vanes | vanes |
+| CoaxCopter (9) | vanes | vanes | motor torque difference |
+| Bicopter (10) | motors | motor tilt | motor tilt |
+
+```
+tail servo (tricopter)  ka_y = T_tail * sin(servo_max) * |x_tail - x_cg| / I_z
+vane force              f_v  = 0.5 * rho * v_s^2 * A_v * a_v * vane_max,   v_s = sqrt(T_hover / (rho * pi * (D/2)^2))
+vane lift slope         a_v  = 2 * pi * AR / (2 + sqrt(4 + AR^2))
+vane roll and pitch     ka   = 2 * f_v * arm_v / I_axis
+bicopter tilt           ka_p = T_hover * sin(tilt_max) * h_cg / I_y,   ka_y = T_hover * sin(tilt_max) * y_arm / I_z
+```
+
+`v_s` is the slipstream speed below the rotor disk. Without a `[vanes]`, `[yaw_servo]` or `[tilt]` section, ArduMorph uses
+30 deg (35 deg for a tilt), a 0.04 s servo lag and vane sizes from the propeller diameter.
+An axis on a servo uses the servo lag as its actuator lag (`tau_axes`). The other axes use the motor lag.
+These frames get no surrogate start: the tuner starts from the analytic gains (`tune.initial_guess`).
+A tricopter sends the same throttle to all three motors. If the hover needs more than 0.35 of pitch trim on the mixer,
+`predict` stops with an error. Remove `[frame]` to use the Lua mixer (`FRAME_CLASS` 17) for such a layout.
+
+### Traditional helicopters
+
+A helicopter (`[heli]`, `FRAME_CLASS` 6 or 11) has no rotor table. Its model comes from blade-element and flapping terms:
+
+```
+Lock number         gamma     = rho * c * 5.73 * R^4 / I_b,      I_b = m_b * R^2 / 3
+flapping lag        tau_flap  = 16 / (gamma * Omega)
+cyclic lag          tau_c     = tau_servo + tau_flap
+maximum thrust      T_max     = 0.5 * rho * pi * R^2 * (Omega * R)^2 * 0.015 * (collective_max / 12 deg)
+hub moment          M / beta  = T * h_rotor + K_hub
+roll and pitch      ka        = (M / beta) * cyclic_max / I_axis,   damping = (M / beta) * tau_flap / I_axis
+tail rotor yaw      ka_y      = T_tail * l_tail / I_z,   T_tail = 3 * Q_main / l_tail   (Q_main from the induced power)
+```
+
+`K_hub` is `heli.hub_stiffness_nm_rad` if you give it. Otherwise ArduMorph estimates it from the head type
+(teetering: 0.05 * T * R; flybarless: 0.05 * N_b * I_b * Omega^2). The report then has a warning.
+A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw.
+The tuner uses the bounds of `AC_AttitudeControl_Heli` (`tune.heli_bounds`) and no surrogate start: it starts from the analytic gains.
+The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero yaw FF, as the firmware default.
+The calibration from a hover log does not apply to helicopters.
+
 ## Layer 2: meta-tuner
 
 Sources: `ardumorph/sim.py`, `tune.py`, `surrogate.py`, `predict.py`.
@@ -356,6 +403,30 @@ The report shows when the maiden factor is active.
    The error shows all margins. A smaller payload range (`mass.max_kg`) makes the two mass cases closer.
 7. The parameter file gets the minimum-mass set. The Lua script gets the two sets.
 
+### Fixed-wing planes and hybrid VTOLs
+
+`fixedwing.py` tunes the ArduPlane rate loops of every vehicle with control surfaces: planes, QuadPlanes, tiltrotors and control-surface tailsitters.
+For a tailsitter, the axes turn by the wing incidence into the fixed-wing body frame of ArduPlane.
+
+1. **Trim points.** Six points: minimum and maximum mass at `AIRSPEED_MIN`, cruise and `AIRSPEED_MAX`.
+   At each point a bisection finds the angle of attack where the wing lift (`aero.wing_loads`) holds the weight.
+   Without `airspeed_min_ms`, `AIRSPEED_MIN` is 1.2 times the stall speed at maximum mass (lift coefficient 1.2), between 0.5 and 0.85 times cruise.
+2. **Surface authority.** For each surface strip: lift change `q * S_strip * cl_alpha * tau_f * delta_max` and the quarter-chord moment `q * S_strip * c * Cm_delta * delta_max`.
+   `tau_f` and `Cm_delta` are the thin-airfoil Glauert flap terms of the surface chord fraction. `cl_alpha` is the finite-span lift slope.
+   Elevons and ruddervators use `MIXING_GAIN`. The servo lag of an axis is the authority-weighted mean of its surfaces.
+3. **Damping and stiffness.** Central differences of the wing moments give the rate damping (per body rate)
+   and the static stiffness in pitch (per angle of attack) and yaw (per sideslip). A negative pitch stiffness (CG behind the neutral point)
+   or a negative yaw stiffness with a fin stops `predict` with an error.
+4. **Plant.** One roll and one pitch plant at cruise. ArduPlane multiplies P, I and D by the square of `SCALING_SPEED / airspeed`
+   and FF by that ratio, so each point has `ka * scaler^2`. The FF is damping / ka at cruise, so the FF alone gives the rate in still air.
+   Each point also has the robust variants of the multirotor tuner (flex, flex at 100 Hz, extra delay).
+5. **Tune.** The tuner of Layer 2 tunes P, I, D, the filters and `1 / TCONST` on all points, inside `FW_MAX` (P up to 0.35, I up to 0.6, D up to 0.03) and
+   `TCONST` 0.4 to 1.0 s. For a first flight it tries 0.70, 0.85 and 1.0 times the bandwidth and keeps the first that meets 45 deg and 6 dB.
+6. **Yaw damper.** The ArduPlane yaw damper is a rate-only loop. `YAW2SRV_DAMP` is the largest of 0.5, 0.35, 0.25, 0.15 and 0.05 that meets the limits on all points.
+
+A hybrid VTOL then gets the hover tune of the multirotor sequence for its rotors (`Q_A_*`), the transition values of `transition.py`
+and the setup of its type (`Q_TILT_*` or `Q_TAILSIT_*`). The progress bar shows the fixed-wing tune as the first half and the hover tune as the second half.
+
 ### Large disturbances of a motor-only tailsitter
 
 The margin checks are linear, at trim points. A motor-only tailsitter at cruise in QHOVER also meets a nonlinear case: the wing carries the weight, so an updraft or a pull-up takes the throttle demand to zero. In SITL (ArduPlane 4.7.3, `hwing`: `wing45` at 1.7 kg with the wing at 50 deg, 18 m/s) the tune that met every margin held a pitch limit cycle in a 4 m/s updraft: a 45 deg swing at 1.4 Hz, 114 deg/s RMS pitch rate. Two causes, two changes:
@@ -363,7 +434,7 @@ The margin checks are linear, at trim points. A motor-only tailsitter at cruise 
 - **Throttle mix.** With `Q_A_THR_MIX_MAX` at its default 0.5 the mixer keeps little room for the attitude when the throttle demand is zero. `predict` exports 0.9 for a motor-only tailsitter: the attitude comes before the altitude. QSTABILIZE and QACRO use `Q_A_THR_MIX_MAN` instead (default 0.1), so `predict` exports 0.9 for it too. In SITL the same tune then holds the 4 m/s updraft at 1.9 deg RMS pitch error. The vehicle rises with the air (about 20 m in 7 s at 4 m/s): in forward flight the throttle cannot push it down.
 - **Rate P at airspeed.** In a weak updraft (1 to 1.5 m/s) the throttle demand sits at the edge of zero and the loop changes from one side to the other. A rate integrator corner (rate I / rate P) near the crossover then holds a slow cycle (SITL, 1 m/s: 5.6 deg RMS error, 69 deg/s RMS rate). A floor on the roll and pitch rate P at airspeed, as a factor on the start rate P of the tuner, ends it: the tuner keeps the margins by lowering the corner (15 to 10 rad/s at 18 m/s) and the angle P (7 to 3). A cap on the corner alone, with or without a cap on the angle P, does worse: it slows the pull-up of a hard stop (6 to 14 deg RMS error against 3).
 
-`predict` checks each tailsitter tune with `upset.py`: the 6-DoF plant of the SITL backend flown in time with a model of the QHOVER control (input shaping, the sqrt angle controller and its rate limits, the rate PIDs with IMAX and the limit flags, the mixer with the throttle mix, angle boost, the vertical position controller, the airspeed schedule of the script on a pitot along the wing chord with the SITL pitot model). The scenarios, at minimum mass (lowest throttle): updrafts of 1, 1.5, 2, 3, 4 and 5 m/s at cruise, a 6 m/s side gust at cruise, 6 m/s gusts in hover and a hard stop from cruise (full back stick for 4 s). The attitude error is the body-frame error to the shaped target, so a pitch near 90 deg does not distort it. The limits: 2.2 deg RMS attitude error in a disturbance, 6 deg RMS pitch error in the hard stop, 5 m lowest altitude (each scenario starts at 40 m; the plant stops on the ground, so a crash can look calm). A tune that fails is tuned again with the next rate P floor of `WING_LADDER` (no floor, 1.6 times the start rate P, then 2.2 times). A tune that misses the margin limits is not flown; the report shows it as "margins fail". The first tune that meets the margins and the check is the result. If none meets the check, `predict` keeps the best and says so in the report. The report has a "Large disturbances" section with each scenario. The check adds 10 to 15 s per tune.
+`predict` checks each tailsitter tune with `upset.py`: the 6-DoF plant of the SITL backend flown in time with a model of the QHOVER control (input shaping, the sqrt angle controller and its rate limits, the rate PIDs with IMAX and the limit flags, the mixer with the throttle mix, angle boost, the vertical position controller, the airspeed schedule of the script on a pitot along the wing chord with the SITL pitot model). The scenarios, at minimum mass (lowest throttle): updrafts of 1, 1.5, 2, 3, 4 and 5 m/s at cruise, a 6 m/s side gust at cruise, 6 m/s gusts in hover and a hard stop from cruise (full back stick for 4 s). The attitude error is the body-frame error to the shaped target, so a pitch near 90 deg does not distort it. The limits: 2.2 deg RMS attitude error in a disturbance, 6 deg RMS pitch error in the hard stop, 5 m lowest altitude (each scenario starts at 40 m; the plant stops on the ground, so a crash can look calm). A tune that fails is tuned again with the next rate P floor of `WING_LADDER` (no floor, 1.6 times the start rate P, then 2.2 times). A tune that misses the margin limits is not flown; the report shows it as "margins fail". The first tune that meets the margins and the check is the result. If none meets the check, `predict` keeps the best and says so in the report. The app then shows a warning and an amber margin line. The report has a "Large disturbances" section with each scenario. The check adds 10 to 15 s per tune.
 
 SITL check of the `hwing` result (rate P floor 2.2, guard on, no guard event): updrafts of 1 to 5 m/s at 1.7 to 2.3 deg RMS pitch error and 9 to 28 deg/s RMS rate; hard stop 2.0 deg (the tune with no floor: 11.1, stock gains: 24.9); side gust and hover gusts under 0.1 deg. The model reads about 1.5 deg low at a 1 m/s updraft, the edge of the cycle, so the limit is below the SITL level of a clean flight.
 
