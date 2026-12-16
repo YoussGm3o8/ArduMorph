@@ -93,7 +93,11 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
         out |= {"Q_TILT_MAX": tilt_max, "Q_TILT_RATE_UP": rate_up, "Q_TILT_RATE_DN": rate_dn}
     elif is_tailsit:
         view_deg = float(np.degrees(spec.incidence))
-        rat_fw = float(np.clip(round(view_deg / max(t_accel * 0.65, 0.90), 1), 35.0, 50.0))
+        # The firmware ends the forward transition on the pitch angle (Q_TAILSIT_ANGLE) alone. A fast pitch-over hands the
+        # vehicle to fixed-wing control while it still hovers: TECS takes full throttle, the motors saturate and the pitch
+        # loop loses authority. SITL (wing45, hwing): 50 deg/s tripped the oscillation guard; 20 deg/s with the handover at
+        # the wing angle did not, and halved the rate peaks in updrafts (local/dev/wing_disturb.py).
+        rat_fw = float(np.clip(round(view_deg / max(t_accel * 0.65, 0.90), 1), 10.0, 20.0))
         rat_vt = float(np.clip(round(view_deg / 0.85, 1), 40.0, 65.0))
         out |= {"Q_TAILSIT_RAT_FW": rat_fw, "Q_TAILSIT_RAT_VT": rat_vt}
     return out

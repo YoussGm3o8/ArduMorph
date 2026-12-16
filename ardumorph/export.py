@@ -123,7 +123,7 @@ def plane_setup(motors: int, view_deg: float, loop_hz: float = 400.0) -> dict:
         "Q_TAILSIT_ENABLE": 2,  # no control surfaces: the motors control the attitude in all modes
         "Q_TAILSIT_MOTMX": (1 << motors) - 1,
         "Q_TRIM_PITCH": view_deg - 90,  # the firmware adds this to the 90 deg of a tailsitter. The documented range is -10 to 10.
-        "Q_TAILSIT_ANGLE": round(min(45.0, 0.7 * view_deg)),  # forward tilt that completes the change to fixed-wing flight
+        "Q_TAILSIT_ANGLE": round(min(45.0, view_deg)),  # hand over to fixed-wing control near the fixed-wing attitude (transition.py)
         "Q_TAILSIT_ANG_VT": round(min(45.0, 0.7 * view_deg)),
         "Q_OPTIONS": 1 << 14,  # the tilt limit in Q modes is Q_A_ANGLE_MAX only
         "SCHED_LOOP_RATE": int(round(loop_hz)),
