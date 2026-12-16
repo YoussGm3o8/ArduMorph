@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import logs, sim, tune
-from .physics import G, Vehicle, _thrust_vec, analyze, effectiveness
+from .physics import G, Vehicle, _thrust_vec, analyze, effectiveness, free_rotor_tau
 from .spec import parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
@@ -213,7 +213,10 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                 idx = int(mot["index"]) - 1 if "index" in mot else i
                 pr = vehicle.props[idx]
                 mot["thrust_max_n"] = float(f"{scale * pr.k_t * pr.omega(1.0) ** 2:.4g}")
-    out["motor"]["tau_s"] = float(f"{m.tau * vehicle.min.tau_m:.4g}")
+    own_tau = any(r.tau_motor is not None for r in spec.rotors)
+    base_tau = free_rotor_tau(spec, prop, vehicle.props, vehicle.min.hover * vehicle.factors[:, 3]) if own_tau else vehicle.min.tau_m
+    if base_tau is not None:  # motor.tau_s is the time constant of the rotors without their own tau_s
+        out["motor"]["tau_s"] = float(f"{m.tau * base_tau:.4g}")
     for mot in out.get("motors", []):  # a per-motor time constant overrides motor.tau_s, so it takes the same scale
         if "tau_s" in mot:
             mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")

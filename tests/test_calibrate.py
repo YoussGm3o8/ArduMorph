@@ -381,3 +381,6 @@ def test_calibration_scales_per_motor_time_constants(monkeypatch):
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.ones(3), tau=1.5))
     out, _ = calibrate.calibrate(raw, "unused.bin")
     assert out["motors"][0]["tau_s"] == pytest.approx(0.045)
+    # every rotor time constant scales by 1.5, also the rotors without their own tau_s
+    v1 = analyze(parse_spec(out))
+    assert v1.min.tau_m == pytest.approx(1.5 * v0.min.tau_m, rel=0.02)

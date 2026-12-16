@@ -610,6 +610,14 @@ def _fixed_wing_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt:
     return MassCase(mass, cg, j, 0.35, 100.0, 0.04, 0.0, ka, np.ones(3), 2.0, invariants)
 
 
+def free_rotor_tau(spec: Spec, prop: Propulsion, props, x) -> float | None:
+    """Mean model time constant at the thrust demands x of the rotors that do not set their own tau_s (motor.tau_s applies
+    to these only). None if every rotor sets one."""
+    plist = [prop] * len(spec.rotors) if props is None else props
+    taus = [float(pr.tau(float(pr.omega(pr.duty(xi))))) for r, pr, xi in zip(spec.rotors, plist, x) if r.tau_motor is None]
+    return float(np.mean(taus)) if taus else None
+
+
 def analyze(spec: Spec) -> Vehicle:
     dt = 1.0 / spec.controller.loop_hz
     if spec.heli is not None:
@@ -635,11 +643,10 @@ def analyze(spec: Spec) -> Vehicle:
     is_non_matrix = spec.frame_class in NON_MATRIX_FRAMES
     case_fn = _non_matrix_mass_case if is_non_matrix else _mass_case
     lo = case_fn(spec, prop, factors, derate, 0.0, GYRO_FILTER_MIN, props, dt)
-    if spec.tau_motor is not None:  # measured in hover without payload: the rotor inertia of the model has the largest error
-        x = lo.hover * factors[:, 3]
-        plist = [prop] * len(spec.rotors) if props is None else props
-        base_tau = float(np.mean([float(pr.tau(float(pr.omega(pr.duty(xi))))) for pr, xi in zip(plist, x)]))
+    base_tau = free_rotor_tau(spec, prop, props, lo.hover * factors[:, 3])
+    if spec.tau_motor is not None and base_tau is not None:  # measured in hover: the rotor inertia of the model has the largest error
         scale = spec.tau_motor / max(base_tau, 1e-6)
+        plist = [prop] * len(spec.rotors) if props is None else props
         for pr in {id(p): p for p in [prop, *plist]}.values():
             pr.rotor_inertia *= scale
     # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
