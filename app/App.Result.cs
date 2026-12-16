@@ -155,7 +155,7 @@ public partial class MainView
         }
         if (r["disturbance"] is JsonObject dist)
         {
-            if ((bool)dist["ground"]!)
+            if (dist["ground"]?.GetValue<bool>() == true)
                 Row("Large disturbance", "ground", -1, -1, false, "touches the ground", "In the simulated updrafts, gusts or hard stop the vehicle falls to the ground. Do not fly this tune.");
             else
             {
