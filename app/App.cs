@@ -144,6 +144,7 @@ public partial class MainView : UserControl
     readonly StackPanel propSection = new() { Spacing = 0 };
     readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
     readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false };
+    Grid vtolRow = new();  // VTOL type: hidden on a fixed-wing plane
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
@@ -350,7 +351,7 @@ public partial class MainView : UserControl
         vtolPanel.Children.Add(BuildForm("vtol"));
         fastRatePanel.Children.Add(BuildForm("fstrate"));
 
-        var vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,185") };
+        vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,185") };
         var vtolLbl = new TextBlock { Text = "VTOL type", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         const string vtolTip = "ArduPlane 4.7 VTOL architecture: motors-only tailsitter (coupled hover+wing), lift+cruise QuadPlane, tiltrotor, or control-surface tailsitter.";
         ToolTip.SetTip(vtolLbl, vtolTip); ToolTip.SetTip(vtolMode, vtolTip);
@@ -434,13 +435,14 @@ public partial class MainView : UserControl
         modelOnlyBanner.Child = modelOnlyText;
         factsBanner.Child = facts;
         viewBorder.Child = view;
-        var canvasHost = new WrapPanel
+        // the 2D drawing and the 3D view side by side, scaled down together in a small window
+        var canvasHost = new Viewbox
         {
-            Orientation = Orientation.Horizontal,
+            Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Child = drawing }, viewBorder },
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { drawing, viewBorder } },
         };
-        var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };  // a short window clips the drawing; it does not overlap the toolbar
+        var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };
 
         var hudGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         hudGrid.Children.Add(hudText);
@@ -558,8 +560,12 @@ public partial class MainView : UserControl
         vanePanel.IsVisible = cls is 8 or 9;
         heliPanel.IsVisible = isHeli;
         heliDualPanel.IsVisible = cls == 11;
-        hasWing.IsEnabled = !isPlane;
+        hasWing.IsEnabled = !isPlane && !isHeli;  // spec.py rejects [heli] with wings
         if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
+        if (isHeli && hasWing.IsChecked == true) hasWing.IsChecked = false;
+        wingCard.IsVisible = !isHeli;
+        vtolRow.IsVisible = !isPlane;
+        UpdateVtolVisibility();
         var wingsActive = isPlane || hasWing.IsChecked == true;
         fastRate.IsEnabled = !wingsActive;
         if (!fastRate.IsEnabled && fastRate.IsChecked == true) fastRate.IsChecked = false;
@@ -574,7 +580,7 @@ public partial class MainView : UserControl
 
     void UpdateVtolVisibility()
     {
-        var vk = VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind;
+        var vk = Frames[FrameIdx].Class == -2 ? "" : VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind;  // a plane has no VTOL
         vtolCommonPanel.IsVisible = vk is "quadplane" or "tiltrotor";
         vtolPanel.IsVisible = vk == "tiltrotor";
         UpdateModelOnlyBanner();
