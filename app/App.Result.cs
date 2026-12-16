@@ -105,7 +105,7 @@ public partial class MainView
     {
         var (ok, warn, muted, hair) = (UiTheme.OkFg(darkMode), UiTheme.WarnFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,72,200,Auto") };
-        void Row(string label, string value, double fraction, double tick, bool pass, string limit)
+        void Row(string label, string value, double fraction, double tick, bool pass, string limit, string tip)
         {
             var row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -117,6 +117,7 @@ public partial class MainView
             if (tick >= 0)
                 bar.Children.Add(new Border { Width = 2, Height = 12, Background = InkBrush, [Canvas.LeftProperty] = Math.Clamp(tick, 0, 1) * 180 - 1 });
             Control[] cells = [Text(label), Figure(value, color), bar, Text(limit, muted)];
+            foreach (var cell in cells) ToolTip.SetTip(cell, tip);
             for (var c = 0; c < 4; c++)
             {
                 cells[c].Margin += new Thickness(0, UiTheme.SpaceXs);
@@ -127,27 +128,32 @@ public partial class MainView
             }
             safetyText.Add($"{label}: {value} ({limit})");
         }
-        void AtLeast(string label, double value, string unit, double limit, double scale, string fmt) =>
-            Row(label, F(value, fmt) + unit, value / scale, limit / scale, value >= limit, $"min {F(limit, fmt)}{unit}");
-        void AtMost(string label, double value, string unit, double limit, string fmt) =>
-            Row(label, F(value, fmt) + unit, value / (2 * limit), 0.5, value <= limit, $"max {F(limit, fmt)}{unit}");
+        void AtLeast(string label, double value, string unit, double limit, double scale, string fmt, string tip) =>
+            Row(label, F(value, fmt) + unit, value / scale, limit / scale, value >= limit, $"min {F(limit, fmt)}{unit}", tip);
+        void AtMost(string label, double value, string unit, double limit, string fmt, string tip) =>
+            Row(label, F(value, fmt) + unit, value / (2 * limit), 0.5, value <= limit, $"max {F(limit, fmt)}{unit}", tip);
+        const string pmTip = "Phase margin: how far the loop is from oscillation. More margin gives a calmer response and tolerates errors in the airframe values. The value is the worst axis.";
+        const string gmTip = "Gain margin: how much the gains can increase before the loop oscillates. The value is the worst axis.";
+        const string crossTip = " This row flies the gains of one payload end at the other end: the margin when the mass estimate of the Lua script is wrong.";
 
-        AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", 45, 90, "0");
-        AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", 6, 20, "0.0");
+        AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", 45, 90, "0", pmTip);
+        AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", 6, 20, "0.0", gmTip);
         if (r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm)
         {
             var range = AsDouble(Get(d, "mass.min_kg")) is double lo && AsDouble(Get(d, "mass.max_kg")) is double hi ? $" from {F(lo, "0.0#")} to {F(hi, "0.0#")} kg" : " across payload";
-            AtLeast($"Phase margin{range}", cpm.Min(x => (double)x!), "°", 25, 90, "0");
-            AtLeast($"Gain margin{range}", cgm.Min(x => (double)x!), " dB", 3, 20, "0.0");
+            AtLeast($"Phase margin{range}", cpm.Min(x => (double)x!), "°", 25, 90, "0", pmTip + crossTip);
+            AtLeast($"Gain margin{range}", cgm.Min(x => (double)x!), " dB", 3, 20, "0.0", gmTip + crossTip);
         }
         if (r["disturbance"] is JsonObject dist)
         {
             if ((bool)dist["ground"]!)
-                Row("Large disturbance", "ground", -1, -1, false, "touches the ground");
+                Row("Large disturbance", "ground", -1, -1, false, "touches the ground", "In the simulated updrafts, gusts or hard stop the vehicle falls to the ground. Do not fly this tune.");
             else
             {
-                AtMost("Attitude error, large disturbance", (double)dist["error"]!, "°", (double)dist["limit"]!, "0.0");
-                AtMost("Attitude error, hard stop at max mass", (double)dist["dash"]!, "°", (double)dist["dash_limit"]!, "0.0");
+                AtMost("Attitude error, large disturbance", (double)dist["error"]!, "°", (double)dist["limit"]!, "0.0",
+                    "Worst RMS attitude error in simulated updrafts up to 5 m/s and gusts of 6 m/s, in hover and at cruise.");
+                AtMost("Attitude error, hard stop at max mass", (double)dist["dash"]!, "°", (double)dist["dash_limit"]!, "0.0",
+                    "RMS pitch error in a simulated hard stop from cruise (full back stick for 4 s) with the full payload.");
             }
         }
         return grid;
@@ -175,6 +181,8 @@ public partial class MainView
             tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
         var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,80,80,80,80,80"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
         string[] keys = ["P", "I", "D", "FF", "angle_P"];
+        string[] tips = ["Rate P: the push against a rate error.", "Rate I: removes a steady rate error (wind, off-centre weight).",
+            "Rate D: damps fast rate changes.", "Rate FF: feed-forward from the rate target.", "Angle P: rate target for each degree of attitude error."];
         void Cell(Control c, int row, int col) { Grid.SetRow(c, row); Grid.SetColumn(c, col); c.Margin = new Thickness(0, UiTheme.SpaceXs); table.Children.Add(c); }
         table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         Cell(Text("Axis", muted), 0, 0);
@@ -182,6 +190,7 @@ public partial class MainView
         {
             var h = Text(c == 4 ? "Angle P" : keys[c], muted);
             h.TextAlignment = TextAlignment.Right;
+            ToolTip.SetTip(h, tips[c]);
             Cell(h, 0, c + 1);
         }
         var axisGains = points[gainPoint]!["axes"]!.AsArray();
