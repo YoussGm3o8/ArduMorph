@@ -367,6 +367,16 @@ The margin checks are linear, at trim points. A motor-only tailsitter at cruise 
 
 SITL check of the `hwing` result (rate P floor 2.2, guard on, no guard event): updrafts of 1 to 5 m/s at 1.7 to 2.3 deg RMS pitch error and 9 to 28 deg/s RMS rate; hard stop 2.0 deg (the tune with no floor: 11.1, stock gains: 24.9); side gust and hover gusts under 0.1 deg. The model reads about 1.5 deg low at a 1 m/s updraft, the edge of the cycle, so the limit is below the SITL level of a clean flight.
 
+### Transitions of a motor-only tailsitter
+
+`transition.py` sets the transition parameters. Each value below was flown in ArduPlane 4.7.3 SITL (`wing45`, `hwing`, `tandem`) with `local/dev/wing_disturb.py`.
+
+- **Forward transition.** The firmware ends the forward transition on the pitch angle (`Q_TAILSIT_ANGLE`) alone. It does not check the airspeed. A fast pitch-over gave the vehicle to fixed-wing control while it still hovered. TECS then demanded full throttle, the motors saturated, and the oscillation guard cut the pitch gains. `Q_TAILSIT_RAT_FW` is 10 to 20 deg/s, and `Q_TAILSIT_ANGLE` is the wing angle, up to 45 deg.
+- **Back transition.** Until the nose is up, the firmware holds `Q_TAILSIT_THR_VT`, or hover or cruise throttle when it is -1. With hover throttle, the vehicle changes its speed into height. `predict` exports the actuator level for a quarter of hover thrust (`Propulsion.duty`, as `thrust_to_actuator` in the firmware). From 17 m/s the climb fell from 9.2 to 1.8 m (`wing45`) and from 6.7 to 2.5 m (`hwing`), with 0.3 m loss or less. The pitch rate peak at the end of the transition rose to 134 to 171 deg/s.
+- **Throttle mix.** `Q_A_THR_MIX_MAX` (QHOVER, QLOITER) and `Q_A_THR_MIX_MAN` (QSTABILIZE, QACRO) are 0.9. See "Large disturbances of a motor-only tailsitter".
+
+QuadPlane, tiltrotor and control-surface tailsitter transitions use the same module. The SITL plant cannot fly surfaces or tilt servos, so their values are model results only.
+
 ### The parameter file without the Lua adapter
 
 The parameter file has the minimum-mass set only.
