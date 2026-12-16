@@ -24,7 +24,7 @@ body_drag_area_m2 = 0.02
 [[wings]]
 span_m = 1.8
 area_m2 = 0.42
-incidence_deg = 2.0             # -10 to 90 deg with surfaces/VTOL; 20 to 90 deg for motors-only tailsitter
+incidence_deg = 2.0             # -10 to 90 deg for planes, QuadPlanes and tiltrotors; 20 to 90 deg for all tailsitters
 dihedral_deg = 0.0              # Symmetric V-dihedral on centered wings (|y| = 0, |deg| < 85); 90 deg vertical fin; +-35 deg offset V-tail halves
 sweep_deg = 0.0                 # Optional wingtip sweepback angle (deg, positive aft; e.g. 15-30 deg on flying wings)
 position_m = [0.02, 0.0, 0.0]

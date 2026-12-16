@@ -195,7 +195,8 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
             "(CPU saturation under `FSTRATE_ENABLE = 2` can starve RC and disarm handling).",
             "",
         ]
-    if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces:
+    tailsitter = (spec.vtol is None and not spec.surfaces) or (spec.vtol is not None and spec.vtol.kind == "tailsitter")
+    if spec.wings and spec.rotors and tailsitter:
         trim_deg = float(np.degrees(spec.incidence)) - 90.0
         if abs(trim_deg) > 10.0:
             lines += [

@@ -287,6 +287,7 @@ def test_quadplane_tiltrotor_and_surface_tailsitter():
     ts = predict.predict(parse_spec(ts_d), iters=120)
     assert ts.values["Q_TAILSIT_ENABLE"] == 1
     assert "view = 0," not in ts.script
+    assert "`Q_TRIM_PITCH = -45`" in ts.report  # the GCS range note, as for a motor-only tailsitter
 
 
 def test_winged_first_flight_and_hover_calibration(monkeypatch):
