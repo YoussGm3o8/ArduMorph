@@ -21,8 +21,18 @@ def _hwing(tmp_path):
     return spec.load_spec(path)
 
 
-def test_fly_all_branches_like_single_flights(tmp_path):
-    p = predict.predict(_hwing(tmp_path))  # no floor, no check (conftest)
+@pytest.fixture(scope="module")
+def hwing_base(tmp_path_factory):
+    """predict of hwing with no rate P floor and no check, tuned once for the tests of this file (about 5 s each)."""
+    old, predict.UPSET_CHECK = predict.UPSET_CHECK, False
+    try:
+        return predict.predict(_hwing(tmp_path_factory.mktemp("hwing")))
+    finally:
+        predict.UPSET_CHECK = old
+
+
+def test_fly_all_branches_like_single_flights(hwing_base):
+    p = hwing_base
     scen = [("updraft", 4.0), ("hovergust", 6.0)]
     both = upset.fly_all(p.vehicle, p.values, upset.schedule(p), scen)
     for (name, g), r in zip(scen, both):
@@ -31,9 +41,9 @@ def test_fly_all_branches_like_single_flights(tmp_path):
     assert both[0].airspeed > 15.0  # the updraft hits the vehicle at cruise
 
 
-def test_the_pitot_reads_the_schedule_airspeed_at_each_trim(tmp_path):
+def test_the_pitot_reads_the_schedule_airspeed_at_each_trim(hwing_base):
     """The schedule points are on the airspeed along the wing chord (SpeedPoint.sensor): the model pitot must read the same."""
-    p = predict.predict(_hwing(tmp_path))
+    p = hwing_base
     inc = p.vehicle.spec.incidence
     chord = np.array([np.cos(inc), 0.0, -np.sin(inc)])
     compared = 0
@@ -50,14 +60,13 @@ def test_the_pitot_reads_the_schedule_airspeed_at_each_trim(tmp_path):
 
 
 @pytest.mark.upset
-def test_the_check_finds_the_updraft_limit_cycle_and_the_tuner_removes_it(tmp_path, monkeypatch):
+def test_the_check_finds_the_updraft_limit_cycle_and_the_tuner_removes_it(tmp_path, monkeypatch, hwing_base):
     """SITL (ArduPlane 4.7.3, hwing at 18 m/s): the tune with no limits holds a pitch limit cycle in a weak updraft (1.5 m/s:
     9.8 deg RMS error, 113 deg/s RMS pitch rate) and, with Q_A_THR_MIX_MAX 0.5, in a strong one (4 m/s: a 45 deg swing). The
     rate P floor and Q_A_THR_MIX_MAX 0.9 hold both at 1.7-2.3 deg."""
     s = _hwing(tmp_path)
     scen = [("updraft", 1.5), ("updraft", 4.0), ("dash", 0.0)]
-    monkeypatch.setattr(predict, "UPSET_CHECK", False)  # the upset marker keeps the check on: the base tune has no floor
-    base = predict.predict(s)
+    base = hwing_base  # no floor, no check
     assert base.values["ATC_THR_MIX_MAX"] == predict.THR_MIX_MAX
     c = upset.check(base, scen)
     assert not c.ok and c.rows[0][2]["pitch_err_rms"] > 2 * upset.LIMIT
