@@ -157,12 +157,13 @@ public partial class MainView : UserControl
     internal readonly List<SurfaceRow> surfaceRows = [];
     readonly StackPanel wingTable = new() { Spacing = UiTheme.SpaceSm }, surfaceTable = new() { Spacing = UiTheme.SpaceSm }, table = new() { Spacing = UiTheme.SpaceXs }, overrideTable = new() { Spacing = UiTheme.SpaceSm };
     readonly StackPanel custom = new() { Spacing = UiTheme.SpaceSm, IsVisible = false };
-    readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
-    readonly Expander wingCard = new() { Header = "Wing and VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
+    readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
+    readonly Expander wingCard = new() { Header = "Wing and VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
     readonly Canvas drawing = new() { Width = 420, Height = 360, Background = Brushes.Transparent };
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
     readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock hudText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly WrapPanel stats = new() { Orientation = Orientation.Horizontal, ItemSpacing = 32, LineSpacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, UiTheme.SpaceLg, 0) };
+    (string Label, string Value)[] statItems = [];  // the key figures of the airframe, above the drawing
     readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.Medium, Text = "Model-space verified only (not yet SITL- or flight-verified for this vehicle class). Bench-verify motor/surface directions and hover cautiously." };
     readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
@@ -220,8 +221,8 @@ public partial class MainView : UserControl
     {
         Header = header,
         HorizontalAlignment = HorizontalAlignment.Stretch,
-        Padding = UiTheme.PadSection,
-        CornerRadius = UiTheme.Radius,
+        Padding = UiTheme.PadSectionBody,
+        CornerRadius = new CornerRadius(0),
         Content = content,
     };
 
@@ -447,11 +448,7 @@ public partial class MainView : UserControl
         };
         var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };
 
-        var hudGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        hudGrid.Children.Add(hudText);
-        Grid.SetColumn(about, 1);
-        hudGrid.Children.Add(about);
-        hudBar.Child = hudGrid;
+        hudBar.Child = about;
 
         // status strip: progress, errors and calibration results
         outputDrawer.Child = new StackPanel
@@ -460,8 +457,9 @@ public partial class MainView : UserControl
             Children = { bar, new ScrollViewer { MaxHeight = 300, Content = result } },
         };
 
-        var airframe = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { canvasCell, hudBar } };
-        Grid.SetRow(hudBar, 1);
+        var airframe = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { stats, canvasCell, hudBar } };
+        Grid.SetRow(canvasCell, 1);
+        Grid.SetRow(hudBar, 2);
         airframeTab.Content = airframe;
         tuneTab.Content = new ScrollViewer { Content = tunePanel };
         tabs.ItemsSource = new[] { airframeTab, tuneTab };
@@ -494,6 +492,23 @@ public partial class MainView : UserControl
         Content = shell;
     }
 
+    // One cell for each figure: a muted label over the value.
+    void ShowStats((string Label, string Value)[] items)
+    {
+        statItems = items;
+        stats.Children.Clear();
+        foreach (var (label, value) in items)
+            stats.Children.Add(new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = label, FontSize = 12, Foreground = UiTheme.Muted(darkMode) },
+                    new TextBlock { Text = value, FontSize = 18, FontFamily = UiTheme.Mono, Foreground = UiTheme.Ink(darkMode) },
+                },
+            });
+    }
+
     void ApplyTheme()
     {
         if (Application.Current != null)
@@ -510,8 +525,8 @@ public partial class MainView : UserControl
         viewBorder.BorderBrush = hair;
         hudBar.Background = panel; hudBar.BorderBrush = hair;
         outputDrawer.Background = panel; outputDrawer.BorderBrush = hair;
-        tune.Background = UiTheme.PrimaryBg(darkMode);
-        tune.Foreground = UiTheme.PrimaryFg(darkMode);
+        UiTheme.Primary(tune, darkMode);
+        ShowStats(statItems);
         bar.Foreground = UiTheme.Ink(darkMode);
         modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
         modelOnlyText.Foreground = UiTheme.WarnFg(darkMode);

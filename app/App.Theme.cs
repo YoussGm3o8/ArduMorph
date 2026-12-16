@@ -24,7 +24,7 @@ static class UiTheme
 
     public static readonly Thickness PadPage = new(SpaceLg);
     public static readonly Thickness PadBar = new(SpaceLg, SpaceSm);
-    public static readonly Thickness PadSection = new(SpaceMd);
+    public static readonly Thickness PadSectionBody = new(0, SpaceSm, 0, SpaceMd);  // a flat section: the fields line up with the fields above it
     public static readonly Thickness PadSubPanel = new(SpaceMd);
     public static readonly Thickness PadInput = new(SpaceSm, SpaceXs);
     public static readonly Thickness PadBtn = new(SpaceMd, SpaceXs);
@@ -56,6 +56,36 @@ static class UiTheme
     public static void ApplyTo(Application app)
     {
         app.Styles.Add(new FluentTheme());
+        // Secondary buttons and the off state of toggle buttons: the panel color with a hairline border, not the Fluent grey fill,
+        // which reads as a disabled button. The on state of a toggle button keeps the accent.
+        foreach (var dark in new[] { false, true })
+        {
+            var (rest, over, down, line, lineOver) = dark
+                ? ("#18181B", "#27272A", "#3F3F46", "#3F3F46", "#52525B")
+                : ("#FFFFFF", "#F4F4F5", "#E4E4E7", "#D4D4D8", "#A1A1AA");
+            var keys = new ResourceDictionary();
+            foreach (var kind in new[] { "Button", "ToggleButton", "SplitButton", "RepeatButton" })
+            {
+                keys[kind + "Background"] = Brush(rest);
+                keys[kind + "BackgroundPointerOver"] = Brush(over);
+                keys[kind + "BackgroundPressed"] = Brush(down);
+                keys[kind + "BorderBrush"] = Brush(line);
+                keys[kind + "BorderBrushPointerOver"] = Brush(lineOver);
+                keys[kind + "BorderBrushPressed"] = Brush(lineOver);
+            }
+            // Expanders: flat sections like "Frame and mass", a hairline on top of the header and no card
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+            {
+                keys["ExpanderHeaderBackground" + state] = state == "" ? Brushes.Transparent : Brush(over);
+                keys["ExpanderHeaderBorderBrush" + state] = Brush(dark ? "#27272A" : "#E4E4E7");
+            }
+            keys["ExpanderContentBackground"] = Brushes.Transparent;
+            keys["ExpanderContentBorderBrush"] = Brushes.Transparent;
+            app.Resources.ThemeDictionaries[dark ? ThemeVariant.Dark : ThemeVariant.Light] = keys;
+        }
+        app.Resources["ExpanderHeaderBorderThickness"] = new Thickness(0, 1, 0, 0);
+        app.Resources["ExpanderHeaderPadding"] = new Thickness(0, 0, SpaceXs, 0);
+        app.Resources["ExpanderMinHeight"] = 40.0;
         app.RequestedThemeVariant = ThemeVariant.Light;
     }
 
@@ -91,6 +121,27 @@ static class UiTheme
         if (primary) b.Classes.Add("primary");
         b.Click += async (_, _) => await click();
         return b;
+    }
+
+    // The primary look on one control: its own resources win over the theme, so it keeps the look in the hover and pressed states.
+    public static void Primary(Control c, bool dark, bool on = true)
+    {
+        foreach (var kind in new[] { "Button", "SplitButton" })
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+            {
+                if (on)
+                {
+                    c.Resources[kind + "Background" + state] = state == "" ? PrimaryBg(dark) : Brush(dark ? (state == "Pressed" ? "#D4D4D8" : "#E4E4E7") : (state == "Pressed" ? "#3F3F46" : "#27272A"));
+                    c.Resources[kind + "Foreground" + state] = PrimaryFg(dark);
+                    c.Resources[kind + "BorderBrush" + state] = Brushes.Transparent;
+                }
+                else
+                {
+                    c.Resources.Remove(kind + "Background" + state);
+                    c.Resources.Remove(kind + "Foreground" + state);
+                    c.Resources.Remove(kind + "BorderBrush" + state);
+                }
+            }
     }
 
     public static Button RemoveButton(string text = "Remove") => new()

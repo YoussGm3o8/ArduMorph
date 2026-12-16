@@ -659,7 +659,7 @@ public partial class MainView
     internal string TuneButtonTextForTest => (string?)tune.Content ?? "";
     internal string ResultTextForTest => string.Join("\n", result.Text, lastSummary);
     internal bool ModelOnlyBannerVisibleForTest => modelOnlyBanner.IsVisible;
-    internal string HudTextForTest => hudText.Text ?? "";
+    internal string HudTextForTest => string.Join(", ", statItems.Select(s => $"{s.Label} {s.Value}"));
     internal string SafetyTextForTest => string.Join("\n", safetyText);
     internal bool TuneTabSelectedForTest => tabs.SelectedItem == tuneTab;
     internal string[] TuneTextsForTest => [.. tunePanel.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text ?? t.Inlines?.Text ?? "")];
@@ -669,7 +669,7 @@ public partial class MainView
     internal bool MarginWarnForTest => marginWarn;
     internal bool ExportIsPrimaryForTest => tunePanel.GetLogicalDescendants().OfType<ContentControl>()
         .First(c => c.Content is string text && text.StartsWith("Export tune", StringComparison.Ordinal))
-        .Background is ISolidColorBrush b && b.Color == ((ISolidColorBrush)UiTheme.PrimaryBg(darkMode)).Color;
+        .Resources.TryGetResource("SplitButtonBackground", null, out var bg) && bg is ISolidColorBrush b && b.Color == ((ISolidColorBrush)UiTheme.PrimaryBg(darkMode)).Color;
     internal bool DrawingVisibleForTest => drawing.IsVisible;
     internal string[] DrawingTextsForTest => [.. drawing.Children.OfType<TextBlock>().Select(t => t.Text ?? "")];
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;

@@ -22,10 +22,11 @@ public partial class MainView
     readonly TabItem airframeTab = Tab("Airframe"), tuneTab = Tab("Tune");
     readonly StackPanel tunePanel = new() { Margin = UiTheme.PadPage, MaxWidth = Column, HorizontalAlignment = HorizontalAlignment.Left };
     readonly List<string> safetyText = [];
-    const double Column = 496;  // width of the Tune tab content: the headline, the safety rows, the gains table and the chart end on one line
+    const double Column = 720;  // most width of the Tune tab content: the rows, the tables and the chart fill it and end on one line
     const double Tick = 0.4;  // the limit tick is at this fraction of every safety bar
-    readonly Canvas chart = new() { Width = Column, Height = 200 };
-    readonly Viewbox chartBox = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+    readonly Canvas chart = new() { Width = 520, Height = 200 };
+    readonly Border chartBox = new() { Height = 200, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };  // the chart is drawn again at its width
+    Action? redrawChart;
     Action? renderTune;  // draws the Tune tab again, for a theme change or a new axis
     bool[] doneSteps = [];
     int chartAxis, gainPoint, failing;  // failing: safety rows that do not meet their limit
@@ -95,7 +96,7 @@ public partial class MainView
             return;
         }
         Section("Safety", "A longer bar is safer. A bar that reaches the tick meets the limit. Point at a row to see what it checks.");
-        tunePanel.Children.Add(Sideways(safety));
+        tunePanel.Children.Add(safety);
         if (r["gains"] is JsonArray { Count: > 0 } points)
         {
             Section("Gains", points.Count > 1 ? "The gains that Export writes, at each airspeed point. Point at a column name to see what the gain does."
@@ -128,8 +129,7 @@ public partial class MainView
     Grid SafetyRows(JsonNode r, JsonObject d)
     {
         var (ok, bad, muted, hair) = (UiTheme.OkFg(darkMode), UiTheme.ErrFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
-        const double barWidth = 144;
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("180,44,28,160,84") };  // label, value, unit, bar, limit: Column wide
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,52,44,*,Auto") };  // label, value, unit, bar, limit
         failing = 0;
         // headroom: value over limit for an "at least" row, limit over value for an "at most" row. 1 puts the bar end on the tick.
         void Row(string label, string value, string unit, double headroom, bool pass, string limit, string tip)
@@ -138,12 +138,13 @@ public partial class MainView
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             if (!pass) failing++;
             var color = pass ? ok : bad;
-            var bar = new Canvas { Width = barWidth, Height = 12, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceSm, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-            bar.Children.Add(new Border { Width = barWidth, Height = 4, CornerRadius = new CornerRadius(2), Background = hair, [Canvas.TopProperty] = 4.0 });
+            var bar = new Grid { Height = 12, MinWidth = 120, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceSm, 0, UiTheme.SpaceMd, 0), VerticalAlignment = VerticalAlignment.Center };
+            bar.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = hair });
             if (headroom >= 0)
             {
-                bar.Children.Add(new Border { Width = Math.Clamp(headroom * Tick, 0.02, 1) * barWidth, Height = 4, CornerRadius = new CornerRadius(2), Background = color, [Canvas.TopProperty] = 4.0 });
-                bar.Children.Add(new Border { Width = 2, Height = 12, Background = InkBrush, [Canvas.LeftProperty] = Tick * barWidth - 1 });
+                var f = Math.Clamp(headroom * Tick, 0.02, 1);
+                bar.Children.Add(Split(f, new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = color }));
+                bar.Children.Add(Split(Tick, new Border { Width = 2, Height = 12, Background = InkBrush, HorizontalAlignment = HorizontalAlignment.Right }));
             }
             var unitText = Figure(unit.Length > 1 ? " " + unit : unit, pass ? InkBrush : bad);  // the figure font: "49°" and "9.4 dB" read as one value
             unitText.TextAlignment = TextAlignment.Left;
@@ -158,6 +159,13 @@ public partial class MainView
                 grid.Children.Add(cells[c]);
             }
             safetyText.Add($"{label}: {value}{(unit.Length > 1 ? " " : "")}{unit} ({limit})");
+        }
+        // the child fills the first fraction of the bar width
+        static Grid Split(double fraction, Control child)
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions($"{F(fraction, "0.####")}*,{F(Math.Max(1 - fraction, 1e-4), "0.####")}*") };
+            g.Children.Add(child);
+            return g;
         }
         void AtLeast(string label, double value, string unit, double limit, string fmt, string tip) =>
             Row(label, F(value, fmt), unit.Trim(), value / limit, value >= limit, $"min {F(limit, fmt)}{unit}", tip);
@@ -203,8 +211,15 @@ public partial class MainView
         chartAxis = Math.Clamp(chartAxis, 0, names.Length - 1);
         tunePanel.Children.Add(Segments(names, chartAxis, i => chartAxis = i));
         double[] Values(string key) => [.. axes[names[chartAxis]]![key]!.AsArray().Select(x => (double)x!)];
-        DrawChart([.. t.Select(x => (double)x!)], Values("target"), Values("angle"));
-        chartBox.Child ??= chart;  // the chart scales down in a narrow window
+        double[] time = [.. t.Select(x => (double)x!)], target = Values("target"), angle = Values("angle");
+        redrawChart = () => DrawChart(time, target, angle);
+        redrawChart();
+        if (chartBox.Child == null)
+        {
+            chartBox.Child = chart;
+            chartBox.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - chart.Width) > 1) { chart.Width = e.NewSize.Width; redrawChart?.Invoke(); } };
+        }
+        else if (chartBox.Bounds.Width > 0) chart.Width = chartBox.Bounds.Width;
         tunePanel.Children.Add(chartBox);
         tunePanel.Children.Add(Text("Dashed line: target. Blue line: predicted angle.", UiTheme.Muted(darkMode)));
     }
@@ -216,7 +231,7 @@ public partial class MainView
         gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
         if (points.Count > 1)
             tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
-        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("66,86,86,86,86,86"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,88,88,88,88,88"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };  // close columns scan better
         string[] keys = ["P", "I", "D", "FF", "angle_P"];
         string[] tips = ["Rate P: the push against a rate error.", "Rate I: removes a steady rate error (wind, off-centre weight).",
             "Rate D: damps fast rate changes.", "Rate FF: feed-forward from the rate target.", "Angle P: rate target for each degree of attitude error."];
@@ -238,14 +253,8 @@ public partial class MainView
             for (var c = 0; c < keys.Length; c++)
                 Cell(Figure(F((double)axisGains[i]![keys[c]]!, c == 4 ? "0.00" : "0.0000")), i + 1, c + 1);
         }
-        tunePanel.Children.Add(Sideways(table));
+        tunePanel.Children.Add(table);
     }
-
-    // A fixed-width table scrolls sideways in a narrow pane; the text around it wraps.
-    static ScrollViewer Sideways(Control content) => new()
-    {
-        Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-    };
 
     // The steps before the first flight as a checklist; removing the propellers is the safety step.
     void AddChecklist(string[] steps)
@@ -299,7 +308,7 @@ public partial class MainView
         else button = new DropDownButton { Content = "Export tune", Flyout = menu };
         (button.FontSize, button.FontWeight, button.MinHeight, button.CornerRadius) = (12, FontWeight.SemiBold, 28, UiTheme.Radius);
         if (primary)  // a tune that fails a safety check keeps the export, without the primary look
-            (button.Background, button.Foreground) = (UiTheme.PrimaryBg(darkMode), UiTheme.PrimaryFg(darkMode));
+            UiTheme.Primary(button, darkMode);
         return button;
     }
 

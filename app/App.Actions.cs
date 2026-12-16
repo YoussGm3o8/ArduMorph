@@ -73,20 +73,27 @@ public partial class MainView
             shownWings = d?["wings"] as JsonArray;
             if (c == null)
             {
-                hudText.Text = Frames[FrameIdx].Class == -2 ? "Fixed-wing plane" : "Hover throttle —, thrust/weight —";
+                ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane")] : [("Hover throttle", "—"), ("Thrust to weight", "—")]);
                 ShowBanner(problem, isError: true);
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
                 return;
             }
+            var items = new List<(string, string)>();
             if (Frames[FrameIdx].Class == -2)  // no lift rotors: no hover throttle or thrust/weight
-                hudText.Text = AsDouble(Get(d!, "aero.cruise_ms")) is double cruise ? $"Fixed-wing plane, cruise {cruise:0.#} m/s" : "Fixed-wing plane";
+                items.Add(("Vehicle", "Fixed-wing plane"));
             else
             {
                 double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
-                var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
-                var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
-                hudText.Text = $"Hover throttle {hoverStr}, thrust/weight {twrStr}";
+                items.Add(("Hover throttle", Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%} to {hover[1]:0%}"));
+                items.Add(("Thrust to weight", Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}" : $"{lift[1]:0.0} to {lift[0]:0.0}"));
             }
+            if (AsDouble(Get(d!, "mass.min_kg")) is double lo)
+                items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#} to {hi:0.0#} kg" : $"{lo:0.0#} kg"));
+            if (c["motors"] is JsonArray { Count: > 0 } motorList)
+                items.Add(("Motors", motorList.Count.ToString(CultureInfo.InvariantCulture)));
+            if (AsDouble(Get(d!, "aero.cruise_ms")) is double cruise)
+                items.Add(("Cruise airspeed", $"{cruise:0.#} m/s"));
+            ShowStats([.. items]);
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
             for (var i = 0; i < Fields.Length; i++)

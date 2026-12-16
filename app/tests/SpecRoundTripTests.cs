@@ -551,7 +551,7 @@ public class SpecRoundTripTests
         {
             Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"))));
             await view.InvokeCheckForTest();
-            Assert.StartsWith("Fixed-wing plane", view.HudTextForTest);
+            Assert.StartsWith("Vehicle Fixed-wing plane", view.HudTextForTest);
             Assert.DoesNotContain("Hover", view.HudTextForTest);
             Assert.False(view.DrawingVisibleForTest);
 
