@@ -105,3 +105,10 @@ def test_motor_only_tailsitter_back_transition_throttle_is_a_quarter_of_hover_th
     thrust = lambda c: (1 - v.prop.expo) * c + v.prop.expo * c * c
     assert 100 * physics.SPIN_MIN < thr < 100 * physics.SPIN_MAX
     assert thrust(lin(thr)) == pytest.approx(0.25 * v.min.hover, abs=0.01)
+
+
+def test_motor_only_tailsitter_gives_attitude_priority_in_manual_throttle_modes_too(monkeypatch):
+    monkeypatch.setattr(predict, "UPSET_CHECK", False)
+    p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=20)
+    assert p.values["ATC_THR_MIX_MAN"] == p.values["ATC_THR_MIX_MAX"] == predict.THR_MIX_MAX
+    assert params.plane(p.values)["Q_A_THR_MIX_MAN"] == predict.THR_MIX_MAX

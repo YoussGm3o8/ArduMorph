@@ -376,7 +376,9 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     low, high = speed[0].low, speed[0].high
     cruise_tilt = min(max(math.degrees(max(-t.pitch for t in speed[-1].trims)), 10.0), 80.0)
     airspeed_params = {"AIRSPEED_MIN": v_min, "AIRSPEED_CRUISE": v_cruise, "AIRSPEED_MAX": v_max}
-    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}"), "ATC_THR_MIX_MAX": THR_MIX_MAX} | airspeed_params | trans
+    # QHOVER and QLOITER use the maximum mix, QSTABILIZE and QACRO the manual mix (QuadPlane::update_throttle_mix)
+    mix = {"ATC_THR_MIX_MAX": THR_MIX_MAX, "ATC_THR_MIX_MAN": THR_MIX_MAX}
+    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | mix | airspeed_params | trans
     hover_limit = None if hover_good == n else speed[hover_good - 1].sensor
     script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]], hover_limit=hover_limit)
     tuned = {"min": grid[0, 0], "max": grid[1, 0]}

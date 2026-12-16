@@ -4,6 +4,7 @@ RANGES = {
     "ATC_INPUT_TC": (0.0, 1.0),
     "ATC_ANGLE_MAX": (10.0, 80.0),  # deg; exported for a vehicle with a wing: the largest forward tilt in Q modes
     "ATC_THR_MIX_MAX": (0.5, 0.9),  # exported for a motor-only tailsitter
+    "ATC_THR_MIX_MAN": (0.1, 0.9),
     "ATC_ACC_R_MAX": (0.0, 1800.0),  # deg/s^2
     "ATC_ACC_P_MAX": (0.0, 1800.0),
     "ATC_ACC_Y_MAX": (0.0, 720.0),
