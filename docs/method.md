@@ -440,7 +440,7 @@ SITL check of the `hwing` result (rate P floor 2.2, guard on, no guard event): u
 
 ### Transitions of a motor-only tailsitter
 
-`transition.py` sets the transition parameters. Each value below was flown in ArduPlane 4.7.3 SITL (`wing45`, `hwing`, `tandem`) with `local/dev/wing_disturb.py`.
+`transition.py` sets the transition parameters. Each value below was flown in ArduPlane 4.7.3 SITL (`wing45`, `hwing`, `tandem`) (transitions in FBWB and QHOVER with updrafts and gusts). `ardumorph sitl` flies the transitions of a specification.
 
 - **Forward transition.** The firmware ends the forward transition on the pitch angle (`Q_TAILSIT_ANGLE`) alone. It does not check the airspeed. A fast pitch-over gave the vehicle to fixed-wing control while it still hovered. TECS then demanded full throttle, the motors saturated, and the oscillation guard cut the pitch gains. `Q_TAILSIT_RAT_FW` is 10 to 20 deg/s, and `Q_TAILSIT_ANGLE` is the wing angle, up to 45 deg.
 - **Back transition.** Until the nose is up, the firmware holds `Q_TAILSIT_THR_VT`, or hover or cruise throttle when it is -1. With hover throttle, the vehicle changes its speed into height. `predict` exports the actuator level for a quarter of hover thrust (`Propulsion.duty`, as `thrust_to_actuator` in the firmware). From 17 m/s the climb fell from 9.2 to 1.8 m (`wing45`) and from 6.7 to 2.5 m (`hwing`), with 0.3 m loss or less. The pitch rate peak at the end of the transition rose to 134 to 171 deg/s.
