@@ -49,18 +49,20 @@ public partial class MainView
         tabs.SelectedItem = tuneTab;
     }
 
+    IBrush InkBrush => UiTheme.Ink(darkMode);
+    TextBlock Text(string s, IBrush? fg = null, double size = 12) => new() { Text = s, FontSize = size, Foreground = fg ?? InkBrush, TextWrapping = TextWrapping.Wrap };
+    TextBlock Figure(string s, IBrush? fg = null) => new() { Text = s, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = fg ?? InkBrush, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    void Section(string s) => tunePanel.Children.Add(new TextBlock { Text = s, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = InkBrush, Margin = new Thickness(0, 24, 0, UiTheme.SpaceSm) });
+    static string F(double x, string fmt) => x.ToString(fmt, CultureInfo.InvariantCulture);
+
     void RenderTune(JsonNode r, JsonObject d, string headline, string[] warnings, string[] steps, JsonObject outFiles)
     {
-        var (ok, warn, muted, ink, hair) = (UiTheme.OkFg(darkMode), UiTheme.WarnFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Ink(darkMode), UiTheme.Hairline(darkMode));
-        TextBlock Text(string s, IBrush? fg = null, double size = 12) => new() { Text = s, FontSize = size, Foreground = fg ?? ink, TextWrapping = TextWrapping.Wrap };
-        TextBlock Figure(string s, IBrush? fg = null) => new() { Text = s, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = fg ?? ink, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        void Section(string s) => tunePanel.Children.Add(new TextBlock { Text = s, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = ink, Margin = new Thickness(0, 24, 0, UiTheme.SpaceSm) });
         tunePanel.Children.Clear();
         safetyText.Clear();
 
         // headline and actions
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var title = Text(headline.TrimEnd('.'), ink, 16);
+        var title = Text(headline.TrimEnd('.'), size: 16);
         title.FontWeight = FontWeight.Medium;
         title.VerticalAlignment = VerticalAlignment.Center;
         head.Children.Add(title);
@@ -73,19 +75,36 @@ public partial class MainView
         tunePanel.Children.Add(head);
         foreach (var w in warnings)
         {
-            var t = Text(w, warn);
+            var t = Text(w, UiTheme.WarnFg(darkMode));
             t.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
             tunePanel.Children.Add(t);
         }
         if (showingReport)
         {
-            tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, LineHeight = 18, Foreground = ink, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
+            tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, LineHeight = 18, Foreground = InkBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
             return;
         }
-
-        // safety: one row for each check, the value, a bar with the limit tick, and the limit
         Section("Safety");
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,72,200,Auto"), RowDefinitions = new RowDefinitions() };
+        tunePanel.Children.Add(SafetyRows(r, d));
+        if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
+        {
+            Section("Predicted step response");
+            AddResponse(resp["t"]!.AsArray(), axes);
+        }
+        if (r["gains"] is JsonArray { Count: > 0 } points)
+        {
+            Section("Gains");
+            AddGains(points);
+        }
+        Section("Before the first flight");
+        AddChecklist(steps);
+    }
+
+    // One row for each check: the value, a bar with a tick at the limit, and the limit.
+    Grid SafetyRows(JsonNode r, JsonObject d)
+    {
+        var (ok, warn, muted, hair) = (UiTheme.OkFg(darkMode), UiTheme.WarnFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,72,200,Auto") };
         void Row(string label, string value, double fraction, double tick, bool pass, string limit)
         {
             var row = grid.RowDefinitions.Count;
@@ -96,11 +115,11 @@ public partial class MainView
             if (fraction >= 0)
                 bar.Children.Add(new Border { Width = Math.Clamp(fraction, 0.02, 1) * 180, Height = 4, CornerRadius = new CornerRadius(2), Background = color, [Canvas.TopProperty] = 4.0 });
             if (tick >= 0)
-                bar.Children.Add(new Border { Width = 2, Height = 12, Background = ink, [Canvas.LeftProperty] = Math.Clamp(tick, 0, 1) * 180 - 1 });
+                bar.Children.Add(new Border { Width = 2, Height = 12, Background = InkBrush, [Canvas.LeftProperty] = Math.Clamp(tick, 0, 1) * 180 - 1 });
             Control[] cells = [Text(label), Figure(value, color), bar, Text(limit, muted)];
             for (var c = 0; c < 4; c++)
             {
-                cells[c].Margin = cells[c].Margin + new Thickness(0, UiTheme.SpaceXs);
+                cells[c].Margin += new Thickness(0, UiTheme.SpaceXs);
                 if (cells[c] is TextBlock tb) tb.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetRow(cells[c], row);
                 Grid.SetColumn(cells[c], c);
@@ -108,7 +127,6 @@ public partial class MainView
             }
             safetyText.Add($"{label}: {value} ({limit})");
         }
-        string F(double x, string fmt) => x.ToString(fmt, CultureInfo.InvariantCulture);
         void AtLeast(string label, double value, string unit, double limit, double scale, string fmt) =>
             Row(label, F(value, fmt) + unit, value / scale, limit / scale, value >= limit, $"min {F(limit, fmt)}{unit}");
         void AtMost(string label, double value, string unit, double limit, string fmt) =>
@@ -132,63 +150,61 @@ public partial class MainView
                 AtMost("Attitude error, hard stop at max mass", (double)dist["dash"]!, "°", (double)dist["dash_limit"]!, "0.0");
             }
         }
-        tunePanel.Children.Add(grid);
+        return grid;
+    }
 
-        // predicted step response, one axis at a time
-        if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
+    // The predicted step response, one axis at a time.
+    void AddResponse(JsonArray t, JsonObject axes)
+    {
+        var names = axes.Select(a => a.Key).ToArray();
+        chartAxis = Math.Clamp(chartAxis, 0, names.Length - 1);
+        tunePanel.Children.Add(Segments(names, chartAxis, i => chartAxis = i));
+        double[] Values(string key) => [.. axes[names[chartAxis]]![key]!.AsArray().Select(x => (double)x!)];
+        DrawChart([.. t.Select(x => (double)x!)], Values("target"), Values("angle"));
+        chartBox.Child ??= chart;  // the chart scales down in a narrow window
+        tunePanel.Children.Add(chartBox);
+        tunePanel.Children.Add(Text("Model prediction at minimum mass for a 20° step. Dashed line: target. Blue line: predicted angle.", UiTheme.Muted(darkMode)));
+    }
+
+    // The gains table, one airspeed point at a time.
+    void AddGains(JsonArray points)
+    {
+        var muted = UiTheme.Muted(darkMode);
+        gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
+        if (points.Count > 1)
+            tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
+        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,80,80,80,80,80"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+        string[] keys = ["P", "I", "D", "FF", "angle_P"];
+        void Cell(Control c, int row, int col) { Grid.SetRow(c, row); Grid.SetColumn(c, col); c.Margin = new Thickness(0, UiTheme.SpaceXs); table.Children.Add(c); }
+        table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        Cell(Text("Axis", muted), 0, 0);
+        for (var c = 0; c < keys.Length; c++)
         {
-            Section("Predicted step response");
-            var names = axes.Select(a => a.Key).ToArray();
-            chartAxis = Math.Clamp(chartAxis, 0, names.Length - 1);
-            tunePanel.Children.Add(Segments(names, chartAxis, i => chartAxis = i));
-            DrawChart(resp["t"]!.AsArray().Select(x => (double)x!).ToArray(),
-                axes[names[chartAxis]]!["target"]!.AsArray().Select(x => (double)x!).ToArray(),
-                axes[names[chartAxis]]!["angle"]!.AsArray().Select(x => (double)x!).ToArray());
-            chartBox.Child ??= chart;  // the chart scales down in a narrow window
-            tunePanel.Children.Add(chartBox);
-            tunePanel.Children.Add(Text("Model prediction at minimum mass for a 20° step. Dashed line: target. Blue line: predicted angle.", muted));
+            var h = Text(c == 4 ? "Angle P" : keys[c], muted);
+            h.TextAlignment = TextAlignment.Right;
+            Cell(h, 0, c + 1);
         }
-
-        // gains table, one speed point at a time
-        if (r["gains"] is JsonArray { Count: > 0 } points)
+        var axisGains = points[gainPoint]!["axes"]!.AsArray();
+        for (var i = 0; i < axisGains.Count; i++)
         {
-            Section("Gains");
-            gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
-            if (points.Count > 1)
-                tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
-            var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,80,80,80,80,80"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
-            string[] keys = ["P", "I", "D", "FF", "angle_P"];
-            void Cell(Control c, int row, int col) { Grid.SetRow(c, row); Grid.SetColumn(c, col); c.Margin = new Thickness(0, UiTheme.SpaceXs); table.Children.Add(c); }
             table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            Cell(Text("Axis", muted), 0, 0);
+            Cell(Text((string)axisGains[i]!["axis"]!), i + 1, 0);
             for (var c = 0; c < keys.Length; c++)
-            {
-                var h = Text(c == 4 ? "Angle P" : keys[c], muted);
-                h.TextAlignment = TextAlignment.Right;
-                Cell(h, 0, c + 1);
-            }
-            var axisGains = points[gainPoint]!["axes"]!.AsArray();
-            for (var i = 0; i < axisGains.Count; i++)
-            {
-                table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-                Cell(Text((string)axisGains[i]!["axis"]!), i + 1, 0);
-                for (var c = 0; c < keys.Length; c++)
-                    Cell(Figure(F((double)axisGains[i]![keys[c]]!, c == 4 ? "0.00" : "0.0000")), i + 1, c + 1);
-            }
-            tunePanel.Children.Add(table);
+                Cell(Figure(F((double)axisGains[i]![keys[c]]!, c == 4 ? "0.00" : "0.0000")), i + 1, c + 1);
         }
+        tunePanel.Children.Add(table);
+    }
 
-        // pre-flight checklist; removing the propellers is the safety step
-        Section("Before the first flight");
+    // The steps before the first flight as a checklist; removing the propellers is the safety step.
+    void AddChecklist(string[] steps)
+    {
         for (var i = 0; i < steps.Length; i++)
         {
             var step = steps[i];
-            var label = new TextBlock { FontSize = 12, Foreground = ink, TextWrapping = TextWrapping.Wrap };
+            var label = new TextBlock { FontSize = 12, Foreground = InkBrush, TextWrapping = TextWrapping.Wrap };
             var cut = step.IndexOf(". ", StringComparison.Ordinal);
             if (step.StartsWith("Remove", StringComparison.Ordinal) && cut > 0)
-            {
-                label.Inlines = [new Run(step[..(cut + 1)]) { Foreground = warn, FontWeight = FontWeight.SemiBold }, new Run(step[(cut + 1)..])];
-            }
+                label.Inlines = [new Run(step[..(cut + 1)]) { Foreground = UiTheme.WarnFg(darkMode), FontWeight = FontWeight.SemiBold }, new Run(step[(cut + 1)..])];
             else label.Text = step;
             var index = i;
             var box = new CheckBox { Content = label, IsChecked = doneSteps[i], Margin = new Thickness(0, 0, 0, UiTheme.SpaceXs) };

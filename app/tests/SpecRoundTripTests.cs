@@ -560,6 +560,10 @@ public class SpecRoundTripTests
             Assert.True(view.TuneTabSelectedForTest);
             Assert.Equal(2, view.ChartLinesForTest);
             Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
+            Assert.Contains("0.1000", view.TuneTextsForTest);  // roll P at the hover point
+            Assert.Contains(view.TuneTextsForTest, t => t.StartsWith("Remove propellers.", StringComparison.Ordinal));
+            view.SelectGainPointForTest(1);  // the 14 m/s point has no rows in the stub
+            Assert.DoesNotContain("0.1000", view.TuneTextsForTest);
             Assert.DoesNotContain("disturbance", view.ResultTextForTest);
 
             disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";

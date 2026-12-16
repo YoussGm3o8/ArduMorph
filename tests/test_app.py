@@ -6,7 +6,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from ardumorph import app, tune
+from ardumorph import app, spec, tune
 
 from test_predict import SPEC
 
@@ -165,6 +165,15 @@ def test_the_tune_gives_the_app_the_gains_and_a_step_response():
     # the tuned roll follows the shaped 20 deg step: near the top of the step by 0.8 s, back near zero at the end
     at = lambda t: min(range(len(resp["t"])), key=lambda k: abs(resp["t"][k] - t))
     assert resp["axes"]["Roll"]["angle"][at(0.8)] > 0.9 and abs(resp["axes"]["Roll"]["angle"][-1]) < 0.6
+
+
+def test_the_step_response_flies_the_exported_feedforward():
+    # a first-flight helicopter exports a scaled rate FF; the plot must use that FF, not the FF of the plant model
+    from ardumorph.predict import predict
+    p = predict(spec.load_spec(Path(__file__).parents[1] / "examples" / "heli500.toml"), None, 30, True)
+    before = app._response(p)["axes"]["Roll"]["angle"]
+    p.values["ATC_RAT_RLL_FF"] *= 2
+    assert app._response(p)["axes"]["Roll"]["angle"] != before
 
 
 def test_the_tailsitter_motor_mask_skips_the_tricopter_tail_servo():

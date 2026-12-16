@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -661,6 +662,8 @@ public partial class MainView
     internal string HudTextForTest => hudText.Text ?? "";
     internal string SafetyTextForTest => string.Join("\n", safetyText);
     internal bool TuneTabSelectedForTest => tabs.SelectedItem == tuneTab;
+    internal string[] TuneTextsForTest => [.. tunePanel.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text ?? t.Inlines?.Text ?? "")];
+    internal void SelectGainPointForTest(int i) { gainPoint = i; renderTune?.Invoke(); }
     internal int ChartLinesForTest => chart.Children.OfType<Avalonia.Controls.Shapes.Polyline>().Count();
     internal bool MarginWarnForTest => marginWarn;
     internal bool DrawingVisibleForTest => drawing.IsVisible;

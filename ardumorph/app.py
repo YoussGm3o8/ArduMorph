@@ -131,8 +131,9 @@ def _response(p, seconds: float = 1.2, points: int = 120):
         return None
     plant = tune.axis_plants(p.vehicle, p.vehicle.min)
     dt = p.vehicle.dt
-    tuned = np.array([[float(v.get(f"ATC_RAT_{a}_{k}", 0.0)) for k in ("P", "I", "D", "FLTD", "FLTE")] + [float(v.get(f"ATC_ANG_{a}_P", 4.5))]
-                      for _, a in _AXES])
+    # rate P, I, D, filters, angle P and the exported rate FF (a first-flight helicopter scales it)
+    tuned = np.array([[float(v.get(f"ATC_RAT_{a}_{k}", 0.0)) for k in ("P", "I", "D", "FLTD", "FLTE")]
+                      + [float(v.get(f"ATC_ANG_{a}_P", 4.5)), float(v.get(f"ATC_RAT_{a}_FF", 0.0))] for _, a in _AXES])
     angle, rate, _ = tune.scenarios(plant, dt)
     zero = np.zeros_like(angle)
     d = sim.discretize(plant, dt)

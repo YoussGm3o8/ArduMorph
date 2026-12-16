@@ -62,5 +62,11 @@ Both the Avalonia desktop app and WebAssembly browser app share the same split-p
 
 - **Top toolbar**: Pick a starting preset, **Open…** / **Save…** `.toml` specs, run **Calibrate .bin…** (enabled for supported rotorcraft/VTOL frames), toggle **First-flight margin** (`0.70×` conservative bandwidth vs. full bandwidth), click **First-flight tune** / **Final tune**, or switch **Dark theme** / **Light theme**.
 - **Left inspector**: Configure **Frame and mass**, **Propulsion and battery** (or helicopter rotor / servo / vane panels), **Per-motor overrides**, **Wing and VTOL (ArduPlane 4.7)** (wings, control surfaces, and VTOL mode), and **Controller and measured data** (loop rate, `FSTRATE_ENABLE` on Copter, ESC RPM telemetry, CAD inertia, and thrust-stand data).
-- **Center viewport**: Inspect the 2D motor layout (with ArduPilot motor numbers, Motor Test letters after tuning, and spin colors) alongside the interactive 3D orbit view for wings, coaxial Z offsets, and canted thrust axes.
-- **Output drawer**: Displays worst-case phase/gain margins, vehicle-specific bench instructions, **Export all…** (desktop), **View report**, and individual `Save` buttons for `ardumorph.param`, `ardumorph.lua`, and `report.md`.
+- **Airframe tab**: Shows the 2D motor layout (ArduPilot motor numbers, Motor Test letters after a tune, spin colors) and the 3D view of wings, coaxial offsets and canted thrust axes. Drag the 3D view to turn it. A helicopter shows its main rotor and tail rotor, or its two tandem rotors.
+- **Tune tab**: Opens after a tune.
+  - **Safety**: One row for each check: the value, a bar with a tick at the limit, and the limit. The rows are phase and gain margin, the same margins across the payload range, and on a motor-only tailsitter the large-disturbance checks. A green value meets its limit. An amber value does not.
+  - **Predicted step response**: The model response of each axis to a 20° step at minimum mass, with the exported gains. Select **Roll**, **Pitch** or **Yaw**.
+  - **Gains**: P, I, D, FF and angle P of each axis. A vehicle with a wing has one set for hover and one for each airspeed of the Lua gain schedule.
+  - **Before the first flight**: The bench and flight steps as a checklist.
+  - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file. In the browser app, the button opens the menu. **View report** shows the full report.
+- **Status strip** (bottom): Shows progress, errors and the result of a log calibration.
