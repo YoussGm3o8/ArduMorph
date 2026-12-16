@@ -146,9 +146,13 @@ class Schedule:
         return pts[-1][1]
 
 
-def schedule(prediction) -> Schedule:
-    """Schedule of a Prediction at minimum mass: hover gains, then the gains of each airspeed point."""
-    return Schedule([(0.0 if k == 0 else float(sp.sensor), dict(sp.low)) for k, sp in enumerate(prediction.speed)])
+def schedule(prediction, heavy: bool = False) -> Schedule:
+    """Schedule of a Prediction at minimum mass: hover gains, then the gains of each airspeed point.
+    heavy: at maximum mass, with the maximum-mass gains (the Lua adapter at lambda = 1) and the hover throttle the firmware learns."""
+    if not heavy:
+        return Schedule([(0.0 if k == 0 else float(sp.sensor), dict(sp.low)) for k, sp in enumerate(prediction.speed)])
+    hover = {"MOT_THST_HOVER": float(prediction.vehicle.max.hover)}
+    return Schedule([(0.0 if k == 0 else float(sp.sensor), dict(sp.high) | hover) for k, sp in enumerate(prediction.speed)])
 
 
 def fly(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenario: str, strength: float, payload: float = 0.0) -> Result:
@@ -498,18 +502,25 @@ def _fly_groups(vehicle, values, gains, scenarios) -> list:
 
 
 def check(prediction, scenarios=CHECK) -> Check:
-    """Fly a tailsitter prediction through scenarios with its firmware values and Lua schedule at minimum mass."""
-    results = _fly_groups(prediction.vehicle, prediction.values, schedule(prediction), scenarios)
+    """Fly a tailsitter prediction through scenarios with its firmware values and Lua schedule at minimum mass (the lowest
+    throttle, worst in an updraft). With a payload range, the hard stop is also flown at maximum mass (the most inertia)."""
+    vehicle = prediction.vehicle
+    results = _fly_groups(vehicle, prediction.values, schedule(prediction), scenarios)
     rows = [(name, g, r.score(WINDOW.get(name, 7.0))) for (name, g), r in zip(scenarios, results)]
+    span = vehicle.spec.mass_max - vehicle.spec.mass_min
+    if span > 0 and any(name == "dash" for name, _ in scenarios):
+        heavy = fly_all(vehicle, prediction.values, schedule(prediction, heavy=True), [("dash", 0.0)], payload=span)[0]
+        rows.append(("dash_max", 0.0, heavy.score(WINDOW["dash"])))
     err = lambda s: max(s["pitch_err_rms"], s["roll_err_rms"])
-    worst = max([err(s) for name, _, s in rows if name != "dash"], default=0.0)
-    dash = max([s["pitch_err_rms"] for name, _, s in rows if name == "dash"], default=0.0)
+    worst = max([err(s) for name, _, s in rows if not name.startswith("dash")], default=0.0)
+    dash = max([s["pitch_err_rms"] for name, _, s in rows if name.startswith("dash")], default=0.0)
     return Check(rows, worst, dash, min(s["alt_min"] for _, _, s in rows))
 
 
 def report(result: Check, tried: list, chosen) -> str:
     """Markdown section of the check. tried: [(rate P floor, Check or None)] in order; None: the tune misses the margin limits."""
-    label = {"updraft": "updraft at cruise", "crosswind": "side gust at cruise", "hovergust": "gusts in hover", "dash": "hard stop from cruise"}
+    label = {"updraft": "updraft at cruise", "crosswind": "side gust at cruise", "hovergust": "gusts in hover", "dash": "hard stop from cruise",
+             "dash_max": "hard stop from cruise, maximum mass"}
     lines = ["## Large disturbances", "",
              "The nonlinear plant flown in QHOVER with the firmware limits (upset.py): motors at zero throttle, rate limits, integrator limits.",
              f"Limits: {LIMIT:g} deg RMS attitude error in a disturbance, {DASH_LIMIT:g} deg RMS pitch error in the hard stop, "

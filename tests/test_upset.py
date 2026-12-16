@@ -174,3 +174,26 @@ def test_the_gyro_filter_is_stable_at_low_loop_rates_and_starts_at_the_input():
         out = [f.apply(1.0) for _ in range(400)]
         assert abs(out[0] - 1.0) < 1e-9  # starts in steady state, like DigitalBiquadFilter::reset
         assert all(math.isfinite(y) for y in out) and abs(out[-1] - 1.0) < 1e-6
+
+
+def test_with_a_payload_range_the_hard_stop_is_also_flown_at_maximum_mass(monkeypatch):
+    """The heavy hard stop uses the maximum-mass gains and hover throttle, and its error counts against DASH_LIMIT."""
+    point = SimpleNamespace(sensor=0.0, low={"ATC_RAT_PIT_P": 0.1}, high={"ATC_RAT_PIT_P": 0.2})
+    p = SimpleNamespace(vehicle=SimpleNamespace(spec=SimpleNamespace(mass_min=1.6, mass_max=2.1), max=SimpleNamespace(hover=0.37)),
+                        values={}, speed=[point])
+    score = lambda pitch: SimpleNamespace(score=lambda seconds: {"pitch_err_rms": pitch, "roll_err_rms": 0.0, "alt_min": 30.0, "q_rms": 0.0, "alt_dev": 0.0})
+    monkeypatch.setattr(upset, "_fly_groups", lambda vehicle, values, gains, scenarios: [score(1.0) for _ in scenarios])
+    heavy = []
+
+    def fly_all(vehicle, values, gains, scenarios, payload=0.0):
+        heavy.append((gains(0.0), scenarios, payload))
+        return [score(7.0)]
+
+    monkeypatch.setattr(upset, "fly_all", fly_all)
+    c = upset.check(p)
+    assert heavy == [({"ATC_RAT_PIT_P": 0.2, "MOT_THST_HOVER": 0.37}, [("dash", 0.0)], pytest.approx(0.5))]
+    assert c.rows[-1][0] == "dash_max" and c.dash == 7.0 and not c.ok
+    assert "maximum mass" in upset.report(c, [(None, c)], None)
+    p.vehicle.spec.mass_max = 1.6  # one mass: no heavy flight
+    heavy.clear()
+    assert upset.check(p).dash == 1.0 and heavy == []
