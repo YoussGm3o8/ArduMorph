@@ -100,7 +100,7 @@ public partial class MainView
             Add(new TextBlock
             {
                 Text = $"{MotorNum(i)}{Letter(i)} {(m[i].Cw ? "CW" : "CCW")}", Width = 84, TextAlignment = TextAlignment.Center,
-                FontSize = 12, FontFamily = UiTheme.Mono, FontWeight = i == selected ? FontWeight.SemiBold : FontWeight.Normal, Foreground = ink,
+                FontSize = 12, FontFeatures = UiTheme.Tabular, FontWeight = i == selected ? FontWeight.SemiBold : FontWeight.Normal, Foreground = ink,
             }, x - 42, y - 7 + (pair.Count > 1 ? (pair[0] == i ? -8 : 8) : 0));
         }
         if (cls is not (6 or 11))

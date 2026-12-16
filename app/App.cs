@@ -510,7 +510,7 @@ public partial class MainView : UserControl
                 Children =
                 {
                     new TextBlock { Text = label, FontSize = 12, Foreground = UiTheme.Muted(darkMode) },
-                    new TextBlock { Text = value, FontSize = 18, FontFamily = UiTheme.Mono, FontWeight = FontWeight.Normal, Foreground = UiTheme.Ink(darkMode) },
+                    new TextBlock { Text = value, FontSize = 20, FontFeatures = UiTheme.Tabular, FontWeight = FontWeight.SemiBold, Foreground = UiTheme.Ink(darkMode) },
                     new TextBlock { Text = label switch  // the range that tells if the figure is good
                     {
                         "Hover throttle" => "Firmware range 13–69%",
@@ -593,8 +593,12 @@ public partial class MainView : UserControl
     void UpdateModelOnlyBanner() =>
         modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 6 or 11 or 7 or 8 or 9 or 10 or -2 || VtolKind() != null || fastRate.IsChecked == true;
 
-    void UpdateTuneButtonLabel() =>
-        tune.Content = firstFlight.IsChecked == true ? "First-flight tune" : "Final tune";
+    // With a current tune on the Tune tab the button is a plain "Tune again": Export is the next step, and a grey bold button looked disabled.
+    void UpdateTuneButtonLabel()
+    {
+        tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : "Final tune";
+        tune.FontWeight = renderTune != null ? FontWeight.Normal : FontWeight.SemiBold;
+    }
 
     void UpdateFrameVisibility()
     {

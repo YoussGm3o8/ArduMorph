@@ -35,6 +35,7 @@ static class UiTheme
     public static readonly Geometry MoonIcon = Geometry.Parse("M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z");
     public static readonly Geometry SunIcon = Geometry.Parse("M12 7a5 5 0 1 1 0 10a5 5 0 0 1 0-10zM11 0h2v4h-2zM11 20h2v4h-2zM0 11h4v2H0zM20 11h4v2h-4zM3.5 5l1.5-1.5l2.8 2.8l-1.5 1.5zM16.2 17.7l1.5-1.5l2.8 2.8l-1.5 1.5zM3.5 19l2.8-2.8l1.5 1.5L5 20.5zM16.2 6.3L19 3.5l1.5 1.5l-2.8 2.8z");
 
+    public static readonly FontFeatureCollection Tabular = [FontFeature.Parse("tnum")];  // figures: the interface font, with digits of one width so columns line up
     public static readonly FontFamily Mono = new("Cascadia Mono, JetBrains Mono, Consolas, ui-monospace, monospace");
 
     public static readonly IBrush Ccw = new SolidColorBrush(Color.Parse("#2563EB"));
@@ -179,7 +180,7 @@ static class UiTheme
             MinHeight = 28,
             Height = 28,
             FontSize = 12,
-            FontFamily = Mono,
+            FontFeatures = Tabular,
             CornerRadius = Radius,
             Padding = PadInput,
             HorizontalContentAlignment = HorizontalAlignment.Right,

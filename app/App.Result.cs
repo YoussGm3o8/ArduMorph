@@ -41,6 +41,7 @@ public partial class MainView
         renderTune = null;
         marginWarn = false;
         UiTheme.Primary(tune, darkMode);  // no tune on view: the tune button is the next step
+        UpdateTuneButtonLabel();
         safetyText.Clear();
         tunePanel.Children.Clear();
         tunePanel.Children.Add(new TextBlock { Classes = { "muted" }, Foreground = UiTheme.Muted(darkMode), FontSize = 12, TextWrapping = TextWrapping.Wrap,
@@ -60,13 +61,14 @@ public partial class MainView
         chartAxis = gainPoint = 0;
         renderTune = () => RenderTune(r, d, headline, warnings, steps, outFiles);
         UiTheme.Primary(tune, darkMode, false);  // one primary button: Export is the next step
+        UpdateTuneButtonLabel();
         renderTune();
         tabs.SelectedItem = tuneTab;
     }
 
     IBrush InkBrush => UiTheme.Ink(darkMode);
     TextBlock Text(string s, IBrush? fg = null, double size = 12) => new() { Text = s, FontSize = size, Foreground = fg ?? InkBrush, TextWrapping = TextWrapping.Wrap };
-    TextBlock Figure(string s, IBrush? fg = null) => new() { Text = s, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = fg ?? InkBrush, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    TextBlock Figure(string s, IBrush? fg = null) => new() { Text = s, FontSize = 12, FontFeatures = UiTheme.Tabular, Foreground = fg ?? InkBrush, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     void Section(string s, string help, Panel? into = null)
     {
         var host = into ?? tunePanel;
@@ -399,7 +401,7 @@ public partial class MainView
         Point At(double x, double y) => new(left + x / tMax * w, top + (yMax - y) / (yMax - yMin) * h);
         void Label(string s, double x, double y, TextAlignment align)
         {
-            var tb = new TextBlock { Text = s, FontSize = 11, FontFamily = UiTheme.Mono, Foreground = muted, Width = 40, TextAlignment = align };
+            var tb = new TextBlock { Text = s, FontSize = 11, FontFeatures = UiTheme.Tabular, Foreground = muted, Width = 40, TextAlignment = align };
             Canvas.SetLeft(tb, x); Canvas.SetTop(tb, y); chart.Children.Add(tb);
         }
         foreach (var deg in yMax >= 1.25 ? new[] { 0.0, 10, 20, 25 } : new[] { 0.0, 10, 20 })  // 25°: room for an overshoot

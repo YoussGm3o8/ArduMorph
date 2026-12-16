@@ -580,6 +580,7 @@ public class SpecRoundTripTests
             Assert.True(view.ExportIsPrimaryForTest);
             Assert.Contains("All safety checks pass", view.TuneTextsForTest);
             Assert.True(view.TuneTabSelectedForTest);
+            Assert.Equal("Tune again", view.TuneButtonTextForTest);  // Export is the primary step now
             Assert.Equal(2, view.ChartLinesForTest);
             Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
             Assert.Contains("Phase margin, any mass 1.6–2.1 kg: 30° (min 25°)", view.SafetyTextForTest);
