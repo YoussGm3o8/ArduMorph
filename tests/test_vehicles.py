@@ -459,9 +459,7 @@ def test_fixed_wing_mixing_gain_and_static_margin_validation():
 
 
 def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
-    """H5/H6/M4: off-diagonal inertia warning, FSTRATE_ENABLE=2 CPU check, takeoff range clamp, lazy threads."""
-    from ardumorph import coupled
-
+    """H5/H6/M4: off-diagonal inertia warning, FSTRATE_ENABLE=2 CPU check, takeoff range clamp."""
     # Off-diagonal inertia coupling > 0.15 emits a Layer 1 warning
     asym = _base_multirotor(1, 1)
     asym["mass"] = {
@@ -489,9 +487,6 @@ def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
     near_hi = tune.initial_guess(plant)
     near_hi[0, 0] = 0.48  # * (1/0.7) = 0.686 > 0.50 firmware limit
     assert predict._takeoff(v_cal, plant, near_hi, np.array([3, 4, 5, 0, 1, 2]), factor=0.7) == 1.0
-
-    # M4.4: coupled._get_threads() lazily creates pool
-    assert callable(coupled._get_threads)
 
 
 def test_tandem_heli_differential_collective_hub_stiffness_and_tail_inflow_damping():

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import physics, sitl
-from .sim import alpha, sqrt_controller
+from .sim import alpha
 
 AXES = ("RLL", "PIT", "YAW")
 IMAX = 0.5  # Q_A_RAT_x_IMAX default
@@ -62,6 +62,17 @@ class Result:
             "alt_dev": float(np.max(np.abs(self.alt[w] - self.alt[self.t < 0][-1]))),
             "alt_min": float(np.min(self.alt[self.t >= 0])),
         }
+
+
+def _sqrt_controller(error: float, p: float, second_ord_lim: float, dt: float) -> float:
+    """sim.sqrt_controller on floats: the same operations, without the numpy overhead of one-element arrays."""
+    linear_dist = second_ord_lim / p**2
+    size = abs(error)
+    if size > linear_dist:
+        rate = math.copysign(math.sqrt(max(2 * second_ord_lim * (size - linear_dist / 2), 1e-12)), error)
+    else:
+        rate = error * p
+    return min(max(rate, -size / dt), size / dt)
 
 
 def _euler(q):
@@ -175,8 +186,13 @@ def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, 
     angle_boost = bool(values.get("ATC_ANGLE_BOOST", 1))
     thr_mix = float(values.get("ATC_THR_MIX_MAX", THR_MIX))
     pos_p, vel_p = float(values.get("Q_P_D_POS_P", 1.0)), float(values.get("Q_P_D_VEL_P", 5.0))
-    fltt = [float(values.get(f"ATC_RAT_{a}_FLTT", 20.0)) for a in AXES]
-    rate_max = np.radians([float(values.get(f"ATC_RATE_{c}_MAX", RATE_MAX)) for c in "RPY"])
+    a_fltt = [alpha(float(values.get(f"ATC_RAT_{a}_FLTT", 20.0)), dt) for a in AXES]
+    rate_max = [math.radians(float(values.get(f"ATC_RATE_{c}_MAX", RATE_MAX))) for c in "RPY"]
+    # gain names of each axis: the schedule is a dict looked up at every step
+    acc_keys = [f"ATC_ACC_{c}_MAX" for c in "RPY"]
+    ang_keys = [f"ATC_ANG_{a}_P" for a in AXES]
+    pid_keys = [tuple(f"ATC_RAT_{a}_{t}" for t in ("P", "I", "D", "FLTD", "FLTE", "IMAX")) for a in AXES]
+    acc_lim = [(math.radians(40), math.radians(720))] * 2 + [(math.radians(10), math.radians(120))]
     flight["filter"] = [_Biquad(vehicle.gyro_filter_hz, dt) for _ in range(3)]
     inc = vehicle.spec.incidence
     chord = np.array([math.cos(inc), 0.0, -math.sin(inc)])  # pitot axis in the hover frame: the fixed-wing x axis
@@ -211,11 +227,11 @@ def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, 
         roll, pitch, _ = _euler(air.quat)
         gyro = np.array([f.apply(x) for f, x in zip(gyro_filter, air.gyro)])
         # input shaping of the pitch demand (attitude_command_model), roll held level, yaw held
-        acc_max = np.radians([gv.get(f"ATC_ACC_{c}_MAX", 1000.0) for c in "RPY"])
-        demand = np.array([0.0, -stick_pitch * angle_max, st["tgt"][2]])
+        acc_max = [math.radians(gv.get(k, 1000.0)) for k in acc_keys]
+        demand = (0.0, -stick_pitch * angle_max)
         for i in (0, 1):
             err = demand[i] - st["tgt"][i]
-            want = float(sqrt_controller(np.array(err), 1 / input_tc, acc_max[i], dt))
+            want = _sqrt_controller(err, 1 / input_tc, acc_max[i], dt)
             want = min(max(want, -rate_max[i]), rate_max[i])
             st["tgt_rate"][i] = min(max(want, st["tgt_rate"][i] - acc_max[i] * dt), st["tgt_rate"][i] + acc_max[i] * dt)
             st["tgt"][i] += st["tgt_rate"][i] * dt
@@ -225,23 +241,24 @@ def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, 
         q_c = np.array([air.quat[0], -air.quat[1], -air.quat[2], -air.quat[3]])
         err = _rotvec(_qmul(q_c, q_t))
         rate_tgt = np.empty(3)
-        for i, a in enumerate(AXES):
-            ang_p = float(gv[f"ATC_ANG_{a}_P"])
-            lim = np.clip(acc_max[i] / 2, math.radians(40 if i < 2 else 10), math.radians(720 if i < 2 else 120))
-            rate_tgt[i] = float(sqrt_controller(np.array(err[i]), ang_p, lim, dt)) + (st["tgt_rate"][i] if i < 2 else 0.0)
+        for i in range(3):
+            ang_p = float(gv[ang_keys[i]])
+            lim = min(max(acc_max[i] / 2, acc_lim[i][0]), acc_lim[i][1])
+            rate_tgt[i] = _sqrt_controller(float(err[i]), ang_p, lim, dt) + (st["tgt_rate"][i] if i < 2 else 0.0)
             rate_tgt[i] = min(max(rate_tgt[i], -rate_max[i]), rate_max[i])  # ang_vel_limit
         # rate PIDs (AC_PID::update_all)
         out = np.empty(3)
-        for i, a in enumerate(AXES):
-            kp, ki, kd = (float(gv[f"ATC_RAT_{a}_{t}"]) for t in "PID")
-            fd, fe = float(gv.get(f"ATC_RAT_{a}_FLTD", 0.0)), float(gv.get(f"ATC_RAT_{a}_FLTE", 0.0))
-            st["fl_t"][i] += alpha(fltt[i], dt) * (rate_tgt[i] - st["fl_t"][i])
+        for i in range(3):
+            k_p, k_i, k_d, k_fd, k_fe, k_imax = pid_keys[i]
+            kp, ki, kd = float(gv[k_p]), float(gv[k_i]), float(gv[k_d])
+            fd, fe = float(gv.get(k_fd, 0.0)), float(gv.get(k_fe, 0.0))
+            st["fl_t"][i] += a_fltt[i] * (rate_tgt[i] - st["fl_t"][i])
             last = st["fl_e"][i]
             st["fl_e"][i] += alpha(fe, dt) * (st["fl_t"][i] - gyro[i] - st["fl_e"][i])
             st["der"][i] += alpha(fd, dt) * ((st["fl_e"][i] - last) / dt - st["der"][i])
             e = st["fl_e"][i]
             if not st["limit"][i] or st["integ"][i] * e < 0:
-                imax = float(gv.get(f"ATC_RAT_{a}_IMAX", IMAX))
+                imax = float(gv.get(k_imax, IMAX))
                 st["integ"][i] = min(max(st["integ"][i] + e * ki * dt, -imax), imax)
             out[i] = kp * e + st["integ"][i] + kd * st["der"][i]
         # vertical position, velocity and acceleration controllers (AC_PosControl::D_update_controller), in the up direction

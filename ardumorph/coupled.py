@@ -9,13 +9,9 @@ The rigid body ka / s of each axis is replaced by the 3 x 3 response of the flig
 The change is a factor on the frequency response; it goes to 1 above the aerodynamic frequencies.
 """
 
-import atexit
 import functools
 import math
 import operator
-import os
-import sys
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields
 
 import numpy as np
@@ -191,18 +187,6 @@ def _matrices(c: Coupled, axes):
 
 
 CHUNK = 6  # flight conditions in one part of the tuner step (Coupling.problem)
-_THREADS: ThreadPoolExecutor | None = None
-
-
-def _get_threads() -> ThreadPoolExecutor | None:
-    """Lazily initialize the worker pool (disabled on Emscripten/Pyodide) and register clean exit shutdown."""
-    global _THREADS
-    if sys.platform == "emscripten":
-        return None
-    if _THREADS is None:
-        _THREADS = ThreadPoolExecutor(os.cpu_count())
-        atexit.register(_THREADS.shutdown, wait=False)
-    return _THREADS
 
 
 class Coupling:
@@ -298,7 +282,7 @@ class Coupling:
             blocks.append((np.array(axes), (ug, ua, dg, da, ua_p, da_p), (ug_z, ua_pz), p_fft,
                            *(index(x) for x in (q.angle, q.rate, q.gust)), self.nominal.n_gyro[:, axes].swapaxes(0, 1)))
         # The loss of a condition depends on its gains only: the step works on chunks of CHUNK conditions, small enough
-        # for the processor cache, in threads (numpy works without the global lock).
+        # for the processor cache. (Threads were 1.5x slower: the arrays are small and numpy keeps the global lock.)
         chunks = [np.arange(i, min(i + CHUNK, n)) for i in range(0, n, CHUNK)]
         part = lambda x, conds: [part(y, conds) for y in x] if isinstance(x, (list, tuple)) else np.ascontiguousarray(x[..., conds, :])
         chunked = [(conds, [(axes, part(nom, conds), part(rob, conds), *(part(x, conds) for x in rest)) for axes, nom, rob, *rest in blocks]) for conds in chunks]
@@ -309,8 +293,7 @@ class Coupling:
         """_step on each chunk of conditions, then the results in one batch."""
         rows = lambda conds: (3 * conds[:, None] + np.arange(3)).ravel()
         run = lambda chunk: self._step(chunk[1], params[rows(chunk[0])], hi[rows(chunk[0])])
-        pool = _get_threads() if len(chunked) > 1 else None
-        parts = list(pool.map(run, chunked) if pool is not None else map(run, chunked))
+        parts = [run(chunk) for chunk in chunked]
         join = np.concatenate  # the chunks are in order
         now = tune.Tuned(*(join([getattr(p[0], f.name) for p in parts]) for f in fields(tune.Tuned)))
         return now, join([p[1] for p in parts]), join([p[2] for p in parts])
