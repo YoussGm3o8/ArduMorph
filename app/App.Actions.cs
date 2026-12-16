@@ -43,6 +43,7 @@ public partial class MainView
         bar.IsIndeterminate = !steps;
         bar.Value = 0;
         stop.IsVisible = Desktop;
+        tune.IsVisible = !Desktop;  // Stop takes the place of the tune button, so the toolbar keeps its width
         try { return await Call(name, arguments, log, stopping.Token); }
         finally
         {
@@ -51,6 +52,7 @@ public partial class MainView
             old.Dispose();
             tune.IsEnabled = true;
             bar.IsVisible = stop.IsVisible = false;
+            tune.IsVisible = true;
         }
     }
 

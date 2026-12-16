@@ -22,7 +22,7 @@ ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transiti
 <div align="center">
   <img src="docs/images/app-tune.png" alt="ArduMorph GUI showing frame layout, hover throttle, stability margins, and parameter export" width="880" />
   <br />
-  <sub><em>ArduMorph desktop and WebAssembly browser interface: airframe inputs, motor test diagram, stability margins, and one-click export (screenshot from an earlier UI revision; current builds add the First-flight margin toggle, Export all, View report, and 30 s calibration hover prompt).</em></sub>
+  <sub><em>ArduMorph desktop and WebAssembly browser interface: airframe inputs, motor test diagram, stability margins, and one-click export (first-flight tune of the Quad 10" example).</em></sub>
 </div>
 
 ## Supported Vehicles
