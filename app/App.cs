@@ -127,7 +127,7 @@ public partial class MainView : UserControl
         public bool CantEdited { get; set; }
     }
     record WingRow(Border Row, TextBlock Header, TextBox[] Boxes, JsonObject Extra);
-    record SurfaceRow(Border Row, ComboBox Type, TextBox WingIdx, TextBox SpanStart, TextBox SpanEnd, TextBox ChordFrac, TextBox MaxDeg, TextBox TauMs, JsonObject Extra);
+    internal record SurfaceRow(Border Row, ComboBox Type, TextBox WingIdx, TextBox SpanStart, TextBox SpanEnd, TextBox ChordFrac, TextBox MaxDeg, TextBox TauMs, JsonObject Extra);
 
     JsonObject spec = new();
     string? model, lastReport, lastSummary;
@@ -154,7 +154,7 @@ public partial class MainView : UserControl
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
     readonly List<WingRow> wingRows = [];
-    readonly List<SurfaceRow> surfaceRows = [];
+    internal readonly List<SurfaceRow> surfaceRows = [];
     readonly StackPanel wingTable = new() { Spacing = UiTheme.SpaceSm }, surfaceTable = new() { Spacing = UiTheme.SpaceSm }, table = new() { Spacing = UiTheme.SpaceXs }, overrideTable = new() { Spacing = UiTheme.SpaceSm };
     readonly StackPanel custom = new() { Spacing = UiTheme.SpaceSm, IsVisible = false };
     readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
@@ -540,7 +540,6 @@ public partial class MainView : UserControl
         var vk = hasWing.IsChecked == true ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
         var modelOnly = cls is 6 or 11 or 7 or 8 or 9 or 10 or -2
                         || vk != null
-                        || (hasWing.IsChecked == true && surfaceRows.Count > 0)
                         || fastRate.IsChecked == true;
         modelOnlyBanner.IsVisible = modelOnly;
     }

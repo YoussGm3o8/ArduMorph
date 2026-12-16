@@ -95,7 +95,7 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 | **Unseen multirotors** | 100 random frames (`2.4–50 in` props, `0.04–75.4 kg`, 4–8 motors) | **100 / 100** meet `>= 45 deg` PM and `>= 6 dB` GM at both masses (lowest: `48.7 deg`, `8.4 dB`) |
 | **Firmware replica** | 5 example frames across both masses | Largest error near crossover: `0.32 dB`, `4.9 deg`, `2.6%` RMS step rate |
 | **Baselines with noise & errors** | 10 noisy SITL cases per tuner | ArduMorph **9 / 10** pass limits; Prop-size rules, QuickTune, and AutoTune **0 / 10** |
-| **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45`: **-15%** forward altitude loss (`4.06 m` vs `4.78 m`); back climb from 17 m/s **1.8 m** with `Q_TAILSIT_THR_VT` (9.2 m before, `CHANGELOG.md`); zero timeouts |
+| **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45` (`validate.fly_transitions`): forward loss **2.97 m** (4.78 m with ArduPlane defaults), back climb **1.88 m** (8.13 m with defaults); zero timeouts |
 
 ## Documentation
 

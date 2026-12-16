@@ -170,11 +170,13 @@ public class SpecRoundTripTests
         var view = new MainView(autoCheck: false);
         Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "wing45.toml"))));
         view.vtolMode.SelectedIndex = 1;  // QuadPlane: adds a default control surface
+        view.surfaceRows[0].SpanEnd.Text = "";  // an incomplete surface, hidden after the switch back
         view.vtolMode.SelectedIndex = 0;  // back to motor-only tailsitter
         var (d, error) = view.Read();
         Assert.Null(error);
         Assert.Null(d!["surfaces"]);
         Assert.Null(d["vtol"]);
+        Assert.False(view.ModelOnlyBannerVisibleForTest);  // a motor-only tailsitter is flown in SITL
     }
 
     [AvaloniaFact]

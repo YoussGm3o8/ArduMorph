@@ -143,10 +143,13 @@ public partial class MainView
                 wings.Add((JsonNode)t);
             }
             d["wings"] = wings;
-            var (surfs, surfErr) = ReadSurfaces();
-            if (surfErr != null) return (null, surfErr);
-            if (surfs is { Count: > 0 } && (isPlane || vtolKind != null)) d["surfaces"] = surfs;  // a motor-only tailsitter has none
-            else d.Remove("surfaces");
+            d.Remove("surfaces");
+            if (isPlane || vtolKind != null)  // a motor-only tailsitter has none: its hidden rows are not read
+            {
+                var (surfs, surfErr) = ReadSurfaces();
+                if (surfErr != null) return (null, surfErr);
+                if (surfs is { Count: > 0 }) d["surfaces"] = surfs;
+            }
             if (vtolKind != null) Set(d, "vtol.type", JsonValue.Create(vtolKind));
             else d.Remove("vtol");
         }

@@ -37,7 +37,7 @@ For a vehicle with a wing, refer to [wing.md](wing.md). Winged vehicles also sup
 
 ## 3. Logging
 
-1. Make sure that `LOG_BITMASK` is 180223. The parameter file sets this value. It adds bit 0 (fast attitude) and bit 12 (PID) to the default 176126.
+1. Make sure that `LOG_BITMASK` is 180223 on ArduCopter (bit 0, fast attitude, and bit 12, PID, added to the default 176126) or 1114111 on ArduPlane (all bits and bit 20, QuadPlane PID). The parameter file sets this value.
 2. Make sure that the SD card has free space.
 
 ## 4. Maiden hover
