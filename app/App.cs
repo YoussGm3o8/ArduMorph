@@ -139,12 +139,13 @@ public partial class MainView : UserControl
 
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
-    readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly StackPanel propSection = new() { Spacing = 0 };
     readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
     readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false };
     Grid vtolRow = new();  // VTOL type: hidden on a fixed-wing plane
+    readonly StackPanel surfaceSection = new() { Spacing = UiTheme.SpaceSm };  // hidden on a motor-only tailsitter
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
@@ -357,6 +358,13 @@ public partial class MainView : UserControl
         ToolTip.SetTip(vtolLbl, vtolTip); ToolTip.SetTip(vtolMode, vtolTip);
         vtolRow.Children.Add(vtolLbl); Grid.SetColumn(vtolMode, 1); vtolRow.Children.Add(vtolMode);
 
+        surfaceSection.Children.AddRange([
+            Divider(),
+            UiTheme.SectionLabel("Control surfaces"),
+            UiTheme.Hint("Required for fixed-wing planes, QuadPlanes, tiltrotors, and control-surface tailsitters."),
+            surfaceTable,
+            UiTheme.ToolButton("+ Add surface", () => { AddSurface(); Changed(); return Task.CompletedTask; }),
+        ]);
         wingCard.Content = new StackPanel
         {
             Spacing = UiTheme.SpaceSm,
@@ -366,11 +374,7 @@ public partial class MainView : UserControl
                 UiTheme.Hint("First wing sets the fixed-wing reference frame."),
                 wingTable,
                 UiTheme.ToolButton("+ Add wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
-                Divider(),
-                UiTheme.SectionLabel("Control surfaces"),
-                UiTheme.Hint("Required for fixed-wing planes, QuadPlanes, tiltrotors, and control-surface tailsitters."),
-                surfaceTable,
-                UiTheme.ToolButton("+ Add surface", () => { AddSurface(); Changed(); return Task.CompletedTask; }),
+                surfaceSection,
             },
         };
 
@@ -583,6 +587,7 @@ public partial class MainView : UserControl
         var vk = Frames[FrameIdx].Class == -2 ? "" : VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind;  // a plane has no VTOL
         vtolCommonPanel.IsVisible = vk is "quadplane" or "tiltrotor";
         vtolPanel.IsVisible = vk == "tiltrotor";
+        surfaceSection.IsVisible = vk != null;  // a motor-only tailsitter (Kind null) has no control surfaces; a plane ("") has
         UpdateModelOnlyBanner();
     }
 

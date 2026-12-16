@@ -736,6 +736,9 @@ def _validate_spec(spec: Spec, frame: dict):
             raise SpecError(f"prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
     if (spec.frame_class is None) != (spec.frame_type is None):
         raise SpecError("frame.class and frame.type must be given together")
+    if spec.wings and spec.rotors and spec.surfaces and spec.vtol is None:
+        raise SpecError("rotors with wings and [[surfaces]] need [vtol] type = \"quadplane\", \"tiltrotor\" or \"tailsitter\"; "
+                        "a motor-only tailsitter has no [[surfaces]]")
     if spec.heli is not None and spec.wings:
         raise SpecError("[heli] cannot be combined with [wing] or [[wings]]: ArduMorph tunes helicopters on ArduCopter-Heli only")
     if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.frame_class in NON_MATRIX_FRAMES:

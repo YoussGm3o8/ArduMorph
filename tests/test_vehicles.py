@@ -615,3 +615,10 @@ def test_wings_on_a_helicopter_or_a_servo_frame_are_rejected_early(name, match):
     raw["wing"] = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))["wing"]
     with pytest.raises(SpecError, match=match):
         parse_spec(raw)
+
+
+def test_rotors_wings_and_surfaces_without_vtol_are_rejected():
+    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    del raw["vtol"]
+    with pytest.raises(SpecError, match=r"need \[vtol\]"):
+        parse_spec(raw)

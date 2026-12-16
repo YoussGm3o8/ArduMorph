@@ -145,7 +145,7 @@ public partial class MainView
             d["wings"] = wings;
             var (surfs, surfErr) = ReadSurfaces();
             if (surfErr != null) return (null, surfErr);
-            if (surfs is { Count: > 0 }) d["surfaces"] = surfs;
+            if (surfs is { Count: > 0 } && (isPlane || vtolKind != null)) d["surfaces"] = surfs;  // a motor-only tailsitter has none
             else d.Remove("surfaces");
             if (vtolKind != null) Set(d, "vtol.type", JsonValue.Create(vtolKind));
             else d.Remove("vtol");

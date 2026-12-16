@@ -164,6 +164,20 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void MotorOnlyTailsitterDropsSurfacesAddedByAnotherVtolType()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "wing45.toml"))));
+        view.vtolMode.SelectedIndex = 1;  // QuadPlane: adds a default control surface
+        view.vtolMode.SelectedIndex = 0;  // back to motor-only tailsitter
+        var (d, error) = view.Read();
+        Assert.Null(error);
+        Assert.Null(d!["surfaces"]);
+        Assert.Null(d["vtol"]);
+    }
+
+    [AvaloniaFact]
     public void HelicopterWithoutFrameLoadsAsHelicopter()
     {
         var root = RepoRoot();
