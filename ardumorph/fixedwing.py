@@ -192,14 +192,14 @@ def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v:
 
 
 def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
-    return tune.Plant.cat([
-        var for item in items for var in (
-            make_fn(*item),
-            make_fn(*item).replace(flex_gain=np.full(len(make_fn(*item)), tune.sim.FLEX_GAIN)),
-            make_fn(*item).replace(flex_gain=np.full(len(make_fn(*item)), tune.sim.FLEX_GAIN), flex_hz=np.full(len(make_fn(*item)), 100.0)),
-            make_fn(*item).replace(delay=np.full(len(make_fn(*item)), tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY))),
-        )
-    ])
+    """Each plant, with flex, with flex at 100 Hz, and with extra delay."""
+    out = []
+    for item in items:
+        b = make_fn(*item)
+        full = lambda x: np.full(len(b), x)
+        out += [b, b.replace(flex_gain=full(tune.sim.FLEX_GAIN)), b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(100.0)),
+                b.replace(delay=full(tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY)))]
+    return tune.Plant.cat(out)
 
 
 def _tune_yaw_damper(vehicle: Vehicle, conds: list, v_cruise: float, z: np.ndarray) -> tuple[float, float, float]:
@@ -329,8 +329,7 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
                   "Q_TRIM_PITCH": export._round(view_deg - 90.0), "Q_TAILSIT_ANGLE": ang, "Q_TAILSIT_ANG_VT": ang, "Q_OPTIONS": 1 << 14}
     else:
         setup |= {"Q_TAILSIT_ENABLE": 0, "Q_TILT_ENABLE": 0}
-    if not spec.controller.fast_rate:
-        setup["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))
+    setup["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))  # fast_rate is ArduCopter only (spec.py)
     return setup
 
 
