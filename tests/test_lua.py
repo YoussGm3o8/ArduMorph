@@ -600,3 +600,31 @@ def test_fixed_mass_quadplane_enables_hover_learn():
     v = physics.analyze(spec.parse_spec(d))
     fx = export.fixed(v)
     assert fx["MOT_HOVER_LEARN"] == 2
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():
+    """No GPS (no relative altitude): a throttle demand at zero in flight must not reset liftoff and the guard."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
+    init = "state.fw_type = 3\nstate.rel_d = nil\n" + _seed_params(p, plane=True)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.in_vtol = true
+    state.throttle = 0.5
+    state.airspeed = 18.0
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end
+    local gp = -1
+    for i = 1, 25 * 7 do
+        state.srate = {0.05, (i % 6 < 4) and 7.0 or 3.0, 0.05}
+        state.gyro_len = 1.4
+        state.throttle = (i % 40 < 5) and 0.0 or 0.45
+        update()
+        if gp < 0 and state.logs[#state.logs].vals[4] < 1 then gp = i / 25 end
+    end
+    print(string.format('{"gp":%.3f}', gp))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gp"] > 0

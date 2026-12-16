@@ -376,7 +376,7 @@ local function update()
             flying = -rel_d > LIFTOFF_HEIGHT or (lifted and flying)
         else
             -- no-GPS / indoor fallback when relative home altitude is unavailable
-            flying = flying and motors:get_throttle() > math.min(0.25, 0.7 * DATA.u_min)
+            flying = flying and (lifted or motors:get_throttle() > math.min(0.25, 0.7 * DATA.u_min))
         end
     end
     lifted = arming:is_armed() and flying
