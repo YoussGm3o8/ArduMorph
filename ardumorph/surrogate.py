@@ -11,7 +11,7 @@ import numpy as np
 
 from . import tune
 from .physics import CT_COEF, DRIVE_RESISTANCE, FIGURE_OF_MERIT, RHO, G, Vehicle, analyze, mass_properties
-from .spec import SpecError, parse_spec, wing_axes
+from .spec import SpecError, parse_spec, wing_axes, prop_mass as estimated_prop_mass
 
 MODEL_FILE = "surrogate.npz"
 ENSEMBLE = 5
@@ -60,7 +60,7 @@ def sample_spec(rng: np.random.Generator) -> dict:
     current = power / (0.8 * volts)
     resistance = u(0.15, 0.45) * volts / (DRIVE_RESISTANCE * current)  # 15 to 45 % of the voltage lost at full current
     motor_mass = power / (1000 * float(np.clip(6 * (28 / d_in) ** 0.8, 5, 25))) * spread(0.2)
-    prop_mass = 0.012 * (d_in / 10) ** 2.3 * blades / 2 * spread(0.2)
+    prop_mass = estimated_prop_mass(d_in, blades) * spread(0.2)
     thrust = c_t * RHO * rev**2 * d**4  # rough, for mass sizing only
 
     twr = math.exp(u(math.log(2.2), math.log(12.0 if d_in < 8 else 5.0)))

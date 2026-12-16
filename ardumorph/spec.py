@@ -324,16 +324,28 @@ def _merge_frame_motors(frame: dict, overrides: list, diameter_m: float) -> list
     return [{**b, **o} for b, o in zip(base, overrides)]
 
 
+def prop_mass(diameter_in: float, blades: float) -> float:
+    """Estimated propeller mass (kg) from its diameter and blade count."""
+    return 0.012 * (diameter_in / 10) ** 2.3 * blades / 2
+
+
+def motor_estimates(stator_diameter_mm: float, stator_height_mm: float, kv: float) -> tuple[float, float, float]:
+    """Estimated motor mass (kg), winding resistance (ohm) and no-load current (A) from the stator size and kv."""
+    shape = lambda a, b: (stator_diameter_mm / 25) ** a * (stator_height_mm / 10) ** b
+    return (0.058 * shape(1.49, 0.89), 1116 * shape(-3.85, -1.09) / (kv * 2 * math.pi / 60) ** 2,
+            0.65 * shape(2.85, 0.68) * (kv / 1000) ** 1.37)
+
+
 def _estimate_motor_and_prop(prop: dict, motor: dict, diameter: float, estimate):
-    estimate("prop", "mass_kg", 0.012 * (diameter / 10) ** 2.3 * _num(prop, "blades", "prop") / 2)
+    estimate("prop", "mass_kg", prop_mass(diameter, _num(prop, "blades", "prop")))
     if any(k not in motor for k in ("mass_kg", "resistance_ohm", "no_load_current_a")) or "stator_height_mm" in motor:
         wide = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm")
         high = _positive(_num(motor, "stator_height_mm", "motor"), "motor.stator_height_mm")
         kv = _positive(_num(motor, "kv", "motor"), "motor.kv")
-        shape = lambda a, b: (wide / 25) ** a * (high / 10) ** b
-        estimate("motor", "mass_kg", 0.058 * shape(1.49, 0.89))
-        estimate("motor", "resistance_ohm", 1116 * shape(-3.85, -1.09) / (kv * 2 * math.pi / 60) ** 2)
-        estimate("motor", "no_load_current_a", 0.65 * shape(2.85, 0.68) * (kv / 1000) ** 1.37)
+        m_kg, ohm, amp = motor_estimates(wide, high, kv)
+        estimate("motor", "mass_kg", m_kg)
+        estimate("motor", "resistance_ohm", ohm)
+        estimate("motor", "no_load_current_a", amp)
 
 
 def complete(d: dict) -> tuple[dict, list]:
@@ -388,7 +400,7 @@ def complete(d: dict) -> tuple[dict, list]:
         elif "diameter_in" in m or "blades" in m:
             d_i = _positive(_num(m, "diameter_in", where, default=diameter), f"{where}.diameter_in")
             bl_i = _num(m, "blades", where, default=base_blades, integer=True)
-            pm = 0.012 * (d_i / 10) ** 2.3 * bl_i / 2
+            pm = prop_mass(d_i, bl_i)
         else:
             pm = base_prop_m
         if "motor_mass_kg" in m or "mass_kg" in m:
@@ -397,7 +409,7 @@ def complete(d: dict) -> tuple[dict, list]:
         elif "stator_diameter_mm" in m and "stator_height_mm" in m:
             w_i = _positive(_num(m, "stator_diameter_mm", where), f"{where}.stator_diameter_mm")
             h_i = _positive(_num(m, "stator_height_mm", where), f"{where}.stator_height_mm")
-            mm = 0.058 * (w_i / 25) ** 1.49 * (h_i / 10) ** 0.89
+            mm = motor_estimates(w_i, h_i, 1.0)[0]
         else:
             mm = base_motor_m
         parts += pm + mm + base_arm_m
@@ -553,7 +565,7 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
         if p_mass is None and (d_in is not None or blades is not None):
             d_eff = d_in if d_in is not None else default_prop_in
             b_eff = blades if blades is not None else default_blades
-            p_mass = 0.012 * (d_eff / 10.0) ** 2.3 * b_eff / 2.0
+            p_mass = prop_mass(d_eff, b_eff)
         if p_in is None and d_in is not None:
             p_in = d_in * default_pitch_ratio
         if stator_d_mm is not None or stator_h_mm is not None or kv_val is not None:
@@ -561,10 +573,10 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
             h_mm = stator_h_mm if stator_h_mm is not None else default_stator_h_mm
             kv_eff = kv_val if kv_val is not None else default_kv
             if h_mm is not None:
-                shape = lambda a, b: (w_mm / 25.0) ** a * (h_mm / 10.0) ** b
-                m_mass = m_mass if m_mass is not None else 0.058 * shape(1.49, 0.89)
-                res = res if res is not None else 1116.0 * shape(-3.85, -1.09) / (kv_eff * 2 * math.pi / 60.0) ** 2
-                i0 = i0 if i0 is not None else 0.65 * shape(2.85, 0.68) * (kv_eff / 1000.0) ** 1.37
+                est = motor_estimates(w_mm, h_mm, kv_eff)
+                m_mass = m_mass if m_mass is not None else est[0]
+                res = res if res is not None else est[1]
+                i0 = i0 if i0 is not None else est[2]
         rotors.append(Rotor(
             position=_vec(m, "position_m", where),
             spin=1 if spin == "ccw" else -1,
