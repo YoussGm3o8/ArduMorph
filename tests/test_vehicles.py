@@ -577,3 +577,13 @@ def test_centered_vtail_ruddervator_preserves_yaw_authority():
     assert p.values["MIXING_GAIN"] == pytest.approx(0.5)
 
 
+
+
+def test_fixed_wing_gains_stay_in_the_documented_arduplane_ranges():
+    """AP_RollController / AP_PitchController 4.7: RATE_P <= 0.35, RATE_I <= 0.6, RATE_D <= 0.03, 2SRV_TCONST 0.4 to 1.0 s.
+    With the multirotor bounds the tuner gave RATE_I 1.5 to 2.0 and TCONST 0.33 s."""
+    for name in ("quadplane", "tiltrotor"):
+        values = predict.predict(parse_spec(tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8")))).values
+        for axis in ("RLL", "PTCH"):
+            assert values[f"{axis}_RATE_P"] <= 0.35 and values[f"{axis}_RATE_I"] <= 0.6 and values[f"{axis}_RATE_D"] <= 0.03, name
+            assert 0.4 <= values[f"{axis}2SRV_TCONST"] <= 1.0, name

@@ -38,8 +38,8 @@ RANGES = {
     "AIRSPEED_CRUISE": (1.0, 150.0),
     "AIRSPEED_MAX": (1.0, 200.0),
     "SCALING_SPEED": (1.0, 150.0),
-    "RLL2SRV_TCONST": (0.1, 2.0),
-    "PTCH2SRV_TCONST": (0.1, 2.0),
+    "RLL2SRV_TCONST": (0.4, 1.0),  # documented range (AP_RollController, AP_PitchController)
+    "PTCH2SRV_TCONST": (0.4, 1.0),
     "YAW2SRV_DAMP": (0.0, 2.0),
     "YAW2SRV_RLL": (0.0, 2.0),
     "YAW2SRV_INT": (0.0, 2.0),
@@ -82,9 +82,10 @@ for _axis, _yaw in (("RLL", False), ("PIT", False), ("YAW", True)):
     }
 for _fw in ("RLL", "PTCH"):
     RANGES |= {
-        f"{_fw}_RATE_P": (0.002, 2.0),
-        f"{_fw}_RATE_I": (0.0, 2.0),
-        f"{_fw}_RATE_D": (0.0, 0.2),
+        # upper limits: the documented maxima of ArduPlane 4.7; lower limits stay below the documented minima, as for ATC_RAT_*
+        f"{_fw}_RATE_P": (0.002, 0.35),
+        f"{_fw}_RATE_I": (0.0, 0.6),
+        f"{_fw}_RATE_D": (0.0, 0.03),
         f"{_fw}_RATE_FF": (0.0, 3.0),
         f"{_fw}_RATE_FLTT": (1.0, 100.0),
         f"{_fw}_RATE_FLTE": (0.0, 100.0),

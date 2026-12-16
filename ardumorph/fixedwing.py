@@ -12,6 +12,12 @@ from .spec import SpecError, TuneError
 # ArduPlane AP_FW_Controller scales AC_PID by (degrees(1) / 45) * (SCALING_SPEED / V)^2.
 FW_SCALE = math.degrees(1.0) / 45.0  # 4 / pi
 MIXING_GAIN = 0.5  # ArduPlane default elevon / V-tail ruddervator mixing scale
+# Upper limits of rate P, I, D and angle P (1 / TCONST): the documented ranges of ArduPlane 4.7 AP_RollController and
+# AP_PitchController (RATE_P <= 0.35, RATE_I <= 0.6, RATE_D <= 0.03, 2SRV_TCONST 0.4 to 1.0 s). With the multirotor bounds the
+# tuner took RATE_I to 2.0 and TCONST to 0.33 s: an integrator corner near the crossover and an angle loop outside the
+# documented range.
+FW_MAX = (0.35, 0.6, 0.03)
+FW_ANGLE_P = (1.0, 2.5)
 
 
 def glauert_tau_f(chord_fraction: float) -> float:
@@ -255,15 +261,14 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
     )
 
     lo, hi = tune.bounds(nom.yaw)
-    lo[:, 5], hi[:, 5] = 1.0, 3.0  # RLL2SRV_TCONST / PTCH2SRV_TCONST in [0.333, 1.0] s
+    hi[:, :3] = np.minimum(hi[:, :3], FW_MAX)
+    lo[:, 5], hi[:, 5] = FW_ANGLE_P
     hi[:, 3] = np.minimum(hi[:, 3], 0.45 / dt)  # keep FLTD below Nyquist (especially at 50 Hz)
     init = np.clip(tune.initial_guess(nom, dt), lo, hi)
     result = tune.tune(nom, init=init, iters=iters, q=q, progress=progress, bounds_override=(lo, hi))
-    lo_ff = lo.copy()
-    lo_ff[:, 5] = 0.5  # allow TCONST up to 2.0 s under first-flight scaling
     ff_scaled = ff_rp
     for factor in (0.70, 0.85, 1.0) if first_flight else (1.0,):
-        params = np.clip(result.params * np.array([factor, factor**2, 1.0, 1.0, 1.0, factor]), lo_ff, hi)
+        params = np.clip(result.params * np.array([factor, factor**2, 1.0, 1.0, 1.0, factor]), lo, hi)
         ff_scaled = ff_rp * factor
         if factor < 1.0:
             nom_f = nom.replace(ff=nom.ff * factor)
@@ -282,11 +287,11 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
         "RLL_RATE_P": float(params[0, 0]), "RLL_RATE_I": float(params[0, 1]), "RLL_RATE_D": float(params[0, 2]),
         "RLL_RATE_FF": float(ff_scaled[0]),
         "RLL_RATE_FLTT": 5.0, "RLL_RATE_FLTE": float(params[0, 4]), "RLL_RATE_FLTD": float(params[0, 3]),
-        "RLL2SRV_TCONST": float(np.clip(1.0 / params[0, 5], 0.1, 2.0)),
+        "RLL2SRV_TCONST": float(1.0 / params[0, 5]),
         "PTCH_RATE_P": float(params[1, 0]), "PTCH_RATE_I": float(params[1, 1]), "PTCH_RATE_D": float(params[1, 2]),
         "PTCH_RATE_FF": float(ff_scaled[1]),
         "PTCH_RATE_FLTT": 5.0, "PTCH_RATE_FLTE": float(params[1, 4]), "PTCH_RATE_FLTD": float(params[1, 3]),
-        "PTCH2SRV_TCONST": float(np.clip(1.0 / params[1, 5], 0.1, 2.0)),
+        "PTCH2SRV_TCONST": float(1.0 / params[1, 5]),
         "YAW2SRV_DAMP": yaw_damp, "YAW2SRV_RLL": 1.0, "YAW2SRV_INT": 0.0,
         "AIRSPEED_MIN": round(v_min, 1), "AIRSPEED_CRUISE": round(v_cruise, 1), "AIRSPEED_MAX": round(v_max, 1),
         "SCALING_SPEED": round(v_cruise, 1), "PTCH_TRIM_DEG": round(float(np.clip(ptch_trim, -10.0, 10.0)), 2),
