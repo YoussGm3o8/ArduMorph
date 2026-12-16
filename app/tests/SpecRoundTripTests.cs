@@ -831,6 +831,26 @@ public class SpecRoundTripTests
             var errReply = await DesktopTuner.RunWorker("check", "[]", CancellationToken.None);
             Assert.Equal(2, hangStarts);
             Assert.Contains("timed out", errReply);
+
+            // A check cancelled while the worker answers returns "Stopped." and keeps the same warm worker.
+            DesktopTuner.ResetWorkerForTest();
+            DesktopTuner.WorkerTimeout = TimeSpan.FromSeconds(10);
+            var warmStarts = 0;
+            DesktopTuner.WorkerStartInfoFactory = () =>
+            {
+                warmStarts++;
+                return new ProcessStartInfo(py, ["-u", "-c", "import sys, time\nfor line in sys.stdin:\n    time.sleep(0.3); print('{\"result\":\"ok\"}', flush=True)"])
+                {
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+            };
+            using (var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100)))
+                Assert.Contains("Stopped.", await DesktopTuner.RunWorker("check", "[]", cts.Token));
+            Assert.Contains("\"ok\"", await DesktopTuner.RunWorker("check", "[]", CancellationToken.None));
+            Assert.Equal(1, warmStarts);
         }
         finally
         {

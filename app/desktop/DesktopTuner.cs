@@ -96,8 +96,9 @@ internal static class DesktopTuner
                 }
                 try
                 {
-                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                    readCts.CancelAfter(WorkerTimeout);
+                    // Not linked to stop: a superseded check reads its reply (well under a second) and the warm worker stays.
+                    // Only the timeout kills the worker; a kill in the middle of a reply would break the JSON-line framing.
+                    using var readCts = new CancellationTokenSource(WorkerTimeout);
                     await worker.StandardInput.WriteLineAsync(request.AsMemory(), readCts.Token);
                     await worker.StandardInput.FlushAsync(readCts.Token);
                     var reply = await worker.StandardOutput.ReadLineAsync(readCts.Token);
@@ -111,7 +112,6 @@ internal static class DesktopTuner
                 catch (OperationCanceledException)
                 {
                     DisposeWorker();
-                    if (stop.IsCancellationRequested) return JsonSerializer.Serialize(new { error = "Stopped." });
                     if (attempt == 1) return Error($"Python worker timed out after {WorkerTimeout.TotalSeconds:0.#} s.");
                 }
                 catch (IOException)
