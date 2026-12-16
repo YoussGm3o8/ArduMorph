@@ -164,6 +164,8 @@ def _serve():
 
 
 if __name__ == "__main__":
+    from . import upset
+    upset.use_workers()  # a long tune flies the tailsitter check in worker processes
     if len(sys.argv) > 1 and sys.argv[1] == "--serve":
         _serve()
     else:

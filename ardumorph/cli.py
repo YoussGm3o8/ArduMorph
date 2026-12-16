@@ -151,6 +151,8 @@ def main(argv=None):
     p.set_defaults(run=_view)
 
     args = parser.parse_args(argv)
+    from . import upset
+    upset.use_workers()  # this entry point has a __main__ guard (and so has the console script)
     try:
         args.run(args)
     except (ValueError, RuntimeError, FileNotFoundError, ImportError) as error:

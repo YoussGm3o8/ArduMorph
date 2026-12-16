@@ -20,8 +20,11 @@ It is a check, not a replica: the time histories differ from SITL in detail, but
 (tests/test_upset.py).
 """
 
+import atexit
 import copy
 import math
+import os
+import sys
 from collections import deque
 from dataclasses import dataclass
 
@@ -381,7 +384,7 @@ def _pitot(air, chord) -> float:
     """Airspeed of a pitot along chord (hover frame), as SITL Aircraft::update_eas_airspeed: the full airspeed up to PITOT_AOA
     off the axis, a cosine fall to zero at 90 deg, zero beyond."""
     v = sitl._rotation(air.quat).T @ (air.vel - air.wind)
-    speed = float(np.linalg.norm(v))
+    speed = math.sqrt(v @ v)
     if speed < 1e-6:
         return 0.0
     aoa = math.acos(max(-1.0, min(1.0, float(v @ chord) / speed)))
@@ -419,9 +422,46 @@ class Check:
         return self.worst <= LIMIT and self.dash <= DASH_LIMIT and self.alt_min >= GROUND
 
 
+# Worker processes for check(): each flies its own group of scenarios with fly_all, so the results are the same numbers as one
+# serial fly_all (test_fly_all_branches_like_single_flights). The shared hover and cruise (19 of the 89 s) run in each group.
+# Serial by default: a spawned worker imports the __main__ module of the program, so only the guarded entry points (cli.main,
+# app.py) turn the workers on (use_workers). ARDUMORPH_WORKERS sets the count; the browser (Pyodide) has no processes.
+WORKERS = int(os.environ.get("ARDUMORPH_WORKERS") or 1)
+_pool = None
+
+
+def use_workers():
+    """Fly the check in worker processes, one for each scenario up to the CPU count (unless ARDUMORPH_WORKERS is set)."""
+    global WORKERS
+    if not os.environ.get("ARDUMORPH_WORKERS"):
+        WORKERS = min(os.cpu_count() or 1, len(CHECK))
+
+
+def _fly_groups(vehicle, values, gains, scenarios) -> list:
+    global _pool
+    k = min(WORKERS, len(scenarios))
+    if k > 1 and sys.platform != "emscripten":
+        groups = [list(range(len(scenarios)))[i::k] for i in range(k)]
+        try:
+            if _pool is None:
+                import concurrent.futures
+                import multiprocessing
+                _pool = concurrent.futures.ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"))
+                atexit.register(_pool.shutdown, cancel_futures=True)
+            jobs = [_pool.submit(fly_all, vehicle, values, gains, [scenarios[i] for i in g]) for g in groups]
+            out = [None] * len(scenarios)
+            for g, job in zip(groups, jobs):
+                for i, r in zip(g, job.result()):
+                    out[i] = r
+            return out
+        except (OSError, NotImplementedError, RuntimeError):  # no processes here (sandbox, broken pool): fly them in turn
+            _pool = None
+    return fly_all(vehicle, values, gains, scenarios)
+
+
 def check(prediction, scenarios=CHECK) -> Check:
     """Fly a tailsitter prediction through scenarios with its firmware values and Lua schedule at minimum mass."""
-    results = fly_all(prediction.vehicle, prediction.values, schedule(prediction), scenarios)
+    results = _fly_groups(prediction.vehicle, prediction.values, schedule(prediction), scenarios)
     rows = [(name, g, r.score(WINDOW.get(name, 7.0))) for (name, g), r in zip(scenarios, results)]
     err = lambda s: max(s["pitch_err_rms"], s["roll_err_rms"])
     worst = max([err(s) for name, _, s in rows if name != "dash"], default=0.0)

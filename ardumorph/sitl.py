@@ -182,7 +182,7 @@ class Airframe:
             thrust_accel = np.zeros(3)
         else:
             thrust_accel = self.inertia_inv @ moment
-            self.omega += (thrust_accel - self.inertia_inv @ np.cross(self.omega, self.inertia @ self.omega)) * dt
+            self.omega += (thrust_accel - self.inertia_inv @ aero.cross(self.omega, self.inertia @ self.omega)) * dt
             self.vel += accel_total * dt
             self.pos += self.vel * dt
             self.accel_body = rot.T @ accel
@@ -190,7 +190,7 @@ class Airframe:
             ox, oy, oz = self.omega
             self.quat += 0.5 * dt * np.array([-x * ox - y * oy - z * oz, w * ox + y * oz - z * oy,
                                               w * oy - x * oz + z * ox, w * oz + x * oy - y * ox])
-            self.quat /= np.linalg.norm(self.quat)
+            self.quat /= math.sqrt(self.quat @ self.quat)  # np.linalg.norm of a vector, without its overhead
         if self.flex_hz > 0:
             self._flex_step(thrust_accel, dt)
         self.gyro = self.omega + self.flex[:, 1]

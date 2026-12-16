@@ -40,6 +40,18 @@ def test_fly_all_branches_like_single_flights(hwing_base):
         one = upset.fly(p.vehicle, p.values, upset.schedule(p), name, g)
         assert r.score(7) == pytest.approx(one.score(7), rel=1e-9, abs=1e-9)
     assert both[0].airspeed > 15.0  # the updraft hits the vehicle at cruise
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(upset, "WORKERS", 2)
+    try:  # the worker processes give the same numbers as one serial fly_all
+        split = upset._fly_groups(p.vehicle, p.values, upset.schedule(p), scen)
+        assert upset._pool is not None  # not the serial fallback
+    finally:
+        if upset._pool is not None:
+            upset._pool.shutdown()
+        monkeypatch.setattr(upset, "_pool", None)
+        monkeypatch.undo()
+    for r, s in zip(both, split):
+        assert s.score(7) == r.score(7)
 
 
 def test_the_pitot_reads_the_schedule_airspeed_at_each_trim(hwing_base):

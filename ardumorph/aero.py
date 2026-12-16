@@ -34,8 +34,11 @@ ZERO_THRUST_ADVANCE = 1.1  # the rotor thrust is zero at this axial speed / (pit
 def cross(a, b):
     """np.cross of vectors [..., 3]: np.cross is slow on small arrays, and the trims call it many times."""
     a, b = np.asarray(a), np.asarray(b)
-    return np.stack([a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1], a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
-                     a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]], -1)
+    out = np.empty(np.broadcast_shapes(a.shape, b.shape), np.result_type(a, b, float))
+    out[..., 0] = a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1]
+    out[..., 1] = a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2]
+    out[..., 2] = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    return out
 
 
 def separated(alpha):
@@ -44,10 +47,11 @@ def separated(alpha):
     return (1 + up + down) / ((1 + up) * (1 + down))
 
 
-def coefficients(alpha, aspect, cd0):
-    """Lift and drag coefficients for an angle of attack from -180 to 180 deg: attached flow blended into a flat plate."""
+def coefficients(alpha, aspect, cd0, plate=None):
+    """Lift and drag coefficients for an angle of attack from -180 to 180 deg: attached flow blended into a flat plate.
+    plate: separated(alpha), when the caller has it."""
     slope = SLOPE * 2 * np.pi * aspect / (2 + np.sqrt(4 + aspect**2))  # Helmbold
-    plate = separated(alpha)
+    plate = separated(alpha) if plate is None else plate
     cl_attached = slope * alpha
     sin = np.sin(alpha)
     normal = 2 * sin if PLATE_90 is None else PLATE_90 * sin / (0.56 + 0.44 * np.abs(sin))
@@ -130,13 +134,14 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
     if np.any(downwash):
         alpha = alpha - np.asarray(downwash)[..., None]
         vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
-    cl, cd = coefficients(alpha, aspect, cd0)
+    plate = separated(alpha)
+    cl, cd = coefficients(alpha, aspect, cd0, plate)
     q_area = 0.5 * RHO * speed * wing.area / STRIPS  # dynamic pressure * strip area / speed
     lift = -vn[..., None] * chord + vc[..., None] * normal_s  # speed * unit vector at 90 deg to the airflow
     drag = -(vc[..., None] * chord + vn[..., None] * normal_s)
     force = q_area[..., None] * (cl[..., None] * lift + cd[..., None] * drag)
-    arm = r - (separated(alpha) * (SEPARATED_CP - 0.25) * wing.area / wing.span)[..., None] * chord  # the chord vector points to the leading edge
-    wake = 2 * cl.mean(-1) / (np.pi * aspect) * (1 - separated(alpha).mean(-1))
+    arm = r - (plate * (SEPARATED_CP - 0.25) * wing.area / wing.span)[..., None] * chord  # the chord vector points to the leading edge
+    wake = 2 * cl.mean(-1) / (np.pi * aspect) * (1 - plate.mean(-1))
     return force.sum(-2), cross(arm, force).sum(-2), wake
 
 
