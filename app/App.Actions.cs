@@ -65,7 +65,7 @@ public partial class MainView
             shownWings = d?["wings"] as JsonArray;
             if (c == null)
             {
-                hudText.Text = "HOVER —   ·   TWR —";
+                hudText.Text = "Hover —  ·  thrust/weight —";
                 ShowBanner(problem, isError: true);
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
                 return;
@@ -73,7 +73,7 @@ public partial class MainView
             double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
             var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
             var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
-            hudText.Text = $"HOVER {hoverStr}   ·   TWR {twrStr}";
+            hudText.Text = $"Hover {hoverStr}  ·  thrust/weight {twrStr}";
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
             for (var i = 0; i < Fields.Length; i++)
@@ -186,27 +186,27 @@ public partial class MainView
 
         if (Desktop)
         {
-            var allBtn = UiTheme.ToolButton("Export All…", () => Safe(() => ExportAll(outFiles)));
-            allBtn.Margin = new Thickness(0, 0, 6, 4);
+            var allBtn = UiTheme.ToolButton("Export all…", () => Safe(() => ExportAll(outFiles)));
+            allBtn.Margin = new Thickness(0, 0, 8, 8);
             files.Children.Add(allBtn);
         }
         if (!string.IsNullOrWhiteSpace(lastReport))
         {
             Button? reportBtn = null;
-            reportBtn = UiTheme.ToolButton("View Report", () =>
+            reportBtn = UiTheme.ToolButton("View report", () =>
             {
                 showingReport = !showingReport;
                 result.Text = showingReport ? lastReport : lastSummary;
-                if (reportBtn != null) reportBtn.Content = showingReport ? "Hide Report" : "View Report";
+                if (reportBtn != null) reportBtn.Content = showingReport ? "Hide report" : "View report";
                 return Task.CompletedTask;
             });
-            reportBtn.Margin = new Thickness(0, 0, 6, 4);
+            reportBtn.Margin = new Thickness(0, 0, 8, 8);
             files.Children.Add(reportBtn);
         }
         foreach (var (name, text) in outFiles)
         {
             var btn = UiTheme.ToolButton($"Save {name}", () => Safe(() => SaveText(name, (string)text!)));
-            btn.Margin = new Thickness(0, 0, 6, 4);
+            btn.Margin = new Thickness(0, 0, 8, 8);
             files.Children.Add(btn);
         }
         Draw(Motors(r), (double)r["prop_m"]!, true, (bool)r["lua_mixer"]!);
@@ -260,7 +260,7 @@ public partial class MainView
         var warnLines = (r["warnings"] as JsonArray)?.Select(w => $"Warning: {w}").ToArray() ?? [];
         var summary = $"Calibration: hover {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}) · "
                       + $"roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")} · "
-                      + $"motors {Change((double)r["motor_lag"]!, "slower", "faster")}. Click Final Tune.";
+                      + $"motors {Change((double)r["motor_lag"]!, "slower", "faster")}. Click Final tune.";
         result.Text = warnLines.Length > 0 ? summary + "\n" + string.Join("\n", warnLines) : summary;
     }
 

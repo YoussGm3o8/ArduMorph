@@ -511,11 +511,11 @@ public class SpecRoundTripTests
             Assert.True(view.Load(heli));
             Assert.False(view.CalibrateEnabledForTest);
             Assert.True(view.FirstFlightCheckedForTest);
-            Assert.Equal("First-Flight Tune", view.TuneButtonTextForTest);
+            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
 
             // Unchecking First-flight margin allows full-bandwidth tune on helicopters & planes.
             view.SetFirstFlightForTest(false);
-            Assert.Equal("Final Tune", view.TuneButtonTextForTest);
+            Assert.Equal("Final tune", view.TuneButtonTextForTest);
             await view.InvokeTuneForTest();
             Assert.Equal(false, receivedFirstFlight);
             Assert.Contains("arducopter-heli 4.7", view.ResultTextForTest);
@@ -568,7 +568,7 @@ public class SpecRoundTripTests
         {
             Assert.True(view.Load(calibrated));
             Assert.False(view.FirstFlightCheckedForTest);
-            Assert.Equal("Final Tune", view.TuneButtonTextForTest);
+            Assert.Equal("Final tune", view.TuneButtonTextForTest);
 
             // Payload, controller loop rate, and ESC telemetry changes must preserve calibration.
             view.SetFieldForTest("payload", "0.8");
@@ -590,7 +590,7 @@ public class SpecRoundTripTests
             Assert.Null(rt2["motors"]![0]!["thrust_max_n"]);
             Assert.Null(rt2["motors"]![0]!["tau_s"]);
             Assert.True(view.FirstFlightCheckedForTest);
-            Assert.Equal("First-Flight Tune", view.TuneButtonTextForTest);
+            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
         }
         finally
         {

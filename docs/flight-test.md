@@ -13,7 +13,7 @@ For a vehicle with a wing, refer to [wing.md](wing.md). Winged vehicles also sup
 ## 1. Prepare
 
 1. Do the usual ArduCopter (or `arducopter-heli` for helicopters, or ArduPlane for winged/VTOL vehicles) setup: frame, accelerometer, compass, radio, ESC calibration, battery monitor, failsafes.
-2. Run `ardumorph predict <spec> --first-flight -o out`. This makes the first-flight tune. In the app, click **First-Flight Tune** (refer to [guide.md](guide.md)).
+2. Run `ardumorph predict <spec> --first-flight -o out`. This makes the first-flight tune. In the app, click **First-flight tune** (refer to [guide.md](guide.md)).
 3. Read `out/report.md`.
 4. Make sure that the mass, hover throttle and thrust-to-weight values agree with the vehicle.
 5. Read the stability margin table. The last two rows are the cross cases: the gains of one mass case at the other mass.

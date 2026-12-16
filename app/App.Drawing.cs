@@ -75,7 +75,7 @@ public partial class MainView
         // Subtle engineering crosshair axes
         drawing.Children.Add(new Line { StartPoint = new Point(Cx, 28), EndPoint = new Point(Cx, 332), Stroke = axisStroke, StrokeThickness = 1 });
         drawing.Children.Add(new Line { StartPoint = new Point(30, Cy), EndPoint = new Point(390, Cy), Stroke = axisStroke, StrokeThickness = 1 });
-        Add(new TextBlock { Text = "+X  FRONT", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 10, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 10);
+        Add(new TextBlock { Text = "Front (+X)", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 11, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 10);
 
         (double X, double Y) At(int i) => (Cx + m[i].Y * k, Cy - m[i].X * k);
         for (var i = 0; i < m.Length; i++)
@@ -97,10 +97,10 @@ public partial class MainView
             Add(new TextBlock
             {
                 Text = $"{MotorNum(i)}{Letter(i)} {(m[i].Cw ? "CW" : "CCW")}", Width = 84, TextAlignment = TextAlignment.Center,
-                FontSize = 11, FontFamily = UiTheme.Mono, FontWeight = i == selected ? FontWeight.Bold : FontWeight.Medium, Foreground = ink,
+                FontSize = 11, FontFamily = UiTheme.Mono, FontWeight = i == selected ? FontWeight.SemiBold : FontWeight.Normal, Foreground = ink,
             }, x - 42, y - 7 + (pair.Count > 1 ? (pair[0] == i ? -8 : 8) : 0));
         }
-        Add(new TextBlock { Text = "BLUE: CCW   ·   AMBER: CW", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 10, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 340);
+        Add(new TextBlock { Text = "Blue: CCW  ·  amber: CW", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 11, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 340);
         DrawWing();
 
         if (selected < 0)
@@ -209,11 +209,11 @@ public partial class MainView
         foreach (var (points, width, stroke) in lines)
             view.Children.Add(new Polyline { Points = [.. points.Select(Screen)], Stroke = stroke, StrokeThickness = width });
         var front = Screen((reach, 0, 0));
-        var label = new TextBlock { Text = "+X", FontSize = 10, FontFamily = UiTheme.Mono, Foreground = leadStroke };
+        var label = new TextBlock { Text = "+X", FontSize = 11, FontFamily = UiTheme.Mono, Foreground = leadStroke };
         Canvas.SetLeft(label, Math.Min(front.X + 4, 330));
         Canvas.SetTop(label, front.Y - 8);
         view.Children.Add(label);
-        var title = new TextBlock { Text = "3D VIEW · DRAG TO ORBIT", FontSize = 10, FontFamily = UiTheme.Mono, Foreground = UiTheme.Muted(darkMode) };
+        var title = new TextBlock { Text = "3D view  ·  drag to orbit", FontSize = 11, FontFamily = UiTheme.Mono, Foreground = UiTheme.Muted(darkMode) };
         Canvas.SetLeft(title, 4);
         Canvas.SetTop(title, 6);
         view.Children.Add(title);

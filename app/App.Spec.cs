@@ -418,7 +418,7 @@ public partial class MainView
 
     static StackPanel LabeledInput(string label, Control box, string? tip = null)
     {
-        var lbl = new TextBlock { Classes = { "muted" }, Text = label, FontSize = 10.5 };
+        var lbl = new TextBlock { Classes = { "muted" }, Text = label, FontSize = 12 };
         if (tip != null) { ToolTip.SetTip(lbl, tip); ToolTip.SetTip(box, tip); }
         return new StackPanel { Spacing = 2, Children = { lbl, box } };
     }
@@ -426,10 +426,11 @@ public partial class MainView
     void AddRow(double[] mm, bool cw, JsonObject? extra = null)
     {
         var position = mm.Concat([0, 0, 0]).Take(3).Select(v => UiTheme.NumericBox(NumericKind.SignedFloat, Show(Math.Round(v, 1)))).ToArray();
-        var spin = new ComboBox { ItemsSource = new[] { "CCW", "CW" }, SelectedIndex = cw ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 26, FontSize = 11.5, Padding = new Thickness(6, 2) };
-        var number = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Text = $"{rows.Count + 1}", FontWeight = FontWeight.SemiBold, FontSize = 11.5 };
+        var spin = new ComboBox { ItemsSource = new[] { "CCW", "CW" }, SelectedIndex = cw ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 28, FontSize = 12, Padding = new Thickness(8, 4) };
+        var number = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Text = $"{rows.Count + 1}", FontWeight = FontWeight.SemiBold, FontSize = 12 };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
-        var remove = new Button { Content = "×", Padding = new Thickness(6, 2), MinHeight = 26, FontSize = 11 };
+        var remove = new Button { Content = "×", Padding = new Thickness(8, 4), MinHeight = 28, FontSize = 12 };
+        ToolTip.SetTip(remove, "Remove this motor");
         Grid.SetColumn(number, 0); Grid.SetColumn(position[0], 1); Grid.SetColumn(position[1], 3); Grid.SetColumn(position[2], 5); Grid.SetColumn(spin, 7); Grid.SetColumn(remove, 9);
         grid.Children.AddRange([number, position[0], position[1], position[2], spin, remove]);
         var row = new MotorRow(new Border { Child = grid, Padding = new Thickness(2), CornerRadius = new CornerRadius(4) }, number, position, spin, extra ?? new JsonObject());
@@ -458,7 +459,7 @@ public partial class MainView
         var remove = UiTheme.RemoveButton("Remove");
 
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        head.Children.Add(new TextBlock { Text = "Motor Override", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = "Motor override", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
         var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,8,*,8,*,8,*") };

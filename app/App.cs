@@ -156,26 +156,26 @@ public partial class MainView : UserControl
     readonly StackPanel wingTable = new() { Spacing = UiTheme.SpaceSm }, surfaceTable = new() { Spacing = UiTheme.SpaceSm }, table = new() { Spacing = UiTheme.SpaceXs }, overrideTable = new() { Spacing = UiTheme.SpaceSm };
     readonly StackPanel custom = new() { Spacing = UiTheme.SpaceSm, IsVisible = false };
     readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
-    readonly Expander wingCard = new() { Header = "Wing & VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
+    readonly Expander wingCard = new() { Header = "Wing and VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
     readonly Canvas drawing = new() { Width = 420, Height = 360, Background = Brushes.Transparent };
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
     readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock hudText = new() { FontFamily = UiTheme.Mono, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, FontWeight = FontWeight.Medium, Text = "Model-space verified only (not yet SITL- or flight-verified for this vehicle class). Bench-verify motor/surface directions and hover cautiously." };
+    readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.Medium, Text = "Model-space verified only (not yet SITL- or flight-verified for this vehicle class). Bench-verify motor/surface directions and hover cautiously." };
     readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock facts = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false };
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
     readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
-    readonly Button themeBtn = new() { Content = "Dark", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
+    readonly Button themeBtn = new() { Content = "Dark theme", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
     readonly WrapPanel files = new() { Orientation = Orientation.Horizontal };
     readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceMd), IsVisible = false };
     readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
     readonly TextBox seed = UiTheme.NumericBox(NumericKind.UnsignedInt, "0", width: 56);
-    readonly TextBlock trained = new() { Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, Text = "Using bundled surrogate model." };
+    readonly TextBlock trained = new() { Classes = { "muted" }, FontSize = 12, TextWrapping = TextWrapping.Wrap, Text = "Using bundled surrogate model." };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
     readonly Border toolbarBorder = new() { BorderThickness = new Thickness(0, 0, 0, 1), Padding = UiTheme.PadBar };
@@ -198,7 +198,7 @@ public partial class MainView : UserControl
     {
         this.autoCheck = autoCheck;
         calibrateBtn = UiTheme.ToolButton("Calibrate .bin…", () => Safe(Log));
-        tune = UiTheme.ToolButton("First-Flight Tune", () => Safe(Tune), primary: true);
+        tune = UiTheme.ToolButton("First-flight tune", () => Safe(Tune), primary: true);
         BuildLayout();
         ApplyTheme();
         WireEvents();
@@ -230,20 +230,20 @@ public partial class MainView : UserControl
         if (group == "frame")
         {
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var lbl = new TextBlock { Text = "Frame", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 6) };
+            var lbl = new TextBlock { Text = "Frame", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
             const string frameTip = "ArduPilot FRAME_CLASS / FRAME_TYPE layout, Helicopter, Fixed-Wing Plane, or Custom layout (uses Lua mixer).";
             ToolTip.SetTip(lbl, frameTip); ToolTip.SetTip(frame, frameTip);
-            frame.Margin = new Thickness(0, 0, 0, 6);
+            frame.Margin = new Thickness(0, 0, 0, 8);
             Grid.SetRow(lbl, 0); Grid.SetRow(frame, 0); Grid.SetColumn(frame, 1); Grid.SetColumnSpan(frame, 2);
             form.Children.Add(lbl); form.Children.Add(frame);
         }
         if (group == "heli")
         {
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var lbl = new TextBlock { Text = "Head type", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 6) };
+            var lbl = new TextBlock { Text = "Head type", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
             const string headTip = "Main rotor head type used when hub stiffness is blank: 'fbl' (semi-rigid flybarless) or 'teetering'.";
             ToolTip.SetTip(lbl, headTip); ToolTip.SetTip(heliHead, headTip);
-            heliHead.Margin = new Thickness(0, 0, 0, 6);
+            heliHead.Margin = new Thickness(0, 0, 0, 8);
             Grid.SetRow(lbl, 0); Grid.SetRow(heliHead, 0); Grid.SetColumn(heliHead, 1); Grid.SetColumnSpan(heliHead, 2);
             form.Children.Add(lbl); form.Children.Add(heliHead);
         }
@@ -254,17 +254,17 @@ public partial class MainView : UserControl
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             if (Fields[i].Size == 1)
             {
-                var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 5) };
+                var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
                 ToolTip.SetTip(lbl, Fields[i].Tip); ToolTip.SetTip(boxes[i][0], Fields[i].Tip);
-                boxes[i][0].Margin = new Thickness(0, 0, 0, 5);
-                var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 5) };
+                boxes[i][0].Margin = new Thickness(0, 0, 0, 8);
+                var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 8) };
                 Grid.SetRow(lbl, r); Grid.SetRow(boxes[i][0], r); Grid.SetColumn(boxes[i][0], 1); Grid.SetRow(unit, r); Grid.SetColumn(unit, 2);
                 form.Children.Add(lbl); form.Children.Add(boxes[i][0]); form.Children.Add(unit);
             }
             else
             {
                 var ph = Fields[i].Path.Contains("inertia") ? new[] { "Ixx", "Iyy", "Izz" } : new[] { "Fwd", "Right", "Down" };
-                var vec = new Grid { ColumnDefinitions = new ColumnDefinitions("*,4,*,4,*"), Margin = new Thickness(0, 2, 0, 6) };
+                var vec = new Grid { ColumnDefinitions = new ColumnDefinitions("*,4,*,4,*"), Margin = new Thickness(0, 4, 0, 8) };
                 for (var j = 0; j < 3; j++)
                 {
                     boxes[i][j].PlaceholderText = ph[j];
@@ -272,7 +272,7 @@ public partial class MainView : UserControl
                     Grid.SetColumn(boxes[i][j], j * 2);
                     vec.Children.Add(boxes[i][j]);
                 }
-                var lbl = new TextBlock { Text = $"{Fields[i].Label} ({Fields[i].Unit})", FontSize = 12, Margin = new Thickness(0, 2, 0, 2) };
+                var lbl = new TextBlock { Text = $"{Fields[i].Label} ({Fields[i].Unit})", FontSize = 12, Margin = new Thickness(0, 4, 0, 4) };
                 ToolTip.SetTip(lbl, Fields[i].Tip);
                 var block = new StackPanel { Children = { lbl, vec } };
                 Grid.SetRow(block, r);
@@ -295,7 +295,7 @@ public partial class MainView : UserControl
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = "ArduMorph", FontSize = 14, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 6, 0) },
+                new TextBlock { Text = "ArduMorph", FontSize = 15, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
                 preset,
                 UiTheme.ToolButton("Open…", () => Safe(Open)),
                 UiTheme.ToolButton("Save…", () => Safe(Save)),
@@ -321,7 +321,7 @@ public partial class MainView : UserControl
 
         // Left inspector sidebar
         var customHdr = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
-        void AddHdr(string txt, int col) { var t = new TextBlock { Classes = { "muted" }, Text = txt, FontSize = 10.5 }; Grid.SetColumn(t, col); customHdr.Children.Add(t); }
+        void AddHdr(string txt, int col) { var t = new TextBlock { Classes = { "muted" }, Text = txt, FontSize = 12 }; Grid.SetColumn(t, col); customHdr.Children.Add(t); }
         AddHdr("Fwd", 1); AddHdr("Right", 3); AddHdr("Down", 5); AddHdr("Spin", 7);
         custom.Children.AddRange([
             UiTheme.Hint("Click the canvas to place a motor, or edit coordinates from CG (mm)."),
@@ -341,10 +341,10 @@ public partial class MainView : UserControl
             },
         };
 
-        triPanel.Children.AddRange([UiTheme.SectionLabel("Yaw Servo (Tricopter)"), BuildForm("tri")]);
-        biPanel.Children.AddRange([UiTheme.SectionLabel("Tilt Servos (Bicopter)"), BuildForm("bi")]);
-        vanePanel.Children.AddRange([UiTheme.SectionLabel("Control Vanes"), BuildForm("vane")]);
-        heliPanel.Children.AddRange([UiTheme.SectionLabel("Helicopter Rotor (arducopter-heli)"), BuildForm("heli")]);
+        triPanel.Children.AddRange([UiTheme.SectionLabel("Yaw servo (tricopter)"), BuildForm("tri")]);
+        biPanel.Children.AddRange([UiTheme.SectionLabel("Tilt servos (bicopter)"), BuildForm("bi")]);
+        vanePanel.Children.AddRange([UiTheme.SectionLabel("Control vanes"), BuildForm("vane")]);
+        heliPanel.Children.AddRange([UiTheme.SectionLabel("Helicopter rotor (arducopter-heli)"), BuildForm("heli")]);
         heliDualPanel.Children.Add(BuildForm("heli_dual"));
         vtolCommonPanel.Children.Add(BuildForm("vtol_common"));
         vtolPanel.Children.Add(BuildForm("vtol"));
@@ -366,7 +366,7 @@ public partial class MainView : UserControl
                 wingTable,
                 UiTheme.ToolButton("+ Add wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
                 Divider(),
-                UiTheme.SectionLabel("Control Surfaces"),
+                UiTheme.SectionLabel("Control surfaces"),
                 UiTheme.Hint("Required for Fixed-Wing Planes, QuadPlanes, Tiltrotors, and Surface Tailsitters."),
                 surfaceTable,
                 UiTheme.ToolButton("+ Add surface", () => { AddSurface(); Changed(); return Task.CompletedTask; }),
@@ -375,7 +375,7 @@ public partial class MainView : UserControl
 
         propSection.Children.AddRange([
             Divider(),
-            UiTheme.SectionLabel("Propulsion & Battery"),
+            UiTheme.SectionLabel("Propulsion and battery"),
             BuildForm("prop"),
             UiTheme.Hint("Stator dimensions from datasheet (e.g. 2212 = 22×12 mm)."),
         ]);
@@ -385,7 +385,7 @@ public partial class MainView : UserControl
             Margin = UiTheme.PadPage,
             Children =
             {
-                UiTheme.SectionLabel("Frame & Mass"),
+                UiTheme.SectionLabel("Frame and mass"),
                 BuildForm("frame"),
                 triPanel, biPanel, vanePanel, heliPanel, heliDualPanel,
                 custom,
@@ -397,7 +397,7 @@ public partial class MainView : UserControl
                     {
                         overrideCard,
                         wingCard,
-                        FlatSection("Controller & Measured Data", new StackPanel
+                        FlatSection("Controller and measured data", new StackPanel
                         {
                             Spacing = UiTheme.SpaceSm,
                             Children =
@@ -412,7 +412,7 @@ public partial class MainView : UserControl
         };
         if (Desktop)
         {
-            var adv = FlatSection("Surrogate Model (Advanced)", new StackPanel
+            var adv = FlatSection("Surrogate model (advanced)", new StackPanel
             {
                 Spacing = UiTheme.SpaceSm,
                 Children =
@@ -449,13 +449,13 @@ public partial class MainView : UserControl
 
         var drawerTop = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         marginLine.VerticalAlignment = VerticalAlignment.Center;
-        marginLine.Margin = new Thickness(0, 0, 16, 4);
+        marginLine.Margin = new Thickness(0, 0, 16, 8);
         drawerTop.Children.Add(marginLine);
         drawerTop.Children.Add(files);
         outputDrawer.Child = new StackPanel
         {
-            Spacing = 6,
-            Children = { bar, drawerTop, new ScrollViewer { MaxHeight = 180, Content = result } },
+            Spacing = 8,
+            Children = { bar, drawerTop, new ScrollViewer { MaxHeight = 300, Content = result } },
         };
 
         Grid.SetRow(modelOnlyBanner, 0);
@@ -492,7 +492,7 @@ public partial class MainView : UserControl
     {
         if (Application.Current != null)
             Application.Current.RequestedThemeVariant = darkMode ? ThemeVariant.Dark : ThemeVariant.Light;
-        themeBtn.Content = darkMode ? "Light" : "Dark";
+        themeBtn.Content = darkMode ? "Light theme" : "Dark theme";
         var hair = UiTheme.Hairline(darkMode);
         var panel = UiTheme.PanelBg(darkMode);
         var canvas = UiTheme.CanvasBg(darkMode);
@@ -537,7 +537,7 @@ public partial class MainView : UserControl
     }
 
     void UpdateTuneButtonLabel() =>
-        tune.Content = firstFlight.IsChecked == true ? "First-Flight Tune" : "Final Tune";
+        tune.Content = firstFlight.IsChecked == true ? "First-flight tune" : "Final tune";
 
     void UpdateFrameVisibility()
     {

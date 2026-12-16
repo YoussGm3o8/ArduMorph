@@ -25,10 +25,10 @@ static class UiTheme
     public static readonly Thickness PadPage = new(SpaceLg);
     public static readonly Thickness PadBar = new(SpaceLg, SpaceSm);
     public static readonly Thickness PadSection = new(SpaceMd);
-    public static readonly Thickness PadSubPanel = new(SpaceMd, 10);
+    public static readonly Thickness PadSubPanel = new(SpaceMd);
     public static readonly Thickness PadInput = new(SpaceSm, SpaceXs);
-    public static readonly Thickness PadBtn = new(SpaceMd, 5);
-    public static readonly Thickness PadBtnSm = new(SpaceSm, 3);
+    public static readonly Thickness PadBtn = new(SpaceMd, SpaceXs);
+    public static readonly Thickness PadBtnSm = new(SpaceSm, SpaceXs);
     public static readonly CornerRadius Radius = new(6);
 
     public static readonly FontFamily Mono = new("Cascadia Mono, JetBrains Mono, Consolas, ui-monospace, monospace");
@@ -62,18 +62,17 @@ static class UiTheme
     public static TextBlock SectionLabel(string text) => new()
     {
         Classes = { "muted" },
-        Text = text.ToUpperInvariant(),
-        FontSize = 10.5,
-        FontWeight = FontWeight.SemiBold,
-        LetterSpacing = 0.8,
-        Margin = new Thickness(0, SpaceSm, 0, SpaceSm),
+        Text = text,
+        FontSize = 12,
+        FontWeight = FontWeight.Medium,
+        Margin = new Thickness(0, SpaceLg, 0, SpaceSm),
     };
 
     public static TextBlock Hint(string text) => new()
     {
         Classes = { "muted" },
         Text = text,
-        FontSize = 11,
+        FontSize = 12,
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, SpaceXs, 0, SpaceXs),
     };
@@ -97,7 +96,7 @@ static class UiTheme
     public static Button RemoveButton(string text = "Remove") => new()
     {
         Content = text,
-        FontSize = 11,
+        FontSize = 12,
         CornerRadius = Radius,
         Padding = PadBtnSm,
         MinHeight = 24,
