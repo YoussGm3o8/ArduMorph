@@ -107,7 +107,7 @@ public partial class MainView
             Add(new TextBlock
             {
                 Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted,
-                Inlines = [new Run("● ") { Foreground = UiTheme.Ccw }, new Run("CCW    "), new Run("● ") { Foreground = UiTheme.Cw }, new Run("CW")],
+                Inlines = [new Run("● ") { Foreground = UiTheme.Ccw, FontSize = 16 }, new Run("CCW    "), new Run("● ") { Foreground = UiTheme.Cw, FontSize = 16 }, new Run("CW")],
             }, 0, 340);
         DrawWing();
 

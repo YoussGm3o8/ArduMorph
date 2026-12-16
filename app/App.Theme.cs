@@ -38,6 +38,7 @@ static class UiTheme
     public static readonly FontFamily Mono = new("Cascadia Mono, JetBrains Mono, Consolas, ui-monospace, monospace");
 
     public static readonly IBrush Ccw = new SolidColorBrush(Color.Parse("#2563EB"));
+    public static readonly IBrush CloseOnDark = new SolidColorBrush(Color.Parse("#F59E0B"));  // amber for a close-to-limit bar on a dark background
     public static readonly IBrush CcwOnDark = new SolidColorBrush(Color.Parse("#60A5FA"));  // the same blue, lighter for a dark background
     public static readonly IBrush Cw = new SolidColorBrush(Color.Parse("#D97706"));
     public static readonly IBrush Wing = new SolidColorBrush(Color.Parse("#0284C7"));

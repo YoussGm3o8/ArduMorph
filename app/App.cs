@@ -44,7 +44,7 @@ public partial class MainView : UserControl
         ("frame", "Max payload", "kg", "payload", 1, 1, NumericKind.UnsignedFloat, "Heaviest payload carried in flight (kg). Set 0 if constant mass; the Lua script schedules gains across payload."),
         ("prop", "Stator diameter", "mm", "motor.stator_diameter_mm", 1, 1, NumericKind.UnsignedFloat, "Stator diameter from the datasheet (mm): the first two of the four digits in the motor name. For example, 2212 is 22 mm by 12 mm. Some names differ, for example MAD 1005 is 100 mm by 5 mm."),
         ("prop", "Stator height", "mm", "motor.stator_height_mm", 1, 1, NumericKind.UnsignedFloat, "Motor stator height from the datasheet (mm). Used to estimate resistance, no-load current, and motor mass."),
-        ("prop", "Motor KV", "", "motor.kv", 1, 1, NumericKind.UnsignedFloat, "Unloaded RPM per volt from the motor datasheet (e.g. 920 KV)."),
+        ("prop", "Motor KV", "rpm/V", "motor.kv", 1, 1, NumericKind.UnsignedFloat, "Unloaded RPM per volt from the motor datasheet (e.g. 920 KV)."),
         ("prop", "Propeller diameter", "in", "prop.diameter_in", 1, 1, NumericKind.UnsignedFloat, "Tip-to-tip propeller diameter in inches (e.g. '1045' = 10 in diameter)."),
         ("prop", "Propeller pitch", "in", "prop.pitch_in", 1, 1, NumericKind.UnsignedFloat, "Geometric pitch per revolution in inches (e.g. '1045' = 4.5 in pitch)."),
         ("prop", "Propeller blades", "", "prop.blades", 1, 1, NumericKind.UnsignedInt, "Number of blades per propeller (typically 2 or 3)."),
@@ -386,6 +386,7 @@ public partial class MainView : UserControl
             Divider(),
             UiTheme.SectionLabel("Propulsion and battery"),
             BuildForm("prop"),
+            UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
         ]);
 
         var inspector = new StackPanel
@@ -510,6 +511,13 @@ public partial class MainView : UserControl
                 {
                     new TextBlock { Text = label, FontSize = 12, Foreground = UiTheme.Muted(darkMode) },
                     new TextBlock { Text = value, FontSize = 18, FontFamily = UiTheme.Mono, FontWeight = FontWeight.Normal, Foreground = UiTheme.Ink(darkMode) },
+                    new TextBlock { Text = label switch  // the range that tells if the figure is good
+                    {
+                        "Hover throttle" => "Firmware range 13–69%",
+                        "Thrust to weight" => "Warning below 1.6×",
+                        "Takeoff weight" => "No payload to full payload",
+                        _ => "",
+                    }, FontSize = 11, Foreground = UiTheme.Muted(darkMode) },
                 },
             });
     }
