@@ -420,7 +420,7 @@ public partial class MainView
     {
         var lbl = new TextBlock { Classes = { "muted" }, Text = label, FontSize = 12 };
         if (tip != null) { ToolTip.SetTip(lbl, tip); ToolTip.SetTip(box, tip); }
-        return new StackPanel { Spacing = 2, Children = { lbl, box } };
+        return new StackPanel { Spacing = 4, Children = { lbl, box } };
     }
 
     void AddRow(double[] mm, bool cw, JsonObject? extra = null)

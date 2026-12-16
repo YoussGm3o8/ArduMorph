@@ -166,7 +166,7 @@ public partial class MainView : UserControl
     readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock facts = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
-    readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false };
+    readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false, TextWrapping = TextWrapping.Wrap };
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
     readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly Button themeBtn = new() { Content = "Dark theme", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
@@ -440,6 +440,7 @@ public partial class MainView : UserControl
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Children = { drawing, viewBorder },
         };
+        var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };  // a short window clips the drawing; it does not overlap the toolbar
 
         var hudGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         hudGrid.Children.Add(hudText);
@@ -460,10 +461,10 @@ public partial class MainView : UserControl
 
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);
-        Grid.SetRow(canvasHost, 2);
+        Grid.SetRow(canvasCell, 2);
         Grid.SetRow(hudBar, 3);
         Grid.SetRow(outputDrawer, 4);
-        viewportArea.Children.AddRange([modelOnlyBanner, factsBanner, canvasHost, hudBar, outputDrawer]);
+        viewportArea.Children.AddRange([modelOnlyBanner, factsBanner, canvasCell, hudBar, outputDrawer]);
 
         // Root shell: top toolbar + resizable split body
         var body = new Grid
