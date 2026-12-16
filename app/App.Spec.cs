@@ -80,22 +80,13 @@ public partial class MainView
         var cls = Frames[FrameIdx].Class;
         var isHeli = cls is 6 or 11;
         var isPlane = cls == -2;
-        var wing = isPlane || hasWing.IsChecked == true;
-        var vtolKind = wing && !isPlane ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
+        var wing = GroupShown("wing");
+        var vtolKind = VtolKind();  // "" for a plane
         for (var i = 0; i < Fields.Length; i++)
         {
             var (group, label, _, path, scale, size, _, _) = Fields[i];
-            if (group == "prop" && (isHeli || isPlane)) continue;
+            if (!GroupShown(group)) continue;
             if (path == "frame.size_m" && (cls == 0 || isHeli || isPlane || explicitMotors)) continue;
-            if (group == "wing" && !wing) continue;
-            if (group == "tri" && cls != 7) continue;
-            if (group == "bi" && cls != 10) continue;
-            if (group == "vane" && cls is not (8 or 9)) continue;
-            if (group == "heli" && !isHeli) continue;
-            if (group == "heli_dual" && cls != 11) continue;
-            if (group == "fstrate" && (!fastRate.IsEnabled || fastRate.IsChecked != true)) continue;
-            if (group == "vtol_common" && vtolKind is not ("quadplane" or "tiltrotor")) continue;
-            if (group == "vtol" && vtolKind != "tiltrotor") continue;
             var text = boxes[i].Select(b => (b.Text ?? "").Trim()).ToArray();
             var x = text.Select(t => Number(t, scale)).ToArray();
             if (text.All(t => t == "")) Set(d, path, null);
@@ -144,19 +135,19 @@ public partial class MainView
             }
             d["wings"] = wings;
             d.Remove("surfaces");
-            if (isPlane || vtolKind != null)  // a motor-only tailsitter has none: its hidden rows are not read
+            if (vtolKind != null)  // a motor-only tailsitter has none: its hidden rows are not read
             {
                 var (surfs, surfErr) = ReadSurfaces();
                 if (surfErr != null) return (null, surfErr);
                 if (surfs is { Count: > 0 }) d["surfaces"] = surfs;
             }
-            if (vtolKind != null) Set(d, "vtol.type", JsonValue.Create(vtolKind));
+            if (vtolKind is { Length: > 0 }) Set(d, "vtol.type", JsonValue.Create(vtolKind));
             else d.Remove("vtol");
         }
         else { d.Remove("wings"); d.Remove("surfaces"); d.Remove("aero"); d.Remove("vtol"); }
 
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
-        var fastActive = fastRate.IsEnabled && fastRate.IsChecked == true;
+        var fastActive = GroupShown("fstrate");
         Set(d, "controller.fast_rate", fastActive ? JsonValue.Create(true) : null);
         if (!fastActive) Set(d, "controller.gyro_rate_hz", null);
 

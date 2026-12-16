@@ -535,15 +535,33 @@ public partial class MainView : UserControl
         Redraw();
     }
 
-    void UpdateModelOnlyBanner()
+    // The [vtol] type: "" for a plane (no VTOL), null without a wing or for a motor-only tailsitter (no control surfaces).
+    string? VtolKind() => Frames[FrameIdx].Class == -2 ? ""
+        : hasWing.IsChecked == true ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
+
+    // A group of Fields is on screen. UpdateFrameVisibility shows the panel of each group, and Read() reads only these groups.
+    bool GroupShown(string group)
     {
         var cls = Frames[FrameIdx].Class;
-        var vk = hasWing.IsChecked == true ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
-        var modelOnly = cls is 6 or 11 or 7 or 8 or 9 or 10 or -2
-                        || vk != null
-                        || fastRate.IsChecked == true;
-        modelOnlyBanner.IsVisible = modelOnly;
+        var vk = VtolKind();
+        return group switch
+        {
+            "prop" => cls is not (6 or 11 or -2),
+            "wing" => cls == -2 || hasWing.IsChecked == true,
+            "tri" => cls == 7,
+            "bi" => cls == 10,
+            "vane" => cls is 8 or 9,
+            "heli" => cls is 6 or 11,
+            "heli_dual" => cls == 11,
+            "fstrate" => fastRate.IsEnabled && fastRate.IsChecked == true,
+            "vtol_common" => vk is "quadplane" or "tiltrotor",
+            "vtol" => vk == "tiltrotor",
+            _ => true,  // frame, more
+        };
     }
+
+    void UpdateModelOnlyBanner() =>
+        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 6 or 11 or 7 or 8 or 9 or 10 or -2 || VtolKind() != null || fastRate.IsChecked == true;
 
     void UpdateTuneButtonLabel() =>
         tune.Content = firstFlight.IsChecked == true ? "First-flight tune" : "Final tune";
@@ -558,12 +576,12 @@ public partial class MainView : UserControl
         boxes[0][0].IsEnabled = !showMotors && !isHeli && !isPlane;
         custom.IsVisible = showMotors;
         overrideCard.IsVisible = !showMotors && !isHeli && !isPlane;
-        propSection.IsVisible = !isHeli && !isPlane;
-        triPanel.IsVisible = cls == 7;
-        biPanel.IsVisible = cls == 10;
-        vanePanel.IsVisible = cls is 8 or 9;
-        heliPanel.IsVisible = isHeli;
-        heliDualPanel.IsVisible = cls == 11;
+        propSection.IsVisible = GroupShown("prop");
+        triPanel.IsVisible = GroupShown("tri");
+        biPanel.IsVisible = GroupShown("bi");
+        vanePanel.IsVisible = GroupShown("vane");
+        heliPanel.IsVisible = GroupShown("heli");
+        heliDualPanel.IsVisible = GroupShown("heli_dual");
         hasWing.IsEnabled = !isPlane && !isHeli;  // spec.py rejects [heli] with wings
         if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
         if (isHeli && hasWing.IsChecked == true) hasWing.IsChecked = false;
@@ -573,7 +591,7 @@ public partial class MainView : UserControl
         var wingsActive = isPlane || hasWing.IsChecked == true;
         fastRate.IsEnabled = !wingsActive;
         if (!fastRate.IsEnabled && fastRate.IsChecked == true) fastRate.IsChecked = false;
-        fastRatePanel.IsVisible = fastRate.IsEnabled && fastRate.IsChecked == true;
+        fastRatePanel.IsVisible = GroupShown("fstrate");
         var canCalibrate = !isHeli && !isPlane && cls is not (8 or 9 or 10);
         calibrateBtn.IsEnabled = canCalibrate;
         ToolTip.SetTip(calibrateBtn, canCalibrate
@@ -584,10 +602,9 @@ public partial class MainView : UserControl
 
     void UpdateVtolVisibility()
     {
-        var vk = Frames[FrameIdx].Class == -2 ? "" : VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind;  // a plane has no VTOL
-        vtolCommonPanel.IsVisible = vk is "quadplane" or "tiltrotor";
-        vtolPanel.IsVisible = vk == "tiltrotor";
-        surfaceSection.IsVisible = vk != null;  // a motor-only tailsitter (Kind null) has no control surfaces; a plane ("") has
+        vtolCommonPanel.IsVisible = GroupShown("vtol_common");
+        vtolPanel.IsVisible = GroupShown("vtol");
+        surfaceSection.IsVisible = VtolKind() != null;  // a motor-only tailsitter has no control surfaces; a plane has
         UpdateModelOnlyBanner();
     }
 
@@ -660,7 +677,7 @@ public partial class MainView : UserControl
         }
         fastRate.IsCheckedChanged += (_, _) =>
         {
-            fastRatePanel.IsVisible = fastRate.IsEnabled && fastRate.IsChecked == true;
+            fastRatePanel.IsVisible = GroupShown("fstrate");
             UpdateModelOnlyBanner();
             Changed(clearsCalibration: false);
         };
