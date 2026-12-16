@@ -364,9 +364,8 @@ public partial class MainView
         result.Text = "";
         lastReport = lastSummary = null;
         showingReport = false;
-        marginLine.IsVisible = false;
         outputDrawer.IsVisible = false;
-        files.Children.Clear();
+        ClearTune();
         loading = false;
         if (Custom || explicitMotors) DrawTable();
         if (autoCheck) { timer.Stop(); timer.Start(); }
@@ -395,8 +394,8 @@ public partial class MainView
         result.Text = "";
         lastReport = lastSummary = null;
         showingReport = false;
-        marginLine.IsVisible = false;
         outputDrawer.IsVisible = false;
+        ClearTune();
         var hasCalibration = Get(spec, "motor.tau_s") != null
             || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null || e["thrust_max_n"] != null);
         if (clearsCalibration && hasCalibration)
@@ -412,7 +411,6 @@ public partial class MainView
             result.Text = "Airframe changed; flight-log calibration values were cleared.";
             UpdateTuneButtonLabel();
         }
-        files.Children.Clear();
         if (Custom || explicitMotors) DrawTable();
         if (autoCheck) { timer.Stop(); timer.Start(); }
     }
@@ -658,12 +656,15 @@ public partial class MainView
     internal bool FastRateCheckedForTest => fastRate.IsChecked == true;
     internal bool HasWingEnabledForTest => hasWing.IsEnabled;
     internal string TuneButtonTextForTest => (string?)tune.Content ?? "";
-    internal string ResultTextForTest => result.Text ?? "";
+    internal string ResultTextForTest => string.Join("\n", result.Text, lastSummary);
     internal bool ModelOnlyBannerVisibleForTest => modelOnlyBanner.IsVisible;
     internal string HudTextForTest => hudText.Text ?? "";
-    internal string MarginLineForTest => marginLine.Text ?? "";
+    internal string SafetyTextForTest => string.Join("\n", safetyText);
+    internal bool TuneTabSelectedForTest => tabs.SelectedItem == tuneTab;
+    internal int ChartLinesForTest => chart.Children.OfType<Avalonia.Controls.Shapes.Polyline>().Count();
     internal bool MarginWarnForTest => marginWarn;
     internal bool DrawingVisibleForTest => drawing.IsVisible;
+    internal string[] DrawingTextsForTest => [.. drawing.Children.OfType<TextBlock>().Select(t => t.Text ?? "")];
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();

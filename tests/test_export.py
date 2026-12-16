@@ -77,3 +77,12 @@ def test_a_vehicle_with_a_wing_gets_arduplane_names(tmp_path):
     assert f"view = {v.spec.incidence:.6g}" in script
     banner = "\n".join(export._report_banner(v, False, 1.0, 1.0))
     assert "Q_TRIM_PITCH = -45" in banner and "[-10, 10]" in banner
+    first = "\n".join(export._report_banner(v, False, 0.7, 1.0))
+    assert "hover loop bandwidth" in first and "`ardumorph calibrate`" in first
+
+
+def test_the_first_flight_report_offers_calibration_only_where_it_works():
+    heli = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "heli500.toml")), False, 0.7, 1.0))
+    quad = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "quad10.toml")), False, 0.7, 1.0))
+    assert "not available for this frame" in heli and "ardumorph calibrate" not in heli
+    assert "`ardumorph calibrate`" in quad and "hover loop" not in quad

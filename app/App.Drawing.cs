@@ -59,7 +59,8 @@ public partial class MainView
         if (selected >= shown.Length) selected = -1;
         var selBg = darkMode ? new SolidColorBrush(Color.Parse("#27272A")) : new SolidColorBrush(Color.Parse("#F4F4F5"));
         for (var j = 0; j < rows.Count; j++) rows[j].Row.Background = j == selected ? selBg : null;
-        var m = shown;
+        var cls = Frames[FrameIdx].Class;
+        var m = cls is 6 or 11 ? [] : shown;  // a helicopter has rotor discs, not motors
         var armStroke = darkMode ? new SolidColorBrush(Color.Parse("#52525B")) : new SolidColorBrush(Color.Parse("#71717A"));
         var axisStroke = UiTheme.Hairline(darkMode);
         var ink = UiTheme.Ink(darkMode);
@@ -75,8 +76,9 @@ public partial class MainView
         // Subtle engineering crosshair axes
         drawing.Children.Add(new Line { StartPoint = new Point(Cx, 28), EndPoint = new Point(Cx, 332), Stroke = axisStroke, StrokeThickness = 1 });
         drawing.Children.Add(new Line { StartPoint = new Point(30, Cy), EndPoint = new Point(390, Cy), Stroke = axisStroke, StrokeThickness = 1 });
-        Add(new TextBlock { Text = "Front (+X)", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 10);
+        Add(new TextBlock { Text = "Front (+X)", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted }, 0, 10);
 
+        if (cls is 6 or 11) DrawHeli(cls == 11, armStroke, muted, Add);
         (double X, double Y) At(int i) => (Cx + m[i].Y * k, Cy - m[i].X * k);
         for (var i = 0; i < m.Length; i++)
             drawing.Children.Add(new Line { StartPoint = new Point(Cx, Cy), EndPoint = new Point(At(i).X, At(i).Y), Stroke = armStroke, StrokeThickness = 2 });
@@ -100,7 +102,8 @@ public partial class MainView
                 FontSize = 12, FontFamily = UiTheme.Mono, FontWeight = i == selected ? FontWeight.SemiBold : FontWeight.Normal, Foreground = ink,
             }, x - 42, y - 7 + (pair.Count > 1 ? (pair[0] == i ? -8 : 8) : 0));
         }
-        Add(new TextBlock { Text = "Blue: CCW, amber: CW", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = muted }, 0, 340);
+        if (cls is not (6 or 11))
+            Add(new TextBlock { Text = "Blue: CCW, amber: CW", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted }, 0, 340);
         DrawWing();
 
         if (selected < 0)
@@ -111,6 +114,32 @@ public partial class MainView
             var zPart = Math.Abs(sel.Z) > 1e-4 ? $", {Math.Abs(sel.Z) * 1000:0} mm {(sel.Z >= 0 ? "down" : "up")}" : "";
             about.Text = $"M{MotorNum(selected)}{(shownLetters ? $" ({Letter(selected).Trim()})" : "")}: {Math.Abs(sel.X) * 1000:0} mm {(sel.X >= 0 ? "fwd" : "aft")}, {Math.Abs(sel.Y) * 1000:0} mm {(sel.Y >= 0 ? "right" : "left")}{zPart}, {(sel.Cw ? "CW" : "CCW")}";
         }
+    }
+
+    // A helicopter from above: the main rotor disc and the tail rotor on its boom, or two tandem discs, to the scale of the panel values.
+    void DrawHeli(bool dual, IBrush stroke, IBrush muted, Action<Control, double, double> add)
+    {
+        double Val(string path, double fallback)
+        {
+            var i = Array.FindIndex(Fields, f => f.Path == path);
+            return Number(boxes[i][0].Text, Fields[i].Scale) is double v && v > 0 ? v : fallback;
+        }
+        var d = Val("heli.rotor_diameter_m", 1.0);
+        var sep = dual ? Val("heli.dual_separation_m", d) : 0;
+        var tail = dual ? 0 : Val("heli.tail_arm_m", 0.6 * d);
+        var s = 132 / Math.Max(d / 2 + sep / 2, Math.Max(tail + 0.1 * d, d / 2));
+        var fill = darkMode ? new SolidColorBrush(Color.Parse("#151E32")) : new SolidColorBrush(Color.Parse("#EFF6FF"));
+        void Disc(double x, string label)
+        {
+            add(new Ellipse { Width = d * s, Height = d * s, Stroke = UiTheme.Ccw, StrokeThickness = 1.5, Fill = fill, Opacity = 0.9 }, Cx - d * s / 2, Cy - x * s - d * s / 2);
+            add(new TextBlock { Text = label, Width = 120, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted }, Cx - 60, Cy - x * s - 8);
+        }
+        if (dual) { Disc(sep / 2, "Front rotor"); Disc(-sep / 2, "Rear rotor"); return; }
+        Disc(0, "Main rotor");
+        drawing.Children.Add(new Line { StartPoint = new Point(Cx, Cy + d * s / 2), EndPoint = new Point(Cx, Cy + tail * s), Stroke = stroke, StrokeThickness = 2 });
+        var tr = 0.18 * d * s;  // the tail rotor turns in a vertical plane: a short bar from above
+        drawing.Children.Add(new Line { StartPoint = new Point(Cx + 4, Cy + tail * s - tr / 2), EndPoint = new Point(Cx + 4, Cy + tail * s + tr / 2), Stroke = UiTheme.Ccw, StrokeThickness = 3 });
+        add(new TextBlock { Text = "Tail rotor", FontSize = 12, Foreground = muted }, Cx + 12, Cy + tail * s - 8);
     }
 
     static ((double X, double Y, double Z) U, (double X, double Y, double Z) V) DiscBasis(double ax, double ay, double az)
@@ -209,11 +238,11 @@ public partial class MainView
         foreach (var (points, width, stroke) in lines)
             view.Children.Add(new Polyline { Points = [.. points.Select(Screen)], Stroke = stroke, StrokeThickness = width });
         var front = Screen((reach, 0, 0));
-        var label = new TextBlock { Text = "+X", FontSize = 12, FontFamily = UiTheme.Mono, Foreground = leadStroke };
+        var label = new TextBlock { Text = "+X", FontSize = 12, Foreground = leadStroke };
         Canvas.SetLeft(label, Math.Min(front.X + 4, 330));
         Canvas.SetTop(label, front.Y - 8);
         view.Children.Add(label);
-        var title = new TextBlock { Text = "3D view (drag to orbit)", FontSize = 12, FontFamily = UiTheme.Mono, Foreground = UiTheme.Muted(darkMode) };
+        var title = new TextBlock { Text = "3D view (drag to orbit)", FontSize = 12, Foreground = UiTheme.Muted(darkMode) };
         Canvas.SetLeft(title, 4);
         Canvas.SetTop(title, 6);
         view.Children.Add(title);

@@ -211,6 +211,9 @@ public class SpecRoundTripTests
         Assert.Null(error);
         Assert.NotNull(roundTripped!["heli"]);
         Assert.Equal(6, (int)AsDouble(roundTripped["frame"]!["class"]));
+        Assert.True(view.DrawingVisibleForTest);  // a helicopter has a drawing too: the main rotor disc and the tail rotor
+        Assert.Contains("Main rotor", view.DrawingTextsForTest);
+        Assert.Contains("Tail rotor", view.DrawingTextsForTest);
     }
 
     [AvaloniaFact]
@@ -536,7 +539,9 @@ public class SpecRoundTripTests
             // a rotorless plane: physics.py returns placeholder hover values that the HUD must not show
             "check" => """{"result":{"hover":[0.35,0.35],"thrust_to_weight":[2.0,2.0],"warnings":[],"estimated":{},"prop_m":0.0,"lua_mixer":false,"motors":[]}}""",
             "tune" => "{\"result\":{\"phase_margin\":[52,51,50],\"gain_margin\":[8.5,8.2,7.9],\"factor\":1.0,\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
-                      + "\"files\":{\"ardumorph.param\":\"Q_ENABLE,1\\n\",\"ardumorph.lua\":\"--\",\"report.md\":\"# Report\"}" + disturbance + "}}",
+                      + "\"files\":{\"ardumorph.param\":\"Q_ENABLE,1\\n\",\"ardumorph.lua\":\"--\",\"report.md\":\"# Report\"},"
+                      + "\"gains\":[{\"label\":\"Hover\",\"axes\":[{\"axis\":\"Roll\",\"P\":0.1,\"I\":0.1,\"D\":0.004,\"FF\":0,\"angle_P\":6}]},{\"label\":\"14 m/s\",\"axes\":[]}],"
+                      + "\"response\":{\"t\":[0,0.6,1.2],\"axes\":{\"Roll\":{\"target\":[0,1,1],\"angle\":[0,0.9,1]}}}" + disturbance + "}}",
             _ => """{"result":null,"error":"stub"}""",
         });
         var view = new MainView(autoCheck: false);
@@ -552,12 +557,15 @@ public class SpecRoundTripTests
             Assert.True(view.DrawingVisibleForTest);
             await view.InvokeTuneForTest();
             Assert.False(view.MarginWarnForTest);
+            Assert.True(view.TuneTabSelectedForTest);
+            Assert.Equal(2, view.ChartLinesForTest);
+            Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
             Assert.DoesNotContain("disturbance", view.ResultTextForTest);
 
             disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
             await view.InvokeTuneForTest();
             Assert.True(view.MarginWarnForTest);
-            Assert.Contains("Disturbance check failed", view.MarginLineForTest);
+            Assert.Contains("Attitude error, large disturbance: 4.0° (max 2.2°)", view.SafetyTextForTest);
             Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
         }
         finally

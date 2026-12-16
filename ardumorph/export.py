@@ -183,8 +183,11 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
         if takeoff > 1:
             lines += ["For 2 s after lift-off, the script flies roll and pitch at the full bandwidth. This keeps the tilt from an off-centre payload small.", ""]
     elif factor < 1:
-        lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth,
-                  "Use the log of the first hover to make the full tune (`ardumorph calibrate`).", ""]
+        if spec.wings and spec.vtol is None and not spec.surfaces:  # motor-only tailsitter: the factor scales the hover gains only
+            bandwidth = f"The hover loop bandwidth is lower: rate P and angle P x {factor:.2f}, rate I x {factor**2:.2f}. The airspeed gains are full."
+        calibrate = ("Use the log of the first hover to make the full tune (`ardumorph calibrate`)." if spec.rotors and spec.frame_class not in (8, 9, 10)
+                     else "Hover log calibration is not available for this frame.")
+        lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth, calibrate, ""]
     for text in warnings(vehicle):
         lines += [f"**Check:** {text}", ""]
     if spec.controller.fast_rate:

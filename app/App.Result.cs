@@ -1,0 +1,261 @@
+// The Tune tab: headline, safety rows with limit bars, predicted step response, gains table, pre-flight checklist and export.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Collections;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace ArduMorph;
+
+public partial class MainView
+{
+    readonly TabControl tabs = new() { Padding = new Thickness(0) };
+    readonly TabItem airframeTab = Tab("Airframe"), tuneTab = Tab("Tune");
+    readonly StackPanel tunePanel = new() { Margin = UiTheme.PadPage, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly List<string> safetyText = [];
+    readonly Canvas chart = new() { Width = 520, Height = 200 };
+    readonly Viewbox chartBox = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+    Action? renderTune;  // draws the Tune tab again, for a theme change or a new axis
+    bool[] doneSteps = [];
+    int chartAxis, gainPoint;
+
+    static TabItem Tab(string header) => new() { Header = header, FontSize = 13, MinHeight = 36, Padding = new Thickness(UiTheme.SpaceMd, 0) };
+
+    void ClearTune()
+    {
+        renderTune = null;
+        marginWarn = false;
+        safetyText.Clear();
+        tunePanel.Children.Clear();
+        tunePanel.Children.Add(new TextBlock { Classes = { "muted" }, Foreground = UiTheme.Muted(darkMode), FontSize = 12, TextWrapping = TextWrapping.Wrap,
+            Text = $"No tune for this airframe yet. Click {tune.Content} in the toolbar." });
+    }
+
+    void ShowTune(JsonNode r, JsonObject d, string headline, string[] warnings, string[] steps, JsonObject outFiles)
+    {
+        doneSteps = new bool[steps.Length];
+        chartAxis = gainPoint = 0;
+        renderTune = () => RenderTune(r, d, headline, warnings, steps, outFiles);
+        renderTune();
+        tabs.SelectedItem = tuneTab;
+    }
+
+    void RenderTune(JsonNode r, JsonObject d, string headline, string[] warnings, string[] steps, JsonObject outFiles)
+    {
+        var (ok, warn, muted, ink, hair) = (UiTheme.OkFg(darkMode), UiTheme.WarnFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Ink(darkMode), UiTheme.Hairline(darkMode));
+        TextBlock Text(string s, IBrush? fg = null, double size = 12) => new() { Text = s, FontSize = size, Foreground = fg ?? ink, TextWrapping = TextWrapping.Wrap };
+        TextBlock Figure(string s, IBrush? fg = null) => new() { Text = s, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = fg ?? ink, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        void Section(string s) => tunePanel.Children.Add(new TextBlock { Text = s, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = ink, Margin = new Thickness(0, 24, 0, UiTheme.SpaceSm) });
+        tunePanel.Children.Clear();
+        safetyText.Clear();
+
+        // headline and actions
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var title = Text(headline.TrimEnd('.'), ink, 16);
+        title.FontWeight = FontWeight.Medium;
+        title.VerticalAlignment = VerticalAlignment.Center;
+        head.Children.Add(title);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, 0, 0, 0) };
+        actions.Children.Add(ExportButton(outFiles));
+        if (!string.IsNullOrWhiteSpace(lastReport))
+            actions.Children.Add(UiTheme.ToolButton(showingReport ? "Hide report" : "View report", () => { showingReport = !showingReport; renderTune?.Invoke(); return Task.CompletedTask; }));
+        Grid.SetColumn(actions, 1);
+        head.Children.Add(actions);
+        tunePanel.Children.Add(head);
+        foreach (var w in warnings)
+        {
+            var t = Text(w, warn);
+            t.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
+            tunePanel.Children.Add(t);
+        }
+        if (showingReport)
+        {
+            tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, LineHeight = 18, Foreground = ink, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
+            return;
+        }
+
+        // safety: one row for each check, the value, a bar with the limit tick, and the limit
+        Section("Safety");
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,72,200,Auto"), RowDefinitions = new RowDefinitions() };
+        void Row(string label, string value, double fraction, double tick, bool pass, string limit)
+        {
+            var row = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var color = pass ? ok : warn;
+            var bar = new Canvas { Width = 180, Height = 12, Margin = new Thickness(UiTheme.SpaceLg, 0, UiTheme.SpaceMd, 0), VerticalAlignment = VerticalAlignment.Center };
+            bar.Children.Add(new Border { Width = 180, Height = 4, CornerRadius = new CornerRadius(2), Background = hair, [Canvas.TopProperty] = 4.0 });
+            if (fraction >= 0)
+                bar.Children.Add(new Border { Width = Math.Clamp(fraction, 0.02, 1) * 180, Height = 4, CornerRadius = new CornerRadius(2), Background = color, [Canvas.TopProperty] = 4.0 });
+            if (tick >= 0)
+                bar.Children.Add(new Border { Width = 2, Height = 12, Background = ink, [Canvas.LeftProperty] = Math.Clamp(tick, 0, 1) * 180 - 1 });
+            Control[] cells = [Text(label), Figure(value, color), bar, Text(limit, muted)];
+            for (var c = 0; c < 4; c++)
+            {
+                cells[c].Margin = cells[c].Margin + new Thickness(0, UiTheme.SpaceXs);
+                if (cells[c] is TextBlock tb) tb.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetRow(cells[c], row);
+                Grid.SetColumn(cells[c], c);
+                grid.Children.Add(cells[c]);
+            }
+            safetyText.Add($"{label}: {value} ({limit})");
+        }
+        string F(double x, string fmt) => x.ToString(fmt, CultureInfo.InvariantCulture);
+        void AtLeast(string label, double value, string unit, double limit, double scale, string fmt) =>
+            Row(label, F(value, fmt) + unit, value / scale, limit / scale, value >= limit, $"min {F(limit, fmt)}{unit}");
+        void AtMost(string label, double value, string unit, double limit, string fmt) =>
+            Row(label, F(value, fmt) + unit, value / (2 * limit), 0.5, value <= limit, $"max {F(limit, fmt)}{unit}");
+
+        AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", 45, 90, "0");
+        AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", 6, 20, "0.0");
+        if (r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm)
+        {
+            var range = AsDouble(Get(d, "mass.min_kg")) is double lo && AsDouble(Get(d, "mass.max_kg")) is double hi ? $" from {F(lo, "0.0#")} to {F(hi, "0.0#")} kg" : " across payload";
+            AtLeast($"Phase margin{range}", cpm.Min(x => (double)x!), "°", 25, 90, "0");
+            AtLeast($"Gain margin{range}", cgm.Min(x => (double)x!), " dB", 3, 20, "0.0");
+        }
+        if (r["disturbance"] is JsonObject dist)
+        {
+            if ((bool)dist["ground"]!)
+                Row("Large disturbance", "ground", -1, -1, false, "touches the ground");
+            else
+            {
+                AtMost("Attitude error, large disturbance", (double)dist["error"]!, "°", (double)dist["limit"]!, "0.0");
+                AtMost("Attitude error, hard stop at max mass", (double)dist["dash"]!, "°", (double)dist["dash_limit"]!, "0.0");
+            }
+        }
+        tunePanel.Children.Add(grid);
+
+        // predicted step response, one axis at a time
+        if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
+        {
+            Section("Predicted step response");
+            var names = axes.Select(a => a.Key).ToArray();
+            chartAxis = Math.Clamp(chartAxis, 0, names.Length - 1);
+            tunePanel.Children.Add(Segments(names, chartAxis, i => chartAxis = i));
+            DrawChart(resp["t"]!.AsArray().Select(x => (double)x!).ToArray(),
+                axes[names[chartAxis]]!["target"]!.AsArray().Select(x => (double)x!).ToArray(),
+                axes[names[chartAxis]]!["angle"]!.AsArray().Select(x => (double)x!).ToArray());
+            chartBox.Child ??= chart;  // the chart scales down in a narrow window
+            tunePanel.Children.Add(chartBox);
+            tunePanel.Children.Add(Text("Model prediction at minimum mass for a 20° step. Dashed line: target. Blue line: predicted angle.", muted));
+        }
+
+        // gains table, one speed point at a time
+        if (r["gains"] is JsonArray { Count: > 0 } points)
+        {
+            Section("Gains");
+            gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
+            if (points.Count > 1)
+                tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
+            var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,80,80,80,80,80"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+            string[] keys = ["P", "I", "D", "FF", "angle_P"];
+            void Cell(Control c, int row, int col) { Grid.SetRow(c, row); Grid.SetColumn(c, col); c.Margin = new Thickness(0, UiTheme.SpaceXs); table.Children.Add(c); }
+            table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            Cell(Text("Axis", muted), 0, 0);
+            for (var c = 0; c < keys.Length; c++)
+            {
+                var h = Text(c == 4 ? "Angle P" : keys[c], muted);
+                h.TextAlignment = TextAlignment.Right;
+                Cell(h, 0, c + 1);
+            }
+            var axisGains = points[gainPoint]!["axes"]!.AsArray();
+            for (var i = 0; i < axisGains.Count; i++)
+            {
+                table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                Cell(Text((string)axisGains[i]!["axis"]!), i + 1, 0);
+                for (var c = 0; c < keys.Length; c++)
+                    Cell(Figure(F((double)axisGains[i]![keys[c]]!, c == 4 ? "0.00" : "0.0000")), i + 1, c + 1);
+            }
+            tunePanel.Children.Add(table);
+        }
+
+        // pre-flight checklist; removing the propellers is the safety step
+        Section("Before the first flight");
+        for (var i = 0; i < steps.Length; i++)
+        {
+            var step = steps[i];
+            var label = new TextBlock { FontSize = 12, Foreground = ink, TextWrapping = TextWrapping.Wrap };
+            var cut = step.IndexOf(". ", StringComparison.Ordinal);
+            if (step.StartsWith("Remove", StringComparison.Ordinal) && cut > 0)
+            {
+                label.Inlines = [new Run(step[..(cut + 1)]) { Foreground = warn, FontWeight = FontWeight.SemiBold }, new Run(step[(cut + 1)..])];
+            }
+            else label.Text = step;
+            var index = i;
+            var box = new CheckBox { Content = label, IsChecked = doneSteps[i], Margin = new Thickness(0, 0, 0, UiTheme.SpaceXs) };
+            box.IsCheckedChanged += (_, _) => doneSteps[index] = box.IsChecked == true;
+            tunePanel.Children.Add(box);
+        }
+    }
+
+    // A row of toggle buttons; one is on.
+    StackPanel Segments(string[] names, int on, Action<int> pick)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceXs };
+        for (var i = 0; i < names.Length; i++)
+        {
+            var index = i;
+            var b = new ToggleButton { Content = names[i], IsChecked = i == on, FontSize = 12, MinHeight = 28, Padding = UiTheme.PadBtn, CornerRadius = UiTheme.Radius };
+            b.Click += (_, _) => { pick(index); renderTune?.Invoke(); };
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
+    Control ExportButton(JsonObject outFiles)
+    {
+        var menu = new MenuFlyout();
+        foreach (var (name, text) in outFiles)
+        {
+            var item = new MenuItem { Header = $"Save {name}…" };
+            item.Click += async (_, _) => await Safe(() => SaveText(name, (string)text!));
+            menu.Items.Add(item);
+        }
+        var (bg, fg) = (UiTheme.PrimaryBg(darkMode), UiTheme.PrimaryFg(darkMode));
+        if (Desktop)
+        {
+            var split = new SplitButton { Content = "Export tune…", Flyout = menu, FontSize = 12, FontWeight = FontWeight.SemiBold, MinHeight = 28, CornerRadius = UiTheme.Radius, Background = bg, Foreground = fg };
+            ToolTip.SetTip(split, "Write all the files to a folder. The arrow saves one file.");
+            split.Click += async (_, _) => await Safe(() => ExportAll(outFiles));
+            return split;
+        }
+        return new DropDownButton { Content = "Export tune", Flyout = menu, FontSize = 12, FontWeight = FontWeight.SemiBold, MinHeight = 28, CornerRadius = UiTheme.Radius, Background = bg, Foreground = fg };
+    }
+
+    void DrawChart(double[] t, double[] target, double[] angle)
+    {
+        chart.Children.Clear();
+        var (muted, hair) = (UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
+        const double left = 44, right = 24, top = 8, bottom = 24;
+        var (w, h) = (chart.Width - left - right, chart.Height - top - bottom);
+        var tMax = t.Length > 0 ? t[^1] : 1;
+        var yMax = Math.Max(1.25, angle.Concat(target).DefaultIfEmpty(1).Max() * 1.05);
+        var yMin = Math.Min(0, angle.DefaultIfEmpty(0).Min() * 1.05);
+        Point At(double x, double y) => new(left + x / tMax * w, top + (yMax - y) / (yMax - yMin) * h);
+        void Label(string s, double x, double y, TextAlignment align)
+        {
+            var tb = new TextBlock { Text = s, FontSize = 11, FontFamily = UiTheme.Mono, Foreground = muted, Width = 40, TextAlignment = align };
+            Canvas.SetLeft(tb, x); Canvas.SetTop(tb, y); chart.Children.Add(tb);
+        }
+        foreach (var deg in new[] { 0.0, 10, 20 })
+        {
+            var y = At(0, deg / 20).Y;
+            chart.Children.Add(new Line { StartPoint = new Point(left, y), EndPoint = new Point(left + w, y), Stroke = hair, StrokeThickness = 1 });
+            Label($"{deg:0}°", 0, y - 8, TextAlignment.Right);
+        }
+        for (var s = 0.0; s <= tMax + 0.05; s += 0.4)
+            Label($"{s.ToString("0.0", CultureInfo.InvariantCulture)} s", At(s, 0).X - 20, top + h + 6, TextAlignment.Center);
+        Points Line(double[] y) => new(t.Select((x, i) => At(x, y[i])));
+        chart.Children.Add(new Polyline { Points = Line(target), Stroke = muted, StrokeThickness = 1.5, StrokeDashArray = new AvaloniaList<double> { 4, 3 } });
+        chart.Children.Add(new Polyline { Points = Line(angle), Stroke = UiTheme.Ccw, StrokeThickness = 2 });
+    }
+}

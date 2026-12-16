@@ -130,26 +130,14 @@ public partial class MainView
         var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
         var first = firstFlight.IsChecked == true;
         var mine = edits;
-        files.Children.Clear();
-        marginLine.IsVisible = false;
         outputDrawer.IsVisible = true;
         result.Text = "Computing tune…";
         var (r, problem) = await Long("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model)], true);
         if (mine != edits) problem = "Airframe changed during tuning. Run tune again.";
         if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
 
-        var minPm = r["phase_margin"]!.AsArray().Min(x => (double)x!);
-        var minGm = r["gain_margin"]!.AsArray().Min(x => (double)x!);
         var factor = (double?)r["factor"] ?? 1.0;
-        // one fact on each line: the margins at each mass, between the masses, the disturbance check (the headline has the bandwidth)
-        var margins = new List<string> { $"Phase margin {minPm:0}° (limit 45°), gain margin {minGm:0.0} dB (limit 6 dB)" };
-        if (r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm)
-            margins.Add($"Gains of one mass at the other: {cpm.Min(x => (double)x!):0}° (limit 25°), {cgm.Min(x => (double)x!):0.0} dB (limit 3 dB)");
-        marginWarn = r["disturbance"] != null;
-        if (marginWarn) margins.Add("Disturbance check failed: read the report");
-        marginLine.Foreground = marginWarn ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
-        marginLine.Text = string.Join("\n", margins);
-        marginLine.IsVisible = true;
+        marginWarn = r["disturbance"] is JsonObject checkedDist && checkedDist["ok"]?.GetValue<bool>() != true;
 
         var outFiles = r["files"]!.AsObject();
         var hasLua = outFiles.ContainsKey("ardumorph.lua");
@@ -166,7 +154,7 @@ public partial class MainView
                 : isTiltrotor
                     ? " Also verify tilt-servo directions on the bench."
                     : "";
-        var disturbance = r["disturbance"] is JsonObject dist
+        var disturbance = marginWarn && r["disturbance"] is JsonObject dist
             ? (bool)dist["ground"]!
                 ? "Warning: in the large-disturbance check the tune touches the ground. Do not fly it; read the report."
                 : $"Warning: the tune fails the large-disturbance check (attitude error {(double)dist["error"]!:0.0}° of {(double)dist["limit"]!:0.0}°, hard stop {(double)dist["dash"]!:0.0}° of {(double)dist["dash_limit"]!:0.0}°). Read the report before flight."
@@ -196,41 +184,19 @@ public partial class MainView
                     ? $"{step3} Verify control-surface directions and throws on the bench before maiden."
                     : $"{step3} Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction.{benchExtra}",
                 isPlane ? null :
-                    wing ? $"{step4} Fly with care (see docs/wing.md)." :
+                    wing ? $"{step4} Hover first, then fly the first transition with height to spare." :
                     first && canCalibrate ? $"{step4} Hover 30 s (minimum 25 s airborne) in AltHold (no payload) with 4 quick roll/pitch/yaw inputs, then click Calibrate .bin." :
                     !canCalibrate ? $"{step4} Bench-verify vane/tilt servo directions before maiden, then fly with care." :
                     $"{step4} Fly with care.",
             ];
-        lastSummary = string.Join("\n", lines.Where(s => s != null));
+        var kept = lines.Where(s => s != null).Select(s => s!).ToArray();
+        lastSummary = string.Join("\n", kept);
         lastReport = (string?)outFiles["report.md"];
         showingReport = false;
-        result.Text = lastSummary;
-
-        if (Desktop)
-        {
-            var allBtn = UiTheme.ToolButton("Export all…", () => Safe(() => ExportAll(outFiles)));
-            allBtn.Margin = new Thickness(0, 0, 8, 8);
-            files.Children.Add(allBtn);
-        }
-        if (!string.IsNullOrWhiteSpace(lastReport))
-        {
-            Button? reportBtn = null;
-            reportBtn = UiTheme.ToolButton("View report", () =>
-            {
-                showingReport = !showingReport;
-                result.Text = showingReport ? lastReport : lastSummary;
-                if (reportBtn != null) reportBtn.Content = showingReport ? "Hide report" : "View report";
-                return Task.CompletedTask;
-            });
-            reportBtn.Margin = new Thickness(0, 0, 8, 8);
-            files.Children.Add(reportBtn);
-        }
-        foreach (var (name, text) in outFiles)
-        {
-            var btn = UiTheme.ToolButton($"Save {name}", () => Safe(() => SaveText(name, (string)text!)));
-            btn.Margin = new Thickness(0, 0, 8, 8);
-            files.Children.Add(btn);
-        }
+        result.Text = "";
+        outputDrawer.IsVisible = false;
+        var steps = kept.Where(s => s.Length > 2 && char.IsDigit(s[0]) && s[1] == '.').ToArray();
+        ShowTune(r, d, headline, [.. kept.Skip(1).Except(steps)], [.. steps.Select(s => s[2..].TrimStart())], outFiles);
         Draw(Motors(r), (double)r["prop_m"]!, true, (bool)r["lua_mixer"]!);
     }
 
@@ -241,9 +207,8 @@ public partial class MainView
         Directory.CreateDirectory(dir);
         foreach (var (name, text) in outFiles)
             await File.WriteAllTextAsync(Path.Combine(dir, name), (string)text!);
-        result.Text = $"Exported {outFiles.Count} files to {dir}\n\n{lastSummary}";
-        showingReport = false;  // the text is the summary again
-        foreach (var b in files.Children.OfType<Button>().Where(b => (b.Content as string) == "Hide report")) b.Content = "View report";
+        outputDrawer.IsVisible = true;
+        result.Text = $"Exported {outFiles.Count} files to {dir}";
     }
 
     async Task Log()

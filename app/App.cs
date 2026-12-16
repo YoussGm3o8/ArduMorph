@@ -162,19 +162,17 @@ public partial class MainView : UserControl
     readonly Canvas drawing = new() { Width = 420, Height = 360, Background = Brushes.Transparent };
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
     readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock hudText = new() { FontFamily = UiTheme.Mono, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock hudText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.Medium, Text = "Model-space verified only (not yet SITL- or flight-verified for this vehicle class). Bench-verify motor/surface directions and hover cautiously." };
     readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock facts = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
-    bool marginWarn; // the tune fails the large-disturbance check: the margin line is amber, not green
-    readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false, TextWrapping = TextWrapping.Wrap };
+    bool marginWarn; // the tune fails the large-disturbance check
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
     readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly Button themeBtn = new() { Content = "Dark theme", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
-    readonly WrapPanel files = new() { Orientation = Orientation.Horizontal };
     readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceMd), IsVisible = false };
     readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
     readonly TextBox seed = UiTheme.NumericBox(NumericKind.UnsignedInt, "0", width: 56);
@@ -185,7 +183,7 @@ public partial class MainView : UserControl
     readonly Border sidebarBorder = new() { BorderThickness = new Thickness(0) };
     readonly GridSplitter splitter = new() { Width = 4, ResizeDirection = GridResizeDirection.Columns };
     readonly Border hudBar = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = UiTheme.PadBar };
-    readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto") };
+    readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
 
     MotorGeom[] shown = [];
     double shownProp = 0.254, k = 1, yaw = 1.0, tilt = 0.5;
@@ -455,23 +453,23 @@ public partial class MainView : UserControl
         hudGrid.Children.Add(about);
         hudBar.Child = hudGrid;
 
-        var drawerTop = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        marginLine.VerticalAlignment = VerticalAlignment.Center;
-        marginLine.Margin = new Thickness(0, 0, 16, 8);
-        drawerTop.Children.Add(marginLine);
-        drawerTop.Children.Add(files);
+        // status strip: progress, errors and calibration results
         outputDrawer.Child = new StackPanel
         {
             Spacing = 8,
-            Children = { bar, drawerTop, new ScrollViewer { MaxHeight = 300, Content = result } },
+            Children = { bar, new ScrollViewer { MaxHeight = 300, Content = result } },
         };
 
+        var airframe = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { canvasCell, hudBar } };
+        Grid.SetRow(hudBar, 1);
+        airframeTab.Content = airframe;
+        tuneTab.Content = new ScrollViewer { Content = tunePanel };
+        tabs.ItemsSource = new[] { airframeTab, tuneTab };
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);
-        Grid.SetRow(canvasCell, 2);
-        Grid.SetRow(hudBar, 3);
-        Grid.SetRow(outputDrawer, 4);
-        viewportArea.Children.AddRange([modelOnlyBanner, factsBanner, canvasCell, hudBar, outputDrawer]);
+        Grid.SetRow(tabs, 2);
+        Grid.SetRow(outputDrawer, 3);
+        viewportArea.Children.AddRange([modelOnlyBanner, factsBanner, tabs, outputDrawer]);
 
         // Root shell: top toolbar + resizable split body
         var body = new Grid
@@ -515,7 +513,6 @@ public partial class MainView : UserControl
         tune.Background = UiTheme.PrimaryBg(darkMode);
         tune.Foreground = UiTheme.PrimaryFg(darkMode);
         bar.Foreground = UiTheme.Ink(darkMode);
-        marginLine.Foreground = marginWarn ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
         modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
         modelOnlyText.Foreground = UiTheme.WarnFg(darkMode);
         factsBanner.Background = factsIsError ? UiTheme.ErrBg(darkMode) : UiTheme.WarnBg(darkMode);
@@ -533,6 +530,7 @@ public partial class MainView : UserControl
         }
         if (Content is Control root) Walk(root);
         Redraw();
+        if (renderTune != null) renderTune(); else ClearTune();
     }
 
     // The [vtol] type: "" for a plane (no VTOL), null without a wing or for a motor-only tailsitter (no control surfaces).
@@ -601,6 +599,7 @@ public partial class MainView : UserControl
             ? "Calibrate hover thrust, inertia, and motor lag from an ArduPilot DataFlash (.bin) hover log."
             : "Flight-log calibration (.bin) is only supported for matrix multirotors, Tricopters, and VTOL hover frames.");
         UpdateModelOnlyBanner();
+        if (isHeli) Redraw();  // the rotor discs follow the frame, not the check
     }
 
     void UpdateVtolVisibility()

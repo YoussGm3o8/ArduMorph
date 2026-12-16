@@ -18,9 +18,13 @@
 ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transition parameters, and an onboard Lua adapter directly from an airframe specification. Every output meets `>= 45 deg` phase margin and `>= 6 dB` gain margin across payload extremes, frame flex, and loop delay.
 
 <div align="center">
-  <img src="docs/images/app-tune.png" alt="ArduMorph GUI showing frame layout, hover throttle, stability margins, and parameter export" width="880" />
+  <img src="docs/images/app-tune.png" alt="ArduMorph Tune tab with stability margins against their limits, the predicted step response, the gains and the pre-flight checklist" width="880" />
   <br />
-  <sub><em>ArduMorph desktop and WebAssembly browser interface: airframe inputs, motor test diagram, stability margins, and one-click export (first-flight tune of the Quad 10" example).</em></sub>
+  <sub><em>The Tune tab after a first-flight tune of the Winged Tailsitter (45°) example. The desktop app and the browser app are the same.</em></sub>
+  <br /><br />
+  <img src="docs/images/app-wing.png" alt="ArduMorph Airframe tab with the motor layout, spin directions and a 3D view of the wing" width="880" />
+  <br />
+  <sub><em>The Airframe tab: motor layout, spin directions, hover throttle and a 3D view of the wing.</em></sub>
 </div>
 
 ## Supported Vehicles
