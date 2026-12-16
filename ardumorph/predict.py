@@ -17,6 +17,13 @@ MAIDEN_FACTOR = 0.70
 FIRST_FLIGHT_FACTORS = (MAIDEN_FACTOR, 0.85, 1.0)  # a first flight uses the first factor that meets the margin limits
 GENTLE = {"angle_p": 0.6, "accel": 0.5, "input_tc": 2.0}  # feel dial at the gentle end, as factors on the tuned values
 SPEED_POINTS = 6  # gain schedule of a vehicle with a wing, hover to cruise: 4 airspeeds without a stall, up to 6 with one (one more on each side of the stall)
+# WING_LADDER: the floors on the roll and pitch rate P at airspeed, as factors on the start rate P of tune.initial_guess, that
+# the large-disturbance check (upset.check) tries in order. None: no floor. The first tune that meets the margin limits and the
+# check is the result. A higher rate P lowers the integrator corner (rate I / rate P) below the crossover, and the tuner then
+# lowers the angle P: that ends the slow pitch cycle of a weak updraft (docs/method.md, "Large disturbances").
+WING_LADDER = (None, 1.6, 2.2)
+UPSET_CHECK = True  # fly each tailsitter tune through upset.check (False: no floor and no check)
+THR_MIX_MAX = 0.9  # Q_A_THR_MIX_MAX of a motor-only tailsitter: attitude before altitude when an updraft takes the throttle to zero
 STALL_JUMP = math.radians(3.0)  # a larger change of the angle of attack in one airspeed step of the trim scan is the stall
 
 
@@ -36,6 +43,8 @@ class Prediction:
     hover_limit: float | None = None  # m/s on the airspeed sensor: the hover gains meet the limits up to this airspeed. None: at all airspeeds.
     factor: float = 1.0  # bandwidth factor: 1 for a full tune
     takeoff: float = 1.0  # factor on the roll and pitch bandwidth in the first seconds of a flight (DATA.takeoff of the script)
+    upset: object = None  # tailsitter: upset.Check of the tune (large disturbances in time); None if not run
+    rate_p_floor: float | None = None  # tailsitter: the WING_LADDER entry of the tune
 
 
 @dataclass
@@ -253,8 +262,57 @@ def _hover_airspeed_limit(hold, grid, trims: dict, cases: dict, checks: dict) ->
     return hover_good
 
 
+def _rate_p_floor(plant, trims: list, dt: float, floor: float | None):
+    """Bounds (lo, hi) [3 N, 6] of the wing schedule with the roll and pitch rate P at airspeed at least floor times the start
+    rate P of tune.initial_guess. floor None: the default bounds."""
+    lo, hi = tune.bounds(plant.yaw, tune._yaw_d(plant))
+    if floor is None:
+        return lo, hi
+    rows = np.repeat([t.airspeed > 0 for t in trims], 3) & np.tile([True, True, False], len(trims))
+    lo = lo.copy()
+    lo[rows, 0] = np.minimum(np.maximum(lo[rows, 0], floor * tune.initial_guess(plant, dt)[rows, 0]), hi[rows, 0])
+    return lo, hi
+
+
 def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight: bool = False, progress=None) -> Prediction:
-    """Tune coupled 3-axis roll/pitch/yaw loops across hover-to-cruise schedule for motors-only tailsitters."""
+    """Tune coupled 3-axis roll/pitch/yaw loops across hover-to-cruise schedule for motors-only tailsitters, then fly the tune
+    through the large disturbances of upset.check. A tune that fails the check is tuned again with the next floor of WING_LADDER."""
+    if not UPSET_CHECK:
+        return _predict_wing_once(vehicle, model, iters, first_flight, progress, None)
+    from . import upset
+    tried = []  # (prediction, check); check None: the tune misses the margin limits
+    margin_error = None
+    for k, floor in enumerate(WING_LADDER):
+        part = (lambda f, k=k: progress((k + 0.8 * f) / len(WING_LADDER))) if progress else None
+        try:
+            prediction = _predict_wing_once(vehicle, model, iters, first_flight, part, floor)
+        except TuneError as e:
+            if getattr(e, "prediction", None) is None:
+                raise  # not a margin failure: no tune to fly
+            margin_error = margin_error or e
+            tried.append((e.prediction, None))
+            continue
+        result = upset.check(prediction)
+        tried.append((prediction, result))
+        if progress:
+            progress((k + 1) / len(WING_LADDER))
+        if result.ok:
+            break
+    good = [t for t in tried if t[1] is not None]
+    if not good:
+        raise margin_error
+    # the first that passes; else no ground contact first, then the smallest error as a fraction of its limit
+    prediction, result = min(good, key=lambda t: (not t[1].ok, t[1].alt_min < upset.GROUND,
+                                                  max(t[1].worst / upset.LIMIT, t[1].dash / upset.DASH_LIMIT)))
+    if progress:
+        progress(1.0)
+    prediction.upset = result
+    prediction.report += "\n" + upset.report(result, [(t[0].rate_p_floor, t[1]) for t in tried], prediction.rate_p_floor)
+    return prediction
+
+
+def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_flight: bool, progress, floor) -> Prediction:
+    """_predict_wing with one rate P floor at airspeed (_rate_p_floor)."""
     spec = vehicle.spec
     span = spec.mass_max - spec.mass_min
     cases = {"minimum mass": (vehicle.min, 0.0), "maximum mass": (vehicle.max, span)}
@@ -273,7 +331,9 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     pair = list(range(n, 2 * n)) + list(range(n))
     coupling = coupled.Coupling(vehicle, points, pair=pair, hold=False)
     start = tune.initial_guess(coupling.plant, vehicle.dt)
-    result = tune.tune(coupling.plant, iters=iters, q=coupling.problem(), progress=progress)
+    trim_list = [t for name in cases for t in trims[name]]
+    bounds = _rate_p_floor(coupling.plant, trim_list, vehicle.dt, floor)
+    result = tune.tune(coupling.plant, iters=iters, q=coupling.problem(), progress=progress, bounds_override=bounds)
     hold = coupled.Coupling(vehicle, points, pair=pair, like=coupling, pos_p=pos_p, vel_p=vel_p)
     q = hold.problem()
 
@@ -293,7 +353,7 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     extra_q = extra.problem()
     grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, coupling, q, between_meta, extra, extra_q, first_flight)
     if failed:
-        result_hold = tune.tune(hold.plant, init=result.params, iters=max(iters // 2, 80), q=q)
+        result_hold = tune.tune(hold.plant, init=result.params, iters=max(iters // 2, 80), q=q, bounds_override=bounds)
         grid_h, checks_h, failed_h, factor_h = _wing_checks(vehicle, trims, index, stall, cases, result_hold, hold, q, between_meta, extra, extra_q, first_flight)
         if len(failed_h) < len(failed):
             result, grid, checks, failed, factor = result_hold, grid_h, checks_h, failed_h, factor_h
@@ -316,13 +376,14 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     low, high = speed[0].low, speed[0].high
     cruise_tilt = min(max(math.degrees(max(-t.pitch for t in speed[-1].trims)), 10.0), 80.0)
     airspeed_params = {"AIRSPEED_MIN": v_min, "AIRSPEED_CRUISE": v_cruise, "AIRSPEED_MAX": v_max}
-    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | airspeed_params | trans
+    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}"), "ATC_THR_MIX_MAX": THR_MIX_MAX} | airspeed_params | trans
     hover_limit = None if hover_good == n else speed[hover_good - 1].sensor
     script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]], hover_limit=hover_limit)
     tuned = {"min": grid[0, 0], "max": grid[1, 0]}
     prediction = Prediction(vehicle, tuned, checks, False, values, low, high, script,
                             export.report(vehicle, tuned, checks, False, start, result, speed, hover_limit, factor=factor),
                             speed, index.index(stall[1]) if stall else None, hover_limit, factor=factor)
+    prediction.rate_p_floor = floor
     if error:
         error.prediction = prediction
         raise error

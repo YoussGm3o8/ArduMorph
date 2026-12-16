@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Lua adapter: on ArduPlane the oscillation guard counts whenever the VTOL rate controller runs, whatever the throttle. A tailsitter at cruise in QHOVER whose throttle demand dropped to zero in an updraft reset the guard and never tripped. A drop out of VTOL flight shorter than 1 s keeps the guard state.
+- Motor-only tailsitters: `predict` exports `Q_A_THR_MIX_MAX = 0.9` and flies each tune through large disturbances (`ardumorph/upset.py`: updrafts of 1 to 5 m/s at cruise, a side gust, hover gusts, a hard stop). A tune that fails is tuned again with a floor on the roll and pitch rate P at airspeed (`WING_LADDER`). In SITL the `hwing` tune at 18 m/s went from a 45 deg pitch limit cycle in a 4 m/s updraft to 1.9 deg RMS error, and from 11.1 to 2.0 deg RMS error in a hard stop. The report has a "Large disturbances" section.
+- SITL plant: `Airframe.wind` sets a steady wind of the air mass for gust tests. The wind applies to the aerodynamic loads and to the body drag of a multirotor.
+
 ## 0.1.0b1 (beta)
 
 First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle has flown an ArduMorph tune yet.

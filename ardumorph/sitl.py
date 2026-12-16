@@ -114,6 +114,7 @@ class Airframe:
         self.flex_hz = flex_hz
         self.set_payload(payload)
         self.pos, self.vel = np.zeros(3), np.zeros(3)
+        self.wind = np.zeros(3)  # m/s, NED velocity of the air mass (a gust test sets it in flight)
         self.quat = np.array([1.0, 0.0, 0.0, 0.0])
         self.omega = np.zeros(3)
         self.rotor = np.zeros(len(self.spec.rotors))  # rad/s
@@ -161,7 +162,7 @@ class Airframe:
         self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
 
         rot = _rotation(self.quat)
-        force_body, moment = aero.loads(self.vehicle, self.cg, rot.T @ self.vel, self.omega, self.rotor, rotor_accel)
+        force_body, moment = aero.loads(self.vehicle, self.cg, rot.T @ (self.vel - self.wind), self.omega, self.rotor, rotor_accel)
         if self.rough and self.rough.gust > 0:
             tau_g = 0.5  # s, correlation time of external wind gust moment
             decay = math.exp(-dt / tau_g)
@@ -170,7 +171,7 @@ class Airframe:
             moment = moment + self._gust
         accel = rot @ force_body / self.mass
         if not self.spec.wings:
-            accel = accel - LINEAR_DRAG * self.vel
+            accel = accel - LINEAR_DRAG * (self.vel - self.wind)
         accel_total = accel + np.array([0.0, 0.0, physics.G])
         on_ground = self.pos[2] >= 0 and accel_total[2] >= 0
         if on_ground:

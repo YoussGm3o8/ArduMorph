@@ -484,6 +484,73 @@ def test_lua_tailsitter_speed_schedule_mass_ratio_and_no_airspeed_warning():
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_tailsitter_cruise_guard_counts_through_throttle_dips():
+    """Tailsitter in QHOVER at cruise: an updraft can take the throttle demand to zero while the VTOL rate controller still
+    flies. A pitch oscillation there must trip the guard; a Q assist that drops out for less than VTOL_EXIT keeps the count."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.rel_d = -20.0
+    state.in_vtol = true
+    state.throttle = 0.5
+    state.airspeed = 18.0
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end  -- climb, hover and 15 s of cruise
+    local function gust(seconds, dip_every, dip_len)
+        local gp = nil
+        for i = 1, math.floor(25 * seconds) do
+            state.srate = {0.05, (i % 6 < 4) and 7.0 or 3.0, 0.05}  -- above AMRF_OSC = 5 in 2 of 3 samples
+            state.gyro_len = 1.4
+            state.throttle = (i % dip_every < dip_len) and 0.0 or 0.45
+            update()
+            if gp == nil and state.logs[#state.logs].vals[4] < 1 then gp = i / 25 end
+        end
+        return gp or -1
+    end
+    local t_dip = gust(7.0, 40, 5)  -- throttle demand at zero for 0.2 s every 1.6 s
+    -- a new flight, then a throttle demand at zero for the whole gust (longer than VTOL_EXIT)
+    state.armed = false
+    state.flying = false
+    update()
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.5
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end
+    local t_zero = gust(7.0, 40, 40)
+    -- Q assist in FBWA: the VTOL rate controller stops for 0.4 s, under VTOL_EXIT
+    state.armed = false
+    state.flying = false
+    update()
+    state.armed = true
+    state.flying = true
+    state.in_vtol = false
+    state.in_assist = true
+    state.throttle = 0.5
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 10 do update() end
+    local gp_assist = nil
+    for i = 1, 25 * 7 do
+        state.in_assist = not (i >= 20 and i < 30)
+        state.srate = {0.05, 7.0, 0.05}
+        state.gyro_len = 1.4
+        update()
+        if gp_assist == nil and state.logs[#state.logs].vals[4] < 1 then gp_assist = i / 25 end
+    end
+    print(string.format('{"t_dip":%.2f,"t_zero":%.2f,"t_assist":%.2f}', t_dip, t_zero, gp_assist or -1))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert 0 < out["t_dip"] < 5.0  # 2 of 3 samples above the limit: the leaky timer gains dt / 3 a sample, 4.5 s to OSC_HOLD
+    assert 0 < out["t_zero"] < 5.0
+    assert 0 < out["t_assist"] < 2.5
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_feel_dial_takeoff_boost_and_amrf_enable_toggle():
     """L-4: Feel dial (RCx_OPTION=300), calibrated takeoff boost, and mid-flight AMRF_ENABLE=0 toggle."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)

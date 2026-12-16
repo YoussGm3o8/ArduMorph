@@ -1,0 +1,437 @@
+"""Large-disturbance check of a tailsitter tune: the closed loop in time, with the nonlinear plant and the firmware limits.
+
+The tuner works on linear loops at trim points. Two things are outside them, and both decide forward flight in a strong
+updraft or a hard stop:
+- the motors at their lower limit: in forward flight the wing carries the weight, and an updraft (more lift) or a pull-up
+  takes the throttle demand to zero. With Q_A_THR_MIX_MAX at its default 0.5 the mixer then keeps little room for the attitude
+  (SITL, hwing at 18 m/s in a 4 m/s updraft: a 45 deg pitch swing at 1.4 Hz). At 0.9 the attitude comes first;
+- the rate integrator: when the throttle demand sits at the edge of zero (a weak updraft) the loop changes from one side to the
+  other, and an integrator corner (rate I / rate P) near the crossover holds a slow pitch limit cycle. A higher rate P at
+  airspeed (predict.WING_LADDER) ends it.
+
+This module flies the 6-DoF plant of sitl.py (the plant of the SITL flights) with a model of the ArduPlane 4.7 QHOVER control:
+input shaping and the sqrt angle controller (AC_AttitudeControl), the rate PIDs with IMAX and the limit flags (AC_PID), the
+mixer with its throttle mix (AP_MotorsMatrix::output_armed_stabilizing, AC_AttitudeControl_Multi::get_throttle_avg_max), the
+thrust curve (Thrust_Linearization), the vertical position, velocity and acceleration controllers (AC_PosControl) and the
+airspeed schedule of ardumorph.lua on a pitot along the wing chord (the SITL pitot model). The gyro has the INS_GYRO_FILTER
+low-pass; the estimator is ideal.
+
+It is a check, not a replica: the time histories differ from SITL in detail, but the ranking of tunes is the same
+(tests/test_upset.py).
+"""
+
+import copy
+import math
+from collections import deque
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import physics, sitl
+from .sim import alpha, sqrt_controller
+
+AXES = ("RLL", "PIT", "YAW")
+IMAX = 0.5  # Q_A_RAT_x_IMAX default
+RATE_MAX = 75.0  # deg/s, Q_A_RATE_R_MAX, Q_A_RATE_P_MAX, Q_A_RATE_Y_MAX defaults
+THR_MIX = 0.5  # Q_A_THR_MIX_MAX default; QHOVER uses it while the vehicle holds or climbs (QuadPlane::update_throttle_mix).
+# A demanded descent uses Q_A_THR_MIX_MIN; every scenario holds the altitude, so the model uses the max only.
+YAW_HEADROOM = 0.2  # MOT_YAW_HEADROOM 200
+THROTTLE_FILTER_HZ = 2.0  # AC_PosControl: throttle to the attitude controller
+VEL_FILTER_HZ, ACC_FILTER_HZ = 5.0, 10.0  # Q_P_D_VEL_FLTE, Q_P_D_ACC_FLTE
+ACC_D_P, ACC_D_I, ACC_D_IMAX = 0.03, 0.1, 0.8  # ArduPlane AC_PosControl defaults
+AIRSPEED_TC = 1.0  # s, ardumorph.lua
+SETTLE = 15.0  # s of full forward stick before a disturbance at cruise
+PITOT_AOA = math.radians(20)  # SITL Aircraft::update_eas_airspeed: the pitot reads the full airspeed up to 20 deg off its axis
+
+
+@dataclass
+class Result:
+    t: np.ndarray  # s from the disturbance
+    err: np.ndarray  # [T, 3] rad, attitude error in the body frame (rotation vector from the body to the shaped target)
+    rate: np.ndarray  # [T, 3] rad/s, body rate
+    alt: np.ndarray  # m
+    airspeed: float  # m/s at the disturbance
+
+    def score(self, seconds) -> dict:
+        w = (self.t >= 0) & (self.t < seconds)
+        err = np.degrees(self.err[w])
+        return {
+            "pitch_err_rms": float(np.sqrt(np.mean(err[:, 1] ** 2))),
+            "roll_err_rms": float(np.sqrt(np.mean(err[:, 0] ** 2))),
+            "q_rms": float(np.sqrt(np.mean(np.degrees(self.rate[w, 1]) ** 2))),
+            "alt_dev": float(np.max(np.abs(self.alt[w] - self.alt[self.t < 0][-1]))),
+            "alt_min": float(np.min(self.alt[self.t >= 0])),
+        }
+
+
+def _euler(q):
+    w, x, y, z = q
+    roll = math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
+    pitch = math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x))))
+    yaw = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+    return roll, pitch, yaw
+
+
+def _quat(roll, pitch, yaw):
+    cr, sr, cp, sp, cy, sy = (f(a / 2) for a in (roll, pitch, yaw) for f in (math.cos, math.sin))
+    return np.array([cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy])
+
+
+def _qmul(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+
+
+def _rotvec(q):
+    """Rotation vector of a unit quaternion."""
+    q = q if q[0] >= 0 else -q
+    s = math.sqrt(q[1] ** 2 + q[2] ** 2 + q[3] ** 2)
+    if s < 1e-9:
+        return 2 * q[1:]
+    return 2 * math.atan2(s, q[0]) / s * q[1:]
+
+
+class _Biquad:
+    """LowPassFilter2p of AP_Math (second-order Butterworth)."""
+
+    def __init__(self, hz, dt):
+        fr = 1 / (hz * dt)
+        ohm = math.tan(math.pi / fr)
+        c = 1 + 2 * math.cos(math.pi / 4) * ohm + ohm * ohm
+        self.b0 = ohm * ohm / c
+        self.b1, self.b2 = 2 * self.b0, self.b0
+        self.a1 = 2 * (ohm * ohm - 1) / c
+        self.a2 = (1 - 2 * math.cos(math.pi / 4) * ohm + ohm * ohm) / c
+        self.d1 = self.d2 = None
+
+    def apply(self, x):
+        if self.d1 is None:
+            self.d1 = self.d2 = x / (self.b0 + self.b1 + self.b2) * (1 + self.a1 + self.a2)
+        d0 = x - self.d1 * self.a1 - self.d2 * self.a2
+        out = d0 * self.b0 + self.d1 * self.b1 + self.d2 * self.b2
+        self.d2, self.d1 = self.d1, d0
+        return out
+
+
+class Schedule:
+    """Gains on airspeed, as ardumorph.lua at one mass: points [(sensor airspeed, values dict)], hover first."""
+
+    def __init__(self, points):
+        self.points = sorted(points, key=lambda p: p[0])
+
+    def __call__(self, airspeed):
+        pts = self.points
+        if airspeed <= pts[0][0] or len(pts) == 1:
+            return pts[0][1]
+        for (a0, v0), (a1, v1) in zip(pts, pts[1:]):
+            if airspeed <= a1:
+                f = (airspeed - a0) / (a1 - a0)
+                return {k: v0[k] + f * (v1[k] - v0[k]) for k in v0 if k in v1}
+        return pts[-1][1]
+
+
+def schedule(prediction) -> Schedule:
+    """Schedule of a Prediction at minimum mass: hover gains, then the gains of each airspeed point."""
+    return Schedule([(0.0 if k == 0 else float(sp.sensor), dict(sp.low)) for k, sp in enumerate(prediction.speed)])
+
+
+def fly(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenario: str, strength: float, payload: float = 0.0) -> Result:
+    """Fly a scenario in QHOVER and return the time history from the disturbance on.
+
+    scenario: "updraft" (cruise, then a vertical wind of strength m/s), "crosswind" (cruise, then a side wind),
+    "dash" (cruise, then full back stick for 4 s: strength is ignored), "hovergust" (hover, horizontal wind steps).
+    values: the firmware values that are not scheduled (ArduCopter names: ATC_RAT_x_FLTT, ATC_INPUT_TC, ATC_ANGLE_MAX, MOT_*, Q_P_D_*).
+    """
+    return fly_all(vehicle, values, gains, [(scenario, strength)], payload)[0]
+
+
+def _clone(air):
+    """Copy of an Airframe state: its arrays are copied, the vehicle is shared."""
+    out = copy.copy(air)
+    for k, v in vars(air).items():
+        if isinstance(v, np.ndarray):
+            setattr(out, k, v.copy())
+        elif isinstance(v, deque):
+            setattr(out, k, deque(x.copy() for x in v))
+        elif isinstance(v, np.random.Generator):
+            setattr(out, k, copy.deepcopy(v))
+    return out
+
+
+def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, payload: float = 0.0) -> list:
+    """fly for several (scenario, strength): the hover and the cruise before the disturbance are flown once."""
+    dt = vehicle.dt
+    air = sitl.Airframe(vehicle, payload)
+    air.pos[2] = -40.0
+    flight = {}
+    n = len(vehicle.spec.rotors)
+    factors = np.asarray(vehicle.factors, dtype=float)
+    spin_min, spin_max = float(values.get("MOT_SPIN_MIN", physics.SPIN_MIN)), float(values.get("MOT_SPIN_MAX", physics.SPIN_MAX))
+    expo = float(values.get("MOT_THST_EXPO", vehicle.prop.expo))
+    angle_max = math.radians(float(values.get("ATC_ANGLE_MAX", 45.0)))
+    input_tc = float(values.get("ATC_INPUT_TC", 0.15))
+    angle_boost = bool(values.get("ATC_ANGLE_BOOST", 1))
+    thr_mix = float(values.get("ATC_THR_MIX_MAX", THR_MIX))
+    pos_p, vel_p = float(values.get("Q_P_D_POS_P", 1.0)), float(values.get("Q_P_D_VEL_P", 5.0))
+    fltt = [float(values.get(f"ATC_RAT_{a}_FLTT", 20.0)) for a in AXES]
+    rate_max = np.radians([float(values.get(f"ATC_RATE_{c}_MAX", RATE_MAX)) for c in "RPY"])
+    flight["filter"] = [_Biquad(vehicle.gyro_filter_hz, dt) for _ in range(3)]
+    inc = vehicle.spec.incidence
+    chord = np.array([math.cos(inc), 0.0, -math.sin(inc)])  # pitot axis in the hover frame: the fixed-wing x axis
+
+    def actuator(thrust):
+        thrust = np.clip(thrust, 0.0, 1.0)
+        if expo == 0:
+            ratio = thrust
+        else:
+            ratio = ((expo - 1) + np.sqrt((1 - expo) ** 2 + 4 * expo * thrust)) / (2 * expo)
+        return spin_min + (spin_max - spin_min) * ratio
+
+    # hover at rest: rotors and throttle at the hover trim
+    g0 = gains(0.0)
+    hover_thr = float(g0.get("MOT_THST_HOVER", vehicle.min.hover))
+    air.rotor = np.asarray(physics.rotor_omegas(vehicle, hover_thr * factors[:, 3]), dtype=float).reshape(n).copy()
+
+    flight["air"] = air
+    flight["st"] = {
+        "tgt": np.array([0.0, 0.0, 0.0]), "tgt_rate": np.zeros(3),
+        "fl_t": np.zeros(3), "fl_e": np.zeros(3), "der": np.zeros(3), "integ": np.zeros(3), "limit": np.zeros(3, bool),
+        "alt_tgt": -air.pos[2], "vel_e": 0.0, "acc_e": 0.0, "acc_i": 0.0, "thr": hover_thr,
+        "thr_lower": False, "thr_upper": False, "airspeed": 0.0,
+    }
+    a_thr = alpha(THROTTLE_FILTER_HZ, dt)
+    a_vel, a_acc = alpha(VEL_FILTER_HZ, dt), alpha(ACC_FILTER_HZ, dt)
+
+    def step(stick_pitch):
+        air, st, gyro_filter = flight["air"], flight["st"], flight["filter"]
+        st["airspeed"] += dt / AIRSPEED_TC * (_pitot(air, chord) - st["airspeed"])
+        gv = gains(st["airspeed"])
+        roll, pitch, _ = _euler(air.quat)
+        gyro = np.array([f.apply(x) for f, x in zip(gyro_filter, air.gyro)])
+        # input shaping of the pitch demand (attitude_command_model), roll held level, yaw held
+        acc_max = np.radians([gv.get(f"ATC_ACC_{c}_MAX", 1000.0) for c in "RPY"])
+        demand = np.array([0.0, -stick_pitch * angle_max, st["tgt"][2]])
+        for i in (0, 1):
+            err = demand[i] - st["tgt"][i]
+            want = float(sqrt_controller(np.array(err), 1 / input_tc, acc_max[i], dt))
+            want = min(max(want, -rate_max[i]), rate_max[i])
+            st["tgt_rate"][i] = min(max(want, st["tgt_rate"][i] - acc_max[i] * dt), st["tgt_rate"][i] + acc_max[i] * dt)
+            st["tgt"][i] += st["tgt_rate"][i] * dt
+        st["tgt_rate"][2] = 0.0
+        # attitude error in the body frame, sqrt angle controller, feedforward of the shaped rate
+        q_t = _quat(*st["tgt"])
+        q_c = np.array([air.quat[0], -air.quat[1], -air.quat[2], -air.quat[3]])
+        err = _rotvec(_qmul(q_c, q_t))
+        rate_tgt = np.empty(3)
+        for i, a in enumerate(AXES):
+            ang_p = float(gv[f"ATC_ANG_{a}_P"])
+            lim = np.clip(acc_max[i] / 2, math.radians(40 if i < 2 else 10), math.radians(720 if i < 2 else 120))
+            rate_tgt[i] = float(sqrt_controller(np.array(err[i]), ang_p, lim, dt)) + (st["tgt_rate"][i] if i < 2 else 0.0)
+            rate_tgt[i] = min(max(rate_tgt[i], -rate_max[i]), rate_max[i])  # ang_vel_limit
+        # rate PIDs (AC_PID::update_all)
+        out = np.empty(3)
+        for i, a in enumerate(AXES):
+            kp, ki, kd = (float(gv[f"ATC_RAT_{a}_{t}"]) for t in "PID")
+            fd, fe = float(gv.get(f"ATC_RAT_{a}_FLTD", 0.0)), float(gv.get(f"ATC_RAT_{a}_FLTE", 0.0))
+            st["fl_t"][i] += alpha(fltt[i], dt) * (rate_tgt[i] - st["fl_t"][i])
+            last = st["fl_e"][i]
+            st["fl_e"][i] += alpha(fe, dt) * (st["fl_t"][i] - gyro[i] - st["fl_e"][i])
+            st["der"][i] += alpha(fd, dt) * ((st["fl_e"][i] - last) / dt - st["der"][i])
+            e = st["fl_e"][i]
+            if not st["limit"][i] or st["integ"][i] * e < 0:
+                imax = float(gv.get(f"ATC_RAT_{a}_IMAX", IMAX))
+                st["integ"][i] = min(max(st["integ"][i] + e * ki * dt, -imax), imax)
+            out[i] = kp * e + st["integ"][i] + kd * st["der"][i]
+        # vertical position, velocity and acceleration controllers (AC_PosControl::D_update_controller), in the up direction
+        alt, climb = -air.pos[2], -air.vel[2]
+        vel_tgt = pos_p * (st["alt_tgt"] - alt)
+        st["vel_e"] += a_vel * (vel_tgt - climb - st["vel_e"])
+        acc_tgt = vel_p * st["vel_e"]
+        acc_up = -float(air.accel_body @ np.array(_rotation_row(air.quat))) - physics.G
+        st["acc_e"] += a_acc * (acc_tgt - acc_up - st["acc_e"])
+        acc_p, acc_i = float(gv.get("PSC_D_ACC_P", ACC_D_P)), float(gv.get("PSC_D_ACC_I", ACC_D_I))
+        imax = max(ACC_D_IMAX, hover_thr)
+        if not (st["thr_lower"] or st["thr_upper"]) or st["acc_e"] * st["acc_i"] < 0:
+            st["acc_i"] = min(max(st["acc_i"] + st["acc_e"] * acc_i * dt, -imax), imax)
+        thr_in = min(max(hover_thr + acc_p * st["acc_e"] + st["acc_i"], 0.0), 1.0)
+        # angle boost (AC_AttitudeControl_Multi::get_throttle_boosted, Q_A_ANGLE_BOOST = 1), then the motor throttle filter
+        cos_tilt = math.cos(roll) * math.cos(pitch)
+        boosted = thr_in * min(max(10 * cos_tilt, 0.0), 1.0) / min(max(cos_tilt, 0.1), 1.0) if angle_boost else thr_in
+        st["thr"] += a_thr * (boosted - st["thr"])
+        # mixer (AP_MotorsMatrix::output_armed_stabilizing)
+        thr = min(max(st["thr"], 0.0), 1.0)
+        st["thr_lower"], st["thr_upper"] = thr <= 0.0, thr >= 1.0
+        avg_max = max(thr, thr_in * (1 - thr_mix) + hover_thr * thr_mix)
+        avg_max = min(max(avg_max, thr), 1.0)
+        best = min(0.5, avg_max)
+        rp = factors[:, 0] * out[0] + factors[:, 1] * out[1]
+        yaw_allowed = 1.0
+        for k in range(n):
+            if factors[k, 2] != 0:
+                room = 1 - (best + rp[k]) if out[2] * factors[k, 2] > 0 else best + rp[k]
+                yaw_allowed = min(yaw_allowed, max(room, 0.0) / abs(factors[k, 2]))
+        yaw_allowed = max(yaw_allowed, YAW_HEADROOM)
+        limit = np.zeros(3, bool)
+        y = out[2]
+        if abs(y) > yaw_allowed:
+            y = math.copysign(yaw_allowed, y)
+            limit[2] = True
+        rpy = rp + factors[:, 2] * y
+        lo, hi = float(rpy.min()), float(rpy.max())
+        scale = 1.0
+        if hi - lo > 1.0:
+            scale = 1.0 / (hi - lo)
+        if avg_max + lo < 0:
+            scale = min(scale, -avg_max / lo)
+        hi, lo = hi * scale, lo * scale
+        best = -lo
+        adj = thr - best
+        if scale < 1.0:
+            limit[:] = True
+            st["thr_upper"] = st["thr_upper"] or adj > 0
+            adj = 0.0
+        elif adj < 0:
+            adj = 0.0
+        elif adj > 1 - (best + hi):
+            adj = 1 - (best + hi)
+            st["thr_upper"] = True
+        st["limit"] = limit
+        thrust = (best + adj) * factors[:, 3] + scale * rpy
+        pwm = 1000 + 1000 * actuator(thrust)
+        air.step(np.concatenate([pwm, np.full(16 - n, 1000.0)]), dt)
+        return err
+
+    def run(seconds, stick, t0, rec):
+        for k in range(int(round(seconds / dt))):
+            err = step(stick)
+            if rec is not None:
+                air = flight["air"]
+                rec.append((t0 + k * dt, *err, *air.omega, -air.pos[2]))
+
+    def save():
+        return {"air": _clone(flight["air"]), "st": copy.deepcopy(flight["st"]), "filter": copy.deepcopy(flight["filter"])}
+
+    def branch(state, pre):
+        flight.update(air=_clone(state["air"]), st=copy.deepcopy(state["st"]), filter=copy.deepcopy(state["filter"]))
+        return list(pre)
+
+    run(3.0, 0.0, 0.0, None)  # hover
+    hover = save()
+    pre_hover = []
+    run(1.0, 0.0, -1.0, pre_hover)
+    hover_end = save()
+    cruise_pre = None
+    results = []
+    for scenario, strength in scenarios:
+        if scenario == "hovergust":
+            rec = branch(hover_end, pre_hover)
+        else:
+            if cruise_pre is None:  # full forward stick once, from the hover
+                branch(hover, [])
+                run(SETTLE - 1.0, 1.0, 0.0, None)
+                cruise_pre = []
+                run(1.0, 1.0, -1.0, cruise_pre)
+                cruise_end = save()
+            rec = branch(cruise_end, cruise_pre)
+        air = flight["air"]
+        speed = float(np.linalg.norm(air.vel - air.wind))
+        if scenario == "updraft":
+            air.wind = np.array([0.0, 0.0, -strength])
+            run(7.0, 1.0, 0.0, rec)
+        elif scenario == "crosswind":
+            air.wind = np.array([0.0, strength, 0.0])
+            run(7.0, 1.0, 0.0, rec)
+        elif scenario == "dash":
+            run(4.0, -1.0, 0.0, rec)
+            run(5.0, 0.0, 4.0, rec)
+        elif scenario == "hovergust":
+            air.wind = np.array([strength, 0.0, 0.0])
+            run(4.0, 0.0, 0.0, rec)
+            flight["air"].wind = np.array([0.0, strength, 0.0])
+            run(4.0, 0.0, 4.0, rec)
+            flight["air"].wind = np.zeros(3)
+            run(4.0, 0.0, 8.0, rec)
+        else:
+            raise ValueError(scenario)
+        a = np.array(rec)
+        results.append(Result(a[:, 0], a[:, 1:4], a[:, 4:7], a[:, 7], speed))
+    return results
+
+
+def _pitot(air, chord) -> float:
+    """Airspeed of a pitot along chord (hover frame), as SITL Aircraft::update_eas_airspeed: the full airspeed up to PITOT_AOA
+    off the axis, a cosine fall to zero at 90 deg, zero beyond."""
+    v = sitl._rotation(air.quat).T @ (air.vel - air.wind)
+    speed = float(np.linalg.norm(v))
+    if speed < 1e-6:
+        return 0.0
+    aoa = math.acos(max(-1.0, min(1.0, float(v @ chord) / speed)))
+    if aoa > math.pi / 2:
+        return 0.0
+    return speed * (math.cos((aoa - PITOT_AOA) * (math.pi / 2) / (math.pi / 2 - PITOT_AOA)) if aoa > PITOT_AOA else 1.0)
+
+
+def _rotation_row(q):
+    """Third row of the body-to-earth rotation: the down component of a body vector."""
+    w, x, y, z = q
+    return (2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y))
+
+
+# The large-disturbance check of a tailsitter tune (predict._predict_wing): at minimum mass, where the throttle is lowest and an
+# updraft takes it to zero first. Updrafts from weak (the throttle at the edge of zero: the hardest case for the rate integrator)
+# to strong (no throttle at all), a hard stop from cruise, a side gust at cruise and gusts in hover.
+CHECK = (("updraft", 1.0), ("updraft", 1.5), ("updraft", 2.0), ("updraft", 3.0), ("updraft", 4.0), ("updraft", 5.0),
+         ("crosswind", 6.0), ("hovergust", 6.0), ("dash", 0.0))
+WINDOW = {"dash": 9.0, "hovergust": 12.0}  # s of the score from the disturbance; 7 s for the others
+LIMIT = 2.2  # deg, largest RMS attitude error of a disturbance (roll or pitch). SITL, hwing at 18 m/s: 1.7-2.3 deg with no limit cycle, 4-10 deg with one; this model reads about 1.5 deg low at the edge (a 1 m/s updraft)
+DASH_LIMIT = 6.0  # deg, largest RMS pitch error of the hard stop (the tune follows the stick; the error is mostly lag)
+GROUND = 5.0  # m, lowest altitude in any scenario (each starts at 40 m or higher): lower is a crash, and the plant stops on the ground
+
+
+@dataclass
+class Check:
+    rows: list  # (scenario, strength, score dict)
+    worst: float  # deg, the largest RMS attitude error of the disturbances
+    dash: float  # deg, RMS pitch error of the hard stop
+    alt_min: float  # m, the lowest altitude of all scenarios
+
+    @property
+    def ok(self) -> bool:
+        return self.worst <= LIMIT and self.dash <= DASH_LIMIT and self.alt_min >= GROUND
+
+
+def check(prediction, scenarios=CHECK) -> Check:
+    """Fly a tailsitter prediction through scenarios with its firmware values and Lua schedule at minimum mass."""
+    results = fly_all(prediction.vehicle, prediction.values, schedule(prediction), scenarios)
+    rows = [(name, g, r.score(WINDOW.get(name, 7.0))) for (name, g), r in zip(scenarios, results)]
+    err = lambda s: max(s["pitch_err_rms"], s["roll_err_rms"])
+    worst = max([err(s) for name, _, s in rows if name != "dash"], default=0.0)
+    dash = max([s["pitch_err_rms"] for name, _, s in rows if name == "dash"], default=0.0)
+    return Check(rows, worst, dash, min(s["alt_min"] for _, _, s in rows))
+
+
+def report(result: Check, tried: list, chosen) -> str:
+    """Markdown section of the check. tried: [(rate P floor, Check or None)] in order; None: the tune misses the margin limits."""
+    label = {"updraft": "updraft at cruise", "crosswind": "side gust at cruise", "hovergust": "gusts in hover", "dash": "hard stop from cruise"}
+    lines = ["## Large disturbances", "",
+             "The nonlinear plant flown in QHOVER with the firmware limits (upset.py): motors at zero throttle, rate limits, integrator limits.",
+             f"Limits: {LIMIT:g} deg RMS attitude error in a disturbance, {DASH_LIMIT:g} deg RMS pitch error in the hard stop, "
+             f"{GROUND:g} m lowest altitude.", "",
+             "| rate P floor at airspeed (x start) | worst disturbance (deg) | hard stop (deg) | lowest altitude (m) | result |",
+             "|---|---|---|---|---|"]
+    for floor, c in tried:
+        name = "none" if floor is None else f"{floor:g}"
+        mark = " (chosen)" if floor == chosen else ""
+        if c is None:
+            lines.append(f"| {name} | - | - | - | margins fail |")
+        else:
+            lines.append(f"| {name} | {c.worst:.1f} | {c.dash:.1f} | {c.alt_min:.0f} | {'pass' if c.ok else 'fail'}{mark} |")
+    lines += ["", "| scenario | strength (m/s) | pitch error RMS (deg) | roll error RMS (deg) | pitch rate RMS (deg/s) | altitude change (m) |",
+              "|---|---|---|---|---|---|"]
+    for name, g, s in result.rows:
+        lines.append(f"| {label.get(name, name)} | {g:g} | {s['pitch_err_rms']:.1f} | {s['roll_err_rms']:.1f} | {s['q_rms']:.0f} | {s['alt_dev']:.1f} |")
+    if not result.ok:
+        lines += ["", "No rate P floor of the ladder meets the check: fly the first gusty flights with the oscillation guard on."]
+    return "\n".join(lines) + "\n"

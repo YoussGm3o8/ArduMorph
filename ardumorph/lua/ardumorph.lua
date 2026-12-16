@@ -25,6 +25,7 @@ local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its leve
 local OSC_TC = 5.0           -- s, low-pass on the slew-rate level
 local OSC_QUIET = math.rad(6)  -- rad/s, RMS body rate (all axes, 1 s low-pass). Above it the level stops: an oscillation or a manoeuvre.
 local OSC_DELAY = 3.0        -- s after lift-off with no count: the lift-off transient
+local VTOL_EXIT = 1.0        -- s out of VTOL flight before the guard restarts its blanking (a Q assist that drops out briefly)
 local GUARD_STEP = 0.7       -- gain factor for each oscillation event
 local GUARD_MIN = 0.25       -- 0.4 did not stop 20 dB of extra loop gain on 7 of 11 noisy vehicles; 0.2 lowers the margin of a correct vehicle more
 local CG_TC = 5.0            -- s, CG trim time constant
@@ -164,6 +165,7 @@ local osc_rate_buf = {}  -- pre-allocated buffer to avoid per-tick table allocat
 local osc_body = 0       -- (rad/s)^2, 1 s mean square body rate for quiet-level gating
 local osc_body_fast = 0  -- (rad/s)^2, 0.2 s mean square body rate for fast-trip gating
 local osc_flying = 0     -- s since lift-off
+local vtol_off = 0       -- s since the VTOL rate controller stopped
 local trim_lp = {0, 0}
 local cg_demand_buf = {0, 0}
 local dial_channel = rc:find_channel_for_option(DIAL_OPTION)
@@ -173,16 +175,15 @@ local function clamp(x, lo, hi)
     return math.max(lo, math.min(hi, x))
 end
 
+-- The VTOL rate controller runs (VTOL mode or Q assist). The throttle does not count here: in a VTOL mode at cruise an updraft
+-- can take the throttle demand to zero while the rate controller still flies the vehicle, and the guard must keep counting.
 local function vtol_active()
     if not PLANE then
         return true
     end
     if quadplane then
-        local in_vtol = (quadplane.in_vtol_mode and quadplane:in_vtol_mode())
-            or (quadplane.in_assisted_flight and quadplane:in_assisted_flight())
-        if not in_vtol then
-            return false
-        end
+        return (quadplane.in_vtol_mode and quadplane:in_vtol_mode())
+            or (quadplane.in_assisted_flight and quadplane:in_assisted_flight()) or false
     end
     return motors:get_throttle() > 0.05
 end
@@ -382,6 +383,7 @@ local function update()
     if arming:is_armed() and lifted then
         update_airspeed()
         if vtol_active() then
+            vtol_off = 0
             local steady, tilt = quasi_static()
             local can_adapt = vtol_hover_mode() and (not PLANE or airspeed_valid)
             steady = can_adapt and steady and airspeed < HOVER_AIRSPEED and airspeed_raw < HOVER_AIRSPEED and motors:get_throttle() > 0.05
@@ -389,15 +391,19 @@ local function update()
             update_guard(true)
             update_cg(steady)
         else
-            -- reset guard warmup/timer during fixed-wing cruise so back-transition gets fresh blanking
-            update_guard(false)
+            -- fixed-wing flight: after VTOL_EXIT the guard restarts its warmup and blanking, so a back transition gets fresh blanking.
+            -- A shorter gap holds the guard state as it is.
+            vtol_off = vtol_off + DT
+            if vtol_off >= VTOL_EXIT then
+                update_guard(false)
+            end
         end
     elseif arming:is_armed() then
         update_guard(false)
     else
         -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
         guard = {RLL = 1, PIT = 1, YAW = 1}
-        osc_time, osc_level, osc_body, osc_body_fast, osc_flying = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
+        osc_time, osc_level, osc_body, osc_body_fast, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0, 0
         lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
         if dynamic_mixer and (cg_loaded[1] ~= 0 or cg_loaded[2] ~= 0) then
             load_factors()
