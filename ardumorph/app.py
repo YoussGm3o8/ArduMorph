@@ -114,18 +114,29 @@ _AXES = (("Roll", "RLL"), ("Pitch", "PIT"), ("Yaw", "YAW"))
 
 
 def _gains(p) -> list:
-    """The tuned gains for the app table: [{"label", "axes": [{"axis", "P", "I", "D", "FF", "angle_P"}]}], the parameter file
-    set (minimum mass). A vehicle with a wing has one entry for hover and one for each airspeed of the Lua schedule."""
-    def copter(values):
+    """The tuned gains for the app table: [{"label", "axes": [{"axis", "P", "I", "D", "FF", "angle_P", "names"}]}], the parameter
+    file set (minimum mass). A vehicle with a wing has one entry for hover and one for each airspeed of the Lua schedule.
+    "names": the firmware parameter of each gain (None: not in the file, the firmware default); None for a point that ardumorph.lua
+    sets in flight."""
+    from .params import plane
+
+    wing = bool(p.vehicle.spec.wings)
+    rename = (lambda n: next(iter(plane({n: 0.0})))) if wing else (lambda n: n)
+
+    def copter(values, named=True):
         return [{"axis": name, **{k: float(values.get(f"ATC_RAT_{a}_{k}", 0.0)) for k in ("P", "I", "D", "FF")},
-                 "angle_P": float(values.get(f"ATC_ANG_{a}_P", 0.0))} for name, a in _AXES]
+                 "angle_P": float(values.get(f"ATC_ANG_{a}_P", 0.0)),
+                 "names": {k: rename(n) if n in values else None for k, n in (*((k, f"ATC_RAT_{a}_{k}") for k in ("P", "I", "D", "FF")), ("angle_P", f"ATC_ANG_{a}_P"))}
+                 if named else None}
+                for name, a in _AXES]
     if p.speed:
-        return [{"label": "Hover" if k == 0 else f"{round(sp.sensor, 1):g} m/s", "axes": copter(sp.low if k else p.values)} for k, sp in enumerate(p.speed)]
+        return [{"label": "Hover" if k == 0 else f"{round(sp.sensor, 1):g} m/s", "axes": copter(sp.low if k else p.values, k == 0)} for k, sp in enumerate(p.speed)]
     out = [{"label": "Hover", "axes": copter(p.values)}] if any(k.startswith("ATC_RAT_") for k in p.values) else []
     if "RLL_RATE_P" in p.values:  # ArduPlane fixed-wing loops; the angle P is 1 / TCONST
         v = p.values
         out.append({"label": f"{v['AIRSPEED_CRUISE']:g} m/s", "axes": [
-            {"axis": name, **{k: float(v[f"{a}_RATE_{k}"]) for k in ("P", "I", "D", "FF")}, "angle_P": 1.0 / float(v[f"{a}2SRV_TCONST"])}
+            {"axis": name, **{k: float(v[f"{a}_RATE_{k}"]) for k in ("P", "I", "D", "FF")}, "angle_P": 1.0 / float(v[f"{a}2SRV_TCONST"]),
+             "names": {**{k: f"{a}_RATE_{k}" for k in ("P", "I", "D", "FF")}, "angle_P": f"{a}2SRV_TCONST (1 / value)"}}
             for name, a in (("Roll", "RLL"), ("Pitch", "PTCH"))]})
     return out
 

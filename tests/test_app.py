@@ -160,6 +160,7 @@ def test_the_tune_gives_the_app_the_gains_and_a_step_response():
     r = app.tune(SHORT, True, iters=30)
     roll = r["gains"][0]["axes"][0]
     assert r["gains"][0]["label"] == "Hover" and roll["axis"] == "Roll" and roll["P"] > 0 and roll["angle_P"] > 0
+    assert roll["names"]["P"] == "ATC_RAT_RLL_P" and roll["names"]["angle_P"] == "ATC_ANG_RLL_P"
     resp = r["response"]
     assert len(resp["t"]) == len(resp["axes"]["Pitch"]["angle"]) == len(resp["axes"]["Pitch"]["target"])
     # the tuned roll follows the shaped 20 deg step: near the top of the step by 0.8 s, back near zero at the end
@@ -191,6 +192,7 @@ def test_a_plane_gets_its_fixed_wing_gains_and_no_step_response():
     (point,) = r["gains"]
     assert point["label"].endswith(" m/s") and [a["axis"] for a in point["axes"]] == ["Roll", "Pitch"]
     assert all(a["P"] > 0 and a["angle_P"] > 0 for a in point["axes"])
+    assert point["axes"][0]["names"]["P"] == "RLL_RATE_P"
 
 
 def test_the_step_response_flies_the_exported_feedforward():
@@ -208,3 +210,14 @@ def test_the_tailsitter_motor_mask_skips_the_tricopter_tail_servo():
     from ardumorph import export
     assert export.plane_setup(3, 45.0, 400.0, 7)["Q_TAILSIT_MOTMX"] == 0b1011
     assert export.plane_setup(4, 45.0)["Q_TAILSIT_MOTMX"] == 0b1111
+
+
+def test_the_gain_names_of_a_tailsitter_are_the_arduplane_names_and_the_lua_points_have_none():
+    from ardumorph.export import firmware_values
+    from ardumorph.predict import predict
+    p = predict(spec.load_spec(Path(__file__).parents[1] / "examples" / "wing45.toml"), None, 30, True)
+    gains = app._gains(p)
+    hover, cruise = gains[0]["axes"][0], gains[-1]["axes"][0]
+    exported = firmware_values(p.vehicle, p.values)  # the names in ardumorph.param
+    assert hover["names"]["P"] == "Q_A_RAT_RLL_P" and all(name in exported for name in hover["names"].values() if name)
+    assert cruise["names"] is None

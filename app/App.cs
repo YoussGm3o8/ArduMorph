@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
@@ -138,9 +139,9 @@ public partial class MainView : UserControl
     CancellationTokenSource? checkCts;
 
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
-    readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
-    internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
-    readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly StackPanel propSection = new() { Spacing = 0 };
     readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
     readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false };
@@ -149,19 +150,19 @@ public partial class MainView : UserControl
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
-    readonly CheckBox hasWing = new() { Content = "Enable wings (ArduPlane 4.7)", FontSize = 12 };
-    readonly CheckBox firstFlight = new() { Content = "First-flight margin", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox hasWing = new() { Content = "Enable wings", FontSize = 12 };
+    readonly CheckBox firstFlight = new() { Content = "Gentle first flight", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
     readonly List<WingRow> wingRows = [];
     internal readonly List<SurfaceRow> surfaceRows = [];
     readonly StackPanel wingTable = new() { Spacing = UiTheme.SpaceSm }, surfaceTable = new() { Spacing = UiTheme.SpaceSm }, table = new() { Spacing = UiTheme.SpaceXs }, overrideTable = new() { Spacing = UiTheme.SpaceSm };
     readonly StackPanel custom = new() { Spacing = UiTheme.SpaceSm, IsVisible = false };
-    readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
-    readonly Expander wingCard = new() { Header = "Wing and VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
+    readonly Expander overrideCard = new() { Header = UiTheme.SectionHeader("Per-motor overrides"), HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
+    readonly Expander wingCard = new() { Header = UiTheme.SectionHeader("Wing and VTOL (ArduPlane 4.7)"), HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
     readonly Canvas drawing = new() { Width = 420, Height = 360, Background = Brushes.Transparent };
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
-    readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+    readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
     readonly WrapPanel stats = new() { Orientation = Orientation.Horizontal, ItemSpacing = 32, LineSpacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, UiTheme.SpaceLg, 0) };
     (string Label, string Value)[] statItems = [];  // the key figures of the airframe, above the drawing
     readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -172,7 +173,7 @@ public partial class MainView : UserControl
     bool marginWarn; // the tune fails the large-disturbance check
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
     readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
-    readonly Button themeBtn = new() { Content = "Dark theme", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
+    readonly Button themeBtn = new() { FontSize = 12, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs), MinHeight = 28, MinWidth = 32 };
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
     readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceMd), IsVisible = false };
     readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
@@ -199,7 +200,7 @@ public partial class MainView : UserControl
     internal MainView(bool autoCheck)
     {
         this.autoCheck = autoCheck;
-        calibrateBtn = UiTheme.ToolButton("Calibrate .bin…", () => Safe(Log));
+        calibrateBtn = UiTheme.ToolButton("Calibrate from log…", () => Safe(Log));
         tune = UiTheme.ToolButton("First-flight tune", () => Safe(Tune), primary: true);
         BuildLayout();
         ApplyTheme();
@@ -219,7 +220,7 @@ public partial class MainView : UserControl
 
     static Expander FlatSection(string header, Control content) => new()
     {
-        Header = header,
+        Header = UiTheme.SectionHeader(header),
         HorizontalAlignment = HorizontalAlignment.Stretch,
         Padding = UiTheme.PadSectionBody,
         CornerRadius = new CornerRadius(0),
@@ -352,7 +353,7 @@ public partial class MainView : UserControl
         vtolPanel.Children.Add(BuildForm("vtol"));
         fastRatePanel.Children.Add(BuildForm("fstrate"));
 
-        vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,185") };
+        vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var vtolLbl = new TextBlock { Text = "VTOL type", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         const string vtolTip = "ArduPlane 4.7 VTOL architecture: motors-only tailsitter (coupled hover+wing), lift+cruise QuadPlane, tiltrotor, or control-surface tailsitter.";
         ToolTip.SetTip(vtolLbl, vtolTip); ToolTip.SetTip(vtolMode, vtolTip);
@@ -382,7 +383,7 @@ public partial class MainView : UserControl
             Divider(),
             UiTheme.SectionLabel("Propulsion and battery"),
             BuildForm("prop"),
-            UiTheme.Hint("Stator dimensions from datasheet (e.g. 2212 = 22×12 mm)."),
+            UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
         ]);
 
         var inspector = new StackPanel
@@ -443,7 +444,7 @@ public partial class MainView : UserControl
         var canvasHost = new Viewbox
         {
             Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0),
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { drawing, viewBorder } },
         };
         var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };
@@ -474,9 +475,9 @@ public partial class MainView : UserControl
         {
             ColumnDefinitions =
             {
-                new ColumnDefinition(400, GridUnitType.Pixel) { MinWidth = 310, MaxWidth = 680 },
+                new ColumnDefinition(31, GridUnitType.Star) { MinWidth = 360, MaxWidth = 680 },  // 400 px at a 1280 px window; 360 px fits the longest label and its field
                 new ColumnDefinition(4, GridUnitType.Pixel),
-                new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 420 },
+                new ColumnDefinition(69, GridUnitType.Star) { MinWidth = 420 },
             },
         };
         body.Children.Add(sidebarBorder);
@@ -513,7 +514,9 @@ public partial class MainView : UserControl
     {
         if (Application.Current != null)
             Application.Current.RequestedThemeVariant = darkMode ? ThemeVariant.Dark : ThemeVariant.Light;
-        themeBtn.Content = darkMode ? "Light theme" : "Dark theme";
+        themeBtn.Content = new PathIcon { Width = 14, Height = 14, Data = darkMode ? UiTheme.SunIcon : UiTheme.MoonIcon };
+        ToolTip.SetTip(themeBtn, darkMode ? "Light theme" : "Dark theme");
+        AutomationProperties.SetName(themeBtn, darkMode ? "Light theme" : "Dark theme");
         var hair = UiTheme.Hairline(darkMode);
         var panel = UiTheme.PanelBg(darkMode);
         var canvas = UiTheme.CanvasBg(darkMode);
@@ -525,7 +528,7 @@ public partial class MainView : UserControl
         viewBorder.BorderBrush = hair;
         hudBar.Background = panel; hudBar.BorderBrush = hair;
         outputDrawer.Background = panel; outputDrawer.BorderBrush = hair;
-        UiTheme.Primary(tune, darkMode);
+        UiTheme.Primary(tune, darkMode, renderTune == null);
         ShowStats(statItems);
         bar.Foreground = UiTheme.Ink(darkMode);
         modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
@@ -539,6 +542,7 @@ public partial class MainView : UserControl
             if (c is Border b && b.Classes.Contains("hairline")) b.Background = hair;
             else if (c is Border sub && sub.Classes.Contains("subpanel")) { sub.Background = subBg; sub.BorderBrush = hair; }
             else if (c is TextBlock t && t.Classes.Contains("muted")) t.Foreground = muted;
+            if (c is Avalonia.Controls.Primitives.HeaderedContentControl h && h.Header is Control header) Walk(header);
             if (c is Panel p) foreach (var ch in p.Children) Walk(ch);
             else if (c is ContentControl cc && cc.Content is Control inner) Walk(inner);
             else if (c is Decorator dec && dec.Child is Control child) Walk(child);

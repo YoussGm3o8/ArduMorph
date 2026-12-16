@@ -24,12 +24,13 @@ public partial class MainView
     readonly List<string> safetyText = [];
     const double Column = 720;  // most width of the Tune tab content: the rows, the tables and the chart fill it and end on one line
     const double Tick = 0.4;  // the limit tick is at this fraction of every safety bar
+    const double Near = 0.05;  // a passing row closer than this fraction to its limit is amber: it passes, but with little to spare
     readonly Canvas chart = new() { Width = 520, Height = 200 };
     readonly Border chartBox = new() { Height = 200, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };  // the chart is drawn again at its width
     Action? redrawChart;
     Action? renderTune;  // draws the Tune tab again, for a theme change or a new axis
     bool[] doneSteps = [];
-    int chartAxis, gainPoint, failing;  // failing: safety rows that do not meet their limit
+    int chartAxis, gainPoint, failing, near;  // failing: safety rows that do not meet their limit; near: rows that pass within Near
 
     static TabItem Tab(string header) => new() { Header = header, FontSize = 13, MinHeight = 36, Padding = new Thickness(UiTheme.SpaceMd, 0) };
 
@@ -37,6 +38,7 @@ public partial class MainView
     {
         renderTune = null;
         marginWarn = false;
+        UiTheme.Primary(tune, darkMode);  // no tune on view: the tune button is the next step
         safetyText.Clear();
         tunePanel.Children.Clear();
         tunePanel.Children.Add(new TextBlock { Classes = { "muted" }, Foreground = UiTheme.Muted(darkMode), FontSize = 12, TextWrapping = TextWrapping.Wrap,
@@ -48,6 +50,7 @@ public partial class MainView
         doneSteps = new bool[steps.Length];
         chartAxis = gainPoint = 0;
         renderTune = () => RenderTune(r, d, headline, warnings, steps, outFiles);
+        UiTheme.Primary(tune, darkMode, false);  // one primary button: Export is the next step
         renderTune();
         tabs.SelectedItem = tuneTab;
     }
@@ -71,19 +74,20 @@ public partial class MainView
         var safety = SafetyRows(r, d);  // first: the badge, the headline and the export follow from the rows
         var pass = failing == 0 && !marginWarn;
 
-        // headline, then the overall result and the actions on one row
+        // headline and actions on one row, the overall result under the headline
         var title = Text((pass || marginWarn ? headline : "Tune fails a margin check").TrimEnd('.'), size: 16);
         title.FontWeight = FontWeight.Medium;
-        tunePanel.Children.Add(title);
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
-        bar.Children.Add(Badge(pass));
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm };
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        bar.Children.Add(title);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         actions.Children.Add(ExportButton(outFiles, pass));
         if (!string.IsNullOrWhiteSpace(lastReport))
             actions.Children.Add(UiTheme.ToolButton(showingReport ? "Hide report" : "View report", () => { showingReport = !showingReport; renderTune?.Invoke(); return Task.CompletedTask; }));
         Grid.SetColumn(actions, 1);
         bar.Children.Add(actions);
         tunePanel.Children.Add(bar);
+        tunePanel.Children.Add(Badge(pass));
         foreach (var w in warnings)
         {
             var t = Text(w, UiTheme.WarnFg(darkMode));
@@ -95,12 +99,12 @@ public partial class MainView
             tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, FontFamily = UiTheme.Mono, LineHeight = 18, Foreground = InkBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
             return;
         }
-        Section("Safety", "A longer bar is safer. A bar that reaches the tick meets the limit. Point at a row to see what it checks.");
+        Section("Safety", "A longer bar is safer. The tick is the limit. Point at a row for details.");
         tunePanel.Children.Add(safety);
         if (r["gains"] is JsonArray { Count: > 0 } points)
         {
-            Section("Gains", points.Count > 1 ? "The gains that Export writes, at each airspeed point. Point at a column name to see what the gain does."
-                                               : "The gains that Export writes. Point at a column name to see what the gain does.");
+            Section("Gains", points.Count > 1 ? "The gains at each airspeed point. Point at a gain for its parameter name."
+                                               : "The gains that Export writes. Point at a gain for its parameter name.");
             AddGains(points);
         }
         if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
@@ -115,40 +119,48 @@ public partial class MainView
     // The overall result in words, so that it does not depend on color only.
     Border Badge(bool pass)
     {
-        var color = pass ? UiTheme.OkFg(darkMode) : UiTheme.ErrFg(darkMode);
-        var text = pass ? "All safety checks pass" : marginWarn && failing == 0 ? "The large-disturbance check fails" : failing == 1 ? "1 safety check fails" : $"{failing} safety checks fail";
+        var color = !pass ? UiTheme.ErrFg(darkMode) : near > 0 ? UiTheme.WarnFg(darkMode) : UiTheme.OkFg(darkMode);
+        var text = !pass ? (marginWarn && failing == 0 ? "The large-disturbance check fails" : failing == 1 ? "1 safety check fails" : $"{failing} safety checks fail")
+            : near == 0 ? "All safety checks pass" : near == 1 ? "All safety checks pass, 1 close to its limit" : $"All safety checks pass, {near} close to their limit";
         return new Border
         {
             Child = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = color },
             BorderBrush = color, BorderThickness = new Thickness(1), CornerRadius = UiTheme.Radius,
-            Padding = new Thickness(UiTheme.SpaceSm, 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(UiTheme.SpaceSm, 2), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
         };
     }
 
     // One row for each check: the value, a bar with a tick at the limit, and the limit.
     Grid SafetyRows(JsonNode r, JsonObject d)
     {
-        var (ok, bad, muted, hair) = (UiTheme.OkFg(darkMode), UiTheme.ErrFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
+        var (ok, close, bad, muted) = (UiTheme.OkFg(darkMode), UiTheme.WarnFg(darkMode), UiTheme.ErrFg(darkMode), UiTheme.Muted(darkMode));
+        var track = darkMode ? UiTheme.Muted(false) : UiTheme.Hairline(false);  // the empty bar: visible on both themes
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,52,44,*,Auto") };  // label, value, unit, bar, limit
-        failing = 0;
+        failing = near = 0;
         // headroom: value over limit for an "at least" row, limit over value for an "at most" row. 1 puts the bar end on the tick.
         void Row(string label, string value, string unit, double headroom, bool pass, string limit, string tip)
         {
             var row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var isNear = pass && headroom >= 0 && headroom < 1 + Near;
             if (!pass) failing++;
-            var color = pass ? ok : bad;
+            if (isNear) near++;
+            var color = !pass ? bad : isNear ? close : ok;
             var bar = new Grid { Height = 12, MinWidth = 120, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceSm, 0, UiTheme.SpaceMd, 0), VerticalAlignment = VerticalAlignment.Center };
-            bar.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = hair });
+            bar.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = track, Opacity = darkMode ? 0.45 : 1 });
             if (headroom >= 0)
             {
                 var f = Math.Clamp(headroom * Tick, 0.02, 1);
                 bar.Children.Add(Split(f, new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = color }));
                 bar.Children.Add(Split(Tick, new Border { Width = 2, Height = 12, Background = InkBrush, HorizontalAlignment = HorizontalAlignment.Right }));
+                if (headroom * Tick > 1)  // off the scale: a cap at the end
+                    bar.Children.Add(new Border { Width = 2, Height = 10, Background = color, HorizontalAlignment = HorizontalAlignment.Right });
             }
             var unitText = Figure(unit.Length > 1 ? " " + unit : unit, pass ? InkBrush : bad);  // the figure font: "49°" and "9.4 dB" read as one value
             unitText.TextAlignment = TextAlignment.Left;
-            Control[] cells = [Text(label), Figure(value, pass ? InkBrush : bad), unitText, bar, Text(limit, muted)];
+            var limitText = Figure(limit, muted);
+            limitText.TextAlignment = TextAlignment.Left;
+            Control[] cells = [Text(label), Figure(value, pass ? InkBrush : bad), unitText, bar, limitText];
             foreach (var cell in cells) ToolTip.SetTip(cell, tip);
             for (var c = 0; c < cells.Length; c++)
             {
@@ -231,7 +243,7 @@ public partial class MainView
         gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
         if (points.Count > 1)
             tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
-        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,88,88,88,88,88"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };  // close columns scan better
+        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,*,*,*,*,*"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
         string[] keys = ["P", "I", "D", "FF", "angle_P"];
         string[] tips = ["Rate P: the push against a rate error.", "Rate I: removes a steady rate error (wind, off-centre weight).",
             "Rate D: damps fast rate changes.", "Rate FF: feed-forward from the rate target.", "Angle P: rate target for each degree of attitude error."];
@@ -242,6 +254,7 @@ public partial class MainView
         {
             var h = Text(c == 4 ? "Angle P" : keys[c], muted);
             h.TextAlignment = TextAlignment.Right;
+            h.HorizontalAlignment = HorizontalAlignment.Right;
             ToolTip.SetTip(h, tips[c]);
             Cell(h, 0, c + 1);
         }
@@ -251,7 +264,15 @@ public partial class MainView
             table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             Cell(Text((string)axisGains[i]!["axis"]!), i + 1, 0);
             for (var c = 0; c < keys.Length; c++)
-                Cell(Figure(F((double)axisGains[i]![keys[c]]!, c == 4 ? "0.00" : "0.0000")), i + 1, c + 1);
+            {
+                var x = (double)axisGains[i]![keys[c]]!;
+                var cell = Figure(x == 0 ? "0" : F(x, c == 4 ? "0.00" : "0.0000"), x == 0 ? muted : null);
+                cell.HorizontalAlignment = HorizontalAlignment.Right;
+                ToolTip.SetTip(cell, axisGains[i]!["names"] is JsonObject names
+                    ? (string?)names[keys[c]] ?? "Not in the parameter file: the firmware default is used."
+                    : "Set by ardumorph.lua in flight at this airspeed. Not in the parameter file.");
+                Cell(cell, i + 1, c + 1);
+            }
         }
         tunePanel.Children.Add(table);
     }
@@ -337,6 +358,6 @@ public partial class MainView
             Label($"{s.ToString("0.0", CultureInfo.InvariantCulture)} s", At(s, 0).X - 20, top + h + 6, TextAlignment.Center);
         Points Line(double[] y) => new(t.Select((x, i) => At(x, y[i])));
         chart.Children.Add(new Polyline { Points = Line(target), Stroke = muted, StrokeThickness = 1.5, StrokeDashArray = new AvaloniaList<double> { 4, 3 } });
-        chart.Children.Add(new Polyline { Points = Line(angle), Stroke = UiTheme.Ccw, StrokeThickness = 2 });
+        chart.Children.Add(new Polyline { Points = Line(angle), Stroke = darkMode ? UiTheme.CcwOnDark : UiTheme.Ccw, StrokeThickness = 2 });
     }
 }

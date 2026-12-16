@@ -89,8 +89,6 @@ public partial class MainView
             }
             if (AsDouble(Get(d!, "mass.min_kg")) is double lo)
                 items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#} to {hi:0.0#} kg" : $"{lo:0.0#} kg"));
-            if (c["motors"] is JsonArray { Count: > 0 } motorList)
-                items.Add(("Motors", motorList.Count.ToString(CultureInfo.InvariantCulture)));
             if (AsDouble(Get(d!, "aero.cruise_ms")) is double cruise)
                 items.Add(("Cruise airspeed", $"{cruise:0.#} m/s"));
             ShowStats([.. items]);
@@ -149,9 +147,9 @@ public partial class MainView
         var outFiles = r["files"]!.AsObject();
         var hasLua = outFiles.ContainsKey("ardumorph.lua");
         var headline = marginWarn ? (wing ? "ArduPlane 4.7 tune fails the large-disturbance check" : "Tune fails the large-disturbance check") : Capitalize(isHeli
-            ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"first-flight tune (bandwidth ×{factor:0.00})." : "full-bandwidth tune ready.")
+            ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"first-flight tune at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
-                ? (wing && VtolKind() == null ? $"first-flight tune (hover bandwidth ×{factor:0.00})." : $"first-flight tune (bandwidth ×{factor:0.00}).")
+                ? (wing && VtolKind() == null ? $"first-flight tune at {factor:0%} hover bandwidth." : $"first-flight tune at {factor:0%} bandwidth.")
                 : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor

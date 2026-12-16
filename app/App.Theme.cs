@@ -30,10 +30,15 @@ static class UiTheme
     public static readonly Thickness PadBtn = new(SpaceMd, SpaceXs);
     public static readonly Thickness PadBtnSm = new(SpaceSm, SpaceXs);
     public static readonly CornerRadius Radius = new(6);
+    public const double DropDownWidth = 185;  // every dropdown of the left panel: one left edge
+
+    public static readonly Geometry MoonIcon = Geometry.Parse("M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z");
+    public static readonly Geometry SunIcon = Geometry.Parse("M12 7a5 5 0 1 1 0 10a5 5 0 0 1 0-10zM11 0h2v4h-2zM11 20h2v4h-2zM0 11h4v2H0zM20 11h4v2h-4zM3.5 5l1.5-1.5l2.8 2.8l-1.5 1.5zM16.2 17.7l1.5-1.5l2.8 2.8l-1.5 1.5zM3.5 19l2.8-2.8l1.5 1.5L5 20.5zM16.2 6.3L19 3.5l1.5 1.5l-2.8 2.8z");
 
     public static readonly FontFamily Mono = new("Cascadia Mono, JetBrains Mono, Consolas, ui-monospace, monospace");
 
     public static readonly IBrush Ccw = new SolidColorBrush(Color.Parse("#2563EB"));
+    public static readonly IBrush CcwOnDark = new SolidColorBrush(Color.Parse("#60A5FA"));  // the same blue, lighter for a dark background
     public static readonly IBrush Cw = new SolidColorBrush(Color.Parse("#D97706"));
     public static readonly IBrush Wing = new SolidColorBrush(Color.Parse("#0284C7"));
 
@@ -61,7 +66,7 @@ static class UiTheme
         foreach (var dark in new[] { false, true })
         {
             var (rest, over, down, line, lineOver) = dark
-                ? ("#18181B", "#27272A", "#3F3F46", "#3F3F46", "#52525B")
+                ? ("#18181B", "#27272A", "#3F3F46", "#52525B", "#71717A")
                 : ("#FFFFFF", "#F4F4F5", "#E4E4E7", "#D4D4D8", "#A1A1AA");
             var keys = new ResourceDictionary();
             foreach (var kind in new[] { "Button", "ToggleButton", "SplitButton", "RepeatButton" })
@@ -97,6 +102,9 @@ static class UiTheme
         FontWeight = FontWeight.Medium,
         Margin = new Thickness(0, SpaceLg, 0, SpaceSm),
     };
+
+    // The header of a collapsible section: the same look as SectionLabel
+    public static TextBlock SectionHeader(string text) => new() { Classes = { "muted" }, Text = text, FontSize = 12, FontWeight = FontWeight.Medium };
 
     public static TextBlock Hint(string text) => new()
     {
