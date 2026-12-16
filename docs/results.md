@@ -88,7 +88,7 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 | `tandem` | QHOVER to FBWB | 4.86 / 1.91 | **4.29** / 1.30 (-12% loss) | Transition FW done |
 | `tandem` | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.02 / 10.45 | Transition VTOL done |
 
-This table uses the earlier `Q_TAILSIT_RAT_FW` of 35 to 50 deg/s. The current value is 10 to 20 deg/s (see `CHANGELOG.md`).
+This table uses the earlier `Q_TAILSIT_RAT_FW` of 35 to 50 deg/s and no `Q_TAILSIT_THR_VT`. The current values are 10 to 20 deg/s and a quarter of hover thrust. With them, the `wing45` back transition from 17 m/s climbs 1.8 m (9.2 m before). See `CHANGELOG.md`.
 
 ### Other ArduPilot 4.7 vehicle classes (model-space verification)
 
