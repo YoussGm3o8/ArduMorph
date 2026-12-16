@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Media;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -156,6 +157,23 @@ public class SpecRoundTripTests
                 for (var i = 0; i < origSurfaces.Count; i++)
                     Assert.Equal((string?)origSurfaces[i]!["type"], (string?)rtSurfaces[i]!["type"]);
             }
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ATextInATabTakesTheNewThemeColor()
+    {
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            view.ToggleThemeForTest();  // dark: the muted text of the Airframe tab status bar follows
+            Assert.Equal(((ISolidColorBrush)UiTheme.Muted(true)).Color, view.AboutColorForTest);
+            view.ToggleThemeForTest();
+            Assert.Equal(((ISolidColorBrush)UiTheme.Muted(false)).Color, view.AboutColorForTest);
         }
         finally
         {
@@ -598,7 +616,7 @@ public class SpecRoundTripTests
             (disturbance, phase) = ("", "[40,51,50]");
             await view.InvokeTuneForTest();
             Assert.Contains("1 safety check fails", view.TuneTextsForTest);
-            Assert.Contains("Tune fails a margin check", view.TuneTextsForTest);
+            Assert.Contains("Tune fails a safety check", view.TuneTextsForTest);
             Assert.DoesNotContain(view.TuneTextsForTest, t => t.Contains("ready", StringComparison.Ordinal));
             Assert.False(view.ExportIsPrimaryForTest);
         }

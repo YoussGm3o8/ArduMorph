@@ -480,7 +480,7 @@ public partial class MainView : UserControl
             {
                 new ColumnDefinition(31, GridUnitType.Star) { MinWidth = 360, MaxWidth = 680 },  // 400 px at a 1280 px window; 360 px fits the longest label and its field
                 new ColumnDefinition(4, GridUnitType.Pixel),
-                new ColumnDefinition(69, GridUnitType.Star) { MinWidth = 420 },
+                new ColumnDefinition(69, GridUnitType.Star) { MinWidth = 580 },  // the Tune tab tables fit: the splitter stops here
             },
         };
         body.Children.Add(sidebarBorder);
@@ -546,6 +546,7 @@ public partial class MainView : UserControl
             else if (c is Border sub && sub.Classes.Contains("subpanel")) { sub.Background = subBg; sub.BorderBrush = hair; }
             else if (c is TextBlock t && t.Classes.Contains("muted")) t.Foreground = muted;
             if (c is Avalonia.Controls.Primitives.HeaderedContentControl h && h.Header is Control header) Walk(header);
+            if (c is TabControl tc) foreach (var item in tc.Items) if (item is Control tab) Walk(tab);  // the Airframe and Tune tabs
             if (c is Panel p) foreach (var ch in p.Children) Walk(ch);
             else if (c is ContentControl cc && cc.Content is Control inner) Walk(inner);
             else if (c is Decorator dec && dec.Child is Control child) Walk(child);

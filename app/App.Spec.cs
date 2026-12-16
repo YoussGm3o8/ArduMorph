@@ -667,6 +667,8 @@ public partial class MainView
     internal void ToggleReportForTest() { showingReport = !showingReport; renderTune?.Invoke(); }
     internal int ChartLinesForTest => chart.Children.OfType<Avalonia.Controls.Shapes.Polyline>().Count();
     internal bool MarginWarnForTest => marginWarn;
+    internal void ToggleThemeForTest() { darkMode = !darkMode; ApplyTheme(); }
+    internal Color? AboutColorForTest => (about.Foreground as ISolidColorBrush)?.Color;
     internal bool ExportIsPrimaryForTest => tunePanel.GetLogicalDescendants().OfType<ContentControl>()
         .First(c => c.Content is string text && text.StartsWith("Export tune", StringComparison.Ordinal))
         .Resources.TryGetResource("SplitButtonBackground", null, out var bg) && bg is ISolidColorBrush b && b.Color == ((ISolidColorBrush)UiTheme.PrimaryBg(darkMode)).Color;

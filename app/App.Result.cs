@@ -75,7 +75,7 @@ public partial class MainView
         var pass = failing == 0 && !marginWarn;
 
         // headline and actions on one row, the overall result under the headline
-        var title = Text((pass || marginWarn ? headline : "Tune fails a margin check").TrimEnd('.'), size: 16);
+        var title = Text((pass || marginWarn ? headline : "Tune fails a safety check").TrimEnd('.'), size: 16);
         title.FontWeight = FontWeight.Medium;
         title.VerticalAlignment = VerticalAlignment.Center;
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -109,7 +109,7 @@ public partial class MainView
         }
         if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
         {
-            Section("Predicted step response", "Model prediction at minimum mass for a 20° stick step, held for 1 s. Dashed line: target. Blue line: predicted angle.");
+            Section("Predicted step response", "Model prediction at minimum mass for a 20° stick step, held for 1 s. Dashed line: target. Solid line: predicted angle.");
             AddResponse(resp["t"]!.AsArray(), axes);
         }
         Section("Before the first flight", "Do these steps in order. The check marks are for your use only and are not saved.");
@@ -133,7 +133,7 @@ public partial class MainView
     // One row for each check: the value, a bar with a tick at the limit, and the limit.
     Grid SafetyRows(JsonNode r, JsonObject d)
     {
-        var (ok, close, bad, muted) = (UiTheme.OkFg(darkMode), UiTheme.WarnFg(darkMode), UiTheme.ErrFg(darkMode), UiTheme.Muted(darkMode));
+        var (ok, close, bad, muted) = (UiTheme.OkFg(darkMode), darkMode ? UiTheme.WarnFg(true) : UiTheme.Cw, UiTheme.ErrFg(darkMode), UiTheme.Muted(darkMode));  // close: the amber of the drawing, brighter than the amber text
         var track = darkMode ? UiTheme.Muted(false) : UiTheme.Hairline(false);  // the empty bar: visible on both themes
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,52,44,*,Auto") };  // label, value, unit, bar, limit
         failing = near = 0;
@@ -154,7 +154,7 @@ public partial class MainView
                 bar.Children.Add(Split(f, new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = color }));
                 bar.Children.Add(Split(Tick, new Border { Width = 2, Height = 12, Background = InkBrush, HorizontalAlignment = HorizontalAlignment.Right }));
                 if (headroom * Tick > 1)  // off the scale: an arrowhead at the end
-                    bar.Children.Add(new Path { Data = Geometry.Parse("M0,0 L6,4 L0,8 Z"), Fill = color, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, -6, 0) });
+                    bar.Children.Add(new Path { Data = Geometry.Parse("M0,0 L6,4 L0,8 Z"), Fill = color, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
             }
             var unitText = Figure(unit.Length > 1 ? " " + unit : unit, pass ? InkBrush : bad);  // the figure font: "49°" and "9.4 dB" read as one value
             unitText.TextAlignment = TextAlignment.Left;
@@ -242,7 +242,7 @@ public partial class MainView
         gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
         if (points.Count > 1)
             tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
-        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,96,96,96,96,96"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,88,88,88,88,88"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
         string[] keys = ["P", "I", "D", "FF", "angle_P"];
         string[] tips = ["Rate P: the push against a rate error.", "Rate I: removes a steady rate error (wind, off-centre weight).",
             "Rate D: damps fast rate changes.", "Rate FF: feed-forward from the rate target.", "Angle P: rate target for each degree of attitude error."];

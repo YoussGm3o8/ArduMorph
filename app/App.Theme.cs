@@ -67,7 +67,7 @@ static class UiTheme
         {
             var (rest, over, down, line, lineOver) = dark
                 ? ("#18181B", "#27272A", "#3F3F46", "#52525B", "#71717A")
-                : ("#FFFFFF", "#F4F4F5", "#E4E4E7", "#D4D4D8", "#A1A1AA");
+                : ("#FFFFFF", "#F4F4F5", "#E4E4E7", "#A1A1AA", "#71717A");  // border: visible against white
             var keys = new ResourceDictionary();
             foreach (var kind in new[] { "Button", "ToggleButton", "SplitButton", "RepeatButton" })
             {
@@ -134,7 +134,6 @@ static class UiTheme
             MinHeight = 28,
             FontWeight = primary ? FontWeight.SemiBold : FontWeight.Normal,
         };
-        if (primary) b.Classes.Add("primary");
         b.Click += async (_, _) => await click();
         return b;
     }
@@ -142,7 +141,7 @@ static class UiTheme
     // The primary look on one control: its own resources win over the theme, so it keeps the look in the hover and pressed states.
     public static void Primary(Control c, bool dark, bool on = true)
     {
-        foreach (var kind in new[] { "Button", "SplitButton" })
+        foreach (var kind in new[] { "Button", "SplitButton", "DropDownButton" })  // DropDownButton: the browser app
             foreach (var state in new[] { "", "PointerOver", "Pressed" })
             {
                 if (on)
