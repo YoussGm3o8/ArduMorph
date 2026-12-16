@@ -20,13 +20,15 @@ public partial class MainView
 {
     readonly TabControl tabs = new() { Padding = new Thickness(0) };
     readonly TabItem airframeTab = Tab("Airframe"), tuneTab = Tab("Tune");
-    readonly StackPanel tunePanel = new() { Margin = UiTheme.PadPage, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly StackPanel tunePanel = new() { Margin = UiTheme.PadPage, MaxWidth = Column, HorizontalAlignment = HorizontalAlignment.Left };
     readonly List<string> safetyText = [];
-    readonly Canvas chart = new() { Width = 520, Height = 200 };
+    const double Column = 496;  // width of the Tune tab content: the headline, the safety rows, the gains table and the chart end on one line
+    const double Tick = 0.4;  // the limit tick is at this fraction of every safety bar
+    readonly Canvas chart = new() { Width = Column, Height = 200 };
     readonly Viewbox chartBox = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
     Action? renderTune;  // draws the Tune tab again, for a theme change or a new axis
     bool[] doneSteps = [];
-    int chartAxis, gainPoint;
+    int chartAxis, gainPoint, failing;  // failing: safety rows that do not meet their limit
 
     static TabItem Tab(string header) => new() { Header = header, FontSize = 13, MinHeight = 36, Padding = new Thickness(UiTheme.SpaceMd, 0) };
 
@@ -52,27 +54,35 @@ public partial class MainView
     IBrush InkBrush => UiTheme.Ink(darkMode);
     TextBlock Text(string s, IBrush? fg = null, double size = 12) => new() { Text = s, FontSize = size, Foreground = fg ?? InkBrush, TextWrapping = TextWrapping.Wrap };
     TextBlock Figure(string s, IBrush? fg = null) => new() { Text = s, FontSize = 12, FontFamily = UiTheme.Mono, Foreground = fg ?? InkBrush, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-    void Section(string s) => tunePanel.Children.Add(new TextBlock { Text = s, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = InkBrush, Margin = new Thickness(0, 24, 0, UiTheme.SpaceSm) });
+    void Section(string s, string help)
+    {
+        tunePanel.Children.Add(new TextBlock { Text = s, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = InkBrush, Margin = new Thickness(0, 24, 0, UiTheme.SpaceXs) });
+        var line = Text(help, UiTheme.Muted(darkMode));
+        line.Margin = new Thickness(0, 0, 0, UiTheme.SpaceSm);
+        tunePanel.Children.Add(line);
+    }
     static string F(double x, string fmt) => x.ToString(fmt, CultureInfo.InvariantCulture);
 
     void RenderTune(JsonNode r, JsonObject d, string headline, string[] warnings, string[] steps, JsonObject outFiles)
     {
         tunePanel.Children.Clear();
         safetyText.Clear();
+        var safety = SafetyRows(r, d);  // first: the badge, the headline and the export follow from the rows
+        var pass = failing == 0 && !marginWarn;
 
-        // headline and actions
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var title = Text(headline.TrimEnd('.'), size: 16);
+        // headline, then the overall result and the actions on one row
+        var title = Text((pass || marginWarn ? headline : "Tune fails a margin check").TrimEnd('.'), size: 16);
         title.FontWeight = FontWeight.Medium;
-        title.VerticalAlignment = VerticalAlignment.Center;
-        head.Children.Add(title);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, 0, 0, 0) };
-        actions.Children.Add(ExportButton(outFiles));
+        tunePanel.Children.Add(title);
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+        bar.Children.Add(Badge(pass));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm };
+        actions.Children.Add(ExportButton(outFiles, pass));
         if (!string.IsNullOrWhiteSpace(lastReport))
             actions.Children.Add(UiTheme.ToolButton(showingReport ? "Hide report" : "View report", () => { showingReport = !showingReport; renderTune?.Invoke(); return Task.CompletedTask; }));
         Grid.SetColumn(actions, 1);
-        head.Children.Add(actions);
-        tunePanel.Children.Add(head);
+        bar.Children.Add(actions);
+        tunePanel.Children.Add(bar);
         foreach (var w in warnings)
         {
             var t = Text(w, UiTheme.WarnFg(darkMode));
@@ -84,44 +94,62 @@ public partial class MainView
             tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, FontFamily = UiTheme.Mono, LineHeight = 18, Foreground = InkBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
             return;
         }
-        Section("Safety");
-        tunePanel.Children.Add(Sideways(SafetyRows(r, d)));
-        var hint = Text("Point at a row or a gain name to see what it means.", UiTheme.Muted(darkMode));
-        hint.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
-        tunePanel.Children.Add(hint);
-        if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
-        {
-            Section("Predicted step response");
-            AddResponse(resp["t"]!.AsArray(), axes);
-        }
+        Section("Safety", "A longer bar is safer. A bar that reaches the tick meets the limit. Point at a row to see what it checks.");
+        tunePanel.Children.Add(Sideways(safety));
         if (r["gains"] is JsonArray { Count: > 0 } points)
         {
-            Section("Gains");
+            Section("Gains", points.Count > 1 ? "The gains that Export writes, at each airspeed point. Point at a column name to see what the gain does."
+                                               : "The gains that Export writes. Point at a column name to see what the gain does.");
             AddGains(points);
         }
-        Section("Before the first flight");
+        if (r["response"] is JsonObject resp && resp["axes"] is JsonObject axes && axes.Count > 0)
+        {
+            Section("Predicted step response", "Model prediction at minimum mass for a 20° stick step, held for 1 s and then released.");
+            AddResponse(resp["t"]!.AsArray(), axes);
+        }
+        Section("Before the first flight", "Do these steps in order. The check marks are for your use only and are not saved.");
         AddChecklist(steps);
+    }
+
+    // The overall result in words, so that it does not depend on color only.
+    Border Badge(bool pass)
+    {
+        var color = pass ? UiTheme.OkFg(darkMode) : UiTheme.ErrFg(darkMode);
+        var text = pass ? "All safety checks pass" : marginWarn && failing == 0 ? "The large-disturbance check fails" : failing == 1 ? "1 safety check fails" : $"{failing} safety checks fail";
+        return new Border
+        {
+            Child = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = color },
+            BorderBrush = color, BorderThickness = new Thickness(1), CornerRadius = UiTheme.Radius,
+            Padding = new Thickness(UiTheme.SpaceSm, 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+        };
     }
 
     // One row for each check: the value, a bar with a tick at the limit, and the limit.
     Grid SafetyRows(JsonNode r, JsonObject d)
     {
-        var (ok, warn, muted, hair) = (UiTheme.OkFg(darkMode), UiTheme.WarnFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,72,200,Auto") };
-        void Row(string label, string value, double fraction, double tick, bool pass, string limit, string tip)
+        var (ok, bad, muted, hair) = (UiTheme.OkFg(darkMode), UiTheme.ErrFg(darkMode), UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
+        const double barWidth = 144;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("180,44,28,160,84") };  // label, value, unit, bar, limit: Column wide
+        failing = 0;
+        // headroom: value over limit for an "at least" row, limit over value for an "at most" row. 1 puts the bar end on the tick.
+        void Row(string label, string value, string unit, double headroom, bool pass, string limit, string tip)
         {
             var row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var color = pass ? ok : warn;
-            var bar = new Canvas { Width = 180, Height = 12, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceLg, 0, UiTheme.SpaceMd, 0), VerticalAlignment = VerticalAlignment.Center };
-            bar.Children.Add(new Border { Width = 180, Height = 4, CornerRadius = new CornerRadius(2), Background = hair, [Canvas.TopProperty] = 4.0 });
-            if (fraction >= 0)
-                bar.Children.Add(new Border { Width = Math.Clamp(fraction, 0.02, 1) * 180, Height = 4, CornerRadius = new CornerRadius(2), Background = color, [Canvas.TopProperty] = 4.0 });
-            if (tick >= 0)
-                bar.Children.Add(new Border { Width = 2, Height = 12, Background = InkBrush, [Canvas.LeftProperty] = Math.Clamp(tick, 0, 1) * 180 - 1 });
-            Control[] cells = [Text(label), Figure(value, color), bar, Text(limit, muted)];
+            if (!pass) failing++;
+            var color = pass ? ok : bad;
+            var bar = new Canvas { Width = barWidth, Height = 12, Background = Brushes.Transparent, Margin = new Thickness(UiTheme.SpaceSm, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            bar.Children.Add(new Border { Width = barWidth, Height = 4, CornerRadius = new CornerRadius(2), Background = hair, [Canvas.TopProperty] = 4.0 });
+            if (headroom >= 0)
+            {
+                bar.Children.Add(new Border { Width = Math.Clamp(headroom * Tick, 0.02, 1) * barWidth, Height = 4, CornerRadius = new CornerRadius(2), Background = color, [Canvas.TopProperty] = 4.0 });
+                bar.Children.Add(new Border { Width = 2, Height = 12, Background = InkBrush, [Canvas.LeftProperty] = Tick * barWidth - 1 });
+            }
+            var unitText = Text(unit, pass ? InkBrush : bad);
+            unitText.Margin = new Thickness(2, 0, 0, 0);
+            Control[] cells = [Text(label), Figure(value, pass ? InkBrush : bad), unitText, bar, Text(limit, muted)];
             foreach (var cell in cells) ToolTip.SetTip(cell, tip);
-            for (var c = 0; c < 4; c++)
+            for (var c = 0; c < cells.Length; c++)
             {
                 cells[c].Margin += new Thickness(0, UiTheme.SpaceXs);
                 if (cells[c] is TextBlock tb) tb.VerticalAlignment = VerticalAlignment.Center;
@@ -129,34 +157,34 @@ public partial class MainView
                 Grid.SetColumn(cells[c], c);
                 grid.Children.Add(cells[c]);
             }
-            safetyText.Add($"{label}: {value} ({limit})");
+            safetyText.Add($"{label}: {value}{(unit.Length > 1 ? " " : "")}{unit} ({limit})");
         }
-        void AtLeast(string label, double value, string unit, double limit, double scale, string fmt, string tip) =>
-            Row(label, F(value, fmt) + unit, value / scale, limit / scale, value >= limit, $"min {F(limit, fmt)}{unit}", tip);
+        void AtLeast(string label, double value, string unit, double limit, string fmt, string tip) =>
+            Row(label, F(value, fmt), unit.Trim(), value / limit, value >= limit, $"min {F(limit, fmt)}{unit}", tip);
         void AtMost(string label, double value, string unit, double limit, string fmt, string tip) =>
-            Row(label, F(value, fmt) + unit, value / (2 * limit), 0.5, value <= limit, $"max {F(limit, fmt)}{unit}", tip);
+            Row(label, F(value, fmt), unit.Trim(), value > 0 ? limit / value : 1 / Tick, value <= limit, $"max {F(limit, fmt)}{unit}", tip);
         const string pmTip = "Phase margin: how far the loop is from oscillation. More margin gives a calmer response and tolerates errors in the airframe values. The value is the worst axis.";
         const string gmTip = "Gain margin: how much the gains can increase before the loop oscillates. The value is the worst axis.";
         const string crossTip = " This row flies the gains of one payload end at the other end: the margin when the mass estimate of the Lua script is wrong.";
         const string stallTip = " This row is the wing stall in a transition: the gains of the points on each side, flown between them.";
 
-        AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", 45, 90, "0", pmTip);
-        AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", 6, 20, "0.0", gmTip);
+        AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", 45, "0", pmTip);
+        AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", 6, "0.0", gmTip);
         if (r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm)
         {
             var range = AsDouble(Get(d, "mass.min_kg")) is double lo && AsDouble(Get(d, "mass.max_kg")) is double hi ? $" from {F(lo, "0.0#")} to {F(hi, "0.0#")} kg" : " across payload";
-            AtLeast($"Phase margin{range}", cpm.Min(x => (double)x!), "°", 25, 90, "0", pmTip + crossTip);
-            AtLeast($"Gain margin{range}", cgm.Min(x => (double)x!), " dB", 3, 20, "0.0", gmTip + crossTip);
+            AtLeast($"Phase margin{range}", cpm.Min(x => (double)x!), "°", 25, "0", pmTip + crossTip);
+            AtLeast($"Gain margin{range}", cgm.Min(x => (double)x!), " dB", 3, "0.0", gmTip + crossTip);
         }
         if (r["stall_phase_margin"] is JsonArray spm && r["stall_gain_margin"] is JsonArray sgm)
         {
-            AtLeast("Phase margin through the stall", spm.Min(x => (double)x!), "°", 25, 90, "0", pmTip + stallTip);
-            AtLeast("Gain margin through the stall", sgm.Min(x => (double)x!), " dB", 3, 20, "0.0", gmTip + stallTip);
+            AtLeast("Phase margin through the stall", spm.Min(x => (double)x!), "°", 25, "0", pmTip + stallTip);
+            AtLeast("Gain margin through the stall", sgm.Min(x => (double)x!), " dB", 3, "0.0", gmTip + stallTip);
         }
         if (r["disturbance"] is JsonObject dist)
         {
             if (dist["ground"]?.GetValue<bool>() == true)
-                Row("Large disturbance", "ground", -1, -1, false, "touches the ground", "In the simulated updrafts, gusts or hard stop the vehicle falls to the ground. Do not fly this tune.");
+                Row("Large disturbance", "ground", "", -1, false, "touches the ground", "In the simulated updrafts, gusts or hard stop the vehicle falls to the ground. Do not fly this tune.");
             else
             {
                 AtMost("Attitude error, large disturbance", (double)dist["error"]!, "°", (double)dist["limit"]!, "0.0",
@@ -178,7 +206,7 @@ public partial class MainView
         DrawChart([.. t.Select(x => (double)x!)], Values("target"), Values("angle"));
         chartBox.Child ??= chart;  // the chart scales down in a narrow window
         tunePanel.Children.Add(chartBox);
-        tunePanel.Children.Add(Text("Model prediction at minimum mass for a 20° stick step, held for 1 s and then released. Dashed line: target. Blue line: predicted angle.", UiTheme.Muted(darkMode)));
+        tunePanel.Children.Add(Text("Dashed line: target. Blue line: predicted angle.", UiTheme.Muted(darkMode)));
     }
 
     // The gains table, one airspeed point at a time.
@@ -188,7 +216,7 @@ public partial class MainView
         gainPoint = Math.Clamp(gainPoint, 0, points.Count - 1);
         if (points.Count > 1)
             tunePanel.Children.Add(Segments([.. points.Select(p => (string)p!["label"]!)], gainPoint, i => gainPoint = i));
-        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("64,80,80,80,80,80"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
+        var table = new Grid { ColumnDefinitions = new ColumnDefinitions("66,86,86,86,86,86"), Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0) };
         string[] keys = ["P", "I", "D", "FF", "angle_P"];
         string[] tips = ["Rate P: the push against a rate error.", "Rate I: removes a steady rate error (wind, off-centre weight).",
             "Rate D: damps fast rate changes.", "Rate FF: feed-forward from the rate target.", "Angle P: rate target for each degree of attitude error."];
@@ -251,7 +279,7 @@ public partial class MainView
         return row;
     }
 
-    Control ExportButton(JsonObject outFiles)
+    Control ExportButton(JsonObject outFiles, bool primary)
     {
         var menu = new MenuFlyout();
         foreach (var (name, text) in outFiles)
@@ -270,7 +298,7 @@ public partial class MainView
         }
         else button = new DropDownButton { Content = "Export tune", Flyout = menu };
         (button.FontSize, button.FontWeight, button.MinHeight, button.CornerRadius) = (12, FontWeight.SemiBold, 28, UiTheme.Radius);
-        if (!marginWarn)  // a tune that fails the disturbance check keeps the export, without the primary look
+        if (primary)  // a tune that fails a safety check keeps the export, without the primary look
             (button.Background, button.Foreground) = (UiTheme.PrimaryBg(darkMode), UiTheme.PrimaryFg(darkMode));
         return button;
     }

@@ -463,7 +463,7 @@ public partial class MainView : UserControl
         var airframe = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { canvasCell, hudBar } };
         Grid.SetRow(hudBar, 1);
         airframeTab.Content = airframe;
-        tuneTab.Content = new ScrollViewer { Content = tunePanel };
+        tuneTab.Content = new ScrollViewer { Content = tunePanel, AllowAutoHide = false };  // a visible scroll bar: more below the fold
         tabs.ItemsSource = new[] { airframeTab, tuneTab };
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);

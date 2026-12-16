@@ -534,11 +534,12 @@ public class SpecRoundTripTests
         var root = RepoRoot();
         var prevTuner = App.Tuner;
         var disturbance = "";
+        var phase = "[52,51,50]";
         App.Tuner = (name, _, _, _, _) => Task.FromResult(name switch
         {
             // a rotorless plane: physics.py returns placeholder hover values that the HUD must not show
             "check" => """{"result":{"hover":[0.35,0.35],"thrust_to_weight":[2.0,2.0],"warnings":[],"estimated":{},"prop_m":0.0,"lua_mixer":false,"motors":[]}}""",
-            "tune" => "{\"result\":{\"phase_margin\":[52,51,50],\"gain_margin\":[8.5,8.2,7.9],\"factor\":1.0,\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
+            "tune" => "{\"result\":{\"phase_margin\":" + phase + ",\"gain_margin\":[8.5,8.2,7.9],\"factor\":1.0,\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
                       + "\"files\":{\"ardumorph.param\":\"Q_ENABLE,1\\n\",\"ardumorph.lua\":\"--\",\"report.md\":\"# Report\"},"
                       + "\"cross_phase_margin\":[30,31,32],\"cross_gain_margin\":[6,6,7],\"stall_phase_margin\":[35,40,45],\"stall_gain_margin\":[9,9,9],"
                       + "\"gains\":[{\"label\":\"Hover\",\"axes\":[{\"axis\":\"Roll\",\"P\":0.1,\"I\":0.1,\"D\":0.004,\"FF\":0,\"angle_P\":6}]},{\"label\":\"14 m/s\",\"axes\":[]}],"
@@ -559,6 +560,7 @@ public class SpecRoundTripTests
             await view.InvokeTuneForTest();
             Assert.False(view.MarginWarnForTest);
             Assert.True(view.ExportIsPrimaryForTest);
+            Assert.Contains("All safety checks pass", view.TuneTextsForTest);
             Assert.True(view.TuneTabSelectedForTest);
             Assert.Equal(2, view.ChartLinesForTest);
             Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
@@ -586,6 +588,14 @@ public class SpecRoundTripTests
             Assert.Contains("touches the ground. Do not fly it", view.ResultTextForTest);
             Assert.DoesNotContain("ready", view.ResultTextForTest);
             Assert.Contains("ArduPlane 4.7 tune fails the large-disturbance check", view.TuneTextsForTest);
+
+            // an own margin under its limit: the badge, the headline and the export agree
+            (disturbance, phase) = ("", "[40,51,50]");
+            await view.InvokeTuneForTest();
+            Assert.Contains("1 safety check fails", view.TuneTextsForTest);
+            Assert.Contains("Tune fails a margin check", view.TuneTextsForTest);
+            Assert.DoesNotContain(view.TuneTextsForTest, t => t.Contains("ready", StringComparison.Ordinal));
+            Assert.False(view.ExportIsPrimaryForTest);
         }
         finally
         {
