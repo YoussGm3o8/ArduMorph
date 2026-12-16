@@ -135,7 +135,7 @@ def test_the_cross_margins_leave_out_the_hover_gains_at_airspeed(monkeypatch):
 
 
 def test_a_tune_that_fails_the_disturbance_check_says_so(monkeypatch):
-    """No rung of WING_LADDER passes upset.check: the app gets the worst error to show a warning."""
+    """The app gets the disturbance check of a tailsitter; when no rung of WING_LADDER passes it shows a warning."""
     from types import SimpleNamespace
 
     from ardumorph import predict as pred
@@ -151,9 +151,20 @@ def test_a_tune_that_fails_the_disturbance_check_says_so(monkeypatch):
 
     monkeypatch.setattr(pred, "predict", with_failed_check)
     r = app.tune(SHORT, True, iters=30)
-    assert r["disturbance"] == {"error": 4.0, "limit": upset.LIMIT, "dash": 3.0, "dash_limit": upset.DASH_LIMIT, "ground": False}
+    assert r["disturbance"] == {"ok": False, "error": 4.0, "limit": upset.LIMIT, "dash": 3.0, "dash_limit": upset.DASH_LIMIT, "ground": False}
     failed.ok = True
-    assert "disturbance" not in app.tune(SHORT, True, iters=30)
+    assert app.tune(SHORT, True, iters=30)["disturbance"]["ok"] is True
+
+
+def test_the_tune_gives_the_app_the_gains_and_a_step_response():
+    r = app.tune(SHORT, True, iters=30)
+    roll = r["gains"][0]["axes"][0]
+    assert r["gains"][0]["label"] == "Hover" and roll["axis"] == "Roll" and roll["P"] > 0 and roll["angle_P"] > 0
+    resp = r["response"]
+    assert len(resp["t"]) == len(resp["axes"]["Pitch"]["angle"]) == len(resp["axes"]["Pitch"]["target"])
+    # the tuned roll follows the shaped 20 deg step: near the top of the step by 0.8 s, back near zero at the end
+    at = lambda t: min(range(len(resp["t"])), key=lambda k: abs(resp["t"][k] - t))
+    assert resp["axes"]["Roll"]["angle"][at(0.8)] > 0.9 and abs(resp["axes"]["Roll"]["angle"][-1]) < 0.6
 
 
 def test_the_tailsitter_motor_mask_skips_the_tricopter_tail_servo():

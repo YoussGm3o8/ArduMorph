@@ -10,6 +10,8 @@ import re
 import sys
 import tomllib
 
+import numpy as np
+
 from . import spec
 from .physics import analyze, warnings
 from .spec import TuneError
@@ -90,11 +92,56 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
                      "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}
     if cross:
         out |= {"cross_phase_margin": worst(cross, 0), "cross_gain_margin": worst(cross, 1)}
-    if p.upset is not None and not p.upset.ok:  # no rung of WING_LADDER passes: the tune is the best of them
+    out["gains"] = _gains(p)
+    out["response"] = _response(p)
+    if p.upset is not None:  # motor-only tailsitter; not ok: no rung of WING_LADDER passes, the tune is the best of them
         from . import upset
-        out["disturbance"] = {"error": float(p.upset.worst), "limit": upset.LIMIT, "dash": float(p.upset.dash),
+        out["disturbance"] = {"ok": bool(p.upset.ok), "error": float(p.upset.worst), "limit": upset.LIMIT, "dash": float(p.upset.dash),
                               "dash_limit": upset.DASH_LIMIT, "ground": bool(p.upset.alt_min < upset.GROUND)}
     return out
+
+
+_AXES = (("Roll", "RLL"), ("Pitch", "PIT"), ("Yaw", "YAW"))
+
+
+def _gains(p) -> list:
+    """The tuned gains for the app table: [{"label", "axes": [{"axis", "P", "I", "D", "FF", "angle_P"}]}], the parameter file
+    set (minimum mass). A vehicle with a wing has one entry for hover and one for each airspeed of the Lua schedule."""
+    def copter(values):
+        return [{"axis": name, **{k: float(values.get(f"ATC_RAT_{a}_{k}", 0.0)) for k in ("P", "I", "D", "FF")},
+                 "angle_P": float(values.get(f"ATC_ANG_{a}_P", 0.0))} for name, a in _AXES]
+    if p.speed:
+        return [{"label": "Hover" if k == 0 else f"{round(sp.sensor, 1):g} m/s", "axes": copter(sp.low if k else p.values)} for k, sp in enumerate(p.speed)]
+    out = [{"label": "Hover", "axes": copter(p.values)}] if any(k.startswith("ATC_RAT_") for k in p.values) else []
+    if "RLL_RATE_P" in p.values:  # ArduPlane fixed-wing loops; the angle P is 1 / TCONST
+        v = p.values
+        out.append({"label": f"{v['AIRSPEED_CRUISE']:g} m/s", "axes": [
+            {"axis": name, **{k: float(v[f"{a}_RATE_{k}"]) for k in ("P", "I", "D", "FF")}, "angle_P": 1.0 / float(v[f"{a}2SRV_TCONST"])}
+            for name, a in (("Roll", "RLL"), ("Pitch", "PTCH"))]})
+    return out
+
+
+def _response(p, seconds: float = 1.2, points: int = 120):
+    """Predicted closed-loop step response in hover at minimum mass (the plant model of the tuner, with the exported gains):
+    the shaped target angle (Stabilize input shaping) and the angle of each axis, as a fraction of the step. None without rotors.
+    No default-gain curve: on the nominal model the defaults track a step well too; they fail on the margins (delay, flex)."""
+    from . import sim, tune
+    v = p.values
+    if not any(k.startswith("ATC_RAT_") for k in v):
+        return None
+    plant = tune.axis_plants(p.vehicle, p.vehicle.min)
+    dt = p.vehicle.dt
+    tuned = np.array([[float(v.get(f"ATC_RAT_{a}_{k}", 0.0)) for k in ("P", "I", "D", "FLTD", "FLTE")] + [float(v.get(f"ATC_ANG_{a}_P", 4.5))]
+                      for _, a in _AXES])
+    angle, rate, _ = tune.scenarios(plant, dt)
+    zero = np.zeros_like(angle)
+    d = sim.discretize(plant, dt)
+    n = min(angle.shape[1], int(seconds / dt))
+    keep = np.linspace(0, n - 1, points).astype(int)
+    ours = np.clip((angle - sim.rollout(plant, d, tuned, angle, rate, zero, zero, dt)[0]) / tune.ANGLE_STEP, -1.0, 2.0)
+    r = lambda x: [round(float(y), 4) for y in x]
+    return {"t": r(keep * dt), "axes": {name: {"target": r(angle[i, keep] / tune.ANGLE_STEP), "angle": r(ours[i, keep])}
+                                         for i, (name, _) in enumerate(_AXES)}}
 
 
 def calibrate(d: dict, log: str) -> dict:
