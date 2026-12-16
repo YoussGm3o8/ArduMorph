@@ -293,7 +293,9 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
         "PTCH_RATE_FLTT": 5.0, "PTCH_RATE_FLTE": float(params[1, 4]), "PTCH_RATE_FLTD": float(params[1, 3]),
         "PTCH2SRV_TCONST": float(1.0 / params[1, 5]),
         "YAW2SRV_DAMP": yaw_damp, "YAW2SRV_RLL": 1.0, "YAW2SRV_INT": 0.0,
-        "AIRSPEED_MIN": round(v_min, 1), "AIRSPEED_CRUISE": round(v_cruise, 1), "AIRSPEED_MAX": round(v_max, 1),
+        # AIRSPEED_MIN and AIRSPEED_MAX are integers in the firmware (AP_Int16); AIRSPEED_CRUISE is a float
+        "AIRSPEED_MIN": max(1, min(round(v_min), round(v_cruise) - 1)), "AIRSPEED_CRUISE": round(v_cruise, 1),
+        "AIRSPEED_MAX": max(round(v_cruise) + 1, round(v_max)),
         "SCALING_SPEED": round(v_cruise, 1), "PTCH_TRIM_DEG": round(float(np.clip(ptch_trim, -10.0, 10.0)), 2),
     }
     if any(s.kind in ("elevon", "ruddervator") for s in spec.surfaces):
@@ -308,6 +310,9 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
     v_min, v_cruise = fw_values["AIRSPEED_MIN"], fw_values["AIRSPEED_CRUISE"]
     trans = transition.transition_params(vehicle, v_min, v_cruise, fw_values["PTCH_TRIM_DEG"])
     if spec.vtol and spec.vtol.assist_speed:
+        if spec.vtol.assist_speed >= v_min:
+            raise SpecError(f"vtol.assist_speed_ms ({spec.vtol.assist_speed:g}) must be < AIRSPEED_MIN ({v_min:g}); "
+                            "lower it or set aero.airspeed_min_ms")
         trans["Q_ASSIST_SPEED"] = spec.vtol.assist_speed
     vtol_kind = spec.vtol.kind if spec.vtol else "quadplane"
     setup = {"Q_ENABLE": 1} | trans

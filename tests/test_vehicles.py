@@ -119,6 +119,25 @@ def test_fast_rate_and_custom_loop_rate_export():
     qp_bad["vtol"]["assist_speed_ms"] = 13.5
     with pytest.raises(SpecError, match="assist_speed_ms"):
         parse_spec(qp_bad)
+    # without airspeed_min_ms, predict checks assist_speed_ms against the computed AIRSPEED_MIN
+    qp_auto = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    del qp_auto["aero"]["airspeed_min_ms"]
+    qp_auto["vtol"]["assist_speed_ms"] = 18.0
+    with pytest.raises(SpecError, match="assist_speed_ms"):
+        predict.predict(parse_spec(qp_auto), iters=5)
+
+
+def test_a_tailsitter_wing_needs_an_incidence_of_20_deg_or_more():
+    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    raw["vtol"] = {"type": "tailsitter"}
+    with pytest.raises(SpecError, match="incidence"):
+        parse_spec(raw)
+
+
+def test_fixed_wing_airspeed_limits_are_integers():
+    p = predict.predict(load_spec(EXAMPLES / "plane.toml"), iters=5)
+    for name in ("AIRSPEED_MIN", "AIRSPEED_MAX"):
+        assert isinstance(p.values[name], int), (name, p.values[name])
 
 
 def test_tricopter_y6_predict_and_export():

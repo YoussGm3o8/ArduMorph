@@ -775,7 +775,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
 
     inch = 0.0254
     rotors = _parse_rotors(motors, prop, motor)
-    wings, aero = _wings(d, allow_low_incidence=("surfaces" in d or "vtol" in d))
+    tailsitter = isinstance(d.get("vtol"), dict) and d["vtol"].get("type") == "tailsitter"
+    wings, aero = _wings(d, allow_low_incidence=("surfaces" in d or "vtol" in d) and not tailsitter)
     surfaces = _surfaces(d, len(wings))
     heli = _parse_heli(d)
     frame = d.get("frame", {})
