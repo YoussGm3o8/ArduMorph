@@ -85,13 +85,17 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
     p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
     # each mass, and each airspeed of a wing; not the cross checks, which have lower limits
     cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")] or list(p.checks)
-    # "hover gains at": hover gains flown at airspeed, for the hover_limit warning only; they can fail by design
-    cross = [name for name in p.checks if name not in cases and not name.startswith("hover gains at")]
+    # "hover gains at": hover gains flown at airspeed, for the hover_limit warning only; they can fail by design.
+    # The other cross checks: the gains of one payload end at the other (only with a payload range) and through the wing stall.
+    cross = [name for name in p.checks if "gains at" in name and not name.startswith("hover gains at")] if s.mass_max > s.mass_min else []
+    stall = [name for name in p.checks if name.startswith("through the stall")]
     worst = lambda names, k: [min(float(p.checks[case][k][axis]) for case in names) for axis in range(3)]
     out = checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
                      "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}
     if cross:
         out |= {"cross_phase_margin": worst(cross, 0), "cross_gain_margin": worst(cross, 1)}
+    if stall:
+        out |= {"stall_phase_margin": worst(stall, 0), "stall_gain_margin": worst(stall, 1)}
     out["gains"] = _gains(p)
     out["response"] = _response(p)
     if p.upset is not None:  # motor-only tailsitter; not ok: no rung of WING_LADDER passes, the tune is the best of them
@@ -139,6 +143,7 @@ def _response(p, seconds: float = 1.2, points: int = 120):
     d = sim.discretize(plant, dt)
     n = min(angle.shape[1], int(seconds / dt))
     keep = np.linspace(0, n - 1, points).astype(int)
+    angle, rate, zero = angle[:, :n], rate[:, :n], zero[:, :n]  # fly only the plotted part
     ours = np.clip((angle - sim.rollout(plant, d, tuned, angle, rate, zero, zero, dt)[0]) / tune.ANGLE_STEP, -1.0, 2.0)
     r = lambda x: [round(float(y), 4) for y in x]
     return {"t": r(keep * dt), "axes": {name: {"target": r(angle[i, keep] / tune.ANGLE_STEP), "angle": r(ours[i, keep])}

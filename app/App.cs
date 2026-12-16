@@ -463,7 +463,7 @@ public partial class MainView : UserControl
         var airframe = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { canvasCell, hudBar } };
         Grid.SetRow(hudBar, 1);
         airframeTab.Content = airframe;
-        tuneTab.Content = new ScrollViewer { Content = tunePanel };
+        tuneTab.Content = new ScrollViewer { Content = tunePanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         tabs.ItemsSource = new[] { airframeTab, tuneTab };
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);

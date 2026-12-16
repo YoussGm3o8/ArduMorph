@@ -167,6 +167,21 @@ def test_the_tune_gives_the_app_the_gains_and_a_step_response():
     assert resp["axes"]["Roll"]["angle"][at(0.8)] > 0.9 and abs(resp["axes"]["Roll"]["angle"][-1]) < 0.6
 
 
+def test_the_cross_margins_need_a_payload_range():
+    # with no payload the gains of one mass at the other are the same case: no "from 1.1 to 1.1 kg" row in the app
+    fixed = SHORT | {"mass": {"min_kg": 1.1, "max_kg": 1.1}}
+    r = app.tune(fixed, True, iters=30)
+    assert "cross_phase_margin" not in r and "stall_phase_margin" not in r
+
+
+def test_a_plane_gets_its_fixed_wing_gains_and_no_step_response():
+    r = app.tune(tomllib.loads((Path(__file__).parents[1] / "examples" / "plane.toml").read_text()), True, iters=30)
+    assert r["response"] is None
+    (point,) = r["gains"]
+    assert point["label"].endswith(" m/s") and [a["axis"] for a in point["axes"]] == ["Roll", "Pitch"]
+    assert all(a["P"] > 0 and a["angle_P"] > 0 for a in point["axes"])
+
+
 def test_the_step_response_flies_the_exported_feedforward():
     # a first-flight helicopter exports a scaled rate FF; the plot must use that FF, not the FF of the plant model
     from ardumorph.predict import predict

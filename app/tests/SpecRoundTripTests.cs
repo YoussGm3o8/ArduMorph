@@ -564,6 +564,9 @@ public class SpecRoundTripTests
             Assert.Contains(view.TuneTextsForTest, t => t.StartsWith("Remove propellers.", StringComparison.Ordinal));
             view.SelectGainPointForTest(1);  // the 14 m/s point has no rows in the stub
             Assert.DoesNotContain("0.1000", view.TuneTextsForTest);
+            view.ToggleReportForTest();
+            Assert.Contains("# Report", view.TuneTextsForTest);
+            view.ToggleReportForTest();
             Assert.DoesNotContain("disturbance", view.ResultTextForTest);
 
             disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
@@ -571,6 +574,12 @@ public class SpecRoundTripTests
             Assert.True(view.MarginWarnForTest);
             Assert.Contains("Attitude error, large disturbance: 4.0° (max 2.2°)", view.SafetyTextForTest);
             Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
+
+            disturbance = ",\"disturbance\":{\"ok\":false,\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":true}";
+            await view.InvokeTuneForTest();
+            Assert.Contains("Large disturbance: ground (touches the ground)", view.SafetyTextForTest);
+            Assert.Contains("touches the ground. Do not fly it", view.ResultTextForTest);
+            Assert.DoesNotContain("ready", view.ResultTextForTest);
         }
         finally
         {

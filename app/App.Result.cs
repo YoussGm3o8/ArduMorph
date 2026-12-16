@@ -81,7 +81,7 @@ public partial class MainView
         }
         if (showingReport)
         {
-            tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, LineHeight = 18, Foreground = InkBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
+            tunePanel.Children.Add(new SelectableTextBlock { Text = lastReport, FontSize = 12, FontFamily = UiTheme.Mono, LineHeight = 18, Foreground = InkBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0) });
             return;
         }
         Section("Safety");
@@ -135,6 +135,7 @@ public partial class MainView
         const string pmTip = "Phase margin: how far the loop is from oscillation. More margin gives a calmer response and tolerates errors in the airframe values. The value is the worst axis.";
         const string gmTip = "Gain margin: how much the gains can increase before the loop oscillates. The value is the worst axis.";
         const string crossTip = " This row flies the gains of one payload end at the other end: the margin when the mass estimate of the Lua script is wrong.";
+        const string stallTip = " This row is the wing stall in a transition: the gains of the points on each side, flown between them.";
 
         AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", 45, 90, "0", pmTip);
         AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", 6, 20, "0.0", gmTip);
@@ -144,6 +145,11 @@ public partial class MainView
             AtLeast($"Phase margin{range}", cpm.Min(x => (double)x!), "°", 25, 90, "0", pmTip + crossTip);
             AtLeast($"Gain margin{range}", cgm.Min(x => (double)x!), " dB", 3, 20, "0.0", gmTip + crossTip);
         }
+        if (r["stall_phase_margin"] is JsonArray spm && r["stall_gain_margin"] is JsonArray sgm)
+        {
+            AtLeast("Phase margin through the stall", spm.Min(x => (double)x!), "°", 25, 90, "0", pmTip + stallTip);
+            AtLeast("Gain margin through the stall", sgm.Min(x => (double)x!), " dB", 3, 20, "0.0", gmTip + stallTip);
+        }
         if (r["disturbance"] is JsonObject dist)
         {
             if ((bool)dist["ground"]!)
@@ -152,8 +158,8 @@ public partial class MainView
             {
                 AtMost("Attitude error, large disturbance", (double)dist["error"]!, "°", (double)dist["limit"]!, "0.0",
                     "Worst RMS attitude error in simulated updrafts up to 5 m/s and gusts of 6 m/s, in hover and at cruise.");
-                AtMost("Attitude error, hard stop at max mass", (double)dist["dash"]!, "°", (double)dist["dash_limit"]!, "0.0",
-                    "RMS pitch error in a simulated hard stop from cruise (full back stick for 4 s) with the full payload.");
+                AtMost("Attitude error, hard stop", (double)dist["dash"]!, "°", (double)dist["dash_limit"]!, "0.0",
+                    "RMS pitch error in a simulated hard stop from cruise (full back stick for 4 s). With a payload range, the worse of no payload and full payload.");
             }
         }
         return grid;
@@ -169,7 +175,7 @@ public partial class MainView
         DrawChart([.. t.Select(x => (double)x!)], Values("target"), Values("angle"));
         chartBox.Child ??= chart;  // the chart scales down in a narrow window
         tunePanel.Children.Add(chartBox);
-        tunePanel.Children.Add(Text("Model prediction at minimum mass for a 20° step. Dashed line: target. Blue line: predicted angle.", UiTheme.Muted(darkMode)));
+        tunePanel.Children.Add(Text("Model prediction at minimum mass for a 20° stick step, held for 1 s and then released. Dashed line: target. Blue line: predicted angle.", UiTheme.Muted(darkMode)));
     }
 
     // The gains table, one airspeed point at a time.
@@ -262,7 +268,7 @@ public partial class MainView
         var (muted, hair) = (UiTheme.Muted(darkMode), UiTheme.Hairline(darkMode));
         const double left = 44, right = 24, top = 8, bottom = 24;
         var (w, h) = (chart.Width - left - right, chart.Height - top - bottom);
-        var tMax = t.Length > 0 ? t[^1] : 1;
+        var tMax = t.Length > 0 && t[^1] > 0 ? t[^1] : 1;
         var yMax = Math.Max(1.25, angle.Concat(target).DefaultIfEmpty(1).Max() * 1.05);
         var yMin = Math.Min(0, angle.DefaultIfEmpty(0).Min() * 1.05);
         Point At(double x, double y) => new(left + x / tMax * w, top + (yMax - y) / (yMax - yMin) * h);

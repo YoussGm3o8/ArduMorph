@@ -664,6 +664,7 @@ public partial class MainView
     internal bool TuneTabSelectedForTest => tabs.SelectedItem == tuneTab;
     internal string[] TuneTextsForTest => [.. tunePanel.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text ?? t.Inlines?.Text ?? "")];
     internal void SelectGainPointForTest(int i) { gainPoint = i; renderTune?.Invoke(); }
+    internal void ToggleReportForTest() { showingReport = !showingReport; renderTune?.Invoke(); }
     internal int ChartLinesForTest => chart.Children.OfType<Avalonia.Controls.Shapes.Polyline>().Count();
     internal bool MarginWarnForTest => marginWarn;
     internal bool DrawingVisibleForTest => drawing.IsVisible;

@@ -141,7 +141,7 @@ public partial class MainView
 
         var outFiles = r["files"]!.AsObject();
         var hasLua = outFiles.ContainsKey("ardumorph.lua");
-        var headline = Capitalize(isHeli
+        var headline = marginWarn ? (wing ? "ArduPlane 4.7 tune fails the large-disturbance check" : "Tune fails the large-disturbance check") : Capitalize(isHeli
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"first-flight tune (bandwidth ×{factor:0.00})." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
                 ? (wing && VtolKind() == null ? $"first-flight tune (hover bandwidth ×{factor:0.00})." : $"first-flight tune (bandwidth ×{factor:0.00}).")
