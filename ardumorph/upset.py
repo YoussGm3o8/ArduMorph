@@ -360,29 +360,31 @@ class _Flight:
         return self.spin_min + (self.spin_max - self.spin_min) * ratio
 
 
-def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, payload: float = 0.0) -> list:
-    """fly for several (scenario, strength): the hover and the cruise before the disturbance are flown once."""
+def _prefix(vehicle: physics.Vehicle, values: dict, gains: Schedule, payload: float, cruise: bool):
+    """The flight before the disturbances, flown once: a hover, then (cruise) full forward stick from the hover.
+    Returns the flight and the start of each branch: {"hover" or "cruise": (saved state, record of the last second)}."""
     f = _Flight(vehicle, values, gains, payload)
     f.run(3.0, 0.0, 0.0, None)  # hover
     hover = f.save()
     pre_hover = []
     f.run(1.0, 0.0, -1.0, pre_hover)
-    hover_end = f.save()
-    cruise_end = cruise_pre = None
+    starts = {"hover": (f.save(), pre_hover)}
+    if cruise:
+        f.restore(hover)
+        f.run(SETTLE - 1.0, 1.0, 0.0, None)
+        pre_cruise = []
+        f.run(1.0, 1.0, -1.0, pre_cruise)
+        starts["cruise"] = (f.save(), pre_cruise)
+    return f, starts
+
+
+def _branches(f: _Flight, starts: dict, scenarios) -> list:
+    """Fly each (scenario, strength) from its start in starts (_prefix)."""
     results = []
     for scenario, strength in scenarios:
-        if scenario == "hovergust":
-            f.restore(hover_end)
-            rec = list(pre_hover)
-        else:
-            if cruise_pre is None:  # full forward stick once, from the hover
-                f.restore(hover)
-                f.run(SETTLE - 1.0, 1.0, 0.0, None)
-                cruise_pre = []
-                f.run(1.0, 1.0, -1.0, cruise_pre)
-                cruise_end = f.save()
-            f.restore(cruise_end)
-            rec = list(cruise_pre)
+        state, pre = starts["hover" if scenario == "hovergust" else "cruise"]
+        f.restore(state)
+        rec = list(pre)
         speed = float(np.linalg.norm(f.air.vel - f.air.wind))
         if scenario == "updraft":
             f.air.wind = np.array([0.0, 0.0, -strength])
@@ -405,6 +407,12 @@ def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, 
         a = np.array(rec)
         results.append(Result(a[:, 0], a[:, 1:4], a[:, 4:7], a[:, 7], speed))
     return results
+
+
+def fly_all(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenarios, payload: float = 0.0) -> list:
+    """fly for several (scenario, strength): the hover and the cruise before the disturbance are flown once."""
+    f, starts = _prefix(vehicle, values, gains, payload, any(name != "hovergust" for name, _ in scenarios))
+    return _branches(f, starts, scenarios)
 
 
 def _pitot(air, chord) -> float:
@@ -449,8 +457,8 @@ class Check:
         return self.worst <= LIMIT and self.dash <= DASH_LIMIT and self.alt_min >= GROUND
 
 
-# Worker processes for check(): each flies its own group of scenarios with fly_all, so the results are the same numbers as one
-# serial fly_all (test_fly_all_branches_like_single_flights). The shared hover and cruise (19 of the 89 s) run in each group.
+# Worker processes for check(): the shared hover and cruise (19 of the 89 s) are flown once, then each worker flies its own group
+# of branches from the saved state, so the results are the same numbers as one serial fly_all (tests/test_upset.py).
 # Serial by default: a spawned worker imports the __main__ module of the program, so only the guarded entry points (cli.main,
 # app.py) turn the workers on (use_workers). ARDUMORPH_WORKERS sets the count; the browser (Pyodide) has no processes.
 WORKERS = int(os.environ.get("ARDUMORPH_WORKERS") or 1)
@@ -465,25 +473,28 @@ def use_workers():
 
 
 def _fly_groups(vehicle, values, gains, scenarios) -> list:
+    """fly_all, with the branches in worker processes: the prefix is flown once here and its saved state goes to each worker."""
     global _pool
     k = min(WORKERS, len(scenarios))
-    if k > 1 and sys.platform != "emscripten":
-        groups = [list(range(len(scenarios)))[i::k] for i in range(k)]
-        try:
-            if _pool is None:
-                import concurrent.futures
-                import multiprocessing
-                _pool = concurrent.futures.ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"))
-                atexit.register(_pool.shutdown, cancel_futures=True)
-            jobs = [_pool.submit(fly_all, vehicle, values, gains, [scenarios[i] for i in g]) for g in groups]
-            out = [None] * len(scenarios)
-            for g, job in zip(groups, jobs):
-                for i, r in zip(g, job.result()):
-                    out[i] = r
-            return out
-        except (OSError, NotImplementedError, RuntimeError):  # no processes here (sandbox, broken pool): fly them in turn
-            _pool = None
-    return fly_all(vehicle, values, gains, scenarios)
+    if k <= 1 or sys.platform == "emscripten":
+        return fly_all(vehicle, values, gains, scenarios)
+    f, starts = _prefix(vehicle, values, gains, 0.0, any(name != "hovergust" for name, _ in scenarios))
+    groups = [list(range(len(scenarios)))[i::k] for i in range(k)]
+    try:
+        if _pool is None:
+            import concurrent.futures
+            import multiprocessing
+            _pool = concurrent.futures.ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"))
+            atexit.register(_pool.shutdown, cancel_futures=True)
+        jobs = [_pool.submit(_branches, f, starts, [scenarios[i] for i in g]) for g in groups]
+        out = [None] * len(scenarios)
+        for g, job in zip(groups, jobs):
+            for i, r in zip(g, job.result()):
+                out[i] = r
+        return out
+    except (OSError, NotImplementedError, RuntimeError):  # no processes here (sandbox, broken pool): fly them in turn
+        _pool = None
+    return _branches(f, starts, scenarios)
 
 
 def check(prediction, scenarios=CHECK) -> Check:
