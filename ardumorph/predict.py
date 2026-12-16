@@ -25,6 +25,15 @@ WING_LADDER = (None, 1.6, 2.2)
 UPSET_CHECK = True  # fly each tailsitter tune through upset.check (False: no floor and no check)
 THR_MIX_MAX = 0.9  # Q_A_THR_MIX_MAX of a motor-only tailsitter: attitude before altitude when an updraft takes the throttle to zero
 STALL_JUMP = math.radians(3.0)  # a larger change of the angle of attack in one airspeed step of the trim scan is the stall
+# Check names. The name decides the limits of a check, so every name is built from these parts and read back with kind().
+CROSS = " gains at "  # "<gains of one mass> gains at <the other mass>": cross limits (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT)
+STALL = "through the stall, "  # prefix of the transition check across the wing stall: cross limits
+HOVER_GAINS = "hover gains at "  # prefix of hover gains flown at airspeed: for the hover airspeed limit only, can fail by design
+
+
+def kind(name: str) -> str:
+    """The group of a check name: own (own limits), cross (payload cross check), stall (across the wing stall) or hover."""
+    return "hover" if name.startswith(HOVER_GAINS) else "stall" if name.startswith(STALL) else "cross" if CROSS in name else "own"
 
 
 @dataclass
@@ -158,11 +167,11 @@ def _checks(vehicle: Vehicle, plant, params, pair, q=None, mid_plant=None, mid_q
     middle = tune.check(mid_plant, mid, q=mid_q)
     checks, failed = {}, []
     for name, c, rows, cross_name in (
-        ("minimum mass", both, slice(0, 3), "minimum-mass gains at maximum mass"),
-        ("maximum mass", both, slice(3, 6), "maximum-mass gains at minimum mass"),
+        ("minimum mass", both, slice(0, 3), f"minimum-mass{CROSS}maximum mass"),
+        ("maximum mass", both, slice(3, 6), f"maximum-mass{CROSS}minimum mass"),
         ("middle mass", middle, slice(0, 3), None),
-        ("minimum mass, gentle", gentle, slice(0, 3), "minimum-mass gains at maximum mass, gentle"),
-        ("maximum mass, gentle", gentle, slice(3, 6), "maximum-mass gains at minimum mass, gentle"),
+        ("minimum mass, gentle", gentle, slice(0, 3), f"minimum-mass{CROSS}maximum mass, gentle"),
+        ("maximum mass, gentle", gentle, slice(3, 6), f"maximum-mass{CROSS}minimum mass, gentle"),
     ):
         checks[name] = (c.pm[rows], c.gm[rows])
         for axis, ok, pm, gm, pm_c, gm_c in zip(axes, c.ok[rows], c.pm[rows], c.gm[rows], c.pm_cross[rows], c.gm_cross[rows]):
@@ -174,8 +183,8 @@ def _checks(vehicle: Vehicle, plant, params, pair, q=None, mid_plant=None, mid_q
                 if cross_bad:
                     failed.append(f"{axis} at {cross_name}")
     for label, c in (("", both), (", gentle", gentle)):
-        checks["maximum-mass gains at minimum mass" + label] = (c.pm_cross[3:], c.gm_cross[3:])
-        checks["minimum-mass gains at maximum mass" + label] = (c.pm_cross[:3], c.gm_cross[:3])
+        checks[f"maximum-mass{CROSS}minimum mass" + label] = (c.pm_cross[3:], c.gm_cross[3:])
+        checks[f"minimum-mass{CROSS}maximum mass" + label] = (c.pm_cross[:3], c.gm_cross[:3])
     return checks, failed
 
 
@@ -228,7 +237,7 @@ def _wing_checks(vehicle: Vehicle, trims: dict, index: list, stall, cases: dict,
                     r = slice((m * n + k) * 3, (m * n + k) * 3 + 3)
                     add(f"{speed_name(t.airspeed)}, {mass}{label}", c.pm[r], c.gm[r], c.ok[r])
                     other = [x for x in cases if x != mass][0]
-                    checks[f"{speed_name(t.airspeed)}, {mass} gains at {other}{label}"] = (c.pm_cross[r], c.gm_cross[r])
+                    checks[f"{speed_name(t.airspeed)}, {mass}{CROSS}{other}{label}"] = (c.pm_cross[r], c.gm_cross[r])
 
         rows(tune.check(coupling.plant, params, q=q))
         rows(tune.check(coupling.plant, _gentle(params), q=q), ", gentle")
@@ -238,7 +247,7 @@ def _wing_checks(vehicle: Vehicle, trims: dict, index: list, stall, cases: dict,
         for i, (name, *_) in enumerate(between_meta):
             r = slice(3 * i, 3 * i + 3)
             ok = c.ok[r]
-            if name.startswith("through"):
+            if kind(name) == "stall":
                 stable = extra._stable(gains) if stable is None else stable
                 ok = (c.pm[r] >= tune.PM_CROSS_LIMIT) & (c.gm[r] >= tune.GM_CROSS_LIMIT) & stable[r]
             add(name, c.pm[r], c.gm[r], ok)
@@ -259,7 +268,7 @@ def _hover_airspeed_limit(hold, grid, trims: dict, cases: dict, checks: dict) ->
     for m, mass in enumerate(cases):
         for k, t in enumerate(trims[mass][1:], start=1):
             r = slice((m * n + k) * 3, (m * n + k) * 3 + 3)
-            checks[f"hover gains at {speed_name(t.airspeed)}, {mass}"] = (c.pm[r], c.gm[r])
+            checks[f"{HOVER_GAINS}{speed_name(t.airspeed)}, {mass}"] = (c.pm[r], c.gm[r])
             good = c.ok[r] | ((c.pm[r] >= tune.PM_CROSS_LIMIT) & (c.gm[r] >= tune.GM_CROSS_LIMIT) & stable[r])
             if not good.all():
                 hover_good = min(hover_good, k)
@@ -345,7 +354,7 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     for m, (mass, (case, payload)) in enumerate(cases.items()):
         for k in range(n - 1):
             a, b = trims[mass][k], trims[mass][k + 1]
-            through = "through the stall, " if stall == (index[k], index[k + 1]) else ""
+            through = STALL if stall == (index[k], index[k + 1]) else ""
             between_meta.append((f"{through}between {('hover' if a.airspeed == 0 else f'{a.airspeed:.1f} m/s')} and {('hover' if b.airspeed == 0 else f'{b.airspeed:.1f} m/s')}, {mass}",
                                  case, flight.trim(vehicle, 0.5 * (a.airspeed + b.airspeed), payload, a), (m, k, m, k + 1)))
     middle_case = vehicle.at_payload(0.5)

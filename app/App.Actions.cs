@@ -148,14 +148,14 @@ public partial class MainView
                 : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
-            ? " Also verify control-surface directions/throws and tilt-servo directions on the bench."
+            ? " Also check the control-surface directions and throws and the tilt-servo directions on the bench."
             : hasSurfaces
-                ? " Also verify control-surface directions and throws on the bench."
+                ? " Also check the control-surface directions and throws on the bench."
                 : isTiltrotor
-                    ? " Also verify tilt-servo directions on the bench."
+                    ? " Also check the tilt-servo directions on the bench."
                     : "";
         var disturbance = marginWarn && r["disturbance"] is JsonObject dist
-            ? (bool)dist["ground"]!
+            ? dist["ground"]?.GetValue<bool>() == true
                 ? "Warning: in the large-disturbance check the tune touches the ground. Do not fly it; read the report."
                 : $"Warning: the tune fails the large-disturbance check (attitude error {(double)dist["error"]!:0.0}° of {(double)dist["limit"]!:0.0}°, hard stop {(double)dist["dash"]!:0.0}° of {(double)dist["dash_limit"]!:0.0}°). Read the report before flight."
             : null;
@@ -164,15 +164,15 @@ public partial class MainView
         string?[] lines = isHeli
             ? [
                 headline,
-                (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
-                "1. Remove main and tail blades (or disconnect motor). Flash arducopter-heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
+                (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
+                "1. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
                 hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"." : null,
-                $"{step3} Bench-verify swashplate cyclic/collective directions, pitch range, tail rotor direction, and head-speed governor blades-off before spool-up.",
-                $"{step4} Hover cautiously; hover log calibration (.bin) is not supported for helicopters.",
+                $"{step3} With the blades off, check on the bench the swashplate directions for cyclic and collective, the pitch range, the tail rotor direction and the head-speed governor.",
+                $"{step4} Hover with care. Hover log calibration is not available for helicopters.",
             ]
             : [
                 headline,
-                (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
+                (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
                 disturbance,
                 "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
                     + (wing && hasMultirotorMotors ? (isTiltrotor
@@ -181,12 +181,12 @@ public partial class MainView
                 hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"."
                     + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : "") : null,
                 isPlane
-                    ? $"{step3} Verify control-surface directions and throws on the bench before maiden."
-                    : $"{step3} Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction.{benchExtra}",
+                    ? $"{step3} Check the control-surface directions and throws on the bench before the first flight."
+                    : $"{step3} Run Motor Test (Setup → Optional Hardware) and check each motor letter and spin direction.{benchExtra}",
                 isPlane ? null :
                     wing ? $"{step4} Hover first, then fly the first transition with height to spare." :
-                    first && canCalibrate ? $"{step4} Hover 30 s (minimum 25 s airborne) in AltHold (no payload) with 4 quick roll/pitch/yaw inputs, then click Calibrate .bin." :
-                    !canCalibrate ? $"{step4} Bench-verify vane/tilt servo directions before maiden, then fly with care." :
+                    first && canCalibrate ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate .bin." :
+                    !canCalibrate ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
                     $"{step4} Fly with care.",
             ];
         var kept = lines.Where(s => s != null).Select(s => s!).ToArray();

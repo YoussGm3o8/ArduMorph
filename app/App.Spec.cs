@@ -667,6 +667,9 @@ public partial class MainView
     internal void ToggleReportForTest() { showingReport = !showingReport; renderTune?.Invoke(); }
     internal int ChartLinesForTest => chart.Children.OfType<Avalonia.Controls.Shapes.Polyline>().Count();
     internal bool MarginWarnForTest => marginWarn;
+    internal bool ExportIsPrimaryForTest => tunePanel.GetLogicalDescendants().OfType<ContentControl>()
+        .First(c => c.Content is string text && text.StartsWith("Export tune", StringComparison.Ordinal))
+        .Background is ISolidColorBrush b && b.Color == ((ISolidColorBrush)UiTheme.PrimaryBg(darkMode)).Color;
     internal bool DrawingVisibleForTest => drawing.IsVisible;
     internal string[] DrawingTextsForTest => [.. drawing.Children.OfType<TextBlock>().Select(t => t.Text ?? "")];
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;

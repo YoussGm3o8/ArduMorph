@@ -558,6 +558,7 @@ public class SpecRoundTripTests
             Assert.True(view.DrawingVisibleForTest);
             await view.InvokeTuneForTest();
             Assert.False(view.MarginWarnForTest);
+            Assert.True(view.ExportIsPrimaryForTest);
             Assert.True(view.TuneTabSelectedForTest);
             Assert.Equal(2, view.ChartLinesForTest);
             Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
@@ -575,6 +576,7 @@ public class SpecRoundTripTests
             disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
             await view.InvokeTuneForTest();
             Assert.True(view.MarginWarnForTest);
+            Assert.False(view.ExportIsPrimaryForTest);  // the export stays, without the primary look
             Assert.Contains("Attitude error, large disturbance: 4.0° (max 2.2°)", view.SafetyTextForTest);
             Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
 
@@ -661,7 +663,7 @@ public class SpecRoundTripTests
             Assert.Equal("Final tune", view.TuneButtonTextForTest);
             await view.InvokeTuneForTest();
             Assert.Equal(false, receivedFirstFlight);
-            Assert.Contains("arducopter-heli 4.7", view.ResultTextForTest);
+            Assert.Contains("Flash ArduCopter-Heli 4.7", view.ResultTextForTest);
             Assert.Contains("swashplate", view.ResultTextForTest);
             Assert.DoesNotContain("Motor Test", view.ResultTextForTest);
             Assert.DoesNotContain("click Calibrate .bin", view.ResultTextForTest);
@@ -844,7 +846,7 @@ public class SpecRoundTripTests
             Assert.True(view.Load(tilt));
             await view.InvokeTuneForTest();
             Assert.Contains("Q_TILT_ENABLE = 1", view.ResultTextForTest);
-            Assert.Contains("control-surface directions/throws", view.ResultTextForTest);
+            Assert.Contains("control-surface directions and throws and the tilt-servo directions", view.ResultTextForTest);
             Assert.Contains("tilt-servo directions", view.ResultTextForTest);
         }
         finally

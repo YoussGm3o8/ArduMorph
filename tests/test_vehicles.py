@@ -213,7 +213,7 @@ def test_traditional_and_tandem_helicopter():
     assert heli.values["ATC_RAT_YAW_FF"] == 0.0
     assert 0.15 <= heli.vehicle.min.hover <= 0.65
     for name, (pm, gm) in heli.checks.items():
-        lim_pm, lim_gm = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if "gains at" in name else (tune.PM_LIMIT, tune.GM_LIMIT)
+        lim_pm, lim_gm = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if predict.kind(name) == "cross" else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= lim_pm).all() and (gm >= lim_gm).all()
 
     # FBL rigid head produces significantly higher cyclic authority than teetering head
@@ -295,7 +295,7 @@ def test_winged_first_flight_and_hover_calibration(monkeypatch):
     p_first = predict.predict(parse_spec(wing_raw), iters=120, first_flight=True)
     assert p_first.factor <= 1.0
     for name, (pm, gm) in p_first.checks.items():
-        short_time = "gains at" in name or name.startswith("through")
+        short_time = predict.kind(name) != "own"
         pm_lim, gm_lim = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short_time else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= pm_lim).all() and (gm >= gm_lim).all()
 
@@ -325,7 +325,7 @@ def test_tricopter_tiltrotor_heterogeneous_rear_motor():
     params.check(p.values)
     assert p.values["Q_TILT_ENABLE"] == 1 and p.values["Q_TILT_MASK"] == 3
     for name, (pm, gm) in p.checks.items():
-        if "gains at" not in name:
+        if predict.kind(name) == "own":
             assert (pm >= 45.0).all() and (gm >= 6.0).all(), (name, pm, gm)
 
 

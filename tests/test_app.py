@@ -199,7 +199,9 @@ def test_the_step_response_flies_the_exported_feedforward():
     p = predict(spec.load_spec(Path(__file__).parents[1] / "examples" / "heli500.toml"), None, 30, True)
     before = app._response(p)["axes"]["Roll"]["angle"]
     p.values["ATC_RAT_RLL_FF"] *= 2
-    assert app._response(p)["axes"]["Roll"]["angle"] != before
+    after = app._response(p)["axes"]["Roll"]["angle"]
+    rise = slice(1, 30)  # the first quarter of the plot: more feedforward, a faster rise
+    assert sum(after[rise]) > 1.05 * sum(before[rise])
 
 
 def test_the_tailsitter_motor_mask_skips_the_tricopter_tail_servo():

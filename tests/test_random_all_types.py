@@ -46,7 +46,7 @@ def _verify_prediction(d: dict, iters: int = 100):
             assert "MOT_SPIN_MIN" not in fw
 
     for name, (pm, gm) in p.checks.items():
-        short = "gains at" in name or name.startswith("through") or name.startswith("hover gains")
+        short = predict.kind(name) != "own"
         pm_lim, gm_lim = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= pm_lim).all() and (gm >= gm_lim).all(), (d["name"], name, pm, gm)
     return p

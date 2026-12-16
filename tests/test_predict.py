@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from ardumorph import export, params, physics, surrogate, tune
-from ardumorph.predict import MAIDEN_FACTOR, _stall, predict
+from ardumorph.predict import MAIDEN_FACTOR, _stall, kind, predict
 from ardumorph.spec import load_spec, parse_spec
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -18,7 +18,7 @@ ITERS = 150
 
 def inside_limits(checks):
     for name, (pm, gm) in checks.items():
-        pm_limit, gm_limit = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if "gains at" in name else (tune.PM_LIMIT, tune.GM_LIMIT)
+        pm_limit, gm_limit = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if kind(name) == "cross" else (tune.PM_LIMIT, tune.GM_LIMIT)
         if not ((pm >= pm_limit).all() and (gm >= gm_limit).all()):
             return False
     return True
@@ -87,8 +87,9 @@ def test_wing_prediction_has_an_airspeed_schedule():
     sensors = [p.sensor for p in speed]
     assert all(b > a for a, b in zip(sensors, sensors[1:]))
     assert any(b.airspeed - a.airspeed < 1.0 for a, b in zip(speed, speed[1:]))  # two points close together: one on each side of the stall
+    assert {"own", "cross", "stall"} <= {kind(name) for name in prediction.checks}  # the names keep their groups (app rows and limits)
     for name, (pm, gm) in prediction.checks.items():
-        short_time = "gains at" in name or name.startswith("through")
+        short_time = kind(name) != "own"
         pm_limit, gm_limit = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short_time else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= pm_limit).all() and (gm >= gm_limit).all(), name
     # less motor authority at cruise: the roll rate P is higher than in hover

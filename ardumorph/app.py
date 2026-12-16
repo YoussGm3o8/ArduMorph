@@ -102,12 +102,12 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
 
 def _margin_groups(names: list, payload_range: bool) -> tuple:
     """The check names for the app rows: (each mass and airspeed, own limits), (the gains of one payload end at the other,
-    only with a payload range), (through the wing stall). The cross rows have lower limits. "hover gains at" (hover gains
-    flown at airspeed) is for the hover_limit warning only and can fail by design: in no group."""
-    cases = [n for n in names if "gains at" not in n and not n.startswith("through the stall")] or list(names)
-    cross = [n for n in names if "gains at" in n and not n.startswith("hover gains at")] if payload_range else []
-    stall = [n for n in names if n.startswith("through the stall")]
-    return cases, cross, stall
+    only with a payload range), (through the wing stall). The cross rows have lower limits. Hover gains flown at airspeed
+    (predict.kind "hover") are for the hover_limit warning only and can fail by design: in no group."""
+    from .predict import kind
+
+    group = lambda k: [n for n in names if kind(n) == k]
+    return group("own") or list(names), group("cross") if payload_range else [], group("stall")
 
 
 _AXES = (("Roll", "RLL"), ("Pitch", "PIT"), ("Yaw", "YAW"))
