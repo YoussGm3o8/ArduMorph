@@ -72,15 +72,20 @@ public partial class MainView
             shownWings = d?["wings"] as JsonArray;
             if (c == null)
             {
-                hudText.Text = "Hover —  ·  thrust/weight —";
+                hudText.Text = Frames[FrameIdx].Class == -2 ? "Fixed-wing plane" : "Hover —  ·  thrust/weight —";
                 ShowBanner(problem, isError: true);
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
                 return;
             }
-            double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
-            var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
-            var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
-            hudText.Text = $"Hover {hoverStr}  ·  thrust/weight {twrStr}";
+            if (Frames[FrameIdx].Class == -2)  // no lift rotors: no hover throttle or thrust/weight
+                hudText.Text = AsDouble(Get(d!, "aero.cruise_ms")) is double cruise ? $"Fixed-wing plane  ·  cruise {cruise:0.#} m/s" : "Fixed-wing plane";
+            else
+            {
+                double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
+                var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
+                var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
+                hudText.Text = $"Hover {hoverStr}  ·  thrust/weight {twrStr}";
+            }
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
             for (var i = 0; i < Fields.Length; i++)

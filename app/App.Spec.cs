@@ -143,6 +143,13 @@ public partial class MainView
             }
             if (vtolKind is { Length: > 0 }) Set(d, "vtol.type", JsonValue.Create(vtolKind));
             else d.Remove("vtol");
+            if (d["vtol"] is JsonObject vtol)  // a hidden group keeps no values from another VTOL type
+            {
+                if (!GroupShown("vtol_common")) vtol.Remove("assist_speed_ms");
+                if (!GroupShown("vtol"))
+                    foreach (var k in new[] { "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "tilt_yaw_angle_deg" })
+                        vtol.Remove(k);
+            }
         }
         else { d.Remove("wings"); d.Remove("surfaces"); d.Remove("aero"); d.Remove("vtol"); }
 
@@ -324,10 +331,8 @@ public partial class MainView
             }
         }
         else if (d["motors"] is JsonArray ovs)
-        {
             foreach (var m in ovs.OfType<JsonObject>()) AddOverrideRow(m);
-            overrideCard.IsExpanded = overrideRows.Count > 0;
-        }
+        overrideCard.IsExpanded = overrideRows.Count > 0;  // a specification without overrides shows the section closed
         frame.SelectedIndex = index;
         UpdateFrameVisibility();
         var vk = (string?)Get(d, "vtol.type");
@@ -655,6 +660,10 @@ public partial class MainView
     internal string TuneButtonTextForTest => (string?)tune.Content ?? "";
     internal string ResultTextForTest => result.Text ?? "";
     internal bool ModelOnlyBannerVisibleForTest => modelOnlyBanner.IsVisible;
+    internal string HudTextForTest => hudText.Text ?? "";
+    internal string MarginLineForTest => marginLine.Text ?? "";
+    internal bool MarginWarnForTest => marginWarn;
+    internal bool DrawingVisibleForTest => drawing.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];

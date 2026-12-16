@@ -180,6 +180,26 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void HiddenVtolFieldsDoNotStayAfterAVtolTypeChange()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "tiltrotor.toml"))));
+        view.vtolMode.SelectedIndex = 1;  // QuadPlane: no tilt fields
+        var (d, error) = view.Read();
+        Assert.Null(error);
+        Assert.Equal("quadplane", (string?)d!["vtol"]!["type"]);
+        Assert.Null(d["vtol"]!["tilt_mask"]);
+        Assert.Null(d["vtol"]!["tilt_max_deg"]);
+
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quadplane.toml"))));
+        view.vtolMode.SelectedIndex = 3;  // surface tailsitter: no assist speed field
+        (d, error) = view.Read();
+        Assert.Null(error);
+        Assert.Null(d!["vtol"]!["assist_speed_ms"]);
+    }
+
+    [AvaloniaFact]
     public void HelicopterWithoutFrameLoadsAsHelicopter()
     {
         var root = RepoRoot();
@@ -501,6 +521,48 @@ public class SpecRoundTripTests
         }
         finally
         {
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PlaneHudHasNoHoverAndAFailedDisturbanceCheckWarns()
+    {
+        var root = RepoRoot();
+        var prevTuner = App.Tuner;
+        var disturbance = "";
+        App.Tuner = (name, _, _, _, _) => Task.FromResult(name switch
+        {
+            // a rotorless plane: physics.py returns placeholder hover values that the HUD must not show
+            "check" => """{"result":{"hover":[0.35,0.35],"thrust_to_weight":[2.0,2.0],"warnings":[],"estimated":{},"prop_m":0.0,"lua_mixer":false,"motors":[]}}""",
+            "tune" => "{\"result\":{\"phase_margin\":[52,51,50],\"gain_margin\":[8.5,8.2,7.9],\"factor\":1.0,\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
+                      + "\"files\":{\"ardumorph.param\":\"Q_ENABLE,1\\n\",\"ardumorph.lua\":\"--\",\"report.md\":\"# Report\"}" + disturbance + "}}",
+            _ => """{"result":null,"error":"stub"}""",
+        });
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"))));
+            await view.InvokeCheckForTest();
+            Assert.StartsWith("Fixed-wing plane", view.HudTextForTest);
+            Assert.DoesNotContain("Hover", view.HudTextForTest);
+            Assert.False(view.DrawingVisibleForTest);
+
+            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "wing45.toml"))));
+            Assert.True(view.DrawingVisibleForTest);
+            await view.InvokeTuneForTest();
+            Assert.False(view.MarginWarnForTest);
+            Assert.DoesNotContain("disturbance", view.ResultTextForTest);
+
+            disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
+            await view.InvokeTuneForTest();
+            Assert.True(view.MarginWarnForTest);
+            Assert.Contains("Disturbance check failed", view.MarginLineForTest);
+            Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
             view.StopTimers();
         }
     }

@@ -586,6 +586,9 @@ public partial class MainView : UserControl
         if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
         if (isHeli && hasWing.IsChecked == true) hasWing.IsChecked = false;
         wingCard.IsVisible = !isHeli;
+        drawing.IsVisible = !isPlane;  // the 2D view shows rotors; a plane has the 3D wing view only
+        viewBorder.BorderThickness = new Thickness(isPlane ? 0 : 1, 0, 0, 0);
+        viewBorder.Padding = new Thickness(isPlane ? 0 : 16, 0, 0, 0);
         vtolRow.IsVisible = !isPlane;
         UpdateVtolVisibility();
         var wingsActive = isPlane || hasWing.IsChecked == true;
