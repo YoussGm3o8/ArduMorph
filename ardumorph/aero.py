@@ -219,12 +219,13 @@ def wing_frame(wing):
     return chord, span_dir, normal
 
 
-def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
+def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     """Force and moment about the CG from the wing, for the velocity of the CG through the air and the body rate.
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
+    strip_delta: optional (d_cl, d_cm, d_cd) arrays of shape (STRIPS,) from control-surface deflections.
     Also returns the downwash [...] of this wing on the wings behind it."""
     p = wing.position
-    chord, _, _, aspect, strip_pos, _, normal_s = _wing_geom(
+    chord, _, _, aspect, strip_pos, span_s, normal_s = _wing_geom(
         float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
         float(getattr(wing, "sweep", 0.0)), float(p[0]), float(p[1]), float(p[2]),
     )
@@ -239,24 +240,35 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0):
         vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
     plate = separated(alpha)
     cl, cd = coefficients(alpha, aspect, cd0, plate)
+    if strip_delta is not None:
+        d_cl, d_cm, d_cd = strip_delta
+        eff = 1.0 - 0.5 * plate
+        cl = cl + eff * d_cl
+        cd = cd + d_cd
     q_area = 0.5 * RHO * speed * wing.area / STRIPS  # dynamic pressure * strip area / speed
     lift = -vn[..., None] * chord + vc[..., None] * normal_s  # speed * unit vector at 90 deg to the airflow
     drag = -(vc[..., None] * chord + vn[..., None] * normal_s)
     force = q_area[..., None] * (cl[..., None] * lift + cd[..., None] * drag)
     arm = r - (plate * (SEPARATED_CP - 0.25) * wing.area / wing.span)[..., None] * chord  # the chord vector points to the leading edge
+    moment = cross(arm, force).sum(-2)
+    if strip_delta is not None and np.any(d_cm):
+        chord_len = wing.area / wing.span
+        moment = moment + ((q_area * speed * chord_len * eff * d_cm)[..., None] * span_s).sum(-2)
     wake = 2 * cl.mean(-1) / (np.pi * aspect) * (1 - plate.mean(-1))
-    return force.sum(-2), cross(arm, force).sum(-2), wake
+    return force.sum(-2), moment, wake
 
 
-def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0):
+def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, wing_deltas=None):
     """Force and moment about the CG. rotor: speed of each rotor (rad/s). rotor_accel: its rate of change.
-    v_body, omega [..., 3] and rotor [..., rotors]: for a batch of states."""
+    v_body, omega [..., 3] and rotor [..., rotors]: for a batch of states.
+    rotor_axes: optional [rotors, 3] current unit thrust directions (e.g. tilted rotors).
+    wing_deltas: optional list of per-wing (d_cl, d_cm, d_cd) tuples from control surfaces."""
     spec, p = vehicle.spec, vehicle.prop
     v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
     rotors = spec.rotors
     if rotors:
         r = np.array([x.position for x in rotors]) - cg
-        axis = np.array([x.axis for x in rotors])
+        axis = np.array([x.axis for x in rotors]) if rotor_axes is None else np.asarray(rotor_axes, float)
         spin = np.array([x.spin for x in rotors], dtype=float)
         props = getattr(vehicle, "props", None)
         if props is None:
@@ -284,8 +296,9 @@ def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0):
             downwash = [sum(np.where(v_body @ (w.position - other.position) < 0, wake, 0.0) for other, wake in zip(spec.wings, wakes) if other is not w)
                         for w in spec.wings]
         wing_force, wing_moment = 0.0, 0.0
-        for wing, angle in zip(spec.wings, downwash):
-            f, m, _ = wing_loads(wing, cg, v_body, omega, spec.cd0, angle)
+        for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
+            sd = None if wing_deltas is None else wing_deltas[idx]
+            f, m, _ = wing_loads(wing, cg, v_body, omega, spec.cd0, angle, strip_delta=sd)
             wing_force, wing_moment = wing_force + f, wing_moment + m
         force = force + wing_force - 0.5 * RHO * spec.body_drag_area * np.linalg.norm(v_body, axis=-1, keepdims=True) * v_body
         moment = moment + wing_moment

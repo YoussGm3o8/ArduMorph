@@ -124,6 +124,8 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
             raise ValueError("a vehicle with a wing flies in the ardumorph mode only: the baselines are ArduCopter parameter sets")
         if plane is not None or rough is not None:
             raise ValueError("a vehicle with a wing flies on ArduPlane with no rough plant: plane and rough are not available")
+        if prediction.speed is None:
+            return measure_plane(prediction, plane_flight(prediction, run_dir, instance))
         return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
     values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane, rough)
     flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, plane=plane, rough=rough)
@@ -399,4 +401,86 @@ def measure_wing(prediction: Prediction, flown: dict) -> dict:
     if "drop_climb_m" in flown["marks"]:
         out["drop_climb_m"] = flown["marks"]["drop_climb_m"]
     out["transitions"] = flown.get("transitions", [])
+    return out
+
+
+def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, transitions: bool = True, payload: float | None = None) -> dict:
+    """Fly a fixed-wing plane, flying wing, QuadPlane, tiltrotor, or control-surface tailsitter on ArduPlane."""
+    vehicle = prediction.vehicle
+    marks, trans = {}, []
+    crashed = False
+    cruise_alt = cruise_speed = 0.0
+    with sitl.Sitl(vehicle, run_dir, prediction.values, prediction.script or None, payload=payload, instance=instance, speedup=speedup) as s:
+        if prediction.script:
+            s.pump(3)
+            s.set_params({"AMRF_OSC": 1e6})
+        if s.is_pure_plane:
+            s.takeoff(40.0)
+            s.pump(6.0)
+            start = s.sim_time
+            s.doublets(step=250, seconds=2.0)
+            marks["doublet_cruise"] = (start, s.sim_time)
+            s.pump(4.0)
+            crashed = s.alt < 2.0
+            cruise_alt = float(s.alt)
+            cruise_speed = float(np.linalg.norm(s.airframe.vel))
+        else:
+            s.takeoff(ALTITUDE)
+            s.pump(8.0)
+            start = s.sim_time
+            s.doublets(step=200, seconds=1.5)
+            marks["doublet_hover"] = (start, s.sim_time)
+            s.pump(4.0)
+            crashed = s.alt < 2.0
+            if transitions and not crashed:
+                s.rc[1] = s.rc[2] = 1500
+                for mode in ("FBWB", "QHOVER"):
+                    alt0, msg0, track = s.alt, len(s.texts), []
+                    s.on_tick = lambda: track.append((s.sim_time, s.alt, float(np.linalg.norm(s.airframe.vel))))
+                    s.mode(mode)
+                    s.pump(TRANSITION_TIME)
+                    s.on_tick = None
+                    t, alt, spd = np.array(track).T
+                    trans.append({
+                        "to": mode, "alt_start_m": float(alt0), "loss_m": float(alt0 - alt.min()),
+                        "gain_m": float(alt.max() - alt0), "change_end_m": float(alt[-1] - alt0),
+                        "time_lowest_s": float(t[alt.argmin()] - t[0]), "speed_end_ms": float(spd[-1]),
+                        "messages": [m for m in s.texts[msg0:] if "ransition" in m],
+                    })
+                    if mode == "FBWB":
+                        cruise_alt = float(s.alt)
+                        cruise_speed = float(np.linalg.norm(s.airframe.vel))
+                        if s.alt >= 5.0:
+                            start = s.sim_time
+                            s.doublets(step=250, seconds=2.0)
+                            marks["doublet_cruise"] = (start, s.sim_time)
+                            s.pump(3.0)
+                crashed = crashed or (s.alt < 2.0)
+        s.land()
+        flown = {
+            "log": str(s.log_path()), "marks": marks, "transitions": trans,
+            "crashed": bool(crashed), "cruise_alt_m": cruise_alt, "cruise_speed_ms": cruise_speed, "texts": s.texts,
+        }
+    (Path(run_dir) / "flight.json").write_text(json.dumps(flown, indent=1))
+    return flown
+
+
+def measure_plane(prediction: Prediction, flown: dict) -> dict:
+    """Attitude tracking RMS (deg) and transition metrics from plane_flight."""
+    att = logs.read(flown["log"], ["ATT"]).get("ATT")
+    out = {
+        "crashed": flown["crashed"],
+        "cruise_alt_m": flown["cruise_alt_m"],
+        "cruise_speed_ms": flown["cruise_speed_ms"],
+        "transitions": flown.get("transitions", []),
+    }
+    if att is not None and len(att["t"]) > 0:
+        for seg in ("hover", "cruise"):
+            key = f"doublet_{seg}"
+            if key in flown["marks"]:
+                t0, t1 = flown["marks"][key]
+                w = (att["t"] >= t0) & (att["t"] <= t1)
+                if w.any():
+                    out[f"roll_err_rms_{seg}_deg"] = float(np.sqrt(np.mean((att["DesRoll"][w] - att["Roll"][w]) ** 2)))
+                    out[f"pitch_err_rms_{seg}_deg"] = float(np.sqrt(np.mean((att["DesPitch"][w] - att["Pitch"][w]) ** 2)))
     return out
