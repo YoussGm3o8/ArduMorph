@@ -5,9 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import params as table
+from . import aero, params as table, tune
 from .frames import motor_channels
-from . import tune
 from .physics import G, HOVER_MAX, HOVER_MIN, RHO, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
 from .sim import INPUT_TC
 
@@ -227,11 +226,9 @@ def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
 
     Body drag 0.5 * RHO * CdA * V^2; the rotors give at most 0.8 of the full thrust (the firmware lean limit), and the full thrust
     falls with the axial inflow V sin(lean) as in aero.py (zero at ZERO_THRUST_ADVANCE * pitch * rotation frequency)."""
-    from .aero import ZERO_THRUST_ADVANCE  # aero imports physics only; a module-level import here is circular through spec
-
     weight = case.mass * G
     thrust_full = weight / max(case.hover, 1e-6)
-    v_zero = ZERO_THRUST_ADVANCE * vehicle.prop.pitch * float(vehicle.prop.omega(1.0)) / (2 * math.pi)
+    v_zero = aero.ZERO_THRUST_ADVANCE * vehicle.prop.pitch * float(vehicle.prop.omega(1.0)) / (2 * math.pi)
     lean_max = math.radians(lean_deg)
 
     def holds(v):
@@ -284,6 +281,14 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     else:
         wings = "; ".join(f"{w.area:.3g} m^2, span {w.span:.3g} m" for w in spec.wings)
         lines += ["", f"Fixed-wing configuration ({wings}). Gyro filter: {vehicle.gyro_filter_hz:.0f} Hz.", ""]
+    if spec.wings:
+        v_stall = aero.stall_speed(spec, vehicle.max.mass)
+        v_level = aero.max_level_speed(vehicle)
+        lines += [f"Stall speed at maximum mass is {v_stall:.1f} m/s."]
+        if v_level is not None:
+            lines += [f"Max level speed at maximum mass is {v_level:.1f} m/s.", ""]
+        else:
+            lines += ["Max level speed is not available without forward thrust data.", ""]
     if spec.rotors and spec.heli is None and not spec.wings:
         lean_floor = math.degrees(math.acos(HOVER_MAX / LEAN_THROTTLE))
         lines += [f"Lean limit: in Alt Hold, Loiter and Auto the firmware limits the lean to acos(hover throttle / {LEAN_THROTTLE}), "

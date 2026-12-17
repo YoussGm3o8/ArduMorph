@@ -126,8 +126,8 @@ def test_report_level_speed_falls_with_drag_and_with_the_thrust_at_speed():
     assert "given in `[aero] body_drag_area_m2`" in text1 and "rotor drag (H-force)" in text1
     assert "estimated from body, battery, motors and arms" in text_est
     # Heli and winged reports do not include multirotor level speed rows
-    assert "Max level speed" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "heli500.toml"))))
-    assert "Max level speed" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "wing45.toml"))))
+    assert "| Max level speed / steady wind" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "heli500.toml"))))
+    assert "| Max level speed / steady wind" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "wing45.toml"))))
 
 
 def test_report_warns_when_high_drag_speed_is_below_wp_spd_default():

@@ -16,7 +16,7 @@ import math
 import numpy as np
 
 from .physics import G, RHO
-from .spec import wing_axes as wing_axes
+from .spec import motor_channels, wing_axes as wing_axes
 
 STRIPS = 12  # wing strips along the span: they give the roll and yaw damping
 _STRIP_FRAC = (np.arange(STRIPS) + 0.5) / STRIPS - 0.5
@@ -68,6 +68,102 @@ def stall_speed(spec, mass: float) -> float:
     alpha = np.radians(np.linspace(0.0, 30.0, 301))
     lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0)[0].max()) for w in spec.wings)
     return math.sqrt(2.0 * mass * G / (RHO * max(lift, 1e-6)))
+
+
+def _forward_motors(vehicle) -> list[tuple]:
+    """(Propulsion, derate, sin_incidence, t0_override) for each motor pushing forward in cruise."""
+    spec = vehicle.spec
+    if not spec.wings:
+        return []
+    if not spec.rotors:
+        return [(vehicle.prop, 1.0, 1.0, None)]
+    if spec.vtol is not None and spec.vtol.kind == "quadplane":
+        if spec.vtol.cruise_motor_thrust is None:
+            return []
+        return [(vehicle.prop, 1.0, 1.0, float(spec.vtol.cruise_motor_thrust))]
+    plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
+    if spec.vtol is not None and spec.vtol.kind == "tiltrotor":
+        channels = motor_channels(spec.frame_class, len(spec.rotors))
+        return [
+            (plist[i], float(vehicle.derate[i]), 1.0, None)
+            for i, ch in enumerate(channels)
+            if spec.vtol.tilt_mask & (1 << ch)
+        ]
+    si = math.sin(spec.incidence)
+    return [(plist[i], float(vehicle.derate[i]), si, None) for i in range(len(spec.rotors))]
+
+
+def max_level_speed(vehicle) -> float | None:
+    """m/s, the highest level-flight airspeed at maximum mass where full-throttle forward thrust equals drag.
+
+    Returns None when the vehicle has no wings or no forward thrust data. Returns 0.0 when full-throttle
+    thrust cannot overcome drag above the stall speed.
+    """
+    spec = vehicle.spec
+    motors = _forward_motors(vehicle)
+    if not motors:
+        return None
+    s_lift = sum(w.area * abs(math.cos(w.dihedral)) for w in spec.wings)
+    if s_lift <= 1e-9:
+        return None
+    weight = vehicle.max.mass * G
+
+    # Precompute motor thrust parameters: T(V) = sum max(0, T0 * (1 - V * sin_inc / V0)) * sin_inc
+    curves = []
+    for pr, der, si, t0_ov in motors:
+        if si <= 1e-6:
+            continue
+        omega_max = float(pr.omega(1.0))
+        pitch = pr.pitch if pr.pitch > 0 else spec.prop_pitch
+        v0 = ZERO_THRUST_ADVANCE * pitch * omega_max / (2.0 * math.pi)
+        t0 = t0_ov if t0_ov is not None else der * pr.k_t * omega_max**2
+        if v0 > 0 and t0 > 0:
+            curves.append((t0, v0, si))
+    if not curves:
+        return None
+
+    v_stall = stall_speed(spec, vehicle.max.mass)
+    v_zero = max(v0 / si for _, v0, si in curves)
+    if v_zero <= v_stall:
+        return 0.0
+
+    def margin(v: float) -> float:
+        q = 0.5 * RHO * v * v
+        cl = weight / (q * s_lift)
+        drag = q * spec.body_drag_area
+        for w in spec.wings:
+            ar = w.span**2 / w.area
+            cl_w = cl * abs(math.cos(w.dihedral))
+            drag += q * w.area * (spec.cd0 + cl_w**2 / (math.pi * OSWALD * ar))
+        thrust = sum(max(0.0, t0 * (1.0 - v * si / v0)) * si for t0, v0, si in curves)
+        return thrust - drag
+
+    # T(V) - D(V) is strictly concave on [v_stall, v_zero]; golden-section search finds its peak, then bisection finds the upper root.
+    phi = 0.5 * (math.sqrt(5.0) - 1.0)
+    a, b = v_stall, v_zero
+    c, d = b - phi * (b - a), a + phi * (b - a)
+    fc, fd = margin(c), margin(d)
+    for _ in range(44):
+        if fc < fd:
+            a, c, fc = c, d, fd
+            d = a + phi * (b - a)
+            fd = margin(d)
+        else:
+            b, d, fd = d, c, fc
+            c = b - phi * (b - a)
+            fc = margin(c)
+    v_peak = 0.5 * (a + b)
+    if margin(v_peak) <= 0.0:
+        return 0.0
+
+    lo, hi = v_peak, v_zero
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        if margin(mid) >= 0.0:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
 
 
 @functools.lru_cache(maxsize=64)

@@ -140,6 +140,65 @@ def test_fixed_wing_airspeed_limits_are_integers():
         assert isinstance(p.values[name], int), (name, p.values[name])
 
 
+def test_max_level_speed_and_airspeed_max_from_thrust_drag():
+    from ardumorph import aero, fixedwing
+
+    # Multirotor and QuadPlane without cruise_motor_thrust_n have no forward thrust data
+    assert aero.max_level_speed(physics.analyze(load_spec(EXAMPLES / "quad5.toml"))) is None
+    v_qp = physics.analyze(load_spec(EXAMPLES / "quadplane.toml"))
+    assert aero.max_level_speed(v_qp) is None
+
+    # Winged examples with forward motors have finite Vmax; wing45 and tandem exceed cruise
+    for name in ("plane", "flying_wing", "tiltrotor", "tricopter_tiltrotor", "wing45", "tandem"):
+        v = physics.analyze(load_spec(EXAMPLES / f"{name}.toml"))
+        v_max = aero.max_level_speed(v)
+        assert v_max is not None and math.isfinite(v_max) and v_max > 0.0, (name, v_max)
+        if name in ("wing45", "tandem"):
+            assert v_max > v.spec.cruise, (name, v_max, v.spec.cruise)
+            _, cruise, v_hi = fixedwing._airspeed_bounds(v)
+            assert round(v_hi) <= 0.95 * v_max + 1.0
+
+    # Powered plane, QuadPlane (with cruise_motor_thrust_n) and tiltrotor (cruise pitch) exceed cruise
+    plane_raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    del plane_raw["aero"]["airspeed_max_ms"]
+    plane_raw["motor"] = {"kv": 1350, "resistance_ohm": 0.05, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28}
+    plane_raw["prop"] = {"diameter_in": 10, "pitch_in": 8.0, "blades": 2, "mass_kg": 0.02}
+    plane_raw["battery"] = {"cells": 4, "mass_kg": 0.35}
+    v_plane_lo = physics.analyze(parse_spec({**plane_raw, "aero": {**plane_raw["aero"], "cd0": 0.02}}))
+    v_plane_hi = physics.analyze(parse_spec({**plane_raw, "aero": {**plane_raw["aero"], "cd0": 0.05}}))
+    vm_lo, vm_hi = aero.max_level_speed(v_plane_lo), aero.max_level_speed(v_plane_hi)
+    assert vm_lo > v_plane_lo.spec.cruise
+    assert vm_hi < vm_lo
+
+    p_lo = predict.predict(v_plane_lo.spec, iters=20)
+    p_hi = predict.predict(v_plane_hi.spec, iters=20)
+    assert p_hi.values["AIRSPEED_MAX"] < p_lo.values["AIRSPEED_MAX"]
+    assert p_hi.values["AIRSPEED_MAX"] <= 0.95 * vm_hi + 1.0
+    assert p_hi.values["AIRSPEED_MIN"] < p_hi.values["AIRSPEED_CRUISE"] < p_hi.values["AIRSPEED_MAX"]
+    assert "Stall speed at maximum mass" in p_lo.report
+    assert "Max level speed at maximum mass" in p_lo.report
+
+    qp_raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    qp_raw["vtol"]["cruise_motor_thrust_n"] = 25.0
+    qp_raw["prop"]["pitch_in"] = 7.5
+    qp_raw["battery"]["cells"] = 6
+    v_qp_fwd = physics.analyze(parse_spec(qp_raw))
+    assert aero.max_level_speed(v_qp_fwd) > v_qp_fwd.spec.cruise
+
+    tr_raw = tomllib.loads((EXAMPLES / "tiltrotor.toml").read_text(encoding="utf8"))
+    tr_raw["prop"]["pitch_in"] = 7.5
+    tr_raw["battery"]["cells"] = 6
+    v_tr_fwd = physics.analyze(parse_spec(tr_raw))
+    assert aero.max_level_speed(v_tr_fwd) > v_tr_fwd.spec.cruise
+
+    # Unreachable cruise emits a warning in physics.warnings and in the report rather than raising
+    v_plane_def = physics.analyze(load_spec(EXAMPLES / "plane.toml"))
+    assert any("Low top speed" in w for w in physics.warnings(v_plane_def))
+    p_def = predict.predict(v_plane_def.spec, iters=5)
+    assert "Low top speed" in p_def.report
+    assert p_def.values["AIRSPEED_MIN"] < p_def.values["AIRSPEED_CRUISE"] < p_def.values["AIRSPEED_MAX"]
+
+
 def test_tricopter_y6_predict_and_export():
     tri_spec = load_spec(EXAMPLES / "tricopter.toml")
     tri = predict.predict(tri_spec, iters=120)
