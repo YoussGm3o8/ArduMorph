@@ -696,6 +696,46 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task SportShowsForACalibratedMultirotorAndSendsTheProfile()
+    {
+        var prevTuner = App.Tuner;
+        string? profile = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "tune") profile = (string?)JsonNode.Parse(args)!.AsArray()[3];
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var quad = JsonNode.Parse("""
+            {"name": "sport_ui", "frame": {"class": 1, "type": 1}, "mass": {"min_kg": 1.1, "max_kg": 2.1},
+             "battery": {"cells": 4, "mass_kg": 0.47}, "prop": {"diameter_in": 10, "pitch_in": 4.5}, "motor": {"kv": 920}}
+            """)!.AsObject();
+            Assert.True(view.Load(quad));
+            Assert.False(view.SportVisibleForTest);  // not calibrated
+            quad["motor"]!["tau_s"] = 0.04;
+            Assert.True(view.Load(quad));
+            Assert.True(view.SportVisibleForTest);
+            view.SetSportForTest(true);
+            Assert.False(view.FirstFlightCheckedForTest);
+            Assert.Equal("Sport tune", view.TuneButtonTextForTest);
+            await view.InvokeTuneForTest();
+            Assert.Equal("sport", profile);
+            view.SetFirstFlightForTest(true);
+            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
+            await view.InvokeTuneForTest();
+            Assert.Equal("standard", profile);
+            view.SetFrameByClassForTest(6);
+            Assert.False(view.SportVisibleForTest);  // helicopter
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task FirstFlightToggleAndCalibrateGatingWorkAcrossVehicleClasses()
     {
         var prevTuner = App.Tuner;

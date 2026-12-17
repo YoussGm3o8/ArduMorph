@@ -79,8 +79,27 @@ def _gentle(params):
     return out
 
 
-def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_flight: bool = False, progress=None) -> Prediction:
-    """first_flight: a lower loop bandwidth. It keeps more margin when the specification has errors. progress: refer to tune.tune."""
+def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_flight: bool = False, progress=None, profile: str = "standard") -> Prediction:
+    """first_flight: a lower loop bandwidth. It keeps more margin when the specification has errors. progress: refer to tune.tune.
+    profile: "standard" (45 deg, 6 dB) or "sport" (35 deg, 4.5 dB and less motor-noise weight: faster disturbance rejection,
+    hotter motors). Sport needs a calibrated multirotor specification: less margin is safe only with smaller model errors."""
+    if profile not in tune.PROFILES:
+        raise ValueError(f"unknown profile {profile!r}: use {' or '.join(tune.PROFILES)}")
+    if profile != "standard":
+        if spec.wings or spec.heli is not None:
+            raise ValueError(f"the {profile} profile is for multirotors only")
+        if spec.thrust_max is None or spec.tau_motor is None or spec.inertia is None or first_flight:
+            raise ValueError(f"the {profile} profile needs a calibrated specification: fly the first-flight tune, "
+                             "run `ardumorph calibrate`, then predict with the calibrated file")
+    with tune.profile(profile):
+        result = _predict(spec, model, iters, first_flight, progress)
+    if profile != "standard":
+        result.report = result.report.replace("\n", f"\n\n**Profile: {profile}.** Margin floor {tune.PROFILES[profile][0]:.0f} deg and "
+                                              f"{tune.PROFILES[profile][1]:g} dB: faster disturbance rejection, more motor noise and heat.\n", 1)
+    return result
+
+
+def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     vehicle = analyze(spec)
     if spec.wings:
         if not spec.rotors or spec.surfaces or spec.vtol is not None:
@@ -109,6 +128,9 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
             start[:, 4] = 20.0
             start = np.clip(start, *bounds_ov)
         result = tune.tune(plant, init=start, iters=iters, pair=pair, q=q, progress=progress, bounds_override=bounds_ov)
+        if _checks(vehicle, plant, result.params, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)[1]:
+            # one more run from the result: the flap resonance of a helicopter can need more steps (middle mass)
+            result = tune.tune(plant, init=result.params, iters=iters, pair=pair, q=q, progress=progress, bounds_override=bounds_ov)
         maiden = False
     lo, _ = bounds_ov if bounds_ov is not None else tune.bounds(plant.yaw, tune._yaw_d(plant))
     for factor in FIRST_FLIGHT_FACTORS if (maiden or first_flight) else (1.0,):

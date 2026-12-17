@@ -152,6 +152,7 @@ public partial class MainView : UserControl
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
     readonly CheckBox hasWing = new() { Content = "Enable wings", FontSize = 12 };
+    readonly CheckBox sport = new() { Content = "Sport", IsChecked = false, IsVisible = false, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly CheckBox firstFlight = new() { Content = "Gentle first flight", [ToolTip.TipProperty] = "On: the tune lowers the bandwidth (how fast the loops respond) to 70% for calmer gains on the first flight. Off: full bandwidth.", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
@@ -295,6 +296,7 @@ public partial class MainView : UserControl
         ToolTip.SetTip(fastRate, "Enables ArduCopter 4.7 high-rate PID loop (FSTRATE_ENABLE = 1). Not supported on ArduPlane/VTOL.");
         ToolTip.SetTip(telemetry, "Enable if ESCs report live RPM via bidirectional DShot or ESC telemetry (uses INS_HNTCH_MODE = 3).");
         ToolTip.SetTip(hasWing, "Include lifting surfaces for ArduPlane 4.7 planes, QuadPlanes, tiltrotors, or tailsitters.");
+        ToolTip.SetTip(sport, "Calibrated multirotors: 35 deg and 4.5 dB of margin (standard 45 deg, 6 dB) and less motor-noise weight. Faster disturbance rejection; the motors run hotter.");
         ToolTip.SetTip(firstFlight, "Conservative lower bandwidth (0.70×) for maiden flights. Uncheck for a full-bandwidth tune after verifying the model or log calibration.");
         // Top toolbar
         var leftTools = new StackPanel
@@ -315,6 +317,7 @@ public partial class MainView : UserControl
             {
                 calibrateBtn,
                 firstFlight,
+                sport,
                 stop,
                 tune,
                 themeBtn,
@@ -597,7 +600,10 @@ public partial class MainView : UserControl
     // With a current tune on the Tune tab the button is a plain "Tune again": Export is the next step, and a grey bold button looked disabled.
     void UpdateTuneButtonLabel()
     {
-        tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : "Final tune";
+        var cls = Frames[FrameIdx].Class;
+        sport.IsVisible = Get(spec, "motor.tau_s") != null && hasWing.IsChecked != true && cls is not (6 or 11 or -2);
+        if (!sport.IsVisible || firstFlight.IsChecked == true) sport.IsChecked = false;
+        tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : sport.IsChecked == true ? "Sport tune" : "Final tune";
         tune.FontWeight = renderTune != null ? FontWeight.Normal : FontWeight.SemiBold;
     }
 
@@ -636,6 +642,7 @@ public partial class MainView : UserControl
             ? "Calibrate hover thrust, inertia, and motor lag from an ArduPilot DataFlash (.bin) hover log."
             : "Flight-log calibration (.bin) is only supported for matrix multirotors, Tricopters, and VTOL hover frames.");
         UpdateModelOnlyBanner();
+        UpdateTuneButtonLabel();
         if (isHeli) Redraw();  // the rotor discs follow the frame, not the check
     }
 
@@ -708,6 +715,11 @@ public partial class MainView : UserControl
         };
         heliHead.SelectionChanged += (_, _) => Changed();
         firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
+        sport.IsCheckedChanged += (_, _) =>
+        {
+            if (sport.IsChecked == true) firstFlight.IsChecked = false;
+            UpdateTuneButtonLabel();
+        };
         for (var i = 0; i < Fields.Length; i++)
         {
             var path = Fields[i].Path;

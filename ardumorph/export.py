@@ -7,7 +7,7 @@ import numpy as np
 
 from . import aero, params as table, tune
 from .frames import motor_channels
-from .physics import G, HOVER_MAX, HOVER_MIN, RHO, battery_resistance, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, RHO, USABLE, battery_capacity, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
@@ -339,6 +339,11 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             ("Thrust to weight with battery sag, full / empty pack", lambda c: f"{ends[id(c)].twr_full:.2f} / {ends[id(c)].twr_empty:.2f}"),
             ("Hover ESC duty, full / empty pack", lambda c: f"{ends[id(c)].hover_duty_full:.2f} / {ends[id(c)].hover_duty_empty:.2f}"),
             ("Lean limit that holds altitude, empty pack (deg)", lambda c: f"{ends[id(c)].lean_empty:.0f}"),
+            ("Hover current, full / empty pack (A)", lambda c: f"{ends[id(c)].hover_current_full:.1f} / {ends[id(c)].hover_current_empty:.1f}"),
+            (f"Hover time on {100 * USABLE:.0f} % of the pack (min)", lambda c: f"{hover_minutes(vehicle, c):.1f}"),
+            ("Battery current at full throttle (A)", lambda c: f"{ends[id(c)].full_current:.0f}"),
+            ("Largest motor current at full throttle (A)", lambda c: f"{ends[id(c)].motor_current_max:.1f}"),
+            ("Heat in the hottest motor in hover (W)", lambda c: f"{ends[id(c)].hover_loss:.1f}"),
         ]
     if spec.rotors and spec.heli is None and not spec.wings:
         rows += [
@@ -377,6 +382,9 @@ def _report_model(vehicle: Vehicle) -> list[str]:
                   "(`MOT_BAT_VOLT_MIN`). The thrust at full throttle includes the sag of the internal resistance. "
                   "The firmware keeps the loop gain constant as the pack drains (`MOT_BAT_VOLT_MAX`, `MOT_BAT_VOLT_MIN`) "
                   "only if it measures the battery voltage: set `BATT_MONITOR` for your power module.", ""]
+        cap = "`battery.capacity_mah`" if spec.battery_capacity is not None else "an estimate from the cell mass; give `battery.capacity_mah` for your pack"
+        lines += [f"Capacity: {1e3 * battery_capacity(spec):.0f} mAh ({cap}). The hover time is for a still-air hover on {100 * USABLE:.0f} % of the capacity. "
+                  "Forward flight, wind and manoeuvres use more current. The ESC must carry the largest motor current at full throttle.", ""]
         empty = pack_ends(vehicle, vehicle.max)
         if empty.twr_empty <= 1.05:
             lines += [f"**Cannot hover at the end of the pack:** at maximum mass the thrust to weight at full throttle is {empty.twr_empty:.2f} "

@@ -657,6 +657,8 @@ public partial class MainView
     }
 
     internal void SetFirstFlightForTest(bool value) => firstFlight.IsChecked = value;
+    internal void SetSportForTest(bool value) => sport.IsChecked = value;
+    internal bool SportVisibleForTest => sport.IsVisible;
     internal void SetTelemetryForTest(bool value) => telemetry.IsChecked = value;
     internal void SetHasWingForTest(bool value) => hasWing.IsChecked = value;
     internal bool FirstFlightCheckedForTest => firstFlight.IsChecked == true;

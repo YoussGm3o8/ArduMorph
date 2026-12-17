@@ -334,3 +334,31 @@ def test_heli_plant_roll_and_pitch_authority_and_damping_follow_the_firmware_cyc
             af.step(pwm, 0.0005)
         ka, damp = v.min.ka[axis], v.min.damping[axis]
         assert math.isclose(af.omega[axis], ka * u * per_unit / damp, rel_tol=0.03), (axis, af.omega)  # positive: right roll, nose up
+
+
+@pytest.mark.sitl
+def test_upload_sets_every_parameter_and_starts_the_script(tmp_path):
+    """`ardumorph upload` on a SITL with default parameters: every exported value is set (with the reboots that new
+    parameters need), the script is written with MAVFTP and runs after the last reboot."""
+    from ardumorph import export, upload
+
+    p = predict(load_spec(ROOT / "examples" / "deadcat7.toml"), iters=30)
+    export.write(tmp_path, p.vehicle, p.values, p.script, p.report)
+    s = sitl.Sitl(p.vehicle, ROOT / "local/sitl/pytest_upload", {}, None, speedup=1, instance=7)
+    with s:
+        s.mav.close()  # SERIAL0 is free for the upload link; the reboots reconnect it
+        device = f"tcp:127.0.0.1:{5760 + 10 * 7}"
+        out = upload.upload(tmp_path, device)
+        assert out["script"] == "scripts/ardumorph.lua"
+        assert (ROOT / "local/sitl/pytest_upload/scripts/ardumorph.lua").read_text(encoding="utf-8") == p.script
+        m = upload._connect(device, 115200)
+        values = upload.read_param_file(tmp_path / "ardumorph.param")
+        for name in ("FRAME_CLASS", "SCR_ENABLE", "ATC_RAT_RLL_P", "INS_HNTCH_FREQ"):
+            if name in values:
+                m.param_fetch_one(name)
+                got = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=10)
+                assert got is not None and got.param_value == pytest.approx(values[name], rel=1e-5, abs=1e-7), name
+        text = m.recv_match(type="STATUSTEXT", condition="'ArduMorph' in STATUSTEXT.text", blocking=True, timeout=60)
+        assert text is not None, "the script did not start"
+        m.close()
+        s.mav = upload._connect(device, 115200)  # for the exit

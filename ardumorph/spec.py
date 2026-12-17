@@ -180,6 +180,7 @@ class Spec:
     body_drag_area_given: bool = False
     propulsion_given: bool = True  # False: a plane without [motor], [prop] and [battery] (placeholder values, no thrust data)
     battery_resistance: float | None = None  # ohm, whole pack; None: an estimate from the cell mass (physics.battery_resistance)
+    battery_capacity: float | None = None  # Ah; None: an estimate from the cell mass (physics.battery_capacity)
     airspeed_min: float | None = None
     airspeed_max: float | None = None
     surfaces: list[Surface] = field(default_factory=list)
@@ -251,7 +252,7 @@ KEYS = {
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
-    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm"},
+    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n", "torque_scale"},
     "esc": {"telemetry"},
@@ -879,6 +880,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         cell_v_min=_num(batt, "cell_v_min", "battery", default=3.3),
         battery_mass=_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"),
         battery_resistance=None if "resistance_mohm" not in batt else _positive(_num(batt, "resistance_mohm", "battery"), "battery.resistance_mohm") * 1e-3,
+        battery_capacity=None if "capacity_mah" not in batt else _positive(_num(batt, "capacity_mah", "battery"), "battery.capacity_mah") * 1e-3,
         battery_position=_vec(batt, "position_m", "battery"),
         battery_size=battery_size,
         mass_min=_positive(_num(mass, "min_kg", "mass"), "mass.min_kg"),
@@ -894,4 +896,24 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         propulsion_given=propulsion_given,
     )
     _validate_spec(spec, frame)
+    if spec.frame_class == 10:
+        spec = _place_bicopter_rotors(spec)
+    return spec
+
+
+BICOPTER_CG_BELOW = 0.08  # m, the CG depth below the rotors of a Bicopter without tilt.cg_below_rotors_m (physics.warnings says so)
+
+
+def _place_bicopter_rotors(spec: Spec) -> Spec:
+    """Put the rotors of a Bicopter tilt.cg_below_rotors_m above the CG at minimum mass. The tilt makes a pitch moment only
+    through this height: the model and the SITL plant both use the rotor positions."""
+    from dataclasses import replace
+
+    from .physics import mass_properties
+
+    depth = spec.tilt.cg_below_rotors_m if spec.tilt is not None and spec.tilt.cg_below_rotors_m is not None else BICOPTER_CG_BELOW
+    for _ in range(4):  # the motors move with the rotors, so the CG moves a little
+        cg = mass_properties(replace(spec, inertia=None), 0.0)[1]  # the CG only: a measured inertia is checked against the final geometry
+        rotors = [replace(r, position=np.array([r.position[0], r.position[1], cg[2] - depth])) for r in spec.rotors]
+        spec = replace(spec, rotors=rotors)
     return spec

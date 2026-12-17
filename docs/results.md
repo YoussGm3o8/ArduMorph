@@ -122,6 +122,17 @@ Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helico
 
 The extended SITL JSON plant flies `tricopter` (full `validate.run`: 58.1–63.4 deg PM, 12.6–18.2 dB GM, 0.31–0.34 deg doublet RMS), `plane` (40.1 m cruise at 19.7 m/s, 0.87 deg pitch RMS), `quadplane` (hover + forward/back transition + cruise, no crash), `tiltrotor` (vectored yaw + V-tail hover, transition, and cruise, no crash), and `tricopter_tiltrotor` (heterogeneous tricopter vectored tiltrotor hover, transition, and 18.1 m/s cruise, no crash) against ArduCopter/ArduPlane 4.7 SITL.
 
+Full test flight (chirps at both masses, doublets, payload drop) in the SITL plant, 2026-12-17:
+
+| Example | Firmware | Measured PM | Measured GM | Model against SITL near crossover |
+|---|---|---:|---:|---:|
+| `heli500` | ArduCopter-Heli 4.7.3 | 49.7 to 63.1 deg | 12.9 to 16.3 dB | model conservative |
+| `single` (SingleCopter) | ArduCopter 4.7.3 | 61.4 to 61.8 deg | 13.4 to 13.6 dB | 0.2 dB |
+| `coax` (CoaxCopter) | ArduCopter 4.7.3 | 61.2 to 62.1 deg | 13.3 to 25.3 dB | 0.1 dB |
+| `bicopter` | ArduCopter 4.7.3 | 60.9 to 63.6 deg | 12.6 to 12.9 dB | 0.7 dB |
+
+Before the three model fixes of 2026-12-17 (blade flapping, vane throttle division, Bicopter rotor height), `heli500` flew 23.7 to 48.6 deg and 2.9 to 5.9 dB, `single` and `coax` flew 40 to 42 deg, and `bicopter` could not hold its pitch.
+
 ## 3. Payload drop and oscillation guard
 
 - **Payload drop**: Across the 100 random multirotors, median rate-error settle time (< 2 deg/s) is **0.41 s** (90th percentile **1.34 s**); median mass-schedule settle time is **2.2 s**. Motor thrust lag (30–130 ms) sets the physical recovery floor.
@@ -139,7 +150,26 @@ The extended SITL JSON plant flies `tricopter` (full `validate.run`: 58.1–63.4
 - Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
 - SITL flights for tandem helicopters, SingleCopter, CoaxCopter, Bicopter, and control-surface tailsitters (verified in the model and unit-test suite). On `examples/flying_wing.toml`, `MIXING_GAIN = 0.5` with zero airfoil reflex camber (`C_m0 = 0`) saturates elevons in pitch during steep banked turns.
 
-## 6. Scorecard against existing tools (2026-12-17)
+## 6. Sport profile and AutoTune after ArduMorph (2026-12-17)
+
+Five frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`), two seeds each, in the perturbed plant without gusts (the plant of the calm rows of section 1).
+`x8_coax` seed 1 cannot lift its maximum mass in this plant with any tune. The bandwidth ratio is against the standard ArduMorph tune of the same frame and seed.
+
+| Tune | Flown | Worst PM / GM | Disturbance-rejection bandwidth | Payload-drop settle | Motor slew | Doublet error |
+|---|---:|---:|---:|---:|---:|---:|
+| ArduMorph standard | 9 | 45.3 deg / 6.6 dB | 1.00 | 0.69 s | 1.00 | 42 % |
+| ArduMorph sport | 9 | 37.3 deg / 5.3 dB | 1.15 (1.09 to 1.33) | 0.42 s | 1.51 | 40 % |
+| ArduMorph, then AutoTune (max mass) | 6 of 9 | 17.0 deg / 5.6 dB | 1.69 (1.33 to 2.04) | 2.04 s | 1.14 | 37 % |
+| QuickTune, then AutoTune (max mass) | 4 of 8 | 23.1 deg / 4.8 dB | 1.42 | 1.65 s | 0.85 | 37 % |
+
+- The sport tune was faster on every flight and stayed above its own floor. The oscillation guard is off in the test flight (`AMRF_OSC` = 1e6), so the margins are those of the full gains.
+- AutoTune completed on every frame that lifted when it started from the ArduMorph gains. From the QuickTune gains it stopped on 4 of 8 runs.
+- The AutoTune result has the highest rejection bandwidth but the lowest phase margin. It tunes one mass only: the settle time after a payload drop is 3 times longer. In 3 of 9 test flights the vehicle touched the ground in a chirp.
+- A lower margin floor alone gave 0.8 to 1.15 times the bandwidth in the model. A lower noise weight alone gave nothing. Together they give the sport result.
+
+Raw data: `local/scorecard/var17/` (flights), `local/scorecard/margin_jitter_model.json` (model sweep).
+
+## 7. Scorecard against existing tools (2026-12-17)
 
 Scores are 0 to 10 for each axis. A score comes from the SITL flights of section 1 where the tool runs in ArduPilot SITL, and from the documentation of the tool where it does not. PX4 autotune, Betaflight tools and eCalc do not run in this SITL: their scores come from their documentation only. ArduMorph has no flight on real hardware, and that limits its Trust score and the evidence for axes 1, 2 and 4.
 

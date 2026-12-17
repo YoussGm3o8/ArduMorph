@@ -126,6 +126,13 @@ The thrust margin does not stay constant. The report gives, for each mass case:
 The report warns if the vehicle cannot hover at the end of the pack at maximum mass, or if it holds less than 30 deg of lean there.
 The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is the sum of `duty * I` over the motors.
 
+- **Hover current, full and empty pack.** The battery current in hover. At the empty pack, the same power needs more current.
+- **Hover time:** `60 * 0.8 * C / I_mean` (min). `C` is `battery.capacity_mah`, or 33 Ah per kg of cell mass. `I_mean` is the mean of the two hover currents. The time is for a still-air hover.
+- **Battery and largest motor current at full throttle (full pack).** The ESC must carry the motor current.
+- **Heat in the hottest motor in hover:** `I^2 * R_drive + I_0 * V_motor` (W). `R_drive` includes the ESC and the wiring.
+
+For `quad10` (1.1 kg, 4S), the battery gives 8.4 g of thrust per watt in hover. The figure of merit at the battery is 0.38: the ideal induced power is 38 % of the battery power.
+
 ### Level speed and wind (multirotors)
 
 ArduMorph calculates the maximum steady level speed of a multirotor. Two forces set the speed:
@@ -221,9 +228,13 @@ The firmware does not mix these frames with a factor table on all three axes. A 
 tail servo (tricopter)  ka_y = T_tail * sin(servo_max) * |x_tail - x_cg| / I_z
 vane force              f_v  = 0.5 * rho * v_s^2 * A_v * a_v * vane_max,   v_s = sqrt(T_hover / (rho * pi * (D/2)^2))
 vane lift slope         a_v  = 2 * pi * AR / (2 + sqrt(4 + AR^2))
-vane roll and pitch     ka   = 2 * f_v * arm_v / I_axis
+vane roll and pitch     ka   = 2 * f_v * arm_v / (I_axis * u_act),   u_act = constrain(hover throttle, 0.5, 1)
 bicopter tilt           ka_p = T_hover * sin(tilt_max) * h_cg / I_y,   ka_y = T_hover * sin(tilt_max) * y_arm / I_z
 ```
+
+The SingleCopter and CoaxCopter mixers of the firmware (`AP_MotorsSingle`, `AP_MotorsCoax`) divide the vane commands by `u_act`.
+A command of `u_act` gives the full vane angle: this is also the command limit of these axes.
+A Bicopter has its rotors `tilt.cg_below_rotors_m` above the CG at minimum mass (default 0.08 m, with a warning). `h_cg` comes from this geometry.
 
 `v_s` is the slipstream speed below the rotor disk. Without a `[vanes]`, `[yaw_servo]` or `[tilt]` section, ArduMorph uses
 30 deg (35 deg for a tilt), a 0.04 s servo lag and vane sizes from the propeller diameter.
@@ -243,12 +254,16 @@ cyclic lag          tau_c     = tau_servo + tau_flap
 maximum thrust      T_max     = 0.5 * rho * pi * R^2 * (Omega * R)^2 * 0.015 * (collective_max / 12 deg)
 hub moment          M / beta  = T * h_rotor + K_hub
 roll and pitch      ka        = (M / beta) * cyclic_max / I_axis,   damping = (M / beta) * tau_flap / I_axis
+rate / command      ka / ((tau_servo s + 1) * (tau_flap s^2 + s + damping))   (single rotor)
 tail rotor yaw      ka_y      = T_tail * l_tail / I_z,   T_tail = 3 * Q_main / l_tail   (Q_main from the induced power)
 ```
 
 `K_hub` is `heli.hub_stiffness_nm_rad` if you give it. Otherwise ArduMorph estimates it from the head type
 (teetering: 0.05 * T * R; flybarless: 0.05 * N_b * I_b * Omega^2). The report then has a warning.
-A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw.
+On a single rotor, the tip-path plane follows the servo with the flapping lag, and the body rate drives it back.
+The tuner plant has one state for the servo and one for the flap (`sim.Plant.tau_flap`).
+The flap and the hub make a resonance: about 7 Hz with a damping ratio of 0.5 on `heli500`. A single lumped lag does not have it.
+A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw. Its model keeps the lumped lag.
 The tuner uses the bounds of `AC_AttitudeControl_Heli` (`tune.heli_bounds`) and no surrogate start: it starts from the analytic gains.
 The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero yaw FF, as the firmware default.
 The calibration from a hover log does not apply to helicopters.
@@ -348,6 +363,10 @@ The margin of an axis is the smallest margin of the four plant variants.
 | Acceptance limit | 45 deg | 6 dB |
 | Optimizer target, cross case | 30 deg | 4 dB |
 | Acceptance limit, cross case | 25 deg | 3 dB |
+
+The sport profile (`--profile sport`, calibrated multirotors only) sets the acceptance limit to 35 deg and 4.5 dB and the targets to 40 deg and 5.5 dB.
+It multiplies the motor-noise weight `W_JITTER` by 0.1. A lower floor alone gives little bandwidth: the noise weight then holds the gains.
+A lower noise weight alone gives nothing: the margin floor then holds the gains.
 
 ### Joint tuning and cross cases
 
