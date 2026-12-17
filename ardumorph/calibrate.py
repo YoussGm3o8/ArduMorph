@@ -13,7 +13,7 @@ import numpy as np
 
 from . import logs, sim, tune
 from .physics import G, Vehicle, _thrust_vec, analyze, effectiveness, free_rotor_tau
-from .spec import parse_spec
+from .spec import Spec, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
 FALLBACK_MIN_HZ = 1.0  # Hz: lower floor when falling back to RATE.RDes/PDes (avoids ALT_HOLD angle-loop gust feedback)
@@ -147,6 +147,20 @@ def _response(target, command, rate, dt, freq):
     return np.array(response), np.array(coherence)
 
 
+def _fits_motor_tau(spec: Spec) -> bool:
+    """True when roll and pitch are driven by lift motors so motor.tau_s can be identified from roll/pitch."""
+    return spec.heli is None and spec.frame_class not in (8, 9, 10)
+
+
+def _yaw_from_motor_torque(spec: Spec) -> bool:
+    """True when yaw authority comes from differential motor reaction torque (prop.torque_scale)."""
+    if spec.heli is not None or spec.frame_class in (7, 8, 10):
+        return False
+    if spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2:
+        return False
+    return True
+
+
 def measure(vehicle: Vehicle, log) -> Measured:
     """Hover throttle, authority and thrust time constant of a vehicle without payload."""
     logged = logs.read_params(log)
@@ -158,9 +172,11 @@ def measure(vehicle: Vehicle, log) -> Measured:
     at = lambda name: np.interp(grid, flight["t"], flight[name])
 
     plant, plant_dt, warn = _logged_plant(vehicle, logged, hover, dt)
-    many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * s, tau_z=plant.tau_z * s) for s in TAU_SCALES])
-    model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(TAU_SCALES), 3, -1)
-    ka, error = np.empty((len(TAU_SCALES), 3)), np.empty((len(TAU_SCALES), 3))
+    fit_tau = _fits_motor_tau(vehicle.spec)
+    scales = TAU_SCALES if fit_tau else np.array([1.0])
+    many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * s, tau_z=plant.tau_z * s) for s in scales])
+    model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(scales), 3, -1)
+    ka, error = np.empty((len(scales), 3)), np.empty((len(scales), 3))
     att_keys = ("DesRoll", "DesPitch")
     for axis, (name, fields) in enumerate(logs._RATE.items()):
         target, rate, command = (at(f) for f in fields)
@@ -181,67 +197,79 @@ def measure(vehicle: Vehicle, log) -> Measured:
         gain = ratio.real @ weight
         ka[:, axis] = np.exp(gain)
         error[:, axis] = ((ratio.real - gain[:, None]) ** 2 + ratio.imag**2) @ weight
-    best = int(np.argmin(error[:, :2].sum(1)))  # roll and pitch: yaw has the torque of the rotor inertia
-    return Measured(hover, ka[best], float(TAU_SCALES[best]), warn)
+    best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
+    return Measured(hover, ka[best], float(scales[best]), warn)
 
 
 def calibrate(d: dict, log) -> tuple[dict, Measured]:
     """The specification dictionary d with the calibration fields from a log, and the measured values."""
     vehicle = analyze(parse_spec(d))
-    if not vehicle.spec.rotors:
-        raise LogError("hover calibration requires lift rotors")
-    if vehicle.spec.frame_class in (8, 9, 10):
-        raise LogError(
-            f"hover log calibration is not supported for frame class {vehicle.spec.frame_class} "
-            "(SingleCopter, CoaxCopter, and Bicopter use vane or tilt-servo actuators rather than motor-only roll/pitch)"
-        )
+    if not vehicle.spec.rotors and vehicle.spec.heli is None:
+        raise LogError("hover calibration requires lift rotors or a helicopter")
     m = measure(vehicle, log)
     out = copy.deepcopy(d)
 
-    # thrust: the hover throttle of the model must be the measured value
     prop, spec = vehicle.prop, vehicle.spec
-    up = effectiveness(spec, prop, vehicle.min.cg, vehicle.derate, vehicle.props)[3]
-    scale = vehicle.min.mass * G / float(up @ _thrust_vec(prop, vehicle.props, m.hover * vehicle.factors[:, 3]))
-    for name, value in (("hover throttle", scale), *zip(("roll response", "pitch response", "yaw response"), m.ka), ("motor time constant", m.tau)):
+    fit_tau = _fits_motor_tau(spec)
+    yaw_torque = _yaw_from_motor_torque(spec)
+    checks: list[tuple[str, float]] = list(zip(("roll response", "pitch response", "yaw response"), m.ka))
+    if fit_tau:
+        checks.append(("motor time constant", m.tau))
+
+    # thrust: the hover throttle of the model must be the measured value (skipped for helicopters, which have no thrust_max_n)
+    scale = None
+    if spec.heli is None:
+        up = effectiveness(spec, prop, vehicle.min.cg, vehicle.derate, vehicle.props)[3]
+        scale = vehicle.min.mass * G / float(up @ _thrust_vec(prop, vehicle.props, m.hover * vehicle.factors[:, 3]))
+        checks.insert(0, ("hover throttle", scale))
+
+    for name, value in checks:
         if not LIMIT[0] <= value <= LIMIT[1]:
             raise LogError(f"the {name} in the log does not agree with the specification ({value:.2f} times the model). "
                            "Check the weight, the motor and the propeller, and use a log of a flight without payload")
-    out["prop"]["thrust_max_n"] = float(f"{scale * prop.k_t * prop.omega(1.0) ** 2:.4g}")
-    if vehicle.props is not None:
-        for i, mot in enumerate(out.get("motors", [])):
-            if any(k in mot for k in _PROP_OVERRIDE_KEYS):
-                idx = int(mot["index"]) - 1 if "index" in mot else i
-                pr = vehicle.props[idx]
-                mot["thrust_max_n"] = float(f"{scale * pr.k_t * pr.omega(1.0) ** 2:.4g}")
-    own_tau = any(r.tau_motor is not None for r in spec.rotors)
-    base_tau = free_rotor_tau(spec, prop, vehicle.props, vehicle.min.hover * vehicle.factors[:, 3]) if own_tau else vehicle.min.tau_m
-    if base_tau is not None:  # motor.tau_s is the time constant of the rotors without their own tau_s
-        out["motor"]["tau_s"] = float(f"{m.tau * base_tau:.4g}")
-    for mot in out.get("motors", []):  # a per-motor time constant overrides motor.tau_s, so it takes the same scale
-        if "tau_s" in mot:
-            mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
+
+    if scale is not None:
+        out["prop"]["thrust_max_n"] = float(f"{scale * prop.k_t * prop.omega(1.0) ** 2:.4g}")
+        if vehicle.props is not None:
+            for i, mot in enumerate(out.get("motors", [])):
+                if any(k in mot for k in _PROP_OVERRIDE_KEYS):
+                    idx = int(mot["index"]) - 1 if "index" in mot else i
+                    pr = vehicle.props[idx]
+                    mot["thrust_max_n"] = float(f"{scale * pr.k_t * pr.omega(1.0) ** 2:.4g}")
+    if fit_tau:
+        own_tau = any(r.tau_motor is not None for r in spec.rotors)
+        base_tau = free_rotor_tau(spec, prop, vehicle.props, vehicle.min.hover * vehicle.factors[:, 3]) if own_tau else vehicle.min.tau_m
+        if base_tau is not None:  # motor.tau_s is the time constant of the rotors without their own tau_s
+            out["motor"]["tau_s"] = float(f"{m.tau * base_tau:.4g}")
+        for mot in out.get("motors", []):  # a per-motor time constant overrides motor.tau_s, so it takes the same scale
+            if "tau_s" in mot:
+                mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
     case = analyze(parse_spec(out)).min
-    # roll and pitch authority errors go into Ixx and Iyy; Izz takes their geometric mean and the remaining yaw error goes into prop.torque_scale
     target_ka = m.ka * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]
-    s_z = math.sqrt(float(s_xy[0] * s_xy[1]))
-    torque_scale = spec.torque_scale * float(target_ka[2] / case.ka[2]) * s_z
-    if not LIMIT[0] <= torque_scale <= LIMIT[1]:
-        raise LogError(f"the propeller torque in the log does not agree with the specification ({torque_scale:.2f} times the model). "
-                       "Check the weight, the motor and the propeller, and use a log of a flight without payload")
-    out["prop"]["torque_scale"] = float(f"{torque_scale:.4g}")
     ixx, iyy = (float(f"{x:.4g}") for x in case.inertia[:2] * s_xy)
-    izz = float(f"{case.inertia[2] * s_z:.4g}")
-    out["mass"]["inertia_kgm2"] = [ixx, iyy, izz]
-    # changing k_q also shifts motor RPM and k_t: refine torque_scale once when k_q drives yaw, then correct Izz once
-    ka2_before = float(case.ka[2] * case.inertia[2] / izz)
-    case2 = analyze(parse_spec(out)).min
-    if torque_scale != spec.torque_scale and math.log(case2.ka[2] / ka2_before) * math.log(torque_scale / spec.torque_scale) > 0:
-        ts2 = torque_scale * float(target_ka[2] / case2.ka[2])
-        if LIMIT[0] <= ts2 <= LIMIT[1]:
-            out["prop"]["torque_scale"] = float(f"{ts2:.4g}")
-            case2 = analyze(parse_spec(out)).min
-    izz2 = float(case2.inertia[2] * case2.ka[2] / target_ka[2])
+    if yaw_torque:
+        # roll and pitch authority errors go into Ixx and Iyy; Izz takes their geometric mean and the remaining yaw error goes into prop.torque_scale
+        s_z = math.sqrt(float(s_xy[0] * s_xy[1]))
+        torque_scale = spec.torque_scale * float(target_ka[2] / case.ka[2]) * s_z
+        if not LIMIT[0] <= torque_scale <= LIMIT[1]:
+            raise LogError(f"the propeller torque in the log does not agree with the specification ({torque_scale:.2f} times the model). "
+                           "Check the weight, the motor and the propeller, and use a log of a flight without payload")
+        out["prop"]["torque_scale"] = float(f"{torque_scale:.4g}")
+        izz = float(f"{case.inertia[2] * s_z:.4g}")
+        out["mass"]["inertia_kgm2"] = [ixx, iyy, izz]
+        # changing k_q also shifts motor RPM and k_t: refine torque_scale once when k_q drives yaw, then correct Izz once
+        ka2_before = float(case.ka[2] * case.inertia[2] / izz)
+        case2 = analyze(parse_spec(out)).min
+        if torque_scale != spec.torque_scale and math.log(case2.ka[2] / ka2_before) * math.log(torque_scale / spec.torque_scale) > 0:
+            ts2 = torque_scale * float(target_ka[2] / case2.ka[2])
+            if LIMIT[0] <= ts2 <= LIMIT[1]:
+                out["prop"]["torque_scale"] = float(f"{ts2:.4g}")
+                case2 = analyze(parse_spec(out)).min
+        izz2 = float(case2.inertia[2] * case2.ka[2] / target_ka[2])
+    else:
+        # yaw is driven by vanes, tilt servos, yaw servo, or tail rotor: put yaw error into Izz and leave prop.torque_scale untouched
+        izz2 = float(case.inertia[2] * case.ka[2] / target_ka[2])
     izz_final = float(f"{min(izz2, ixx + iyy):.4g}")
     if izz_final > ixx + iyy:
         izz_final = round(ixx + iyy, 12)
