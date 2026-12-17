@@ -185,3 +185,16 @@ def test_wing_cm0_is_read_from_the_spec_and_checked(tmp_path):
     (tmp_path / "b.toml").write_text(text.replace("cm0 = 0.02", "cm0 = 0.5"))
     with pytest.raises(spec.SpecError, match="cm0"):
         spec.load_spec(tmp_path / "b.toml")
+
+
+@pytest.mark.parametrize("name", ["wing45", "tandem"])
+def test_the_exported_airspeed_min_of_a_motor_tailsitter_is_above_its_heavy_stall(name):
+    """predict() takes AIRSPEED_MIN of a motor tailsitter from the trim scan where the wing reaches the stall angle. It must
+    be the scan at maximum mass. Before, it was the minimum-mass scan: wing45 got 10 m/s, and the heavy wing stalls at 10.9."""
+    from ardumorph import predict as pr
+
+    v = physics.analyze(spec.load_spec(EXAMPLES / f"{name}.toml"))
+    index, trims, stall, _ = pr._wing_schedule(v, {"minimum mass": (v.min, 0.0), "maximum mass": (v.max, v.spec.mass_max - v.spec.mass_min)})
+    heavy_stall = float(trims["maximum mass"][index.index(stall[1])].airspeed)
+    p = pr.predict(v.spec, iters=20)
+    assert p.values["AIRSPEED_MIN"] >= heavy_stall - 0.5  # rounded to whole m/s

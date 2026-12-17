@@ -374,7 +374,8 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     n = len(index)
     from . import aero, transition
     v_cruise = max(2, int(round(float(spec.cruise))))
-    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(trims["minimum mass"][index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
+    # the speed of the trim where the wing reaches the stall angle, at maximum mass: the heavy wing stalls first
+    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(trims["maximum mass"][index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
     v_min = max(1, min(int(round(v_min_raw)), v_cruise - 1))
     if spec.airspeed_max is not None:
         v_max_raw = float(spec.airspeed_max)
