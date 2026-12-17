@@ -34,3 +34,14 @@ def test_rough_plant_has_the_drawn_errors_and_the_stated_noise():
         samples.append(noise.gyro)
     # 0.03 rad/s for one 400 Hz sample: the same density at the 1000 Hz of the gyro
     assert np.std(samples, axis=0) == pytest.approx(0.03 * np.sqrt(1000 / 400), rel=0.06)
+
+
+@pytest.mark.parametrize("name", ["heli500", "plane"])
+def test_the_rough_plant_runs_without_lift_rotors(name):
+    """A helicopter and a plane have no lift rotors: the gyro noise works and the rotor tone is absent. Before, the tone
+    divided by the number of rotors (ZeroDivisionError), so no perturbed plant of these frames could fly."""
+    vehicle = physics.analyze(load_spec(ROOT / "examples" / f"{name}.toml"))
+    af = sitl.Airframe(vehicle, 0.0, rough=sitl.Rough(seed=3))
+    for _ in range(20):
+        af.step(np.full(16, 1500.0), 1 / 1200)
+    assert np.isfinite(af.gyro).all() and np.any(af.gyro != 0)

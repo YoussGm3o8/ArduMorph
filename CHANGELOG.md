@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calibrated motor lag (fix): `motor.tau_s` scales the rotor inertia of the rotors without their own `tau_s` only. Before, a motor with its own `tau_s` (a `[[motors]]` override) had its rotor inertia scaled too, which changed its yaw torque lead.
 - SITL replica check (fix): `validate.replica_error` uses the loop rate of the vehicle. Before, it used 400 Hz, so a vehicle at another loop rate showed a replica error with a perfect model (41 % step error at 200 Hz).
 - Tailsitter tune (fix): the coupled three-axis cost scales the gyro noise and the command slew with the loop rate, as the single-axis cost does. Before, a motor tailsitter at a loop rate other than 400 Hz had too much noise and slew cost (2 times and 4 times at 200 Hz), so the gains were low.
 - Stall speed (fix): the horizontal tail (a wing with an elevator or a ruddervator, less than half the main wing area) gives no lift at the stall. Before, its largest lift was added, and the stall speed of `plane.toml` was 7 % low (8.8 against 9.5 m/s at 2.4 kg). `AIRSPEED_MIN` and `Q_ASSIST_SPEED` from the stall speed increase by the same amount on tailed planes, QuadPlanes and tiltrotors.

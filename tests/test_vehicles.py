@@ -834,3 +834,15 @@ def test_bicopter_rotors_sit_at_the_given_height_above_the_cg():
         assert cg[2] - r.position[2] == pytest.approx(0.12, abs=2e-3)
     af = sitl.Airframe(v, payload=0.0)
     assert np.mean([cg[2] - r.position[2] for r in af.spec.rotors]) == pytest.approx(0.12, abs=2e-3)
+
+
+def test_a_calibrated_motor_tau_leaves_a_motor_with_its_own_tau_alone():
+    """motor.tau_s scales the rotor inertia of the rotors without their own tau_s. Before, it scaled every rotor, so the
+    yaw torque lead of a motor with its own measured tau_s changed too."""
+    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    raw["frame"]["size_m"] = 0.5
+    raw["motors"] = [{"index": 1, "diameter_in": 11, "pitch_in": 4.5, "tau_s": 0.05}]
+    before = physics.analyze(parse_spec(raw))
+    after = physics.analyze(parse_spec(raw | {"motor": raw["motor"] | {"tau_s": 0.08}}))
+    assert after.props[0].rotor_inertia == before.props[0].rotor_inertia  # its own tau_s
+    assert after.props[1].rotor_inertia != before.props[1].rotor_inertia  # scaled by the calibration

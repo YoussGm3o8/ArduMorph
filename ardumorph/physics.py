@@ -756,7 +756,8 @@ def analyze(spec: Spec) -> Vehicle:
     if spec.tau_motor is not None and base_tau is not None:  # measured in hover: the rotor inertia of the model has the largest error
         scale = spec.tau_motor / max(base_tau, 1e-6)
         plist = [prop] * len(spec.rotors) if props is None else props
-        for pr in {id(p): p for p in [prop, *plist]}.values():
+        free = [pr for pr, r in zip(plist, spec.rotors) if r.tau_motor is None]  # a rotor with its own tau_s keeps its inertia
+        for pr in {id(p): p for p in free}.values():
             pr.rotor_inertia *= scale
     # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
     gyro_filter_hz = float(min(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)), GYRO_FILTER_MAX))
