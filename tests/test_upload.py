@@ -68,3 +68,34 @@ def test_the_parameter_file_takes_commas_tabs_and_runs_of_spaces(tmp_path):
     p = tmp_path / "x.param"
     p.write_text("A,1\nB\t2.5\nC    3  # note\n# comment\n\nD , 4\n", encoding="utf-8")
     assert upload.read_param_file(p) == {"A": 1.0, "B": 2.5, "C": 3.0, "D": 4.0}
+
+
+class ListingLink(FakeLink):
+    """A link that also answers PARAM_REQUEST_LIST with the parameters that the firmware has now."""
+
+    def __init__(self, known):
+        super().__init__(known)
+        self.sent, self.listing = [], []
+
+    def param_set_send(self, name, value):
+        self.sent.append(name)
+        super().param_set_send(name, value)
+
+    def param_fetch_all(self):
+        names = sorted(self.known)
+        self.listing = [type("Msg", (), {"param_id": n, "param_count": len(names), "param_index": i})() for i, n in enumerate(names)]
+
+    def recv_match(self, **kw):
+        if "condition" not in kw:
+            return self.listing.pop(0) if self.listing else None
+        return super().recv_match(**kw)
+
+
+def test_a_parameter_that_the_firmware_does_not_have_yet_is_not_sent_before_the_reboot(monkeypatch, tmp_path):
+    """Before, each such parameter was sent 3 times with a 1.5 s wait: a fresh QuadPlane has about 40 (Q_*, INS_HNTCH_*),
+    3 minutes without a message. The parameter list of the firmware tells which names it has now."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE"})
+    _setup(monkeypatch, tmp_path, link, after_reboot={"INS_HNTCH_FREQ"})
+    assert upload.upload(tmp_path, "fake", log=lambda *_: None) == {"set": 3, "script": None}
+    assert link.sent.count("INS_HNTCH_FREQ") == 1  # only after the reboot
+    assert link.values["INS_HNTCH_FREQ"] == 80.5

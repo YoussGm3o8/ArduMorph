@@ -166,7 +166,10 @@ def test_random_fixed_wing_planes(run_id, kind):
     area = round(span * span / float(rng.uniform(5.5, 8.5)), 3)
     mass = round(float(rng.uniform(1.1, 2.2)), 2)
     cruise = round(float(rng.uniform(17.0, 22.0)), 1)
-    wings = [{"span_m": round(span, 2), "area_m2": area, "incidence_deg": 2.0, "position_m": [0.02, 0.0, 0.0], "mass_kg": round(0.28 * mass, 2)}]
+    # a tailed plane has its main wing 3 cm behind the reference, as plane.toml: with the downwash on the tail, 0.02 m was
+    # behind the neutral point (statically unstable in the SITL plant)
+    x_wing = 0.02 if kind == "flying_wing" else -0.03
+    wings = [{"span_m": round(span, 2), "area_m2": area, "incidence_deg": 2.0, "position_m": [x_wing, 0.0, 0.0], "mass_kg": round(0.28 * mass, 2)}]
     if kind == "conventional":
         wings += [
             {"span_m": round(0.32 * span, 2), "area_m2": round(0.18 * area, 3), "incidence_deg": 0.0, "position_m": [-0.65, 0.0, 0.0], "mass_kg": 0.07},

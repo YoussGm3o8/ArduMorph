@@ -259,8 +259,11 @@ def _point_model(prediction, case, trim, gains):
     plant = coupled.point_plants(prediction.vehicle, case, trim)
     pos_p = float(prediction.values.get("Q_P_D_POS_P", flight.POS_P))
     vel_p = float(prediction.values.get("Q_P_D_VEL_P", flight.VEL_P))
-    eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(prediction.vehicle, trim, pos_p=pos_p, vel_p=vel_p)], tune.Z), plant, gains, tune.Z)
-    return plant, eff, sim.loop_gain(plant, gains, eff, tune.Z)
+    dt = prediction.vehicle.dt  # the loop rate of the firmware
+    z = tune._grid(dt)[1]
+    hold = [flight.altitude_hold(prediction.vehicle, trim, pos_p=pos_p, vel_p=vel_p)]
+    eff = coupled.effective(coupled.coupled(plant, hold, z, dt=dt), plant, gains, z, dt=dt)
+    return plant, eff, sim.loop_gain(plant, gains, eff, z, dt=dt)
 
 
 def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dict:

@@ -302,6 +302,24 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     return force.sum(-2), moment, wake
 
 
+def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
+    """Force and moment about the CG of all the wings, each with the downwash of the wings ahead of it in the airflow."""
+    v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
+    downwash = [0.0] * len(spec.wings)
+    if len(spec.wings) > 1:
+        wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
+        # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none
+        downwash = [abs(math.cos(w.dihedral)) * sum(np.where(v_body @ (w.position - other.position) < 0, wake, 0.0)
+                                                     for other, wake in zip(spec.wings, wakes) if other is not w)
+                    for w in spec.wings]
+    wing_force, wing_moment = 0.0, 0.0
+    for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
+        sd = None if wing_deltas is None else wing_deltas[idx]
+        f, m, _ = wing_loads(wing, cg, v_body, omega, spec.cd0, angle, strip_delta=sd)
+        wing_force, wing_moment = wing_force + f, wing_moment + m
+    return wing_force, wing_moment
+
+
 def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, wing_deltas=None):
     """Force and moment about the CG. rotor: speed of each rotor (rad/s). rotor_accel: its rate of change.
     v_body, omega [..., 3] and rotor [..., rotors]: for a batch of states.
@@ -334,16 +352,7 @@ def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, w
         force = np.zeros((*shape, 3))
         moment = np.zeros((*shape, 3))
     if spec.wings:
-        downwash = [0.0] * len(spec.wings)
-        if len(spec.wings) > 1:  # each wing gets the downwash of the wings ahead of it in the airflow
-            wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
-            downwash = [sum(np.where(v_body @ (w.position - other.position) < 0, wake, 0.0) for other, wake in zip(spec.wings, wakes) if other is not w)
-                        for w in spec.wings]
-        wing_force, wing_moment = 0.0, 0.0
-        for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
-            sd = None if wing_deltas is None else wing_deltas[idx]
-            f, m, _ = wing_loads(wing, cg, v_body, omega, spec.cd0, angle, strip_delta=sd)
-            wing_force, wing_moment = wing_force + f, wing_moment + m
+        wing_force, wing_moment = wings_loads(spec, cg, v_body, omega, wing_deltas)
         force = force + wing_force - 0.5 * RHO * spec.body_drag_area * np.linalg.norm(v_body, axis=-1, keepdims=True) * v_body
         moment = moment + wing_moment
     return force, moment

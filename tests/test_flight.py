@@ -248,7 +248,7 @@ def test_the_level_angle_of_attack_near_the_stall_is_on_the_attached_side():
 
     def lift(alpha, speed):
         v_spec = r_fw.T @ (speed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
-        f = r_fw @ sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), v.spec.cd0)[0] for w in v.spec.wings), np.zeros(3))
+        f = r_fw @ aero.wings_loads(v.spec, cg, v_spec, np.zeros(3))[0]  # with the downwash on the tail, as the plant
         return -float(f[2]) * math.cos(alpha) + float(f[0]) * math.sin(alpha)
 
     alphas = np.radians(np.linspace(0.0, 20.0, 401))
@@ -274,5 +274,36 @@ def test_the_level_angle_of_attack_balances_the_weight_with_the_vertical_force()
     alpha = fixedwing._level_aoa(v, cg, mass, speed)
     r_fw = fixedwing._fw_frame(v.spec)
     v_spec = r_fw.T @ (speed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
-    f = r_fw @ sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), v.spec.cd0)[0] for w in v.spec.wings), np.zeros(3))
+    f = r_fw @ aero.wings_loads(v.spec, cg, v_spec, np.zeros(3))[0]
     assert -f[2] * math.cos(alpha) + f[0] * math.sin(alpha) == pytest.approx(mass * G, rel=1e-4)
+
+
+def test_the_fixed_wing_pitch_stiffness_has_the_tail_downwash_of_the_plant():
+    """fixedwing.py and the SITL plant (aero.loads) must give the same pitch stiffness. Before, fixedwing.py had no downwash
+    of the main wing on the tail: on plane.toml the tail lift slope was too large and the static margin too large."""
+    import math
+
+    from ardumorph import fixedwing
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    mass, cg, inertia = mass_properties(v.spec, 0.0)
+    speed, alpha, eps = 18.0, fixedwing._level_aoa(v, cg, mass, 18.0), math.radians(1.0)
+    r_fw = fixedwing._fw_frame(v.spec)
+    moment = lambda a: r_fw @ aero.loads(v, cg, r_fw.T @ (speed * np.array([math.cos(a), 0.0, math.sin(a)])), np.zeros(3), np.zeros(0))[1]
+    plant = -float((moment(alpha + eps) - moment(alpha - eps))[1]) / (2 * eps * float(np.diag(r_fw @ inertia @ r_fw.T)[1]))
+    assert fixedwing._aero_stiffness(v, cg, inertia, speed, alpha)[1] == pytest.approx(plant, rel=1e-3)
+
+
+def test_the_downwash_gives_a_vertical_fin_no_side_force():
+    """The downwash turns the airflow down: a vertical fin sees no change of its angle. Before, the fin got the downwash angle
+    as a sideslip: plane.toml had a side force of 1.8 N and a yaw moment of 1.1 N m at zero sideslip."""
+    import math
+
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    cg = mass_properties(v.spec, 0.0)[1]
+    for alpha in (0.02, 0.08):
+        force, moment = aero.wings_loads(v.spec, cg, 18.0 * np.array([math.cos(alpha), 0.0, math.sin(alpha)]), np.zeros(3))
+        assert abs(force[1]) < 1e-6 and abs(moment[0]) < 1e-6 and abs(moment[2]) < 1e-6

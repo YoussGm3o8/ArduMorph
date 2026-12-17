@@ -787,7 +787,7 @@ public class SpecRoundTripTests
         var view = new MainView(autoCheck: false);
         try
         {
-            foreach (var (cls, key) in new[] { (6, "heli"), (8, "vanes"), (9, "vanes"), (10, "tilt"), (-2, "surfaces") })
+            foreach (var (cls, key) in new[] { (6, "heli"), (11, "heli"), (8, "vanes"), (9, "vanes"), (10, "tilt"), (-2, "surfaces") })
             {
                 view.SetFrameByClassForTest(1, 1);
                 view.SetFrameByClassForTest(cls);
@@ -796,6 +796,7 @@ public class SpecRoundTripTests
                 Assert.NotNull(sent);
                 Assert.NotNull(sent![key]);
                 Assert.Null(sent["prop"]?["diameter_in"] is JsonValue v && cls == 6 ? v : null);  // no quad propeller on the helicopter
+                if (cls == 11) Assert.NotNull(sent["heli"]!["dual_separation_m"]);  // before, the tandem fields stayed empty
             }
         }
         finally
@@ -826,7 +827,9 @@ public class SpecRoundTripTests
             """)!.AsObject();
             Assert.True(view.Load(quad));
             Assert.False(view.SportVisibleForTest);  // not calibrated
-            quad["motor"]!["tau_s"] = 0.04;
+            quad["motor"]!["tau_s"] = 0.04;  // the three values of a calibration: predict refuses sport without one of them
+            quad["prop"]!["thrust_max_n"] = 11.0;
+            quad["mass"]!["inertia_kgm2"] = new JsonArray(0.02, 0.02, 0.04);
             Assert.True(view.Load(quad));
             Assert.True(view.SportVisibleForTest);
             view.SetSportForTest(true);
@@ -1224,6 +1227,98 @@ public class SpecRoundTripTests
         }
         finally
         {
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
+    public void APoweredPlaneKeepsItsMotorPropellerAndBattery()
+    {
+        // The motor of a plane gives its level speed. Before, Read removed it with the helicopter propulsion.
+        var root = RepoRoot();
+        var plane = LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"));
+        plane["motor"] = JsonNode.Parse("""{"kv": 800, "stator_diameter_mm": 28, "stator_height_mm": 12}""");
+        plane["prop"] = JsonNode.Parse("""{"diameter_in": 10, "pitch_in": 6, "blades": 2}""");
+        plane["battery"] = JsonNode.Parse("""{"cells": 4}""");
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(plane));
+            var (rt, err) = view.Read();
+            Assert.Null(err);
+            Assert.Equal(800, AsDouble(rt!["motor"]!["kv"]));
+            Assert.Equal(10, AsDouble(rt["prop"]!["diameter_in"]));
+            Assert.Equal(4, AsDouble(rt["battery"]!["cells"]));
+        }
+        finally { view.StopTimers(); }
+    }
+
+    static JsonObject CalibratedQuad() => JsonNode.Parse("""
+        {"name": "cal", "frame": {"class": 1, "type": 1, "size_m": 0.5}, "mass": {"min_kg": 1.1, "max_kg": 2.1, "inertia_kgm2": [0.02, 0.02, 0.04]},
+         "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16, "tau_s": 0.04}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2, "thrust_max_n": 11.0, "torque_scale": 1.1},
+         "battery": {"cells": 4}}
+        """)!.AsObject();
+
+    [AvaloniaFact]
+    public void EditingTheCalibratedTorqueScaleKeepsTheOtherCalibrationValues()
+    {
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(CalibratedQuad()));
+            view.SetFieldForTest("prop.torque_scale", "1.2");
+            var (rt, err) = view.Read();
+            Assert.Null(err);
+            Assert.Equal(0.04, AsDouble(rt!["motor"]!["tau_s"]), 6);
+            Assert.Equal(11.0, AsDouble(rt["prop"]!["thrust_max_n"]), 6);
+            Assert.Equal(1.2, AsDouble(rt["prop"]!["torque_scale"]), 6);
+        }
+        finally { view.StopTimers(); }
+    }
+
+    [AvaloniaFact]
+    public void SportShowsOnlyWhenPredictAcceptsIt()
+    {
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(CalibratedQuad()));
+            Assert.True(view.SportVisibleForTest);
+            var partial = CalibratedQuad();
+            partial["prop"]!.AsObject().Remove("thrust_max_n");  // motor.tau_s alone: predict refuses sport
+            Assert.True(view.Load(partial));
+            Assert.False(view.SportVisibleForTest);
+            var bicopter = CalibratedQuad();
+            bicopter["frame"] = JsonNode.Parse("""{"class": 10, "type": 0, "size_m": 0.5}""");
+            bicopter["tilt"] = JsonNode.Parse("""{"max_deg": 35, "tau_s": 0.04, "cg_below_rotors_m": 0.12}""");
+            Assert.True(view.Load(bicopter));
+            Assert.False(view.SportVisibleForTest);  // predict refuses sport on classes 8, 9 and 10
+        }
+        finally { view.StopTimers(); }
+    }
+
+    [AvaloniaFact]
+    public async Task TheCatalogMotorNameClearsWhenTheMotorChanges()
+    {
+        var prevTuner = App.Tuner;
+        App.Tuner = (name, _, _, _, _) => Task.FromResult(name == "motors"
+            ? """{"result":[{"name":"Maker M2212 920KV","kv":920,"stator_diameter_mm":22,"stator_height_mm":12,"source":"https://example.com/m2212"}]}"""
+            : """{"result":null,"error":"stub"}""");
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            await view.PickMotorForTest(0);
+            Assert.Equal(0, view.CatalogSelectedForTest);
+            view.SetFieldForTest("motor.kv", "700");
+            Assert.Equal(-1, view.CatalogSelectedForTest);  // before, the old catalog name stayed
+            await view.PickMotorForTest(0);
+            Assert.Equal(0, view.CatalogSelectedForTest);
+            Assert.True(view.Load(CalibratedQuad()));
+            Assert.Equal(-1, view.CatalogSelectedForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
             view.StopTimers();
         }
     }

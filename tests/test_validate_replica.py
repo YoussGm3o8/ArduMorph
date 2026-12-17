@@ -58,3 +58,20 @@ def test_the_replica_of_a_model_flight_has_no_error(monkeypatch, loop_hz):
     out = validate.replica_error(p, {"log": None, "marks": marks})
     assert out["replica_step_error"] < 1e-6
     assert out["replica_gain_error_db"] < 1e-6 and out["replica_phase_error_deg"] < 1e-6
+
+
+def test_the_point_model_of_a_wing_flight_uses_the_loop_rate():
+    """validate._point_model gives the model margins of a SITL chirp. Before, it used the 400 Hz grid and z of tune.Z at
+    every loop rate: at 200 Hz the hover pitch margin of wing45 was 62.0 deg in place of 60.1 deg."""
+    from ardumorph import coupled, flight
+
+    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "wing45.toml").read_text(encoding="utf8"))
+    d["controller"] = {"loop_hz": 200}
+    p = predict(parse_spec(d), iters=40)
+    sp = p.speed[0]
+    plant, _, loop = validate._point_model(p, p.vehicle.min, sp.trims[0], sp.params[0])
+    dt = 1 / 200.0
+    z = tune._grid(dt)[1]
+    eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(p.vehicle, sp.trims[0], pos_p=float(p.values.get("Q_P_D_POS_P", flight.POS_P)),
+                                                          vel_p=float(p.values.get("Q_P_D_VEL_P", flight.VEL_P)))], z, dt=dt), plant, sp.params[0], z, dt=dt)
+    assert np.allclose(loop, sim.loop_gain(plant, sp.params[0], eff, z, dt=dt))

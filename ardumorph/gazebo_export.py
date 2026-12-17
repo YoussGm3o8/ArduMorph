@@ -454,9 +454,12 @@ def _add_heli_elements(
 
     # Cyclic roll gimbal (SERVO1 = Motor1, fn 33) -> cyclic pitch gimbal (SERVO2 = Motor2, fn 34).
     # In H1 mixing, SERVO1 > 1500 commands roll right (+X_flu) and SERVO2 > 1500 commands pitch up (-Y_flu).
+    # The firmware gives PWM = 1500 + 450 x output and the full cyclic at the output H_CYC_MAX / 4500 (as sitl.py): the angle
+    # per unit output is cyclic_max x 4500 / H_CYC_MAX, and (PWM - 1500) / 1000 = 0.45 x output
+    gimbal = h.cyclic_max * 4500.0 / h.cyc_max / 0.45
     for lname, jname, parent, axis, ch, mult in (
-        ("cyclic_roll_link", "cyclic_roll_joint", "base_link", "1 0 0", 0, 2.0 * h.cyclic_max),
-        ("cyclic_pitch_link", "cyclic_pitch_joint", "cyclic_roll_link", "0 1 0", 1, -2.0 * h.cyclic_max),
+        ("cyclic_roll_link", "cyclic_roll_joint", "base_link", "1 0 0", 0, gimbal),
+        ("cyclic_pitch_link", "cyclic_pitch_joint", "cyclic_roll_link", "0 1 0", 1, -gimbal),
     ):
         child_inertials.append((m_g, p_hub, i_g))
         links_xml.append(f'<link name="{lname}">{_pose(p_hub)}{_inertial_xml(m_g, np.zeros(3), i_g)}</link>')
@@ -610,6 +613,7 @@ def _add_heli_elements(
         "FRAME_CLASS": spec.frame_class if spec.frame_class is not None else 6,
         "FRAME_TYPE": spec.frame_type if spec.frame_type is not None else 0,
         "H_SW_TYPE": 1,  # H1 non-CCPM: direct roll/pitch/collective on SERVO1/2/3
+        "H_CYC_MAX": round(h.cyc_max),  # the cyclic scale of the gimbal above
         "H_COL_MIN": 1000,
         "H_COL_MAX": 2000,
         "H_COL_ANG_MIN": 1.5,
@@ -957,8 +961,20 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             _visual_xml(f"wing_{wi}", _box_geom((chord, wing.span, max(0.01, 0.02 * chord))), cp_base, w_rpy, colour="0.85 0.85 0.9")
         )
         wing_surfs = surf_by_wing.get(wi, [])
+        # a centered wing with dihedral is two half-wings that lean in, as in aero._wing_geom; a fin or an offset panel is one plate
+        mirrored = abs(float(wing.position[1])) < 1e-3 and 0.0 < abs(wing.dihedral) < math.radians(85.0)
+
+        def fixed_part(area, half_span):
+            """Lift of the fixed part of a wing that spans half_span to each side of the centre line."""
+            if not mirrored:
+                return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0)]
+            y = 0.5 * half_span  # the centre of each half
+            return [_wing_lift_drag_xml(0.5 * area, aspect, wing.incidence, -side * wing.dihedral,
+                                        cp_base + np.array([-y * math.tan(wing.sweep), side * y * math.cos(wing.dihedral), y * math.sin(wing.dihedral)]), spec.cd0)
+                    for side in (1.0, -1.0)]
+
         if not wing_surfs:
-            plugins_xml.append(_wing_lift_drag_xml(wing.area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0))
+            plugins_xml += fixed_part(wing.area, 0.5 * wing.span)
             continue
 
         # Split symmetric aileron/elevon wing into left/right controlled panels + optional fixed center panel.
@@ -968,9 +984,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             ctrl_frac = sf1 - sf0
             center_frac = max(0.0, 1.0 - ctrl_frac)
             if center_frac > 0.01:
-                plugins_xml.append(
-                    _wing_lift_drag_xml(wing.area * center_frac, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0)
-                )
+                plugins_xml += fixed_part(wing.area * center_frac, center_frac * 0.5 * wing.span)
             y_mid = 0.5 * (sf0 + sf1) * (0.5 * wing.span)
             panel_area = 0.5 * wing.area * ctrl_frac
             for s in paired:
@@ -980,7 +994,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                     side * y_mid * math.cos(wing.dihedral),
                     y_mid * math.sin(wing.dihedral),
                 ])
-                panel_dihedral = side * wing.dihedral if abs(float(wing.position[1])) < 1e-3 else wing.dihedral
+                panel_dihedral = -side * wing.dihedral if abs(float(wing.position[1])) < 1e-3 else wing.dihedral  # side +1: left (FLU +y)
                 jname = f"{s['name']}_joint"
                 lname = f"{s['name']}_link"
                 child_inertials.append((_HINGE_MASS, cp_panel, _HINGE_INERTIA))

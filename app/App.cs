@@ -604,7 +604,7 @@ public partial class MainView : UserControl
 
     static int StarterIndex(int cls) => Array.FindIndex(Presets, p => p.Name == cls switch
     {
-        6 => "Helicopter 500 (Example)", 8 => "SingleCopter", 9 => "CoaxCopter", 10 => "Bicopter", -2 => "Fixed-wing plane", _ => "",
+        6 => "Helicopter 500 (Example)", 11 => "Tandem helicopter", 8 => "SingleCopter", 9 => "CoaxCopter", 10 => "Bicopter", -2 => "Fixed-wing plane", _ => "",
     });
 
     static bool CanCalibrate(int cls) => cls is not (-2 or 11);  // planes have no hover; the tandem helicopter calibration is not flown in SITL
@@ -616,7 +616,9 @@ public partial class MainView : UserControl
     void UpdateTuneButtonLabel()
     {
         var cls = Frames[FrameIdx].Class;
-        sport.IsVisible = Get(spec, "motor.tau_s") != null && hasWing.IsChecked != true && cls is not (6 or 11 or -2);
+        // the calibration of a matrix multirotor or a Tricopter gives these three: predict refuses sport without them
+        sport.IsVisible = Get(spec, "motor.tau_s") != null && Get(spec, "prop.thrust_max_n") != null && Get(spec, "mass.inertia_kgm2") != null
+            && hasWing.IsChecked != true && cls is not (6 or 8 or 9 or 10 or 11 or -2);
         if (!sport.IsVisible || firstFlight.IsChecked == true) sport.IsChecked = false;
         tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : sport.IsChecked == true ? "Sport tune" : "Final tune";
         tune.FontWeight = renderTune != null ? FontWeight.Normal : FontWeight.SemiBold;

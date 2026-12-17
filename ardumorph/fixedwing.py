@@ -106,7 +106,7 @@ def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -
 
     def lift_z(alpha):
         v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
-        f_spec = sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), spec.cd0)[0] for w in spec.wings), np.zeros(3))
+        f_spec = aero.wings_loads(spec, cg, v_spec, np.zeros(3))[0]
         f = r_fw @ f_spec
         return -float(f[2]) * math.cos(alpha) + float(f[0]) * math.sin(alpha)  # vertical: the body is pitched by alpha
 
@@ -142,10 +142,7 @@ def _aero_damping(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airspee
         w_fw = np.zeros(3)
         w_fw[ax] = eps
         w_spec = r_fw.T @ w_fw
-        dm_spec = sum(
-            aero.wing_loads(w, cg, v_spec, w_spec, spec.cd0)[1] - aero.wing_loads(w, cg, v_spec, -w_spec, spec.cd0)[1]
-            for w in spec.wings
-        )
+        dm_spec = aero.wings_loads(spec, cg, v_spec, w_spec)[1] - aero.wings_loads(spec, cg, v_spec, -w_spec)[1]
         damp[ax] = max(-float((r_fw @ dm_spec)[ax]) / (2 * eps * j[ax]), 0.0)
     return damp
 
@@ -160,7 +157,7 @@ def _aero_stiffness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airsp
     # Pitch stiffness -dM/dalpha / Iyy
     v_p = r_fw.T @ (airspeed * np.array([math.cos(alpha + eps), 0.0, math.sin(alpha + eps)]))
     v_m = r_fw.T @ (airspeed * np.array([math.cos(alpha - eps), 0.0, math.sin(alpha - eps)]))
-    dm_a = sum(aero.wing_loads(w, cg, v_p, np.zeros(3), spec.cd0)[1] - aero.wing_loads(w, cg, v_m, np.zeros(3), spec.cd0)[1] for w in spec.wings)
+    dm_a = aero.wings_loads(spec, cg, v_p, np.zeros(3))[1] - aero.wings_loads(spec, cg, v_m, np.zeros(3))[1]  # with the downwash, as the plant
     stiff_p = -float((r_fw @ dm_a)[1]) / (2 * eps * j[1])
     if stiff_p < -1e-6:
         raise SpecError(
@@ -171,7 +168,7 @@ def _aero_stiffness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airsp
     # Directional weathercock stiffness dN/dbeta / Izz (positive sideslip +v_y restores with +N_z)
     vb_p = r_fw.T @ (airspeed * np.array([math.cos(alpha) * math.cos(eps), math.sin(eps), math.sin(alpha) * math.cos(eps)]))
     vb_m = r_fw.T @ (airspeed * np.array([math.cos(alpha) * math.cos(eps), -math.sin(eps), math.sin(alpha) * math.cos(eps)]))
-    dm_b = sum(aero.wing_loads(w, cg, vb_p, np.zeros(3), spec.cd0)[1] - aero.wing_loads(w, cg, vb_m, np.zeros(3), spec.cd0)[1] for w in spec.wings)
+    dm_b = aero.wings_loads(spec, cg, vb_p, np.zeros(3))[1] - aero.wings_loads(spec, cg, vb_m, np.zeros(3))[1]
     stiff_y = float((r_fw @ dm_b)[2]) / (2 * eps * j[2])
     if any(abs(math.sin(w.dihedral)) > 0.2 for w in spec.wings) and stiff_y < -1e-6:
         raise SpecError(
@@ -193,7 +190,7 @@ def pitch_trim(vehicle: Vehicle, payload: float, airspeed: float, load: float = 
         return float("nan")
     alpha = _level_aoa(vehicle, cg, mass * load, airspeed)
     v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
-    moment = sum(aero.wing_loads(w, cg, v_spec, np.zeros(3), spec.cd0)[1] for w in spec.wings)
+    moment = aero.wings_loads(spec, cg, v_spec, np.zeros(3))[1]
     return abs(float((r_fw @ moment)[1])) / (ka[1] * float(np.diag(r_fw @ inertia @ r_fw.T)[1]))
 
 
@@ -232,13 +229,15 @@ def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v:
 
 
 def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
-    """Each plant, with flex, with flex at 100 Hz, and with extra delay."""
+    """Each plant, with flex, with flex at 100 Hz, with extra delay, with a slow servo, and with high authority and extra delay
+    (the six rotorcraft cases of tune.robust_cases)."""
     out = []
     for item in items:
         b = make_fn(*item)
         full = lambda x: np.full(len(b), x)
+        late = full(tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY))
         out += [b, b.replace(flex_gain=full(tune.sim.FLEX_GAIN)), b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(100.0)),
-                b.replace(delay=full(tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY)))]
+                b.replace(delay=late), b.replace(tau_m=b.tau_m * tune.SLOW_MOTOR), b.replace(ka=b.ka * tune.HIGH_GAIN, delay=late)]
     return tune.Plant.cat(out)
 
 

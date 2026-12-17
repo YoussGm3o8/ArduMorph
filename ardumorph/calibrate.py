@@ -194,7 +194,9 @@ def measure(vehicle: Vehicle, log) -> Measured:
         many = sim.Plant.cat([plant.replace(ka=plant.ka * s, damping=plant.damping * s) for s in scales])
     else:
         scales = TAU_SCALES if fit_tau else np.array([1.0])
-        many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * s, tau_z=plant.tau_z * s) for s in scales])
+        servo_yaw = not _yaw_from_motor_torque(vehicle.spec) and vehicle.spec.heli is None  # a yaw servo keeps its own lag
+        lag = lambda s: np.array([s, s, 1.0 if servo_yaw else s])
+        many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * lag(s), tau_z=plant.tau_z * s) for s in scales])
     model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(scales), 3, -1)
     ka, error = np.empty((len(scales), 3)), np.empty((len(scales), 3))
     att_keys = ("DesRoll", "DesPitch")

@@ -872,3 +872,16 @@ def test_the_level_speed_uses_the_full_thrust_of_the_model():
     v_zero = aero.ZERO_THRUST_ADVANCE * v.prop.pitch * float(v.prop.omega(1.0)) / (2 * math.pi)
     available = export.LEAN_THROTTLE * c.twr * weight * (1 - speed * math.sin(lean) / v_zero)
     assert math.hypot(weight, drag) == pytest.approx(available, rel=1e-3)
+
+
+def test_a_motor_with_only_its_own_tau_keeps_its_rotor_inertia():
+    """A [[motors]] table with tau_s and no other field shares the base propulsion. Before, the calibration scale of
+    motor.tau_s changed the rotor inertia of that shared object, so the motor with its own tau_s was scaled too."""
+    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    raw["frame"]["size_m"] = 0.5
+    raw["motors"] = [{"index": 1, "tau_s": 0.05}]
+    before = physics.analyze(parse_spec(raw))
+    after = physics.analyze(parse_spec(raw | {"motor": raw["motor"] | {"tau_s": 0.08}}))
+    plist = lambda v: v.props if v.props is not None else [v.prop] * len(v.spec.rotors)
+    assert plist(after)[0].rotor_inertia == pytest.approx(plist(before)[0].rotor_inertia)  # its own tau_s
+    assert plist(after)[1].rotor_inertia != pytest.approx(plist(before)[1].rotor_inertia)  # scaled by the calibration

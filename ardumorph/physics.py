@@ -758,6 +758,8 @@ def analyze(spec: Spec) -> Vehicle:
     if spec.tau_motor is not None and base_tau is not None:  # measured in hover: the rotor inertia of the model has the largest error
         scale = spec.tau_motor / max(base_tau, 1e-6)
         plist = [prop] * len(spec.rotors) if props is None else props
+        if any(r.tau_motor is not None for r in spec.rotors):  # a rotor with its own tau_s gets its own copy: the scale must not reach it
+            props = plist = [replace(pr) if r.tau_motor is not None else pr for pr, r in zip(plist, spec.rotors)]
         free = [pr for pr, r in zip(plist, spec.rotors) if r.tau_motor is None]  # a rotor with its own tau_s keeps its inertia
         for pr in {id(p): p for p in free}.values():
             pr.rotor_inertia *= scale
