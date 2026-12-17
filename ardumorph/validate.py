@@ -212,6 +212,7 @@ def adapter_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> 
         out["dial_input_tc"] = s.get_param("ATC_INPUT_TC") / tuned["ATC_INPUT_TC"]
         s.rc[7] = 2000
         s.pump(5)
+        out["guard_events_nominal"] = sum("osc, factor" in t for t in s.texts)  # the plant of the tune: must be 0
 
         # a plant that is not the modelled one: 10 times less inertia, so 10 times the loop gain (20 dB)
         rates = []

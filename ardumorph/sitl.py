@@ -404,10 +404,10 @@ class Airframe:
         duty = max(0.0, min(1.0, (raw - 1000.0) / 1000.0))
         cp = self._cruise_prop
         torque = ((duty * cp.volts - self.cruise_rotor / cp.kv) / cp.resistance - cp.no_load_current) / cp.kv
-        net = torque - cp.k_q * self.cruise_rotor**2
+        pitch = cp.pitch if cp.pitch > 0 else self.spec.prop_pitch
+        net = torque - float(aero.inflow_torque(cp.k_q, self.cruise_rotor, float(v_body[0]), pitch))
         self.cruise_rotor = max(self.cruise_rotor + (net / cp.rotor_inertia) * dt, 0.0)
         thrust = cp.k_t * self.cruise_rotor**2
-        pitch = cp.pitch if cp.pitch > 0 else self.spec.prop_pitch
         thrust = max(thrust - cp.k_t * self.cruise_rotor * float(v_body[0]) * 2.0 * math.pi / (aero.ZERO_THRUST_ADVANCE * pitch), 0.0)
         return np.array([thrust, 0.0, 0.0])
 

@@ -51,6 +51,7 @@ class Wing:
     mass: float  # kg
     dihedral: float = 0.0  # rad, roll angle of the wing panel about chord (90 deg = vertical fin)
     sweep: float = 0.0  # rad, quarter-chord sweepback angle (positive sweeps tips aft)
+    cm0: float = 0.0  # zero-lift pitching moment coefficient about the quarter chord (positive nose up: reflex)
 
 
 @dataclass
@@ -243,8 +244,8 @@ def load_spec(path) -> Spec:
 KEYS = {
     "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero",
              "surfaces", "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"},
-    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
-    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "position_m", "mass_kg"},
+    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
+    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg"},
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
@@ -487,6 +488,9 @@ def _wings(d, allow_low_incidence=False):
         sweep_deg = _num(t, "sweep_deg", w, default=0.0)
         if not -60.0 <= sweep_deg <= 60.0:
             raise SpecError(f"{w}.sweep_deg must be from -60 to 60")
+        cm0 = _num(t, "cm0", w, default=0.0)
+        if not -0.2 <= cm0 <= 0.2:
+            raise SpecError(f"{w}.cm0 must be from -0.2 to 0.2")
         wing = Wing(
             span=_positive(_num(t, "span_m", w), f"{w}.span_m"),
             area=_positive(_num(t, "area_m2", w), f"{w}.area_m2"),
@@ -495,6 +499,7 @@ def _wings(d, allow_low_incidence=False):
             mass=_positive(_num(t, "mass_kg", w), f"{w}.mass_kg"),
             dihedral=math.radians(dihedral_deg),
             sweep=math.radians(sweep_deg),
+            cm0=cm0,
         )
         if not math.radians(inc_lo) <= wing.incidence <= math.radians(90):
             raise SpecError(f"{w}.incidence_deg must be from {int(inc_lo)} to 90")

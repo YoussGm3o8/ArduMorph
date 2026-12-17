@@ -149,3 +149,39 @@ def test_a_nose_heavy_flying_wing_gets_a_trim_warning_and_a_faster_airspeed_min(
     assert any(w.startswith("Pitch trim") for w in physics.warnings(physics.analyze(heavy)))
     auto = physics.analyze(dataclasses.replace(heavy, airspeed_min=None))
     assert fixedwing._airspeed_bounds(auto)[0] > 13.0
+
+
+def test_wing_cm0_gives_a_pitching_moment_and_reflex_reduces_the_flying_wing_trim():
+    import dataclasses
+    import math
+
+    import numpy as np
+
+    from ardumorph import aero, fixedwing
+
+    wing = spec.load_spec(EXAMPLES / "flying_wing.toml")
+    w0 = wing.wings[0]
+    assert w0.cm0 == 0.0
+    # no lift and no sweep: the only pitching moment is cm0 * q * S * c, nose up for a positive cm0
+    flat = dataclasses.replace(w0, sweep=0.0, incidence=0.0, cm0=0.05)
+    v = np.array([20.0, 0.0, 0.0])
+    m = aero.wing_loads(flat, flat.position, v, np.zeros(3), 0.0)[1]
+    expected = 0.5 * aero.RHO * 20.0**2 * flat.area * (flat.area / flat.span) * 0.05
+    assert math.isclose(m[1], expected, rel_tol=1e-4) and abs(m[0]) < 1e-12 and abs(m[2]) < 1e-12
+    # a nose-heavy wing: reflex (cm0 > 0) holds part of the nose-down moment, so the elevon trim falls
+    payload = wing.mass_max - wing.mass_min
+    heavy = dataclasses.replace(w0, position=np.array([0.08, 0.0, 0.0]))
+    plain = fixedwing.pitch_trim(physics.analyze(dataclasses.replace(wing, wings=[heavy])), payload, 15.0)
+    reflex = fixedwing.pitch_trim(physics.analyze(dataclasses.replace(wing, wings=[dataclasses.replace(heavy, cm0=0.02)])), payload, 15.0)
+    assert reflex < 0.8 * plain, (plain, reflex)
+
+
+def test_wing_cm0_is_read_from_the_spec_and_checked(tmp_path):
+    import pytest
+
+    text = (EXAMPLES / "flying_wing.toml").read_text().replace("sweep_deg = 22.0", "sweep_deg = 22.0\ncm0 = 0.02")
+    (tmp_path / "a.toml").write_text(text)
+    assert spec.load_spec(tmp_path / "a.toml").wings[0].cm0 == 0.02
+    (tmp_path / "b.toml").write_text(text.replace("cm0 = 0.02", "cm0 = 0.5"))
+    with pytest.raises(spec.SpecError, match="cm0"):
+        spec.load_spec(tmp_path / "b.toml")

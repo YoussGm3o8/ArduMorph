@@ -725,3 +725,38 @@ def test_a_50_hz_plane_keeps_rate_p_above_its_lower_bound():
     p = predict.predict(load_spec(EXAMPLES / "plane.toml"))
     assert p.vehicle.spec.controller.loop_hz == 50
     assert p.values["RLL_RATE_P"] > 0.02 and p.values["PTCH_RATE_P"] > 0.02
+
+
+def test_rotor_speeds_up_with_inflow_and_the_top_speed_uses_it():
+    from ardumorph import aero
+
+    v = physics.analyze(load_spec(EXAMPLES / "plane.toml"))
+    pr = v.prop
+    pitch = pr.pitch if pr.pitch > 0 else v.spec.prop_pitch
+    w0 = float(pr.omega(1.0))
+    assert math.isclose(aero.full_throttle_omega(pr, pitch, 0.0), w0, rel_tol=1e-12)
+    v0 = aero.ZERO_THRUST_ADVANCE * pitch * w0 / (2 * math.pi)
+    w = aero.full_throttle_omega(pr, pitch, 0.6 * v0)
+    assert w > 1.05 * w0
+    # torque balance at that speed: motor torque (V - w/kv)/(R kv) - I0/kv = propeller torque with the inflow
+    j = 0.6 * v0 / (aero.ZERO_THRUST_ADVANCE * pitch * w / (2 * math.pi))
+    motor = ((pr.volts - pr.resistance * pr.no_load_current) - w / pr.kv) / (pr.resistance * pr.kv)
+    assert math.isclose(motor, pr.k_q * w * w * (1 - aero.TORQUE_DROP * j), rel_tol=1e-9)
+    # the plane example (cruise 18 m/s) was 15.5 m/s with the static rotor speed: the faster rotor reaches more
+    assert aero.max_level_speed(v) > 16.5
+
+
+def test_sitl_cruise_motor_speeds_up_with_airspeed_as_the_top_speed_model():
+    import numpy as np
+
+    from ardumorph import aero, sitl
+
+    v = physics.analyze(load_spec(EXAMPLES / "plane.toml"))
+    af = sitl.Airframe(v, payload=0.0)
+    cp = af._cruise_prop
+    pitch = cp.pitch if cp.pitch > 0 else v.spec.prop_pitch
+    pwm = [2000.0] * 16
+    for _ in range(4000):
+        af._step_cruise_motor(pwm, 1 / 1000, np.array([12.0, 0.0, 0.0]))
+    assert math.isclose(af.cruise_rotor, aero.full_throttle_omega(cp, pitch, 12.0), rel_tol=1e-3)
+    assert af.cruise_rotor > 1.03 * float(cp.omega(1.0))
