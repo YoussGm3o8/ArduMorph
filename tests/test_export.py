@@ -108,21 +108,22 @@ def test_multirotor_aero_drag_area_parsing():
             parse_spec(raw | {"aero": bad})
 
 
-def test_report_level_speed_scales_with_inverse_sqrt_drag_area():
+def test_report_level_speed_falls_with_drag_and_with_the_thrust_at_speed():
     raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
     v1 = analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.04}}))
     v4 = analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.16}}))
     for case1, case4 in ((v1.min, v4.min), (v1.max, v4.max)):
         th_def = min(export.ANGLE_MAX_DEFAULT, export.lean_limit(case1))
-        assert export.level_speed(case4, v4.spec.body_drag_area, th_def) == pytest.approx(
-            0.5 * export.level_speed(case1, v1.spec.body_drag_area, th_def)
-        )
+        drag_only = math.sqrt(2 * case1.mass * 9.80665 * math.tan(math.radians(th_def)) / (1.225 * 0.04))
+        assert export.level_speed(v4, case4, th_def) < export.level_speed(v1, case1, th_def) <= drag_only + 1e-6
+        # at any lean the speed is finite: the thrust of the tilted rotors falls with the inflow
+        assert export.level_speed(v1, case1, 89.0) < 100.0
     text1 = "\n".join(export._report_model(v1))
     text_est = "\n".join(export._report_model(analyze(parse_spec(raw))))
-    v_min_1 = export.level_speed(v1.min, 0.04, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.min)))
-    v_max_1 = export.level_speed(v1.max, 0.04, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.max)))
+    v_min_1 = export.level_speed(v1, v1.min, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.min)))
+    v_max_1 = export.level_speed(v1, v1.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.max)))
     assert f"| Max level speed / steady wind at default lean (m/s) | {v_min_1:.1f} | {v_max_1:.1f} |" in text1
-    assert "given in `[aero] body_drag_area_m2`" in text1 and "Rotor drag" in text1
+    assert "given in `[aero] body_drag_area_m2`" in text1 and "rotor drag (H-force)" in text1
     assert "estimated from body, battery, motors and arms" in text_est
     # Heli and winged reports do not include multirotor level speed rows
     assert "Max level speed" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "heli500.toml"))))

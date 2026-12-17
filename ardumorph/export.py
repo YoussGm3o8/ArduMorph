@@ -222,9 +222,28 @@ def lean_limit(case: MassCase) -> float:
     return math.degrees(math.acos(min(case.hover / LEAN_THROTTLE, 1.0)))
 
 
-def level_speed(case: MassCase, drag_area: float, lean_deg: float) -> float:
-    """m/s, steady level speed (or steady wind held) at lean_deg: m*g*tan(theta) = 0.5*RHO*CdA*V^2."""
-    return math.sqrt(2.0 * case.mass * G * math.tan(math.radians(lean_deg)) / (RHO * drag_area))
+def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
+    """m/s, the highest steady level speed (or steady wind held) with a lean of at most lean_deg.
+
+    Body drag 0.5 * RHO * CdA * V^2; the rotors give at most 0.8 of the full thrust (the firmware lean limit), and the full thrust
+    falls with the axial inflow V sin(lean) as in aero.py (zero at ZERO_THRUST_ADVANCE * pitch * rotation frequency)."""
+    from .aero import ZERO_THRUST_ADVANCE  # aero imports physics only; a module-level import here is circular through spec
+
+    weight = case.mass * G
+    thrust_full = weight / max(case.hover, 1e-6)
+    v_zero = ZERO_THRUST_ADVANCE * vehicle.prop.pitch * float(vehicle.prop.omega(1.0)) / (2 * math.pi)
+    lean_max = math.radians(lean_deg)
+
+    def holds(v):
+        drag = 0.5 * RHO * vehicle.spec.body_drag_area * v * v
+        lean = math.atan2(drag, weight)
+        return lean <= lean_max and math.hypot(weight, drag) <= LEAN_THROTTLE * thrust_full * max(1 - v * math.sin(lean) / v_zero, 0.0)
+
+    lo, hi = 0.0, 300.0
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if holds(mid) else (lo, mid)
+    return lo
 
 
 def _report_model(vehicle: Vehicle) -> list[str]:
@@ -246,9 +265,9 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     if spec.rotors and spec.heli is None and not spec.wings:
         rows += [
             ("Max level speed / steady wind at default lean (m/s)",
-             lambda c: f"{level_speed(c, spec.body_drag_area, min(ANGLE_MAX_DEFAULT, lean_limit(c))):.1f}"),
-            ("Max level speed at altitude-holding lean (m/s)",
-             lambda c: f"{level_speed(c, spec.body_drag_area, lean_limit(c)):.1f}"),
+             lambda c: f"{level_speed(vehicle, c, min(ANGLE_MAX_DEFAULT, lean_limit(c))):.1f}"),
+            ("Max level speed at any lean (m/s)",
+             lambda c: f"{level_speed(vehicle, c, 89.0):.1f}"),
         ]
     rows += [
         ("Inertia Ixx, Iyy, Izz (kg m^2)", lambda c: ", ".join(f"{x:.4g}" for x in c.inertia)),
@@ -272,14 +291,15 @@ def _report_model(vehicle: Vehicle) -> list[str]:
                   f"The hover throttle limit of {HOVER_MAX} keeps it above {lean_floor:.0f} deg.", ""]
         drag_src = "given in `[aero] body_drag_area_m2`" if spec.body_drag_area_given else "estimated from body, battery, motors and arms"
         lines += [
-            f"Level speed and wind: uses quadratic body drag only (`CdA = {spec.body_drag_area:.3g} m^2`, {drag_src}). "
-            "Rotor drag makes the true value lower at low speed. The default-lean speed is also the strongest steady wind the vehicle can hold; "
-            "the altitude-holding speed is what a higher `ATC_ANGLE_MAX` allows.",
+            f"Level speed and wind: body drag (`CdA = {spec.body_drag_area:.3g} m^2`, {drag_src}) against 0.8 of the full thrust, "
+            "which falls with the inflow through the tilted rotors. The model has no rotor drag (H-force), so the true speeds are lower. "
+            "The speed at the default lean is also the strongest steady wind that the vehicle can hold. "
+            "The speed at any lean is what a higher `ATC_ANGLE_MAX` allows.",
             "",
         ]
         v_def_worst = min(
-            level_speed(vehicle.min, spec.body_drag_area, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.min))),
-            level_speed(vehicle.max, spec.body_drag_area, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.max))),
+            level_speed(vehicle, vehicle.min, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.min))),
+            level_speed(vehicle, vehicle.max, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.max))),
         )
         if v_def_worst < WP_SPD_DEFAULT:
             safe_wp = max(0.5, round(0.8 * v_def_worst, 1))

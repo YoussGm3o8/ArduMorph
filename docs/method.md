@@ -114,26 +114,27 @@ saturation  sat_axis = min_i  min(x_i, 1 - x_i) / |factor[i, axis]|      (maximu
 
 ### Level speed and wind (multirotors)
 
-ArduMorph calculates the maximum steady level speed of a multirotor from quadratic body drag:
+ArduMorph calculates the maximum steady level speed of a multirotor. Two forces set the speed:
 
-```
-m * g * tan(theta) = 0.5 * rho * CdA * V^2
-```
+- Body drag: `D = 0.5 * rho * CdA * V^2`. The lean that balances it is `theta = atan(D / (m * g))`.
+- Rotor thrust: the rotors give at most 0.8 of the full thrust, as in the firmware lean limit. The full thrust falls with the inflow `V * sin(theta)` through the tilted rotors. It is zero at `1.1 * pitch * rotation frequency`, as in `aero.py`.
 
+The speed is the highest `V` where `sqrt((m * g)^2 + D^2)` is not more than the available thrust and `theta` is not more than the lean limit.
 This speed is also the strongest steady wind that the vehicle can hold.
 The report gives two values for each mass case:
 
-- **Default lean:** `theta = min(30 deg, acos(hover throttle / 0.8))`. This is the firmware limit with the default `ATC_ANGLE_MAX` (30 deg).
-- **Altitude-holding lean:** `theta = acos(hover throttle / 0.8)`. A higher `ATC_ANGLE_MAX` allows this speed.
+- **Default lean:** a lean of at most `min(30 deg, acos(hover throttle / 0.8))`. This is the firmware limit with the default `ATC_ANGLE_MAX` (30 deg).
+- **Any lean:** only the thrust limits the speed. A higher `ATC_ANGLE_MAX` allows this speed.
 
 If you give `[aero] body_drag_area_m2`, ArduMorph uses that value as `CdA`.
 Otherwise, ArduMorph estimates `CdA` with `Cd = 1`:
 
 ```
-CdA = body_y * body_z + battery_y * battery_z + sum_motors(0.5 * d_stator^2) + sum_arms(|y_arm| * 0.05 * l_arm)
+CdA = body_y * body_z + battery_y * battery_z + sum_motors(0.5 * d_stator^2) + sum_arms(|y_arm| * 0.05 * d_prop)
 ```
 
-This model ignores rotor drag, which lowers the true speed at low airspeed.
+The arm term is the arm length seen from the front times an arm depth of 0.05 times the propeller diameter.
+The model has no rotor drag (H-force). The true speeds are lower, mostly at low airspeed.
 If the default-lean speed is below the ArduCopter 4.7 `WP_SPD` default (10 m/s), the report adds a warning with a safe `WP_SPD` value.
 
 ### Filter seeds

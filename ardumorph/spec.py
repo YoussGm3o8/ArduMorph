@@ -736,13 +736,16 @@ def _parse_controller(d: dict, has_wings: bool = False, is_pure_plane: bool = Fa
     return ctrl
 
 
-def _estimate_body_drag_area(body_size: np.ndarray, battery_size: np.ndarray, rotors: list[Rotor], stator_diameter: float) -> float:
+ARM_DEPTH = 0.05  # frontal depth of an arm for the drag estimate, as a fraction of the propeller diameter (6 mm for 5 in, 19 mm for 15 in)
+
+
+def _estimate_body_drag_area(body_size: np.ndarray, battery_size: np.ndarray, rotors: list[Rotor], stator_diameter: float, prop_diameter: float) -> float:
     """Estimated frontal drag area Cd*A (m^2) for a multirotor (Cd = 1): body box, battery box, motors and arms."""
     body = float(body_size[1] * body_size[2])
     batt = float(battery_size[1] * battery_size[2])
     motors = sum(0.5 * (r.stator_diameter or stator_diameter) ** 2 for r in rotors)
     arms = {(round(float(r.position[0]), 2), round(float(r.position[1]), 2)) for r in rotors}
-    arm_area = sum(abs(y) * 0.05 * math.hypot(x, y) for x, y in arms)
+    arm_area = sum(abs(y) * ARM_DEPTH * prop_diameter for _, y in arms)  # an arm seen from the front: its lateral length times its depth
     return body + batt + motors + arm_area
 
 
@@ -843,7 +846,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     battery_size = _vec(batt, "size_m", "battery")
     stator_diameter = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm") * 1e-3
     if not wings and rotors and heli is None and "body_drag_area" not in aero:
-        aero["body_drag_area"] = _estimate_body_drag_area(body_size, battery_size, rotors, stator_diameter)
+        aero["body_drag_area"] = _estimate_body_drag_area(body_size, battery_size, rotors, stator_diameter, _positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in") * inch)
 
     spec = Spec(
         name=d.get("name", default_name), rotors=rotors,
