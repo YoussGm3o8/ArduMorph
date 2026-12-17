@@ -253,14 +253,14 @@ def test_tricopter_heli_tailsitter_and_non_matrix_elements(tmp_path):
     imu_pose = w45_root.findtext("./model/plugin[@name='ArduPilotPlugin']/modelXYZToAirplaneXForwardZDown")
     assert "-45" in imu_pose
 
-    # SingleCopter (8), CoaxCopter (9), Bicopter (10) all export with matched mass/inertia.
+    # Bicopter (10) exports with matched mass/inertia (SingleCopter and CoaxCopter: see test_frames_that_gazebo_cannot_fly_are_refused).
     base = {
         "mass": {"min_kg": 1.1, "max_kg": 1.3},
         "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
         "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
         "battery": {"cells": 4},
     }
-    for cls in (8, 9, 10):
+    for cls in (10,):
         mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
         spec = parse_spec({**base, "name": f"cls{cls}", "mass": mass, "frame": {"class": cls, "type": 0, "size_m": 0.5}})
         paths = gazebo_export.export(spec, tmp_path / f"cls{cls}")
@@ -278,3 +278,19 @@ def test_cli_gazebo_export(tmp_path):
     assert (tmp_path / "quad10_world.sdf").is_file()
     assert (tmp_path / "quad10.param").is_file()
     assert (tmp_path / "README.txt").is_file()
+
+
+@pytest.mark.parametrize("name,extra", [("single.toml", None), ("coax.toml", None), ("heli500.toml", {"dual_separation_m": 1.0})])
+def test_frames_that_gazebo_cannot_fly_are_refused(tmp_path, name, extra):
+    """Gazebo LiftDrag has no rotor downwash: SingleCopter and CoaxCopter vanes give no force in hover. The heli plugin has
+    one head: a tandem helicopter would fly as one rotor. Before, the export wrote these models without a word."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / name).read_text())
+    if extra:
+        d = d | {"frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.0, "max_kg": 5.0}, "heli": d["heli"] | extra}
+    with pytest.raises(ValueError, match="Gazebo"):
+        gazebo_export.export(parse_spec(d), tmp_path)
+    assert not any(tmp_path.iterdir())

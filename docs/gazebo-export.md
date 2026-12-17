@@ -89,8 +89,9 @@ The command writes these files:
 |---|---|
 | Matrix multirotors (standard and custom `FRAME_CLASS = 17`) | Supported. Custom frames require `ardumorph.lua` for the mixer. |
 | Tricopters (`FRAME_CLASS = 7`), Bicopters (`10`) | Supported. Uses position-controlled yaw or tilt joints. |
-| SingleCopters (`FRAME_CLASS = 8`), CoaxCopters (`9`) | Supported. Uses four position-controlled vane joints linked to `LiftDrag`. |
-| Helicopters (`FRAME_CLASS = 6`, `11`) | Supported with `arducopter-heli` (H1 swashplate and cyclic-gimbal approximation). |
+| SingleCopters (`FRAME_CLASS = 8`), CoaxCopters (`9`) | Not supported: the Gazebo `LiftDrag` system has no rotor downwash, so the vanes give no force in hover. Use `ardumorph sitl`. |
+| Single-rotor helicopters (`FRAME_CLASS = 6`) | Supported with `arducopter-heli` (H1 swashplate and cyclic-gimbal approximation). |
+| Tandem helicopters (`FRAME_CLASS = 11`) | Not supported: the export has one rotor head. |
 | Fixed-wing planes (conventional, flying wing, V-tail) | Supported. |
 | QuadPlanes and Tiltrotors (matrix and tricopter lift frames) | Supported. |
 | Tailsitters (motor-only and control-surface) | Supported. |

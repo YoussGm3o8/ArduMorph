@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gazebo export: SingleCopters, CoaxCopters and tandem helicopters are refused with a message. The Gazebo `LiftDrag` system has no rotor downwash, so the vanes gave no force in hover, and the helicopter export has one rotor head. Before, the export wrote models that could not fly. Use the SITL plant (`ardumorph sitl`) for these frames.
 - Sport profile: a SingleCopter, CoaxCopter or Bicopter gets a clear message (the calibration does not measure their motor lag). Before, the message said to calibrate, which did not help.
 - Docs: the README status table and `docs/results.md` section 5 show the SITL flights of the non-matrix frames and the single-rotor helicopter; the README results row gives the calm and the gust plant; `docs/commands.md` has `upload` and `--profile`; `docs/method.md` has the six plant variants.
 - Calibrated motor lag (fix): `motor.tau_s` scales the rotor inertia of the rotors without their own `tau_s` only. Before, a motor with its own `tau_s` (a `[[motors]]` override) had its rotor inertia scaled too, which changed its yaw torque lead.

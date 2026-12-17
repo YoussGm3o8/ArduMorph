@@ -1394,6 +1394,12 @@ def export(spec: Spec, out_dir: str | Path, payload: float = 0.0) -> dict[str, P
     """Write a self-contained Gazebo Harmonic model, world, setup .param, and README.txt."""
     if payload < 0:
         raise ValueError(f"payload must be >= 0, got {payload}")
+    # the Gazebo LiftDrag system sees the link speed, not the rotor downwash: a vane in hover gives no force. The heli
+    # elements have one head. Use the SITL plant (ardumorph sitl) for these frames
+    if spec.frame_class in (8, 9):
+        raise ValueError("Gazebo has no rotor downwash on the vanes of a SingleCopter or CoaxCopter: fly it with `ardumorph sitl`")
+    if spec.heli is not None and spec.heli.dual_separation:
+        raise ValueError("the Gazebo export has one rotor head: a tandem helicopter does not fly in Gazebo")
     kind = _vehicle_kind(spec)
     vehicle = physics.analyze(spec)
     model_sdf, params, spawn_z = _build_model_and_params(vehicle, payload)
