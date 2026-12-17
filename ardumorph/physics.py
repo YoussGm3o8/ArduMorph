@@ -131,7 +131,7 @@ def propulsion(spec: Spec) -> Propulsion:
     c_t = CT_COEF * (spec.prop_pitch / d) * (spec.prop_blades / 2) ** 0.8
     c_p = c_t**1.5 / (FIGURE_OF_MERIT * np.sqrt(np.pi / 2))
     k_t = c_t * RHO * d**4 / (2 * np.pi) ** 2
-    k_q = c_p * RHO * d**5 / (2 * np.pi) ** 3
+    k_q = c_p * RHO * d**5 / (2 * np.pi) ** 3 * spec.torque_scale
     prop = Propulsion(k_t, k_q, volts, kv, DRIVE_RESISTANCE * spec.resistance, spec.no_load_current, rotor_inertia, pitch=spec.prop_pitch)
     if float(prop.omega(1.0)) <= 0:
         raise SpecError("the battery voltage cannot overcome motor.resistance_ohm and motor.no_load_current_a")

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Calibration: scale `Izz` by the geometric mean of the roll and pitch inertia scales, put the remaining yaw response error into `prop.torque_scale` (0.5 to 2), and limit `Izz` to `Ixx + Iyy`. Calibrated airframes now keep physical inertia ratios and stay inside the surrogate training range.
+- Tuner: a fifth robust case, a motor 35 % slower than the model (rotor inertia error, battery sag, ESC). In the model it keeps 45 deg on `hexa15` with a rotor inertia 40 % high, and the disturbance-rejection bandwidth rises on `quad10` (6 %) and `hexa15` (26 %), unchanged on `quad5` and `deadcat7`. The tuner is about 25 % slower.
+- SITL perturbed plant: the missing active braking of an ESC (`spindown_factor`) now weakens the negative motor torque only. Before, it also cut the propeller drag and slowed every small slow-down in hover, which cost the tunes about 10 deg of measured phase margin on `hexa15`.
+- Tuner: only an invariant outside the training range applies the maiden factor. A large spread of the networks alone (`y6`, `x8_coax`, and calibrated specifications near the edge of the training data) no longer cuts the bandwidth to 0.70.
 - App: a selected motor no longer stops the app when the frame changes to a helicopter. A safety value rounds toward the failing side, so a failing 44.7° phase margin shows 44°, not 45°. The step response widens again when the window grows. Without **Gentle first flight**, a tune of an airframe outside the training range reads "reduced tune", not "first-flight tune". A blank required field no longer shows "auto". The flight steps name **Calibrate from log**.
 - Specification: `yaw_servo.max_deg` must be from 10 to 80 and `aero.cruise_ms` from 1 to 150, the firmware ranges of `MOT_YAW_SV_ANGLE` and `AIRSPEED_CRUISE`. `yaw_servo.motor_index` must point to a motor in the list.
 - Report: the yaw damper row of a plane shows its one gain, `YAW2SRV_DAMP`, with no filter or angle values. "Largest change" of a plane compares with the start of the tuner (it showed 1.00). The report of a QuadPlane, tiltrotor or control-surface tailsitter also shows the fixed-wing gains.

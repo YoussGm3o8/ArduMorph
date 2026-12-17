@@ -52,10 +52,14 @@ def test_outputs_are_consistent(prediction):
     assert "## Stability margins" in prediction.report and "Maiden factor" not in prediction.report
 
 
-def test_maiden_factor_outside_the_training_cohort(prediction):
-    model = surrogate.load()
-    model["spread_limit"] = -1.0  # every vehicle is now out of distribution
-    maiden = predict(load_spec(SPEC), model, iters=ITERS)
+def _everything_outside(monkeypatch):
+    full = surrogate.predict
+    monkeypatch.setattr(surrogate, "predict", lambda model, inv, plant: (full(model, inv, plant)[0], np.ones(len(inv), bool)))
+
+
+def test_maiden_factor_outside_the_training_cohort(prediction, monkeypatch):
+    _everything_outside(monkeypatch)  # every vehicle is now out of distribution
+    maiden = predict(load_spec(SPEC), iters=ITERS)
     assert maiden.maiden and "Maiden factor" in maiden.report
     for case in ("min", "max"):
         lo, _ = tune.bounds(np.array([False, False, True]))
@@ -67,15 +71,14 @@ def test_maiden_factor_outside_the_training_cohort(prediction):
     assert prediction.takeoff == 1 and "takeoff = 1," in prediction.script
 
 
-def test_takeoff_factor_of_a_calibrated_maiden_tune(prediction):
+def test_takeoff_factor_of_a_calibrated_maiden_tune(prediction, monkeypatch):
     """A calibrated specification with the maiden factor flies roll and pitch at the full bandwidth in the first seconds of a flight."""
-    model = surrogate.load()
-    model["spread_limit"] = -1.0
+    _everything_outside(monkeypatch)
     d = tomllib.loads(SPEC.read_text())
     v = prediction.vehicle
     d["motor"]["tau_s"] = float(v.min.tau_m)  # the calibration fields, at the model values
     d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
-    maiden = predict(parse_spec(d), model, iters=ITERS)
+    maiden = predict(parse_spec(d), iters=ITERS)
     assert maiden.maiden and maiden.takeoff == pytest.approx(1 / maiden.factor) and f"takeoff = {maiden.takeoff:.6g}," in maiden.script
     assert "full bandwidth" in maiden.report
 
@@ -145,7 +148,8 @@ def test_a_first_flight_tailsitter_scales_the_hover_gains_only():
     full, first = predict(s, iters=40), predict(s, iters=40, first_flight=True)
     assert first.factor < 1.0
     hover_full, hover_first = full.speed[0].low["ATC_RAT_PIT_P"], first.speed[0].low["ATC_RAT_PIT_P"]
-    assert hover_first == pytest.approx(max(first.factor * hover_full, hover_first), rel=1e-6) and hover_first < hover_full
+    # the exported gains have 4 significant figures
+    assert hover_first == pytest.approx(max(first.factor * hover_full, hover_first), rel=2e-4) and hover_first < hover_full
     for a, b in zip(full.speed[1:], first.speed[1:]):
         assert b.low["ATC_RAT_PIT_P"] == pytest.approx(a.low["ATC_RAT_PIT_P"], rel=1e-9)
         assert b.high["ATC_RAT_RLL_P"] == pytest.approx(a.high["ATC_RAT_RLL_P"], rel=1e-9)
@@ -159,3 +163,13 @@ def test_the_plane_report_shows_the_exported_gains_and_a_change_from_the_tuner_s
     qp = predict(load_spec(EXAMPLES / "quadplane.toml"), iters=20)
     assert "## Tuned gains (ArduPlane fixed-wing)" in qp.report and "| Minimum mass | roll |" in qp.report
     assert f"{qp.values['RLL_RATE_P']:.4g}" in qp.report.split("## Tuned gains (ArduPlane fixed-wing)")[1]
+
+
+def test_a_large_network_spread_alone_keeps_the_full_bandwidth():
+    """x8_coax is inside the training range, but the networks disagree on its maximum-mass case: a poor start, not a reason for the maiden factor."""
+    v = physics.analyze(load_spec(EXAMPLES / "x8_coax.toml"))
+    model = surrogate.load()
+    x, outside = surrogate.encode(surrogate.invariants_of([v]), model["lo"], model["hi"])
+    assert not outside.any()
+    p = predict(load_spec(EXAMPLES / "x8_coax.toml"), iters=ITERS)
+    assert not p.maiden and p.factor == 1.0 and inside_limits(p.checks)

@@ -84,6 +84,12 @@ If you give `prop.thrust_max_n`, ArduMorph multiplies `k_t` by a scale. Thrust a
 `k_q` does not change, so the rotor speed stays as modelled.
 A scale below 0.5 or above 2 is an error.
 
+If you give `prop.torque_scale` (default 1, range 0.5 to 2), ArduMorph multiplies `k_q` by that factor.
+Per-motor propulsion overrides inherit `prop.torque_scale`.
+In hover log calibration (`ardumorph calibrate`), roll and pitch response errors scale `Ixx` and `Iyy`.
+`Izz` takes the geometric mean of the roll and pitch inertia scales, and the remaining yaw response error goes into `prop.torque_scale`.
+Calibration then runs the model again, adjusts `Izz` once to match the measured yaw authority, and limits `Izz` to `Ixx + Iyy`.
+
 The firmware changes a thrust demand `x` (0 to 1) to a duty:
 
 ```
@@ -234,7 +240,7 @@ The plant is linear between loop steps. Thus the discrete model is exact.
 
 ### Robust plant variants
 
-ArduMorph checks each axis with four plant variants:
+ArduMorph checks each axis with five plant variants:
 
 | Variant | Change |
 |---|---|
@@ -242,9 +248,12 @@ ArduMorph checks each axis with four plant variants:
 | Soft arm mode | Bending mode at `15 / arm length` Hz. |
 | Stiff arm mode | Bending mode at two times the soft frequency. |
 | More delay | Extra output delay of `max(dt, 5 ms)` (5 ms at 400 Hz and above; one loop below 200 Hz). |
+| Slow motor | Motor time constant times 1.35: an error in the rotor inertia, battery sag, or a slow ESC. |
 
 Arm length is in metres. The bending mode has a damping ratio of 0.03.
 Its peak is 3 times the rigid response, out of phase.
+
+The slow-motor variant was added on 2026-12-16. Without it, a rotor inertia 40 % above the specification cost `hexa15` 14 deg of phase margin in the model. With it, the tuner lowers the integrator and raises D. This also damps the low-frequency hump of the sensitivity, so the disturbance-rejection bandwidth rises on `quad10` (6 %) and `hexa15` (26 %).
 
 ### Tuned parameters and bounds
 
@@ -359,10 +368,9 @@ Each network learns from a bootstrap sample. The output is the mean of the 5 net
 
 ### Out-of-distribution rule and maiden factor
 
-A vehicle is out of distribution if one of these is true:
+A vehicle is out of distribution if a morphology invariant is outside the range of the training data.
 
-- A morphology invariant is outside the range of the training data.
-- The spread of the 5 networks is more than the 99th percentile of the spread on held-out data.
+A large spread of the 5 networks does not make a vehicle out of distribution. It gives a poor start only. The optimizer refines the gains in the physics model, and `predict` also tries the analytic start when a refinement fails. Before this rule, the spread alone gave `y6` and `x8_coax` the maiden factor (64 to 68 deg phase margin in the model).
 
 Then the **maiden factor** applies. It tries the bandwidth factors 0.70, 0.85 and 1.0 in order. It uses the first factor that meets the margin limits (0.70 on most airframes).
 The table shows the factor 0.70:
@@ -468,7 +476,7 @@ Without payload, the maximum-mass gains are a cross case: they meet the cross-ca
 
 A tune with the maiden factor from a calibrated specification also has a takeoff factor (`takeoff` in the DATA table).
 The takeoff factor is 1 / (bandwidth factor), for example 1 / 0.70.
-A calibrated specification has the three fields of `ardumorph calibrate`: `prop.thrust_max_n`, `motor.tau_s` and `mass.inertia_kgm2`.
+A calibrated specification has the three fields `prop.thrust_max_n`, `motor.tau_s` and `mass.inertia_kgm2` (`ardumorph calibrate` also writes `prop.torque_scale`).
 The script uses this factor while the vehicle is armed on the ground and for 2 s after lift-off.
 It multiplies roll and pitch rate P and angle P by this factor, and rate I by its square.
 The loop thus has its full bandwidth at lift-off. The rate integrators start at zero.

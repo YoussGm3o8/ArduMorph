@@ -247,14 +247,15 @@ def _forward(model: dict, member: int, x):
 
 
 def predict(model: dict, invariants, plant: tune.Plant):
-    """Parameters [M * 3, 6] for M mass cases, and an out-of-distribution flag [M].
+    """Parameters [M * 3, 6] for M mass cases, and an out-of-distribution flag [M] (an invariant outside the training range).
 
     invariants: [M, 7]. plant: the axis plants of the same cases, [M * 3].
     """
     x, outside = encode(invariants, model["lo"], model["hi"])
     out = np.stack([_forward(model, i, x) for i in range(ENSEMBLE)]) * model["std"] + model["mean"]
-    spread = out.std(0, ddof=1).mean(1)
     log_groups = np.zeros((len(x), 18))
     log_groups[:, USED.flatten()] = out.mean(0)
     params = from_dimensionless(log_groups.reshape(-1, 6), plant)
-    return params, outside | (spread > model["spread_limit"])
+    # Only the invariant range marks a vehicle out of distribution. A large spread of the networks gives a poor start only:
+    # the optimizer refines the gains in the physics model, and predict also tries the analytic start when a refinement fails.
+    return params, outside
