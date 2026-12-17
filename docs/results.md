@@ -23,7 +23,8 @@ Five example frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`) fly in 
 - The calibration refuses 3 airframes: the measured thrust puts the maximum-mass hover throttle above the firmware limit (0.73 to 0.98 against 0.69). This is correct: these airframes cannot carry their maximum payload in this plant.
 - The prop-size start gains of the in-flight tuners cannot lift `hexa15` (seed 0) off the ground. AutoTune stopped on 8 of 20 runs (no progress in the twitch tests).
 - The in-flight tuners reach up to 1.9 times the disturbance-rejection bandwidth, at a worst phase margin of 9 to 29 deg. In the loop model, a tune that keeps 45 deg cannot reach that bandwidth on `quad5` (1.0 times), `deadcat7` (1.1 times) or `quad10` (1.3 times), also with no motor-noise penalty (`local/perf/jitter_sweep.py`).
-- With a random gust moment (`gust = 0.05`), QuickTune completed 5 of 10 runs and QuickTune then AutoTune 1 of 10. The gust also biases the chirp margin estimate low for every method.
+- With a random gust moment (`gust = 0.05`, flown again on 2026-12-17 after the plant ESC fix): the specification-only tune completed 8 of 10 runs and met both limits on 3 of 8 (lowest PM 34.7 / 50.2 deg, lowest GM 5.4 / 6.9 dB). QuickTune (maximum mass) completed 8 of 10 and met 0 of 8 (8.4 / 12.1 deg, 1.4 / 5.8 dB). QuickTune then AutoTune completed 1 of 10 at maximum mass and 3 of 10 at minimum mass, and met 0. The gust also biases the chirp margin estimate low for every method.
+- AutoTune stops itself when a twitch test makes no progress. In these flights it stopped in "Roll Rate D Up" on 8 of 17 calm runs and 10 of 18 gust runs. When it finishes, it gives the highest disturbance rejection (1.5 to 2.1 times ArduMorph), but at 23 to 31 deg phase margin: its target is a fast response, not a margin.
 
 Changes behind these numbers (2026-12-16 and 2026-12-17): a slow-motor robust variant in the tuner (motor time constant times 1.35), a high-authority variant (authority times 1.2 with the extra delay; the specification-only row, the row below it is without), the maiden factor only for inputs outside the training range, `prop.torque_scale` in the calibration, and a fix of the plant ESC model. Before these changes, the specification-only tune met both limits on 1 of 8 of these flights (median PM 39 deg).
 
@@ -136,4 +137,42 @@ The extended SITL JSON plant flies `tricopter` (full `validate.run`: 58.1–63.4
 - Hardware flight tests (see [flight-test.md](flight-test.md) for the flight-test procedure).
 - Real-airframe wing aerodynamics and axial thrust drop (`ZERO_THRUST_ADVANCE` in `aero.py`).
 - Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
-- SITL flights for helicopters (`arducopter-heli`), SingleCopter, CoaxCopter, Bicopter, and control-surface tailsitters (verified in the model and unit-test suite). On `examples/flying_wing.toml`, `MIXING_GAIN = 0.5` with zero airfoil reflex camber (`C_m0 = 0`) saturates elevons in pitch during steep banked turns.
+- SITL flights for tandem helicopters, SingleCopter, CoaxCopter, Bicopter, and control-surface tailsitters (verified in the model and unit-test suite). On `examples/flying_wing.toml`, `MIXING_GAIN = 0.5` with zero airfoil reflex camber (`C_m0 = 0`) saturates elevons in pitch during steep banked turns.
+
+## 6. Scorecard against existing tools (2026-12-17)
+
+Scores are 0 to 10 for each axis. A score comes from the SITL flights of section 1 where the tool runs in ArduPilot SITL, and from the documentation of the tool where it does not. PX4 autotune, Betaflight tools and eCalc do not run in this SITL: their scores come from their documentation only. ArduMorph has no flight on real hardware, and that limits its Trust score and the evidence for axes 1, 2 and 4.
+
+| Tool | 1. Time and risk | 2. Tune quality | 3. Airframes | 4. Spec errors | 5. Pre-build insight | 6. Ease of use | 7. Trust |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **ArduMorph** | 7 | 7 | 8 | 7 | 7 | 6 | 4 |
+| ArduPilot AutoTune | 4 | 6 | 6 | 8 | 0 | 7 | 9 |
+| ArduPilot QuickTune | 6 | 3 | 5 | 7 | 0 | 7 | 8 |
+| Methodic Configurator | 6 | 7 | 4 | 7 | 2 | 7 | 8 |
+| Mission Planner initial parameters | 5 | 2 | 3 | 2 | 1 | 9 | 7 |
+| PX4 autotune | 6 | 7 | 6 | 8 | 0 | 8 | 8 |
+| Betaflight presets and log tools | 5 | 7 | 3 | 6 | 0 | 7 | 9 |
+| eCalc xcopterCalc | 0 | 0 | 5 | 3 | 9 | 8 | 7 |
+
+Evidence for each tool:
+
+- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1). Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters; the helicopter loop gain is about 6 dB above the model. Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim; no flight time, current or motor temperature. Ease: desktop and browser app, but the user must find motor data and load the files by hand. Trust: 345 tests, a CI check of every parameter name against the firmware, no real flight.
+- **AutoTune.** The vehicle must already fly in AltHold, and the documentation warns that it can make gains that crash the vehicle ([Copter AutoTune](https://ardupilot.org/copter/docs/autotune.html)). Twitch test on each axis; no published margins. In section 1 it stopped itself on about half of the runs; the finished tunes had 23 to 31 deg PM and the highest disturbance rejection. Copter, Plane and QuadPlane ([Plane AutoTune](https://ardupilot.org/plane/docs/automatic-tuning-with-autotune.html)).
+- **QuickTune.** Raises each rate gain until it sees an oscillation, then cuts it by 60 % ([applet documentation](https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_Scripting/applets/VTOL-quicktune.md)). Needs a steady hover first ([Copter QuikTune](https://ardupilot.org/copter/docs/quiktune.html)). Section 1: PM about 10 deg, 0 of 8 met the limits. Multicopters and QuadPlanes in hover only.
+- **Methodic Configurator.** A guided parameter sequence: notch, QuickTune, AutoTune and optional system identification. ArduCopter is complete; Plane and Heli are "still very incomplete" ([repository](https://github.com/ArduPilot/MethodicConfigurator)). No pre-build physics.
+- **Mission Planner initial parameters.** Rules from propeller size and cells: thrust expo, gyro filter, hover throttle start ([setting up for tuning](https://ardupilot.org/copter/docs/setting-up-for-tuning.html)). The rate gains stay at the defaults. The same rules flown in section 1 ("amc" in `local/`) met 0 of 10 (worst PM 9.7 deg). Copter only.
+- **PX4 autotune.** About 40 s of system identification in flight and pole placement. The vehicle must be stable before the start; the model has no coupling, delay or saturation ([multicopter](https://docs.px4.io/main/en/config/autotune_mc.html), [fixed wing](https://docs.px4.io/main/en/config/autotune_fw.html)). No published margins.
+- **Betaflight.** Presets and manual tuning by feel from logs ([PID tuning guide](https://betaflight.com/docs/wiki/guides/current/PID-Tuning-Guide), [Blackbox Explorer](https://github.com/betaflight/blackbox-log-viewer), [PID-Analyzer](https://github.com/Plasmatree/PID-Analyzer)). FPV multirotors only.
+- **eCalc.** Flight time, current, throttle, top speed and T/W before the build, with a stated accuracy of 15 %; no controller tuning ([xcopterCalc](https://www.ecalc.ch/xcoptercalc.php)).
+
+Axes where ArduMorph is below 10, largest gap first:
+
+1. **Trust (4).** No flight on real hardware. SITL shares the physics of the tuner, so it cannot show model errors that both have. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
+2. **Ease of use (6).** No upload of the parameters and the script over MAVLink, and no motor and propeller database.
+3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The helicopter model lumps servo and blade flapping into one lag; in SITL the loop gain is about 6 dB above the model near the crossover.
+4. **Pre-build insight (7).** No flight time, current, ESC or motor temperature. The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
+5. **Spec errors (7).** Motor lag and inertia errors give the largest margin loss (section 2 re-run in progress with the six robust variants).
+6. **Time and risk (7).** The maiden risk is not measured on real hardware.
+7. **Airframes (8).** No SITL plant for tandem helicopters; SingleCopter, CoaxCopter and Bicopter fly in the plant unit tests only.
+
+Raw data: `local/scorecard/` (flights, tables, research notes and an independent review).
