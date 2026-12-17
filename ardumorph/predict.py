@@ -88,6 +88,8 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
     if profile != "standard":
         if spec.wings or spec.heli is not None:
             raise ValueError(f"the {profile} profile is for multirotors only")
+        if spec.frame_class in (8, 9, 10):  # calibrate.py does not measure motor.tau_s on these frames
+            raise ValueError(f"the {profile} profile is for matrix multirotors and Tricopters: the calibration measures their motor lag")
         if spec.thrust_max is None or spec.tau_motor is None or spec.inertia is None or first_flight:
             raise ValueError(f"the {profile} profile needs a calibrated specification: fly the first-flight tune, "
                              "run `ardumorph calibrate`, then predict with the calibrated file")

@@ -357,7 +357,7 @@ A SYSID mixer chirp (`SID_AXIS` 10, 11, 12) measures the same response.
 - **Stability:** a Nyquist count on `1 + L`.
 
 ArduMorph calculates `L` at 384 frequencies from 0.01 Hz to 200 Hz.
-The margin of an axis is the smallest margin of the four plant variants.
+The margin of an axis is the smallest margin of the six plant variants (`tune.robust_cases`).
 
 | | Phase margin | Gain margin |
 |---|---|---|
@@ -380,7 +380,7 @@ The vehicle is in a cross case in these conditions:
 - At all times if the Lua adapter is off.
 
 Each gain set must thus be stable on the vehicle at the other mass.
-The cross-case margins use the four plant variants of the other mass case.
+The cross-case margins use the six plant variants of the other mass case.
 
 The margin penalty in the optimizer is:
 

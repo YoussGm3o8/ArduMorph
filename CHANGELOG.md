@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sport profile: a SingleCopter, CoaxCopter or Bicopter gets a clear message (the calibration does not measure their motor lag). Before, the message said to calibrate, which did not help.
+- Docs: the README status table and `docs/results.md` section 5 show the SITL flights of the non-matrix frames and the single-rotor helicopter; the README results row gives the calm and the gust plant; `docs/commands.md` has `upload` and `--profile`; `docs/method.md` has the six plant variants.
 - Calibrated motor lag (fix): `motor.tau_s` scales the rotor inertia of the rotors without their own `tau_s` only. Before, a motor with its own `tau_s` (a `[[motors]]` override) had its rotor inertia scaled too, which changed its yaw torque lead.
 - SITL replica check (fix): `validate.replica_error` uses the loop rate of the vehicle. Before, it used 400 Hz, so a vehicle at another loop rate showed a replica error with a perfect model (41 % step error at 200 Hz).
 - Tailsitter tune (fix): the coupled three-axis cost scales the gyro noise and the command slew with the loop rate, as the single-axis cost does. Before, a motor tailsitter at a loop rate other than 400 Hz had too much noise and slew cost (2 times and 4 times at 200 Hz), so the gains were low.

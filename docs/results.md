@@ -160,7 +160,8 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
 - Hardware flight tests (see [flight-test.md](flight-test.md) for the flight-test procedure).
 - Real-airframe wing aerodynamics and axial thrust drop (`ZERO_THRUST_ADVANCE` in `aero.py`).
 - Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
-- SITL flights for tandem helicopters, SingleCopter, CoaxCopter, Bicopter, and control-surface tailsitters (verified in the model and unit-test suite). On `examples/flying_wing.toml`, `MIXING_GAIN = 0.5` with zero airfoil reflex camber (`C_m0 = 0`) saturates elevons in pitch during steep banked turns.
+- SITL flights for tandem helicopters and control-surface tailsitters (verified in the model and unit-test suite).
+- Measured margins in SITL for planes, QuadPlanes and tiltrotors in forward flight: these fly without a crash, but no chirp measures their margins.
 
 ## 6. Sport profile and AutoTune after ArduMorph (2026-12-17)
 

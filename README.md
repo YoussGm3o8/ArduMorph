@@ -33,16 +33,16 @@ ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transiti
 |---|---|---|---|
 | **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) | **SITL-verified** (100+ unseen frames) |
 | **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer | **SITL-verified** (`deadcat7`, `tquad`) |
-| **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) | Model-space only (bench & careful maiden required) |
-| **ArduCopter-Heli 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli` build) | Single rotor: SITL flight, loop gain about 6 dB above the model (open item). Tandem: model-space only |
-| **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` | Model-space only (bench & careful maiden required) |
-| **ArduPlane 4.7** | VTOL aircraft | Motors-only tailsitters (**SITL-verified**); lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters | Motors-only tailsitters: **SITL-verified**; others: model-space only |
+| **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) | **SITL-verified** (full test flight, 45 deg and 6 dB or more) |
+| **ArduCopter-Heli 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli` build) | Single rotor: **SITL-verified** (51 to 62 deg, 12 to 16 dB). Tandem: model-space only |
+| **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` | SITL cruise flight (`plane`); margins in the model only |
+| **ArduPlane 4.7** | VTOL aircraft | Motors-only tailsitters (**SITL-verified**); lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters | Motors-only tailsitters: **SITL-verified**; QuadPlanes and tiltrotors: SITL transition and cruise without a crash; surface tailsitters: model-space only |
 | **Both** | Fast rate loops | Custom loop rates (`50–400 Hz` standard; `FSTRATE_ENABLE` fast rate loops on ArduCopter only) | Model-space + schema-verified |
 
 <div align="center">
   <img src="docs/images/random-airframes.png" alt="Randomized airframes verified across all ArduPilot 4.7 vehicle classes" width="880" />
   <br />
-  <sub><em>Randomized airframes across ArduPilot 4.7 classes with computed worst-case phase and gain margins. Standard/custom multirotors and motors-only tailsitters are SITL-verified; single-rotor helicopters fly in SITL; tandem helicopters, non-matrix rotorcraft, fixed-wing planes, QuadPlanes, tiltrotors, and surface tailsitters are currently model-space verified only.</em></sub>
+  <sub><em>Randomized airframes across ArduPilot 4.7 classes with computed worst-case phase and gain margins. Standard/custom multirotors, Tricopters, SingleCopters, CoaxCopters, Bicopters, single-rotor helicopters and motors-only tailsitters are SITL-verified; planes, QuadPlanes and tiltrotors fly in SITL without measured margins; tandem helicopters and surface tailsitters are model-space verified only.</em></sub>
 </div>
 
 ## Quick Start
@@ -96,7 +96,7 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 |---|---|---|
 | **Unseen multirotors** | 100 random frames (`2.4–50 in` props, `0.04–75.4 kg`, 4–8 motors) | **100 / 100** meet `>= 45 deg` PM and `>= 6 dB` GM at both masses (lowest: `48.7 deg`, `8.4 dB`) |
 | **Firmware replica** | 5 example frames across both masses | Largest error near crossover: `0.32 dB`, `4.9 deg`, `2.6%` RMS step rate |
-| **Baselines with noise & errors** | 10 noisy SITL cases per tuner | ArduMorph **9 / 10** pass limits; Prop-size rules, QuickTune, and AutoTune **0 / 10** |
+| **Baselines with noise & errors** | 10 perturbed SITL plants per tuner, calm air | ArduMorph **9 / 9** flown pass both limits; QuickTune and QuickTune + AutoTune **0** pass. With a random gust: ArduMorph 3 / 8, the others 0 |
 | **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45` (`validate.fly_transitions`): forward loss **2.97 m** (4.78 m with ArduPlane defaults), back climb **1.88 m** (8.13 m with defaults); zero timeouts |
 
 ## Documentation
