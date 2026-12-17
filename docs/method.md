@@ -234,7 +234,7 @@ The plant is linear between loop steps. Thus the discrete model is exact.
 
 ### Robust plant variants
 
-ArduMorph checks each axis with four plant variants:
+ArduMorph checks each axis with five plant variants:
 
 | Variant | Change |
 |---|---|
