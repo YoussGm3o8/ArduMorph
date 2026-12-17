@@ -769,7 +769,7 @@ public class SpecRoundTripTests
             }
             """)!.AsObject();
             Assert.True(view.Load(heli));
-            Assert.False(view.CalibrateEnabledForTest);
+            Assert.True(view.CalibrateEnabledForTest);
             Assert.True(view.FirstFlightCheckedForTest);
             Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
 
@@ -789,12 +789,14 @@ public class SpecRoundTripTests
             Assert.False(view.FastRateEnabledForTest);
             Assert.False(view.HasWingEnabledForTest);
 
-            // SingleCopter / CoaxCopter / Bicopter disable Calibrate from log; Tricopter & Quad X enable it.
+            // SingleCopter, CoaxCopter, Bicopter, Tricopter and Quad X enable Calibrate from log; the tandem helicopter does not.
             foreach (var cls in new[] { 8, 9, 10 })
             {
                 view.SetFrameByClassForTest(cls);
-                Assert.False(view.CalibrateEnabledForTest);
+                Assert.True(view.CalibrateEnabledForTest);
             }
+            view.SetFrameByClassForTest(11);
+            Assert.False(view.CalibrateEnabledForTest);
             view.SetFrameByClassForTest(7);
             Assert.True(view.CalibrateEnabledForTest);
             view.SetFrameByClassForTest(1, 1);

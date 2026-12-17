@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Calibration from a hover log: now also for single-rotor helicopters, SingleCopters, CoaxCopters and Bicopters (CLI and app). On a helicopter, the fit scales the authority and the rotor damping together. A fit of the authority only found 1.06 for a roll inertia error of 1.3. In SITL with inertia errors of 1.3, 0.8 and 1.2, the calibrated inertia is 0.90 to 1.14 times the true value on the four frames.
+- Calibration (fix): a full-throttle climb (the SITL helicopter climbs on full collective) no longer sets the hover throttle. Before, the log of the helicopter gave "the flight is too short".
+
 - Helicopter tune (fix): the tuner plant of a single-rotor helicopter now has the blade flapping of the SITL rotor: servo lag, then the tip-path plane, driven back by the body rate. The flap and the hub make a resonance near 7 Hz on `heli500`, and the lumped lag of before did not have it. In SITL, `heli500` now has 49.7 to 63 deg phase margin and 12.9 to 16.3 dB gain margin on every axis (before: 23.7 to 48.6 deg and 2.9 to 5.9 dB).
 - SingleCopter and CoaxCopter tune (fix): the firmware divides the vane commands by the throttle, limited to 0.5 to 1 (`AP_MotorsSingle`, `AP_MotorsCoax`). The model did not, so the loop gain in SITL was 4.6 to 6.1 dB above the model. Now the model and SITL agree within 0.2 dB, and the measured phase margin is 61 to 62 deg (before: 40 to 42 deg).
 - Bicopter (fix): `tilt.cg_below_rotors_m` now places the rotors that far above the CG. Before, it changed only the model, and the SITL plant had the rotors next to the CG: the pitch had almost no authority and swung 55 deg each way.

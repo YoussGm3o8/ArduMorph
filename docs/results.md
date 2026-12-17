@@ -133,6 +133,17 @@ Full test flight (chirps at both masses, doublets, payload drop) in the SITL pla
 
 Before the three model fixes of 2026-12-17 (blade flapping, vane throttle division, Bicopter rotor height), `heli500` flew 23.7 to 48.6 deg and 2.9 to 5.9 dB, `single` and `coax` flew 40 to 42 deg, and `bicopter` could not hold its pitch.
 
+Hover calibration in the SITL plant, 2026-12-17. The plant is the example. The specification has the inertia times 1.3, 0.8 and 1.2 (roll, pitch, yaw). The hover has 35 s of stick inputs. The table gives the calibrated inertia over the true inertia (1.0 is correct).
+
+| Example | Roll | Pitch | Yaw |
+|---|---:|---:|---:|
+| `heli500` | 0.94 | 0.96 | 0.90 |
+| `single` | 1.00 | 0.99 | 0.99 |
+| `coax` | 1.04 | 1.04 | 1.14 |
+| `bicopter` | 0.98 | 0.94 | 0.94 |
+
+Without the calibration, the error is 1.3, 0.8 and 1.2.
+
 ## 3. Payload drop and oscillation guard
 
 - **Payload drop**: Across the 100 random multirotors, median rate-error settle time (< 2 deg/s) is **0.41 s** (90th percentile **1.34 s**); median mass-schedule settle time is **2.2 s**. Motor thrust lag (30–130 ms) sets the physical recovery floor.

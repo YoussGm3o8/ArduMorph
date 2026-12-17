@@ -27,10 +27,13 @@ def write_log(path, columns: dict, name="RATE", number=50):
 
 
 def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU):
-    """Hover with random stick movement on all axes, flown by the model of the true vehicle."""
+    """Hover with random stick movement on all axes, flown by the model of the true vehicle. A helicopter has its rate
+    damping through the rotor: an inertia error scales the damping with the authority."""
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     true = plant.replace(ka=plant.ka * ka, tau_m=plant.tau_m * tau, tau_z=plant.tau_z * tau)
+    if vehicle.spec.heli is not None:
+        true = true.replace(damping=plant.damping * ka)
     n = int(seconds / sim.DT)
     spectrum = np.fft.rfft(np.random.default_rng(1).normal(size=(3, n)))
     f = np.fft.rfftfreq(n, sim.DT)
@@ -83,12 +86,15 @@ def test_the_calibrate_command_writes_the_calibrated_specification(tmp_path, cap
     assert "Make the final tune" in capsys.readouterr().out
 
 
-def test_calibration_ignores_long_ground_idle(tmp_path):
+@pytest.mark.parametrize("before_s,level", [(35.0, 0.08), (12.0, 1.0)])
+def test_calibration_ignores_long_ground_idle(tmp_path, before_s, level):
+    """Before the hover: a long armed idle above 0.05, or a 12 s climb at full throttle (the SITL helicopter climbs on
+    full collective). Neither may move the hover estimate or shorten the flight window."""
     d = tomllib.loads(SPEC.read_text())
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
-    idle_s, hover_s = 35.0, 25.0
+    idle_s, hover_s = before_s, 25.0
     n_idle, n_hover = int(idle_s / sim.DT), int(hover_s / sim.DT)
     n = n_idle + n_hover
     spectrum = np.fft.rfft(np.random.default_rng(1).normal(size=(3, n_hover)))
@@ -98,7 +104,7 @@ def test_calibration_ignores_long_ground_idle(tmp_path):
     params = predict(parse_spec(d), iters=20).tuned["min"]
     _, error, command, gyro = sim.rollout(true, sim.discretize(true), params, np.cumsum(stick, 1) * sim.DT, stick, np.zeros((3, n_hover)), np.zeros((3, n_hover)))
     t = np.arange(n) * sim.DT + 1.0
-    throttle = np.concatenate([np.full(n_idle, 0.08), np.full(n_hover, vehicle.min.hover)])  # armed idle > 0.05 for longer than the flight
+    throttle = np.concatenate([np.full(n_idle, level), np.full(n_hover, vehicle.min.hover)])  # armed idle > 0.05 for longer than the flight
     pad = lambda x: np.concatenate([np.zeros(n_idle), x])
     columns = {"TimeUS": t * 1e6}
     for axis, (des, rate, out) in enumerate(logs._RATE.values()):
@@ -465,3 +471,17 @@ def test_calibration_rejects_torque_scale_outside_limit(monkeypatch):
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.array([1.6, 1.6, 0.6]), tau=1.0))
     with pytest.raises(calibrate.LogError, match="propeller torque"):
         calibrate.calibrate(d, "unused.bin")
+
+
+def test_helicopter_calibration_finds_the_inertia_error(tmp_path):
+    """A helicopter's low-frequency rate response is ka / damping, and both scale with 1 / inertia: the fit must scale them
+    together. Before, it scaled ka only and found 1.06 for a 1.3 roll error in SITL."""
+    from pathlib import Path
+
+    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "heli500.toml").read_text(encoding="utf8"))
+    err = np.array([1.3, 0.8, 1.2])
+    hover_log(tmp_path / "heli.bin", d, ka=err, tau=1.0)
+    out, m = calibrate.calibrate(d, tmp_path / "heli.bin")
+    assert m.ka == pytest.approx(err, rel=0.06)
+    v0, v1 = analyze(parse_spec(d)), analyze(parse_spec(out))
+    assert v1.min.inertia == pytest.approx(v0.min.inertia / err, rel=0.06)

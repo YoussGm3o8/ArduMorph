@@ -636,11 +636,11 @@ public partial class MainView : UserControl
         fastRate.IsEnabled = !wingsActive;
         if (!fastRate.IsEnabled && fastRate.IsChecked == true) fastRate.IsChecked = false;
         fastRatePanel.IsVisible = GroupShown("fstrate");
-        var canCalibrate = !isHeli && !isPlane && cls is not (8 or 9 or 10);
+        var canCalibrate = !isPlane && cls != 11;  // the tandem helicopter calibration is not flown in SITL
         calibrateBtn.IsEnabled = canCalibrate;
         ToolTip.SetTip(calibrateBtn, canCalibrate
             ? "Calibrate hover thrust, inertia, and motor lag from an ArduPilot DataFlash (.bin) hover log."
-            : "Flight-log calibration (.bin) is only supported for matrix multirotors, Tricopters, and VTOL hover frames.");
+            : "Flight-log calibration (.bin) is not supported for fixed-wing planes and tandem helicopters.");
         UpdateModelOnlyBanner();
         UpdateTuneButtonLabel();
         if (isHeli) Redraw();  // the rotor discs follow the frame, not the check

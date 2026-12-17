@@ -23,6 +23,7 @@ COHERENCE = 0.6
 MIN_POINTS = 8  # frequencies with sufficient coherence on an axis
 MIN_RATE_HZ = 90.0  # log rate
 TAU_SCALES = np.geomspace(0.4, 2.5, 90)
+INERTIA_SCALES = np.geomspace(0.4, 2.5, 181)
 LIMIT = (0.5, 2.0)  # a measured value over the model value outside this range is an error in the specification or the log
 
 
@@ -54,7 +55,10 @@ def _flight(log, use_att: bool = True) -> tuple:
     throttle, t = rate["AOut"], rate["t"]
     if not (throttle > 0.05).any():
         raise LogError("the log has no flight")
-    hover_est = float(np.percentile(throttle[throttle > 0.05], 80))
+    # the 80th percentile is above a long armed idle. Full throttle is never the hover: a climb at full throttle (the SITL
+    # helicopter climbs on full collective) must not move the estimate
+    steady = throttle[(throttle > 0.05) & (throttle < 0.95)]
+    hover_est = float(np.percentile(steady if len(steady) else throttle[throttle > 0.05], 80))
     airborne = np.flatnonzero(throttle > 0.6 * hover_est)
     keep = (t > t[airborne[0]] + 4) & (t < t[airborne[-1]] - 1)  # not the takeoff and the landing
     if keep.sum() < 2 or np.ptp(t[keep]) < 15:
@@ -173,8 +177,15 @@ def measure(vehicle: Vehicle, log) -> Measured:
 
     plant, plant_dt, warn = _logged_plant(vehicle, logged, hover, dt)
     fit_tau = _fits_motor_tau(vehicle.spec)
-    scales = TAU_SCALES if fit_tau else np.array([1.0])
-    many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * s, tau_z=plant.tau_z * s) for s in scales])
+    # a helicopter rotor gives rate damping as well as authority, and both are moments over the inertia: below the flap
+    # frequency the rate response is ka / damping and does not show the inertia. The fit scales the two together
+    fit_inertia = plant.damping is not None and vehicle.spec.heli is not None
+    if fit_inertia:
+        scales = INERTIA_SCALES
+        many = sim.Plant.cat([plant.replace(ka=plant.ka * s, damping=plant.damping * s) for s in scales])
+    else:
+        scales = TAU_SCALES if fit_tau else np.array([1.0])
+        many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * s, tau_z=plant.tau_z * s) for s in scales])
     model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(scales), 3, -1)
     ka, error = np.empty((len(scales), 3)), np.empty((len(scales), 3))
     att_keys = ("DesRoll", "DesPitch")
@@ -197,6 +208,11 @@ def measure(vehicle: Vehicle, log) -> Measured:
         gain = ratio.real @ weight
         ka[:, axis] = np.exp(gain)
         error[:, axis] = ((ratio.real - gain[:, None]) ** 2 + ratio.imag**2) @ weight
+        if fit_inertia and axis < 2:  # the scale is the authority error: the gain and the phase must agree with it (the tail has no flap)
+            fit = np.argmin((ratio.real**2 + ratio.imag**2) @ weight)
+            ka[:, axis] = scales[fit] * np.exp(gain[fit])
+    if fit_inertia:
+        return Measured(hover, ka[int(np.argmin(np.abs(np.log(scales))))], 1.0, warn)  # yaw: the gain error of the model as given
     best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
     return Measured(hover, ka[best], float(scales[best]), warn)
 

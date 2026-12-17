@@ -266,7 +266,9 @@ The flap and the hub make a resonance: about 7 Hz with a damping ratio of 0.5 on
 A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw. Its model keeps the lumped lag.
 The tuner uses the bounds of `AC_AttitudeControl_Heli` (`tune.heli_bounds`) and no surrogate start: it starts from the analytic gains.
 The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero yaw FF, as the firmware default.
-The calibration from a hover log does not apply to helicopters.
+The calibration from a hover log fits one inertia scale per axis on a single rotor. The scale moves the authority and the rotor damping together, because both are moments over the inertia.
+Below the flap frequency, the rate response is ka / damping and does not show the inertia. A fit of ka only found 1.06 for a roll inertia error of 1.3 in SITL. The joint fit finds 1.38 (calibrated inertia 0.94 of the true value).
+The tail has no flap: its fit is the gain error only. The tandem helicopter has no calibration.
 
 ## Layer 2: meta-tuner
 
