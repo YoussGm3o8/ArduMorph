@@ -231,3 +231,31 @@ def test_the_stall_speed_has_the_lift_of_the_main_wing_not_of_the_tail():
     assert aero.stall_speed(s, 2.4) == pytest.approx(expected, rel=1e-6)
     flying_wing = parse_spec(tomllib.loads((Path(__file__).parent.parent / "examples/flying_wing.toml").read_text()))
     assert aero.stall_speed(flying_wing, 1.0) < 1e3  # one wing with elevons keeps its lift
+
+
+def test_the_level_angle_of_attack_near_the_stall_is_on_the_attached_side():
+    """The lift has its peak near 13 deg and falls after the stall. A bisection over -15 to 20 deg that tries 15.6 deg
+    (stalled, less lift) moved up to 20 deg. The level angle must be the attached-flow angle with lift = weight."""
+    import math
+
+    from ardumorph import fixedwing
+    from ardumorph.physics import G
+
+    v = analyze(load_spec(Path(__file__).parent.parent / "examples/plane.toml"))
+    cg = v.min.cg
+    v_ref = 15.0
+    r_fw = fixedwing._fw_frame(v.spec)
+
+    def lift(alpha, speed):
+        v_spec = r_fw.T @ (speed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
+        f = sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), v.spec.cd0)[0] for w in v.spec.wings), np.zeros(3))
+        return -float((r_fw @ f)[2])
+
+    alphas = np.radians(np.linspace(0.0, 20.0, 401))
+    peak = float(alphas[np.argmax([lift(a, v_ref) for a in alphas])])  # about 11 deg on this wing
+    below = peak - math.radians(0.15)  # just below the peak: the first try at 11.25 deg is past it
+    speed = v_ref * math.sqrt(v.min.mass * G / lift(below, v_ref))
+    assert math.degrees(fixedwing._level_aoa(v, cg, v.min.mass, speed)) == pytest.approx(math.degrees(below), abs=0.1)
+    # more weight than the peak lift: the most lift there is (the peak), not a stalled 20 deg
+    speed = 0.98 * v_ref * math.sqrt(v.min.mass * G / lift(peak, v_ref))
+    assert math.degrees(fixedwing._level_aoa(v, cg, v.min.mass, speed)) == pytest.approx(math.degrees(peak), abs=0.2)

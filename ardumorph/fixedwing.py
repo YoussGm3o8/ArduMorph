@@ -109,9 +109,20 @@ def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -
         f_spec = sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), spec.cd0)[0] for w in spec.wings), np.zeros(3))
         return -float((r_fw @ f_spec)[2])
 
-    lo, hi = math.radians(-15.0), math.radians(20.0)
-    if lift_z(hi) < mass * G * 0.5:
+    # the lift falls after the stall: bisect on the attached side, up to the angle of the most lift
+    grid = np.radians(np.arange(-15.0, 20.01, 0.5))
+    lifts = [lift_z(a) for a in grid]
+    k = int(np.argmax(lifts))
+    if lifts[k] < mass * G * 0.5:
         raise SpecError(f"wings cannot generate enough lift at {airspeed:.1f} m/s for {mass:.2f} kg; increase airspeed_min_ms or wing area")
+    lo, hi = float(grid[max(k - 1, 0)]), float(grid[min(k + 1, len(grid) - 1)])
+    for _ in range(30):  # ternary search of the peak between the grid points
+        m1, m2 = lo + (hi - lo) / 3, hi - (hi - lo) / 3
+        lo, hi = (m1, hi) if lift_z(m1) < lift_z(m2) else (lo, m2)
+    peak = 0.5 * (lo + hi)
+    if lift_z(peak) < mass * G:  # too heavy for this speed: the angle of the most lift, not a stalled angle
+        return peak
+    lo, hi = math.radians(-15.0), peak
     for _ in range(36):
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if lift_z(mid) < mass * G else (lo, mid)
