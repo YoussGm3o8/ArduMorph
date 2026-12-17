@@ -92,6 +92,12 @@ To stop all parameter changes of the Lua script, set `AMRF_ENABLE` to 0.
 The parameters then stay at their last values. A restart sets the parameter file values again.
 If you set `AMRF_ENABLE` to 1 in flight, the script does not use the takeoff gains of section 5.
 
+AutoTune after ArduMorph: when you are armed in `AUTOTUNE` (or `QAUTOTUNE`), the script saves `AMRF_ENABLE = 0` and stops all parameter changes.
+AutoTune then tunes one mass only, and there is no mass schedule and no oscillation guard.
+In SITL, AutoTune from the ArduMorph gains gave 1.3 to 2.0 times the disturbance-rejection bandwidth, but a phase margin of 17 to 31 deg.
+The settle time after a payload drop increased from 0.3 to 0.8 s to 1.0 to 2.5 s. In three of nine test flights, the vehicle touched the ground in a chirp.
+To use the ArduMorph gains again, set `AMRF_ENABLE` to 1 and restart.
+
 ## 5. Payload flight
 
 1. Attach the payload.

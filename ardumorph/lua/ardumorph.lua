@@ -362,6 +362,12 @@ local function update()
     if ENABLE:get() < 1 then
         return update, 1000
     end
+    -- AUTOTUNE (Copter 15) or QAUTOTUNE (Plane 22) while armed owns the gains: the schedule stops and stays off, so the saved AutoTune gains stay
+    if arming:is_armed() and vehicle:get_mode() == (PLANE and 22 or 15) then
+        ENABLE:set_and_save(0)
+        gcs:send_text(4, "ArduMorph off for AutoTune: AMRF_ENABLE=0")
+        return update, 1000
+    end
     if not INPUT_TC or INPUT_TC:get() == nil then
         if not reboot_warned then
             gcs:send_text(4, "ArduMorph: " .. DATA.names.input_tc .. " unavailable (Q_ENABLE=1 reboot required)")

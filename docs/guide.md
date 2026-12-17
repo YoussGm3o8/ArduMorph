@@ -51,7 +51,7 @@ Write the updated `out/ardumorph.param` and `out/ardumorph.lua` to the vehicle.
 
 `ardumorph.lua` registers three `AMRF_*` parameters on the flight controller and supports an optional RC feel dial:
 
-- `AMRF_ENABLE` (default `1`): Set to `1` to schedule gains by mass and airspeed, or `0` to stop all parameter changes (the `FRAME_CLASS = 17` mixer stays loaded).
+- `AMRF_ENABLE` (default `1`): Set to `1` to schedule gains by mass and airspeed, or `0` to stop all parameter changes (the `FRAME_CLASS = 17` mixer stays loaded). When you are armed in `AUTOTUNE` (or `QAUTOTUNE`), the script saves `AMRF_ENABLE = 0`. The gains that AutoTune saves then stay. To use the ArduMorph schedule again, set `AMRF_ENABLE` to `1`.
 - `AMRF_OSC` (default `5`): Minimum slew-rate threshold (`SRate` in `PIDR/P/Y`) for the oscillation guard. The guard trips only when slew rate exceeds both `AMRF_OSC` and 3× the learned normal-flight level for 1.5 s. Set to `1000000` during SYSID chirps and restore immediately afterward.
 - `AMRF_CG` (default `1`): Enable (`1`) or disable (`0`) continuous CG throttle-factor trim on custom `FRAME_CLASS = 17` mixers.
 - **Feel dial (`RCx_OPTION = 300`)**: Assign a spare RC knob/switch to Scripting1 (`300`) to blend in flight between gentle (`0`) and full tuned (`1`) attitude response.
