@@ -128,7 +128,7 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
         raise TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. "
                         f"A smaller payload range (mass.max_kg) makes the two mass cases closer. Margins: {_margin_table(checks)}")
 
-    takeoff = 1.0 if (first_flight or not use_surrogate) else _takeoff(vehicle, plant, params, pair, factor, q=q, mid_plant=mid_plant, mid_q=mid_q)
+    takeoff = 1.0 if (first_flight or not use_surrogate) else _takeoff(vehicle, plant, params, pair, factor, q=q, mid_plant=mid_plant, mid_q=mid_q, tuned=np.maximum(result.params, lo))
     case_min = replace(vehicle.min, ff=vehicle.min.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.min.ff is not None) else vehicle.min
     case_max = replace(vehicle.max, ff=vehicle.max.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.max.ff is not None) else vehicle.max
     low = export.scheduled(vehicle, case_min, params[:3])
@@ -140,7 +140,7 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
     return Prediction(vehicle, tuned, checks, maiden, values, low, high, script, report, factor=factor, takeoff=takeoff)
 
 
-def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_plant=None, mid_q=None) -> float:
+def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_plant=None, mid_q=None, tuned=None) -> float:
     """Factor on the roll and pitch bandwidth in the first seconds of a flight (ardumorph.lua, TAKEOFF_TIME).
 
     At lift-off the rate integrators are zero: with the bandwidth factor, an off-centre payload tilted one SITL vehicle 34 deg.
@@ -152,7 +152,10 @@ def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_p
         return 1.0
     s = 1.0 / factor
     full = params.copy()
-    full[[0, 1, 3, 4]] *= np.array([s, s * s, 1.0, 1.0, 1.0, s])  # roll and pitch at both masses: rate P, rate I, angle P
+    if tuned is None:
+        full[[0, 1, 3, 4]] *= np.array([s, s * s, 1.0, 1.0, 1.0, s])  # roll and pitch at both masses: rate P, rate I, angle P
+    else:  # the tuner result: a factor on a value at its lower bound does not give back the tuned value
+        full[[0, 1, 3, 4]] = tuned[[0, 1, 3, 4]]
     try:
         param_table.check(export.scheduled(vehicle, vehicle.min, full[:3]))
         param_table.check(export.scheduled(vehicle, vehicle.max, full[3:]))

@@ -40,6 +40,7 @@ W_ANGLE, W_RATE, W_JITTER, W_MARGIN = 1.0, 0.1, 500.0, 100.0
 EXTRA_DELAY = 0.005  # s: robustness case for ESC / output latency (+5 ms -> 7 ms total at 400 Hz+)
 NOMINAL_DELAY = 0.002  # s: output latency of the flight controller and ESC
 SLOW_MOTOR = 1.35  # robustness case: motor time constant times this (rotor inertia error, battery sag, ESC); SITL: +20 to 40 % is common
+HIGH_GAIN = 1.2  # robustness case: control authority times this (thrust, torque and inertia errors of about 15 %)
 LEARNING_RATE = 0.1  # Adam, on the log of each parameter
 SOFT = 2.0  # deg and dB: temperature of the soft minimum of the margins in the loss
 STEPS = 4096  # scenario length in loop steps; long enough for slow integrators to settle
@@ -205,13 +206,14 @@ def margins(loop, soft=None, signed=False):
 
 
 def robust_cases(p: Plant, dt: float = DT):
-    """Each plant with: no bending mode, a soft mode, a stiff mode, extra output delay (>= 5 ms or 1 loop), a slow motor. Shape [5B], case-major."""
+    """Each plant with: no bending mode, a soft mode, a stiff mode, extra output delay (>= 5 ms or 1 loop), a slow motor, a high control authority. Shape [6B], case-major."""
     return Plant.cat([
         p,
         p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN)),
         p.replace(flex_gain=np.full_like(p.ka, sim.FLEX_GAIN), flex_hz=2 * p.flex_hz),  # stiff frame
         p.replace(delay=p.delay + max(dt, EXTRA_DELAY)),
         p.replace(tau_m=p.tau_m * SLOW_MOTOR),
+        p.replace(ka=p.ka * HIGH_GAIN, delay=p.delay + max(dt, EXTRA_DELAY)),  # the two errors together: a corner the SITL seeds reach
     ])
 
 
