@@ -247,6 +247,8 @@ ArduMorph checks each axis with five plant variants:
 Arm length is in metres. The bending mode has a damping ratio of 0.03.
 Its peak is 3 times the rigid response, out of phase.
 
+The slow-motor variant was added on 2026-12-16. Without it, a rotor inertia 40 % above the specification cost `hexa15` 14 deg of phase margin in the model. With it, the tuner lowers the integrator and raises D. This also damps the low-frequency hump of the sensitivity, so the disturbance-rejection bandwidth rises on `quad10` (6 %) and `hexa15` (26 %).
+
 ### Tuned parameters and bounds
 
 | Parameter | Roll and pitch | Yaw |
