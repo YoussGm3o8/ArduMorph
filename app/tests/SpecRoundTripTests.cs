@@ -696,14 +696,78 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task UploadSendsTheFilesAndTheDeviceAndShowsTheResult()
+    {
+        var prevTuner = App.Tuner;
+        JsonArray? sent = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name != "upload") return Task.FromResult("""{"result":null,"error":"stub"}""");
+            sent = JsonNode.Parse(args)!.AsArray();
+            return Task.FromResult((string)sent[1]! == "COM9"
+                ? """{"error":"No heartbeat from COM9"}"""
+                : """{"result":{"set":46,"script":"/APM/scripts/ardumorph.lua"}}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var files = JsonNode.Parse("""{"ardumorph.param":"ATC_RAT_RLL_P,0.1\n","ardumorph.lua":"-- x"}""")!.AsObject();
+            await view.InvokeUploadForTest("COM3", files);
+            Assert.Equal("COM3", (string)sent![1]!);
+            Assert.Equal("-- x", (string)sent[0]!["ardumorph.lua"]!);
+            Assert.Contains("Uploaded 46 parameters and /APM/scripts/ardumorph.lua to COM3", view.ResultTextForTest);
+            await view.InvokeUploadForTest("COM9", files);
+            Assert.Contains("Upload to COM9 failed: No heartbeat from COM9", view.ResultTextForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AFrameSwitchToAHeliVaneTiltOrPlaneFrameLoadsAStarterThatChecks()
+    {
+        // Before, the quad values stayed and the helicopter fields were empty: "KeyError: 'rotor_diameter_m'".
+        var prevTuner = App.Tuner;
+        JsonObject? sent = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "check") sent = JsonNode.Parse(args)!.AsArray()[0]!.AsObject();
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            foreach (var (cls, key) in new[] { (6, "heli"), (8, "vanes"), (9, "vanes"), (10, "tilt"), (-2, "surfaces") })
+            {
+                view.SetFrameByClassForTest(1, 1);
+                view.SetFrameByClassForTest(cls);
+                sent = null;
+                await view.InvokeCheckForTest();
+                Assert.NotNull(sent);
+                Assert.NotNull(sent![key]);
+                Assert.Null(sent["prop"]?["diameter_in"] is JsonValue v && cls == 6 ? v : null);  // no quad propeller on the helicopter
+            }
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SportShowsForACalibratedMultirotorAndSendsTheProfile()
     {
         var prevTuner = App.Tuner;
         string? profile = null;
         App.Tuner = (name, args, _, _, _) =>
         {
-            if (name == "tune") profile = (string?)JsonNode.Parse(args)!.AsArray()[3];
-            return Task.FromResult("""{"result":null,"error":"stub"}""");
+            if (name != "tune") return Task.FromResult("""{"result":null,"error":"stub"}""");
+            profile = (string?)JsonNode.Parse(args)!.AsArray()[3];
+            return Task.FromResult("""
+                {"result":{"phase_margin":[40,41,42],"gain_margin":[5.0,5.2,5.4],"limits":[35,4.5],"factor":1.0,"maiden":false,"lua_mixer":false,"prop_m":0.254,"motors":[],"files":{"ardumorph.param":"FRAME_CLASS,1\n","report.md":"# Report"}}}
+                """);
         };
         var view = new MainView(autoCheck: false);
         try
@@ -722,8 +786,10 @@ public class SpecRoundTripTests
             Assert.Equal("Sport tune", view.TuneButtonTextForTest);
             await view.InvokeTuneForTest();
             Assert.Equal("sport", profile);
+            Assert.Contains("Phase margin: 40° (min 35°)", view.SafetyTextForTest);  // the sport floor, not 45 deg
+            Assert.Contains("Gain margin: 5.0 dB (min 4.5 dB)", view.SafetyTextForTest);
             view.SetFirstFlightForTest(true);
-            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
+            Assert.Equal("Tune again", view.TuneButtonTextForTest);  // after a tune
             await view.InvokeTuneForTest();
             Assert.Equal("standard", profile);
             view.SetFrameByClassForTest(6);

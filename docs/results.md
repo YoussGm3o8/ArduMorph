@@ -126,11 +126,12 @@ Full test flight (chirps at both masses, doublets, payload drop) in the SITL pla
 
 | Example | Firmware | Measured PM | Measured GM | Model against SITL near crossover |
 |---|---|---:|---:|---:|
-| `heli500` | ArduCopter-Heli 4.7.3 | 49.7 to 63.1 deg | 12.9 to 16.3 dB | model conservative |
+| `heli500` | ArduCopter-Heli 4.7.3 | 51.4 to 62.0 deg | 12.1 to 16.3 dB | model conservative (4.4 dB) |
 | `single` (SingleCopter) | ArduCopter 4.7.3 | 61.4 to 61.8 deg | 13.4 to 13.6 dB | 0.2 dB |
 | `coax` (CoaxCopter) | ArduCopter 4.7.3 | 61.2 to 62.1 deg | 13.3 to 25.3 dB | 0.1 dB |
 | `bicopter` | ArduCopter 4.7.3 | 60.9 to 63.6 deg | 12.6 to 12.9 dB | 0.7 dB |
 
+The `heli500` row counts the feed-forward (FF) as controller output. Before this log fix, the SYSID input held the FF of the helicopter tune.
 Before the three model fixes of 2026-12-17 (blade flapping, vane throttle division, Bicopter rotor height), `heli500` flew 23.7 to 48.6 deg and 2.9 to 5.9 dB, `single` and `coax` flew 40 to 42 deg, and `bicopter` could not hold its pitch.
 
 Hover calibration in the SITL plant, 2026-12-17. The plant is the example. The specification has the inertia times 1.3, 0.8 and 1.2 (roll, pitch, yaw). The hover has 35 s of stick inputs. The table gives the calibrated inertia over the true inertia (1.0 is correct).

@@ -44,6 +44,21 @@ public partial class MainView
              "battery": {"cells": 4}, "aero": {"cruise_ms": 18},
              "wings": [{"span_m": 1.2, "area_m2": 0.24, "incidence_deg": 45, "mass_kg": 0.25, "position_m": [-0.03, 0, -0.03]}]}
             """),
+        ("Helicopter 500 (Example)", """
+            {"name": "heli500", "frame": {"class": 6, "type": 0}, "mass": {"min_kg": 2.2, "max_kg": 2.8}, "heli": {"rotor_diameter_m": 0.97, "blades": 2, "blade_chord_m": 0.042, "blade_mass_kg": 0.065, "head_rpm": 2200, "cyclic_max_deg": 9, "collective_max_deg": 12, "servo_tau_s": 0.03, "rotor_height_m": 0.14, "tail_arm_m": 0.62}}
+            """),
+        ("SingleCopter", """
+            {"name": "single", "frame": {"class": 8, "type": 0, "size_m": 0.4}, "mass": {"min_kg": 0.85, "max_kg": 1.0}, "battery": {"cells": 4}, "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "vanes": {"area_m2": 0.028, "arm_m": 0.18, "max_deg": 28, "tau_s": 0.04}}
+            """),
+        ("CoaxCopter", """
+            {"name": "coax", "frame": {"class": 9, "type": 0, "size_m": 0.4}, "mass": {"min_kg": 1.1, "max_kg": 1.3}, "battery": {"cells": 4}, "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "vanes": {"area_m2": 0.028, "arm_m": 0.18, "max_deg": 28, "tau_s": 0.04}}
+            """),
+        ("Bicopter", """
+            {"name": "bicopter", "frame": {"class": 10, "type": 0, "size_m": 0.5}, "mass": {"min_kg": 1.2, "max_kg": 1.4}, "battery": {"cells": 4}, "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "tilt": {"max_deg": 35, "tau_s": 0.04, "cg_below_rotors_m": 0.12}}
+            """),
+        ("Fixed-wing plane", """
+            {"name": "plane", "mass": {"min_kg": 1.8, "max_kg": 2.4}, "aero": {"cruise_ms": 18.0, "airspeed_min_ms": 12.0, "airspeed_max_ms": 28.0, "cd0": 0.03}, "wings": [{"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2.0, "position_m": [0.02, 0.0, 0.0], "mass_kg": 0.45}, {"span_m": 0.56, "area_m2": 0.08, "incidence_deg": 0.0, "position_m": [-0.68, 0.0, 0.0], "mass_kg": 0.08}, {"span_m": 0.26, "area_m2": 0.04, "incidence_deg": 0.0, "dihedral_deg": 90.0, "position_m": [-0.7, 0.0, -0.1], "mass_kg": 0.05}], "surfaces": [{"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}, {"type": "elevator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04}, {"type": "rudder", "wing": 2, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 25.0, "tau_s": 0.04}]}
+            """),
     ];
     static readonly string[] PresetNames = [.. Presets.Select(p => p.Name)];
 
@@ -392,6 +407,7 @@ public partial class MainView
     {
         if (loading) return;
         edits++;
+        if (preset.SelectedIndex >= 0) { loading = true; preset.SelectedIndex = -1; loading = false; }  // the values are no longer the preset: choosing it again loads it
         result.Text = "";
         lastReport = lastSummary = null;
         showingReport = false;
@@ -687,6 +703,7 @@ public partial class MainView
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
+    internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];
 
     void MotorsChanged()

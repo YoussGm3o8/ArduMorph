@@ -7,7 +7,7 @@ from ardumorph import upload
 
 class FakeLink:
     def __init__(self, known, refused=()):
-        self.known, self.refused, self.values, self.reboots, self.pending = set(known), set(refused), {}, 0, None
+        self.known, self.refused, self.values, self.reboots, self.pending, self.closed = set(known), set(refused), {}, 0, None, False
 
     def motors_armed(self):
         return False
@@ -23,7 +23,7 @@ class FakeLink:
         return type("Msg", (), {"param_value": self.values[name]})()
 
     def close(self):
-        pass
+        self.closed = True
 
 
 def _setup(monkeypatch, tmp_path, link, after_reboot=()):
@@ -61,3 +61,10 @@ def test_an_armed_vehicle_is_refused(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="armed"):
         upload.upload(tmp_path, "fake", log=lambda *_: None)
     assert link.values == {}
+    assert link.closed  # before, the port stayed open and the app could not connect again
+
+
+def test_the_parameter_file_takes_commas_tabs_and_runs_of_spaces(tmp_path):
+    p = tmp_path / "x.param"
+    p.write_text("A,1\nB\t2.5\nC    3  # note\n# comment\n\nD , 4\n", encoding="utf-8")
+    assert upload.read_param_file(p) == {"A": 1.0, "B": 2.5, "C": 3.0, "D": 4.0}

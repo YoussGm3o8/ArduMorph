@@ -130,7 +130,8 @@ public partial class MainView
         var isHeli = cls is 6 or 11;
         var isPlane = cls == -2;
         var hasMultirotorMotors = !isHeli && !isPlane;
-        var canCalibrate = hasMultirotorMotors && cls is not (8 or 9 or 10);
+        var canCalibrate = CanCalibrate(cls);
+        var vanesOrTilt = cls is 8 or 9 or 10;
         var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
         var first = firstFlight.IsChecked == true;
         var mine = edits;
@@ -174,7 +175,9 @@ public partial class MainView
                 "1. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
                 hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"." : null,
                 $"{step3} With the blades off, check on the bench the swashplate directions for cyclic and collective, the pitch range, the tail rotor direction and the head-speed governor.",
-                $"{step4} Hover with care. Hover log calibration is not available for helicopters.",
+                first && canCalibrate
+                    ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log."
+                    : $"{step4} Hover with care.",
             ]
             : [
                 headline,
@@ -191,8 +194,8 @@ public partial class MainView
                     : $"{step3} Run Motor Test (Setup → Optional Hardware) and check each motor letter and spin direction.{benchExtra}",
                 isPlane ? null :
                     wing ? $"{step4} Hover first, then fly the first transition with height to spare." :
-                    first && canCalibrate ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
-                    !canCalibrate ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
+                    first && canCalibrate ? $"{step4} " + (vanesOrTilt ? "Check the vane and tilt-servo directions on the bench. Then hover" : "Hover") + " for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
+                    vanesOrTilt ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
                     $"{step4} Fly with care.",
             ];
         var kept = lines.Where(s => s != null).Select(s => s!).ToArray();

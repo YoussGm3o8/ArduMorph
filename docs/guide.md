@@ -34,13 +34,14 @@ Remove all propellers before bench testing.
 **Upload command.** Connect the flight controller with USB (or a telemetry radio) and close Mission Planner. Then run:
 
 ```sh
-uv run --extra sitl ardumorph upload out/ COM3
+uv run --extra upload ardumorph upload out/ COM3
 ```
 
 Use the serial port of your board (`/dev/ttyACM0` on Linux), or `udpin:0.0.0.0:14550` for a network link.
 The command sets each parameter and reads it back. It reboots when new parameters appear (for example `Q_` parameters after `Q_ENABLE`), then sets them.
 It writes `ardumorph.lua` to `APM/scripts` with MAVFTP and reboots the board. The vehicle must be disarmed.
 After the upload, do step 6 below.
+In the desktop app, open the arrow menu of **Export tune…** and click **Upload to flight controller**. Then click the port.
 
 **Manual load.** Use these steps if you do not use the upload command:
 
@@ -94,5 +95,5 @@ Both the Avalonia desktop app and WebAssembly browser app share the same split-p
   - **Gains**: P, I, D, FF and angle P of each axis. A vehicle with a wing has one set for hover and one for each airspeed of the Lua gain schedule. Point at a gain to see its parameter name. A gain that `ardumorph.lua` sets in flight has no parameter. A dash is a gain of zero. The FF column is hidden when every FF gain is zero.
   - **Predicted step response**: The model response of each axis to a 20° step at minimum mass, with the exported gains. Select **Roll**, **Pitch** or **Yaw**. In a wide window, the gains and the step response are side by side.
   - **Before the first flight**: The bench and flight steps as a checklist.
-  - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file. In the browser app, the button opens the menu. **View report** shows the full report.
+  - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file, or uploads the tune to a flight controller on USB, the network or SITL. In the browser app, the button opens the menu. **View report** shows the full report.
 - **Status strip** (bottom): Shows progress, errors and the result of a log calibration.

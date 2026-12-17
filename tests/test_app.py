@@ -30,6 +30,14 @@ def test_a_missing_value_has_its_name_in_the_app():
     assert call("check", d) == {"error": "Enter the stator height"}
 
 
+
+def test_an_empty_helicopter_rotor_asks_for_its_values():
+    """The app sends an empty [heli] table when the user picks the helicopter frame. Before, this gave KeyError: 'rotor_diameter_m'."""
+    d = {"name": "h", "frame": {"class": 6, "type": 0}, "mass": {"min_kg": 1.1, "max_kg": 2.1}, "heli": {}}
+    error = call("check", d)["error"]
+    assert error.startswith("Enter the") and "diameter" in error.lower()
+
+
 def test_the_specification_file_round_trip():
     d = tomllib.loads(SPEC.read_text())
     assert call("read", call("write", d)["result"])["result"] == d
@@ -39,6 +47,7 @@ def test_the_first_flight_tune_meets_the_limits():
     r = app.tune(SHORT, True, iters=30)
     assert set(r["files"]) == {"ardumorph.param", "ardumorph.lua", "report.md"}
     assert min(r["phase_margin"]) >= tune.PM_LIMIT and min(r["gain_margin"]) >= tune.GM_LIMIT
+    assert r["limits"] == [tune.PM_LIMIT, tune.GM_LIMIT]  # the app shows the floor of the profile
 
 
 def test_the_desktop_app_protocol():
@@ -221,3 +230,24 @@ def test_the_gain_names_of_a_tailsitter_are_the_arduplane_names_and_the_lua_poin
     exported = firmware_values(p.vehicle, p.values)  # the names in ardumorph.param
     assert hover["names"]["P"] == "Q_A_RAT_RLL_P" and all(name in exported for name in hover["names"].values() if name)
     assert cruise["names"] is None
+
+
+def test_the_app_upload_writes_the_files_and_reports_a_firmware_error(monkeypatch):
+    from ardumorph import upload
+
+    seen = {}
+
+    def fake(out_dir, device, log=print):
+        from pathlib import Path
+
+        seen["files"] = sorted(p.name for p in Path(out_dir).iterdir())
+        seen["param"] = (Path(out_dir) / "ardumorph.param").read_text(encoding="utf-8")
+        if device == "bad":
+            raise RuntimeError("the vehicle is armed: disarm before the upload")
+        return {"set": 1, "script": "/APM/scripts/ardumorph.lua"}
+
+    monkeypatch.setattr(upload, "upload", fake)
+    files = {"ardumorph.param": "ATC_RAT_RLL_P,0.1\n", "ardumorph.lua": "-- x", "report.md": "# r"}
+    assert call("upload", files, "COM3") == {"result": {"set": 1, "script": "/APM/scripts/ardumorph.lua"}}
+    assert seen == {"files": ["ardumorph.lua", "ardumorph.param", "report.md"], "param": "ATC_RAT_RLL_P,0.1\n"}
+    assert call("upload", files, "bad") == {"error": "The vehicle is armed: disarm before the upload"}

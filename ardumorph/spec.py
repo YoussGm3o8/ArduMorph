@@ -290,7 +290,7 @@ def _box(kg: float, density: float, shape: tuple) -> list[float]:
 def _default_non_multirotor(d: dict, low: float, has_heli: bool, is_plane: bool):
     if not (has_heli or is_plane):
         return
-    diam_in = round(d["heli"]["rotor_diameter_m"] / 0.0254, 2) if has_heli else 10.0
+    diam_in = round(_num(d["heli"], "rotor_diameter_m", "heli") / 0.0254, 2) if has_heli else 10.0
     blades = d["heli"].get("blades", 2) if has_heli else 2
     d.setdefault("prop", {"diameter_in": diam_in, "pitch_in": 6.0, "blades": blades, "mass_kg": 0.02})
     d.setdefault("motor", {"kv": 900, "resistance_ohm": 0.1, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28})

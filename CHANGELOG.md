@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Log analysis (fix): the controller output is P + I + D + FF (and DFF). Before, the FF was part of the measured SYSID input, so the margins of a helicopter tune (FF not zero) were wrong. `heli500` in SITL: 51.4 to 62.0 deg and 12.1 to 16.3 dB. Multirotor tunes have FF = 0 and do not change.
+- App: **Upload to flight controller** in the arrow menu of **Export tune…**: USB ports, network telemetry or SITL. It uses `ardumorph upload`.
+- App: a frame change to a helicopter, SingleCopter, CoaxCopter, Bicopter or plane loads the example of that class. Before, the quad values stayed and the helicopter fields were empty ("KeyError: 'rotor_diameter_m'"). An empty `[heli]` table now gives "Enter the main rotor diameter".
+- App: the safety panel uses the margin floor of the profile (sport: 35 deg and 4.5 dB). Before, a good sport tune showed red. The calibrate button and the steps after a tune agree for helicopters and vane and tilt frames. The preset list shows "Custom (edited)" after an edit, so a preset can load again. Screen readers get the label of each field. CCW rotors use the light blue on the dark theme. The "model-space only" banner no longer shows for frames that fly the SITL test flight.
+- Upload (fix): the new extra `upload` installs pymavlink and pyserial (before, `--extra sitl` had no serial support). A parameter file with spaces or tabs between name and value loads. The upload targets the heartbeat of the flight controller, not of a ground station or a companion computer, and closes the port after an error.
+
 - Calibration from a hover log: now also for single-rotor helicopters, SingleCopters, CoaxCopters and Bicopters (CLI and app). On a helicopter, the fit scales the authority and the rotor damping together. A fit of the authority only found 1.06 for a roll inertia error of 1.3. In SITL with inertia errors of 1.3, 0.8 and 1.2, the calibrated inertia is 0.90 to 1.14 times the true value on the four frames.
 - Calibration (fix): a full-throttle climb (the SITL helicopter climbs on full collective) no longer sets the hover throttle. Before, the log of the helicopter gave "the flight is too short".
 

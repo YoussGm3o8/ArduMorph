@@ -105,7 +105,7 @@ class AxisData:
     t: np.ndarray
     rate_target: np.ndarray  # rate demand before the target filter
     rate: np.ndarray  # gyro rate used by the controller
-    pid: np.ndarray  # P + I + D output
+    pid: np.ndarray  # P + I + D + FF output
     out: np.ndarray  # mixer input: PID output + SYSID injection
 
 
@@ -121,7 +121,8 @@ def axis_data(path, axis: str, window=None) -> AxisData:
     right = np.searchsorted(pid["t"], rate["t"]).clip(max=len(pid["t"]) - 1)
     left = np.maximum(right - 1, 0)
     same_loop = np.where(np.abs(pid["t"][left] - rate["t"]) < np.abs(pid["t"][right] - rate["t"]), left, right)
-    pid_sum = (pid["P"] + pid["I"] + pid["D"])[same_loop]
+    # the controller output is P + I + D + FF (+ DFF): the rest of the mixer input is the SYSID injection
+    pid_sum = sum(pid[k] for k in ("P", "I", "D", "FF", "DFF") if k in pid)[same_loop]
     k = slice(None) if window is None else (rate["t"] >= window[0]) & (rate["t"] <= window[1])
     return AxisData(rate["t"][k], np.radians(rate[des])[k], np.radians(rate[act])[k], pid_sum[k], rate[out][k])
 
