@@ -134,6 +134,15 @@ gyro_rate_hz = 2000             # Gyro sample rate (INS_GYRO_RATE); gyro_rate_hz
 - **`[tilt]`** (Bicopter `10`): `max_deg`, `tau_s`, `cg_below_rotors_m` (vertical CG offset below tilt axis, m), `mask`.
 - **`[heli]`** (Traditional `6` or Tandem `11` helicopter): `rotor_diameter_m`, `blades`, `blade_chord_m`, `blade_mass_kg`, `head_rpm`, `cyclic_max_deg`, `collective_max_deg`, `servo_tau_s`, `rotor_height_m`, optional `head_type` (`"fbl"` or `"teetering"`, default `"fbl"`), `tail_arm_m`, `tail_thrust_max_n`, `hub_stiffness_nm_rad`, `dual_separation_m`.
 
+## `[aero]` (optional for multirotors)
+
+A multirotor without wings can give `body_drag_area_m2` in `[aero]` to override the estimated frontal drag area used for the report's level speed and wind estimate:
+
+```toml
+[aero]
+body_drag_area_m2 = 0.03        # Optional frontal drag area Cd*A (m^2); other [aero] keys require [[wings]]
+```
+
 ## Wings, control surfaces, and VTOLs
 
 See [Wings, planes, and VTOLs](wing.md) for `[wing]`, `[[wings]]`, `[aero]`, `[[surfaces]]`, and `[vtol]`.

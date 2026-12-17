@@ -112,6 +112,30 @@ saturation  sat_axis = min_i  min(x_i, 1 - x_i) / |factor[i, axis]|      (maximu
 `w_h` is the rotor speed in hover. `motor.tau_s` replaces `tau_m` if you give it.
 `sat` is the mixer command that is available in hover before a motor saturates.
 
+### Level speed and wind (multirotors)
+
+ArduMorph calculates the maximum steady level speed of a multirotor from quadratic body drag:
+
+```
+m * g * tan(theta) = 0.5 * rho * CdA * V^2
+```
+
+This speed is also the strongest steady wind that the vehicle can hold.
+The report gives two values for each mass case:
+
+- **Default lean:** `theta = min(30 deg, acos(hover throttle / 0.8))`. This is the firmware limit with the default `ATC_ANGLE_MAX` (30 deg).
+- **Altitude-holding lean:** `theta = acos(hover throttle / 0.8)`. A higher `ATC_ANGLE_MAX` allows this speed.
+
+If you give `[aero] body_drag_area_m2`, ArduMorph uses that value as `CdA`.
+Otherwise, ArduMorph estimates `CdA` with `Cd = 1`:
+
+```
+CdA = body_y * body_z + battery_y * battery_z + sum_motors(0.5 * d_stator^2) + sum_arms(|y_arm| * 0.05 * l_arm)
+```
+
+This model ignores rotor drag, which lowers the true speed at low airspeed.
+If the default-lean speed is below the ArduCopter 4.7 `WP_SPD` default (10 m/s), the report adds a warning with a safe `WP_SPD` value.
+
 ### Filter seeds
 
 | Parameter | Value |
