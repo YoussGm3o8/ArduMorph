@@ -102,6 +102,7 @@ pitch_in = 4.5
 blades = 2
 mass_kg = 0.012                 # Optional
 thrust_max_n = 12.5             # Optional measured static thrust at full battery
+torque_scale = 1.0              # Optional measured over modelled propeller torque (0.5 to 2.0, from `ardumorph calibrate`)
 
 [battery]
 cells = 4

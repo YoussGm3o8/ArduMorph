@@ -84,6 +84,12 @@ If you give `prop.thrust_max_n`, ArduMorph multiplies `k_t` by a scale. Thrust a
 `k_q` does not change, so the rotor speed stays as modelled.
 A scale below 0.5 or above 2 is an error.
 
+If you give `prop.torque_scale` (default 1, range 0.5 to 2), ArduMorph multiplies `k_q` by that factor.
+Per-motor propulsion overrides inherit `prop.torque_scale`.
+In hover log calibration (`ardumorph calibrate`), roll and pitch response errors scale `Ixx` and `Iyy`.
+`Izz` takes the geometric mean of the roll and pitch inertia scales, and the remaining yaw response error goes into `prop.torque_scale`.
+Calibration then runs the model again, adjusts `Izz` once to match the measured yaw authority, and limits `Izz` to `Ixx + Iyy`.
+
 The firmware changes a thrust demand `x` (0 to 1) to a duty:
 
 ```
@@ -470,7 +476,7 @@ Without payload, the maximum-mass gains are a cross case: they meet the cross-ca
 
 A tune with the maiden factor from a calibrated specification also has a takeoff factor (`takeoff` in the DATA table).
 The takeoff factor is 1 / (bandwidth factor), for example 1 / 0.70.
-A calibrated specification has the three fields of `ardumorph calibrate`: `prop.thrust_max_n`, `motor.tau_s` and `mass.inertia_kgm2`.
+A calibrated specification has the three fields `prop.thrust_max_n`, `motor.tau_s` and `mass.inertia_kgm2` (`ardumorph calibrate` also writes `prop.torque_scale`).
 The script uses this factor while the vehicle is armed on the ground and for 2 s after lift-off.
 It multiplies roll and pitch rate P and angle P by this factor, and rate I by its square.
 The loop thus has its full bandwidth at lift-off. The rate integrators start at zero.

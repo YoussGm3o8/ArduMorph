@@ -26,7 +26,7 @@ _PLAIN = {
     "motor.stator_diameter_mm": "the stator diameter", "motor.stator_height_mm": "the stator height",
     "motor.kv": "the motor KV", "motor.resistance_ohm": "the motor resistance", "motor.tau_s": "the motor lag",
     "prop.diameter_in": "the propeller diameter", "prop.pitch_in": "the propeller pitch",
-    "prop.thrust_max_n": "the thrust of one motor", "prop.blades": "the propeller blades",
+    "prop.thrust_max_n": "the thrust of one motor", "prop.torque_scale": "the propeller torque scale", "prop.blades": "the propeller blades",
     "prop pitch/diameter": "propeller pitch divided by diameter", "esc.telemetry": "ESC telemetry",
     "wing.span_m": "the wing span", "wing.area_m2": "the wing area", "wing.incidence_deg": "the wing angle",
     "wing.dihedral_deg": "the wing dihedral", "wing.sweep_deg": "the wing sweep",

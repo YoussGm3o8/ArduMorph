@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calibration: scale `Izz` by the geometric mean of the roll and pitch inertia scales, put the remaining yaw response error into `prop.torque_scale` (0.5 to 2), and limit `Izz` to `Ixx + Iyy`. Calibrated airframes now keep physical inertia ratios and stay inside the surrogate training range.
 - Tuner: a fifth robust case, a motor 35 % slower than the model (rotor inertia error, battery sag, ESC). In the model it keeps 45 deg on `hexa15` with a rotor inertia 40 % high, and the disturbance-rejection bandwidth rises on `quad10` (6 %) and `hexa15` (26 %), unchanged on `quad5` and `deadcat7`. The tuner is about 25 % slower.
 - SITL perturbed plant: the missing active braking of an ESC (`spindown_factor`) now weakens the negative motor torque only. Before, it also cut the propeller drag and slowed every small slow-down in hover, which cost the tunes about 10 deg of measured phase margin on `hexa15`.
 - Tuner: only an invariant outside the training range applies the maiden factor. A large spread of the networks alone (`y6`, `x8_coax`, and calibrated specifications near the edge of the training data) no longer cuts the bandwidth to 0.70.

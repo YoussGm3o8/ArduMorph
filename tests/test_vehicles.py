@@ -642,3 +642,19 @@ def test_a_cruise_airspeed_above_the_airspeed_cruise_range_is_rejected():
     raw["aero"]["cruise_ms"] = 200.0
     with pytest.raises(SpecError, match="cruise_ms must be from 1 to 150"):
         parse_spec(raw)
+
+
+@pytest.mark.parametrize("value", [0.49, 0.0, -1.0, 2.01])
+def test_prop_torque_scale_outside_range_is_rejected(value):
+    d = _base_multirotor(1, 1)
+    d["prop"]["torque_scale"] = value
+    with pytest.raises(SpecError, match="prop.torque_scale must be from 0.5 to 2.0"):
+        parse_spec(d)
+
+
+def test_prop_torque_scale_scales_propulsion_k_q():
+    d = _base_multirotor(1, 1)
+    v1 = physics.analyze(parse_spec(d))
+    d["prop"]["torque_scale"] = 1.4
+    v2 = physics.analyze(parse_spec(d))
+    assert v2.prop.k_q == pytest.approx(1.4 * v1.prop.k_q)

@@ -1049,4 +1049,26 @@ public class SpecRoundTripTests
             DesktopTuner.WorkerStartInfoFactory = prevFactory;
         }
     }
+
+    [AvaloniaFact]
+    public void PropTorqueScaleRoundTripsThroughLoadAndRead()
+    {
+        var root = RepoRoot();
+        var original = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"));
+        original["prop"]!.AsObject()["torque_scale"] = 0.82;
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(original.DeepClone().AsObject()));
+            var (roundTripped, error) = view.Read();
+            Assert.Null(error);
+            Assert.NotNull(roundTripped);
+            Assert.Equal(0.82, AsDouble(roundTripped!["prop"]!["torque_scale"]), 6);
+            ValidateWithPython(root, roundTripped);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
 }
