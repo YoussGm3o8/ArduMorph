@@ -316,7 +316,7 @@ def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
     Body drag 0.5 * RHO * CdA * V^2; the rotors give at most 0.8 of the full thrust (the firmware lean limit), and the full thrust
     falls with the axial inflow V sin(lean) as in aero.py (zero at ZERO_THRUST_ADVANCE * pitch * rotation frequency)."""
     weight = case.mass * G
-    thrust_full = weight / max(case.hover, 1e-6)
+    thrust_full = case.twr * weight  # the model full thrust (weight / hover misses the thrust at MOT_SPIN_MIN)
     v_zero = aero.ZERO_THRUST_ADVANCE * vehicle.prop.pitch * float(vehicle.prop.omega(1.0)) / (2 * math.pi)
     lean_max = math.radians(lean_deg)
 

@@ -107,7 +107,8 @@ def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -
     def lift_z(alpha):
         v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
         f_spec = sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), spec.cd0)[0] for w in spec.wings), np.zeros(3))
-        return -float((r_fw @ f_spec)[2])
+        f = r_fw @ f_spec
+        return -float(f[2]) * math.cos(alpha) + float(f[0]) * math.sin(alpha)  # vertical: the body is pitched by alpha
 
     # the lift falls after the stall: bisect on the attached side, up to the angle of the most lift
     grid = np.radians(np.arange(-15.0, 20.01, 0.5))

@@ -248,8 +248,8 @@ def test_the_level_angle_of_attack_near_the_stall_is_on_the_attached_side():
 
     def lift(alpha, speed):
         v_spec = r_fw.T @ (speed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
-        f = sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), v.spec.cd0)[0] for w in v.spec.wings), np.zeros(3))
-        return -float((r_fw @ f)[2])
+        f = r_fw @ sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), v.spec.cd0)[0] for w in v.spec.wings), np.zeros(3))
+        return -float(f[2]) * math.cos(alpha) + float(f[0]) * math.sin(alpha)
 
     alphas = np.radians(np.linspace(0.0, 20.0, 401))
     peak = float(alphas[np.argmax([lift(a, v_ref) for a in alphas])])  # about 11 deg on this wing
@@ -259,3 +259,20 @@ def test_the_level_angle_of_attack_near_the_stall_is_on_the_attached_side():
     # more weight than the peak lift: the most lift there is (the peak), not a stalled 20 deg
     speed = 0.98 * v_ref * math.sqrt(v.min.mass * G / lift(peak, v_ref))
     assert math.degrees(fixedwing._level_aoa(v, cg, v.min.mass, speed)) == pytest.approx(math.degrees(peak), abs=0.2)
+
+
+def test_the_level_angle_of_attack_balances_the_weight_with_the_vertical_force():
+    """In level flight the body is pitched by alpha: the vertical force is -Fz cos(alpha) + Fx sin(alpha) (the lift). Before,
+    the body -Fz (lift cos + drag sin) carried the weight, so the drag held part of it."""
+    import math
+
+    from ardumorph import fixedwing
+    from ardumorph.physics import G
+
+    v = analyze(load_spec(Path(__file__).parent.parent / "examples/plane.toml"))
+    cg, mass, speed = v.min.cg, v.max.mass, 10.0
+    alpha = fixedwing._level_aoa(v, cg, mass, speed)
+    r_fw = fixedwing._fw_frame(v.spec)
+    v_spec = r_fw.T @ (speed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
+    f = r_fw @ sum((aero.wing_loads(w, cg, v_spec, np.zeros(3), v.spec.cd0)[0] for w in v.spec.wings), np.zeros(3))
+    assert -f[2] * math.cos(alpha) + f[0] * math.sin(alpha) == pytest.approx(mass * G, rel=1e-4)

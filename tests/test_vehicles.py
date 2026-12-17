@@ -853,3 +853,22 @@ def test_the_heli_tail_rotor_has_one_maximum_thrust_at_both_masses():
     rotor. Before, the model sized it at each mass: 1.44 times (3.1 dB) less yaw authority at minimum mass than SITL."""
     v = physics.analyze(load_spec(EXAMPLES / "heli500.toml"))
     assert v.min.ka[2] * v.min.inertia[2] == pytest.approx(v.max.ka[2] * v.max.inertia[2], rel=1e-9)
+
+
+def test_the_level_speed_uses_the_full_thrust_of_the_model():
+    """With no lean limit the speed is thrust-limited: 0.8 of the model full thrust (case.twr * weight), less the axial
+    inflow loss. Before, the full thrust was weight / hover throttle: 44 % high on quad5 (spin_min gives thrust at zero)."""
+    import math
+
+    from ardumorph import aero, export
+    from ardumorph.physics import G, RHO
+
+    v = physics.analyze(load_spec(EXAMPLES / "quad5.toml"))
+    c = v.min
+    speed = export.level_speed(v, c, 89.0)
+    weight = c.mass * G
+    drag = 0.5 * RHO * v.spec.body_drag_area * speed**2
+    lean = math.atan2(drag, weight)
+    v_zero = aero.ZERO_THRUST_ADVANCE * v.prop.pitch * float(v.prop.omega(1.0)) / (2 * math.pi)
+    available = export.LEAN_THROTTLE * c.twr * weight * (1 - speed * math.sin(lean) / v_zero)
+    assert math.hypot(weight, drag) == pytest.approx(available, rel=1e-3)
