@@ -65,7 +65,7 @@ class Rough:
     rotor: float = 0.20
     cg: float = 0.03
     voltage_sag: float = 0.08  # fractional bus voltage drop at 100% average motor duty
-    spindown_factor: float = 0.6  # deceleration scaling when motor is braking (active braking off / current-limited)
+    spindown_factor: float = 0.6  # scale on the braking (negative) motor torque: 1 is full active braking, 0 a freewheeling ESC
     delay_ms: tuple[float, float] = (2.0, 8.0)  # ESC/PWM transport latency range (ms)
     gust: float = 0.05  # external random-walk disturbance moment (fraction of hover thrust * arm length)
 
@@ -155,9 +155,11 @@ class Airframe:
         if self.rough and self.rough.voltage_sag > 0:
             volts = volts * max(0.7, 1.0 - self.rough.voltage_sag * float(np.mean(duty)))
         torque = ((duty * volts - self.rotor / self._kv) / self._res - self._i0) / self._kv
+        if self.rough and 0 <= self.rough.spindown_factor < 1:
+            # an ESC without full active braking: a weaker negative (braking) motor torque. The propeller drag is unchanged,
+            # and a small slow-down in hover, where the motor still drives, is not affected.
+            torque = np.where(torque < 0, torque * self.rough.spindown_factor, torque)
         net = torque - self._kq * self.rotor**2
-        if self.rough and 0 < self.rough.spindown_factor < 1:
-            net = np.where(net < 0, net * self.rough.spindown_factor, net)
         rotor_accel = net / self._jr
         self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
 

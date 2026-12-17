@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from ardumorph import cli, logs, params, sitl
@@ -97,6 +98,15 @@ def test_airframe_rough_perturbations_and_small_frame_flex():
     drop_clean = (w_clean_0 - clean.rotor.mean()) / w_clean_0
     drop_sag = (w_sag_0 - sagged.rotor.mean()) / w_sag_0
     assert drop_sag < drop_clean
+
+    # A small slow-down in hover keeps a positive motor torque: the missing active braking does not change it.
+    rough = lambda f: sitl.Rough(seed=1, noise=0.0, vibration=0.0, flex=False, airframe=False, voltage_sag=0.0, spindown_factor=f,
+                                 delay_ms=(0.0, 0.0), gust=0.0)
+    braking, weak = sitl.Airframe(v, payload=0.0, rough=rough(1.0)), sitl.Airframe(v, payload=0.0, rough=rough(0.6))
+    for pwm in [1500] * 800 + [1450] * 30:
+        braking.step([pwm] * 4, 0.001)
+        weak.step([pwm] * 4, 0.001)
+    assert np.allclose(weak.rotor, braking.rotor)
 
     # External gust perturbs angular rate even under symmetric hover throttle.
     gusty = sitl.Airframe(v, payload=0.0, rough=sitl.Rough(seed=3, noise=0.0, vibration=0.0, flex=False, airframe=False,
