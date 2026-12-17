@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CI: a test exports every example and checks each parameter name against the ArduPilot 4.7.3 SITL parameter lists (`tests/data/ardupilot_params.json`: ArduCopter, ArduCopter heli, ArduPlane). A name that the firmware does not know fails the build. The helicopter example is now checked with the `arducopter-heli` firmware.
+
 - Wing pitching moment: a wing can give `cm0`, the zero-lift pitching moment coefficient about the quarter chord (positive nose up, -0.2 to 0.2). The wing model and the SITL plant use it, and it goes away when the flow separates. A flying wing with reflex now needs less elevon trim.
 - Max level speed of a plane: the rotor of the forward motor turns faster at speed, because the propeller torque falls with the inflow. The SITL plant uses the same model. The `plane` example goes from 15.5 to 17.9 m/s, and `flying_wing` from 16.5 to 19.2 m/s. The hover rotors of tailsitters and tiltrotors keep the static rotor speed.
 
