@@ -253,14 +253,14 @@ def test_tricopter_heli_tailsitter_and_non_matrix_elements(tmp_path):
     imu_pose = w45_root.findtext("./model/plugin[@name='ArduPilotPlugin']/modelXYZToAirplaneXForwardZDown")
     assert "-45" in imu_pose
 
-    # SingleCopter (8), CoaxCopter (9), Bicopter (10) all export with matched mass/inertia.
+    # Bicopter (10) exports with matched mass/inertia (SingleCopter and CoaxCopter: see test_frames_that_gazebo_cannot_fly_are_refused).
     base = {
         "mass": {"min_kg": 1.1, "max_kg": 1.3},
         "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
         "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
         "battery": {"cells": 4},
     }
-    for cls in (8, 9, 10):
+    for cls in (10,):
         mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
         spec = parse_spec({**base, "name": f"cls{cls}", "mass": mass, "frame": {"class": cls, "type": 0, "size_m": 0.5}})
         paths = gazebo_export.export(spec, tmp_path / f"cls{cls}")
@@ -278,3 +278,54 @@ def test_cli_gazebo_export(tmp_path):
     assert (tmp_path / "quad10_world.sdf").is_file()
     assert (tmp_path / "quad10.param").is_file()
     assert (tmp_path / "README.txt").is_file()
+
+
+@pytest.mark.parametrize("name,extra", [("single.toml", None), ("coax.toml", None), ("heli500.toml", {"dual_separation_m": 1.0})])
+def test_frames_that_gazebo_cannot_fly_are_refused(tmp_path, name, extra):
+    """Gazebo LiftDrag has no rotor downwash: SingleCopter and CoaxCopter vanes give no force in hover. The heli plugin has
+    one head: a tandem helicopter would fly as one rotor. Before, the export wrote these models without a word."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / name).read_text())
+    if extra:
+        d = d | {"frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.0, "max_kg": 5.0}, "heli": d["heli"] | extra}
+    with pytest.raises(ValueError, match="Gazebo"):
+        gazebo_export.export(parse_spec(d), tmp_path)
+    assert not any(tmp_path.iterdir())
+
+
+def test_a_centered_vtail_has_a_left_and_a_right_joint():
+    """One centered V-tail wing: the left half on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80), as the elevons.
+    Before, the whole tail was one joint on 79: no differential, no yaw."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text())
+    raw["wings"] = [raw["wings"][0], {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0,
+                                      "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08}]
+    raw["surfaces"] = [{"type": "aileron", "wing": 0, "span_fraction": [0.55, 0.95], "chord_fraction": 0.22, "max_deg": 20.0, "tau_s": 0.04},
+                       {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.30, "max_deg": 25.0, "tau_s": 0.04}]
+    plan = [p for p in gazebo_export._surface_plan(parse_spec(raw)) if p["name"].startswith("ruddervator")]
+    assert sorted((p["function"], p["side"]) for p in plan) == [(79, 1.0), (80, -1.0)]
+
+
+def test_a_vectored_tiltrotor_with_a_tilting_rear_motor_has_the_firmware_tilt_functions(tmp_path):
+    """tilt_type 2 with all three tricopter motors tilting: front left 75, front right 76, rear (centered) 45, as
+    export.servo_functions. Before, Gazebo put every tilt joint on 75 or 76, so the rear joint followed the front left."""
+    import tomllib
+
+    from ardumorph import export
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text())
+    d["vtol"]["tilt_mask"] = 11
+    s = parse_spec(d)
+    from ardumorph.upload import read_param_file
+
+    values = read_param_file(gazebo_export.export(s, tmp_path)["param"])
+    got = {int(v) for k, v in values.items() if k.startswith("SERVO") and k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
+    want = {int(v) for k, v in export.servo_functions(s).items() if k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
+    assert want == {45, 75, 76} and got == want

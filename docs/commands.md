@@ -7,13 +7,26 @@ Run all commands with `uv run ardumorph <command>` or `ardumorph <command>`.
 Compute parameters, Lua script, and markdown report from an airframe TOML file:
 
 ```sh
-ardumorph predict SPEC [-o OUT_DIR] [--iters 300] [--first-flight]
+ardumorph predict SPEC [-o OUT_DIR] [--iters 300] [--first-flight] [--profile standard|sport]
 ```
 
 - `SPEC`: Path to airframe `.toml` specification.
 - `-o`, `--out`: Output directory (default: `<name>_ardumorph` in the current working directory).
 - `--iters`: Optimizer iterations (default: `300`).
 - `--first-flight`: Reduce loop bandwidth to add extra robustness margin on uncalibrated airframes.
+- `--profile sport`: Tune to a margin floor of 35 deg and 4.5 dB for faster disturbance rejection. Only for a calibrated multirotor that `calibrate` gives a motor time constant (not for helicopters, SingleCopters, CoaxCopters, Bicopters or winged frames).
+
+## `upload`
+
+Load `ardumorph.param` and `ardumorph.lua` into the flight controller over MAVLink. Install the extra first: `uv sync --extra upload`.
+
+```sh
+ardumorph upload OUT_DIR DEVICE [--baud 115200]
+```
+
+- `OUT_DIR`: The output folder of `predict`.
+- `DEVICE`: A serial port (`COM3`, `/dev/ttyACM0`) or a network link (`udp:0.0.0.0:14550`, `tcp:127.0.0.1:5760`).
+- The vehicle must be disarmed. The command sets each parameter and reads it back, reboots for new parameters, writes the script with MAVFTP and reboots.
 
 ## `calibrate`
 

@@ -1,5 +1,6 @@
 """Load ardumorph.param and ardumorph.lua into a flight controller over MAVLink (USB, telemetry radio or network)."""
 
+import re
 import time
 from pathlib import Path
 
@@ -13,8 +14,8 @@ def read_param_file(path) -> dict:
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.split("#")[0].strip()
         if line:
-            name, value = line.replace("\t", ",").replace(" ", ",").split(",")[:2]
-            values[name.strip()] = float(value)
+            name, value = re.split(r"\s*,\s*|\s+", line)[:2]
+            values[name] = float(value)
     return values
 
 
@@ -25,7 +26,7 @@ def _connect(device, baud, timeout=60.0):
     while True:
         try:
             m = mavutil.mavlink_connection(device, baud=baud, source_system=254)
-            if m.wait_heartbeat(timeout=10) is not None:
+            if _autopilot_heartbeat(m, 10.0):
                 return m
             m.close()
         except OSError:
@@ -33,6 +34,18 @@ def _connect(device, baud, timeout=60.0):
         if time.time() > end:
             raise RuntimeError(f"no heartbeat from {device}")
         time.sleep(2)
+
+
+def _autopilot_heartbeat(m, timeout) -> bool:
+    """Wait for the heartbeat of the flight controller and target it. A ground station or a companion computer on the same
+    link also sends heartbeats; their autopilot field is MAV_AUTOPILOT_INVALID (8)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        hb = m.recv_match(type="HEARTBEAT", blocking=True, timeout=max(0.1, end - time.time()))
+        if hb is not None and hb.autopilot != 8:
+            m.target_system, m.target_component = hb.get_srcSystem(), hb.get_srcComponent()
+            return True
+    return False
 
 
 def _set(m, name, value, tries=3):
@@ -84,26 +97,29 @@ def upload(out_dir, device, baud=115200, log=print) -> dict:
     values = read_param_file(out / "ardumorph.param")
     script = out / "ardumorph.lua"
     m = _connect(device, baud)
-    if m.motors_armed():
-        raise RuntimeError("the vehicle is armed: disarm before the upload")
-    missing, wrong = list(values), {}
-    for attempt in range(REBOOTS + 1):
-        answers = {name: _set(m, name, values[name]) for name in missing}
-        missing = [name for name, a in answers.items() if a is None]
-        wrong |= {name: a for name, a in answers.items() if a is not None and abs(a - values[name]) > 1e-5 * max(1.0, abs(values[name]))}
-        log(f"set {len(values) - len(missing)} of {len(values)} parameters")
-        if not missing or attempt == REBOOTS:
-            break
-        log(f"{len(missing)} parameters need a reboot first ({', '.join(missing[:4])}{', ...' if len(missing) > 4 else ''})")
-        m = _reboot(m, device, baud)
-    if missing or wrong:
-        m.close()
-        raise RuntimeError(f"the firmware does not have {len(missing)} parameters ({', '.join(missing)}); "
-                           f"{len(wrong)} have another value ({', '.join(f'{n} = {a:g}' for n, a in wrong.items())})")
-    remote = None
-    if script.is_file():
-        remote = _put_script(m, script.read_text(encoding="utf-8"), log)
-        log(f"wrote {remote}")
-    _reboot(m, device, baud).close()  # the script and the reboot-only parameters start
-    log("rebooted: the vehicle is ready")
-    return {"set": len(values), "script": remote}
+    try:
+        if m.motors_armed():
+            raise RuntimeError("the vehicle is armed: disarm before the upload")
+        missing, wrong = list(values), {}
+        for attempt in range(REBOOTS + 1):
+            answers = {name: _set(m, name, values[name]) for name in missing}
+            missing = [name for name, a in answers.items() if a is None]
+            wrong |= {name: a for name, a in answers.items() if a is not None and abs(a - values[name]) > 1e-5 * max(1.0, abs(values[name]))}
+            log(f"set {len(values) - len(missing)} of {len(values)} parameters")
+            if not missing or attempt == REBOOTS:
+                break
+            log(f"{len(missing)} parameters need a reboot first ({', '.join(missing[:4])}{', ...' if len(missing) > 4 else ''})")
+            m = _reboot(m, device, baud)
+        if missing or wrong:
+            raise RuntimeError(f"the firmware does not have {len(missing)} parameters ({', '.join(missing)}); "
+                               f"{len(wrong)} have another value ({', '.join(f'{n} = {a:g}' for n, a in wrong.items())})")
+        remote = None
+        if script.is_file():
+            remote = _put_script(m, script.read_text(encoding="utf-8"), log)
+            log(f"wrote {remote}")
+        _reboot(m, device, baud).close()  # the script and the reboot-only parameters start
+        log("rebooted: the vehicle is ready")
+        return {"set": len(values), "script": remote}
+    except BaseException:
+        m.close()  # the current link (a reboot makes a new one): the serial port is free for the next try
+        raise

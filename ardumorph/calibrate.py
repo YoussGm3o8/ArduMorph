@@ -55,6 +55,15 @@ def _flight(log, use_att: bool = True) -> tuple:
     throttle, t = rate["AOut"], rate["t"]
     if not (throttle > 0.05).any():
         raise LogError("the log has no flight")
+    # a log with more than one flight (a short hop, a landing, then the hover): use the longest run with the motors on
+    on = np.concatenate([[False], throttle > 0.05, [False]])
+    starts, ends = np.flatnonzero(on[1:] & ~on[:-1]), np.flatnonzero(~on[1:] & on[:-1])
+    join = t[starts[1:]] - t[ends[:-1] - 1] < 2.0  # a short dip in flight (a fast descent) is not a landing
+    starts, ends = starts[np.r_[True, ~join]], ends[np.r_[~join, True]]
+    longest = int(np.argmax(t[ends - 1] - t[starts]))
+    run = slice(int(starts[longest]), int(ends[longest]))
+    rate = {name: x[run] for name, x in rate.items()}
+    throttle, t = rate["AOut"], rate["t"]
     # the 80th percentile is above a long armed idle. Full throttle is never the hover: a climb at full throttle (the SITL
     # helicopter climbs on full collective) must not move the estimate
     steady = throttle[(throttle > 0.05) & (throttle < 0.95)]

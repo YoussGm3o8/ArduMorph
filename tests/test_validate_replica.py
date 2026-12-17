@@ -1,0 +1,60 @@
+"""The firmware replica check: with logs that the model itself made, the replica error is zero at any loop rate."""
+
+import math
+import tomllib
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from ardumorph import logs, sim, tune, validate
+from ardumorph.predict import predict
+from ardumorph.spec import parse_spec
+
+
+@pytest.mark.parametrize("loop_hz", [400, 200])
+def test_the_replica_of_a_model_flight_has_no_error(monkeypatch, loop_hz):
+    """Before, replica_error used the 400 Hz controller for the model: at 200 Hz it gave an error with a perfect replica."""
+    d = tomllib.loads((Path(__file__).parent.parent / "examples/quad10.toml").read_text())
+    d["controller"] = {"loop_hz": loop_hz}
+    p = predict(parse_spec(d), iters=20)
+    v, dt = p.vehicle, p.vehicle.dt
+    n = int(4.0 / dt)
+    t = np.arange(n) * dt
+    target = 0.5 * np.sin(2 * math.pi * 1.5 * t)
+
+    def axis_data(_log, name, _window):
+        axis = logs.AXES.index(name)
+        case = "max" if _window == "max" else "min"
+        plant = tune.axis_plants(v, v.max if case == "max" else v.min, delay=validate.SITL_DELAY)[axis:axis + 1]
+        params = p.tuned[case][axis:axis + 1].copy()
+        params[:, 5] = 1e-6
+        zero = np.zeros((1, n))
+        gyro = sim.rollout(plant, sim.discretize(plant, dt), params, zero, target[None], zero, zero, dt=dt)[3][0]
+        return logs.AxisData(t, target, gyro, 0 * t, 0 * t)
+
+    def open_loop(data, band):  # the measured response is the model response at the vehicle loop rate
+        case, axis = data.t[0], int(data.t[1])
+        freq = np.geomspace(2.0, 30.0, 40)
+        z = np.exp(2j * math.pi * freq * dt)
+        mass = v.max if case == 0 else v.min
+        one = tune.axis_plants(v, mass, delay=validate.SITL_DELAY)[axis:axis + 1]
+        params = p.tuned["max" if case == 0 else "min"][axis:axis + 1]
+        return freq, sim.loop_gain(one, params, sim.plant_response(sim.discretize(one, dt), z), z, dt)[0]
+
+    real_axis_data = axis_data
+    marks = {f"doublet_{c}": c for c in ("max", "min")}
+    for c, k in (("max", 0), ("min", 1)):
+        for i, name in enumerate(logs.AXES):
+            marks[f"chirp_{c}_{name}"] = (k, i, 2.0, 30.0)
+
+    def any_axis_data(log, name, window):
+        if isinstance(window, tuple):  # a chirp: t holds the case and the axis for open_loop
+            return logs.AxisData(np.array([window[0], window[1]], float), *(np.zeros(2),) * 4)
+        return real_axis_data(log, name, window)
+
+    monkeypatch.setattr(logs, "axis_data", any_axis_data)
+    monkeypatch.setattr(logs, "open_loop", open_loop)
+    out = validate.replica_error(p, {"log": None, "marks": marks})
+    assert out["replica_step_error"] < 1e-6
+    assert out["replica_gain_error_db"] < 1e-6 and out["replica_phase_error_deg"] < 1e-6

@@ -20,6 +20,37 @@ public partial class MainView
 
     static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
+    async Task LoadCatalog()
+    {
+        if (catalog != null) return;
+        var (r, _) = await Call("motors", []);
+        catalog = r as JsonArray ?? [];
+        loading = true;
+        motorCatalog.ItemsSource = catalog.Select(m => (string)m!["name"]!).ToArray();
+        loading = false;
+    }
+
+    // The motor values replace the motor table; the propeller and the battery stay. A calibration of the old motor is cleared.
+    void ApplyMotor(JsonObject m)
+    {
+        var (d, error) = Read();
+        if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
+        var motor = new JsonObject();
+        foreach (var key in new[] { "kv", "stator_diameter_mm", "stator_height_mm", "resistance_ohm", "no_load_current_a", "mass_kg" })
+            if (m[key] is JsonNode v) motor[key] = v.DeepClone();
+        d["motor"] = motor;
+        var name = (string?)m["name"];
+        Load(d);
+        motorCatalog.SelectedItem = name;
+        var cells = AsDouble(Get(d, "battery.cells"));
+        var lo = AsDouble(m["cells_min"]);
+        var hi = AsDouble(m["cells_max"]);
+        var range = lo != null && hi != null && cells != null && (cells < lo || cells > hi)
+            ? $"\nWarning: the maker gives {lo:0} to {hi:0} cells for this motor; the battery has {cells:0}." : "";
+        outputDrawer.IsVisible = true;
+        result.Text = $"Motor: {name}. Values from {(string?)m["source"]}." + (m["notes"] is JsonNode n ? $"\nNote: {(string?)n}" : "") + range;
+    }
+
     void ShowBanner(string? text, bool isError)
     {
         factsIsError = isError;
@@ -130,7 +161,8 @@ public partial class MainView
         var isHeli = cls is 6 or 11;
         var isPlane = cls == -2;
         var hasMultirotorMotors = !isHeli && !isPlane;
-        var canCalibrate = hasMultirotorMotors && cls is not (8 or 9 or 10);
+        var canCalibrate = CanCalibrate(cls);
+        var vanesOrTilt = cls is 8 or 9 or 10;
         var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
         var first = firstFlight.IsChecked == true;
         var mine = edits;
@@ -151,7 +183,7 @@ public partial class MainView
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"{gentle} at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
                 ? (wing && VtolKind() == null ? $"{gentle} at {factor:0%} hover bandwidth." : $"{gentle} at {factor:0%} bandwidth.")
-                : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
+                : Get(d, "motor.tau_s") != null || calibratedFromLog ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
             ? " Also check the control-surface directions and throws and the tilt-servo directions on the bench."
@@ -174,7 +206,9 @@ public partial class MainView
                 "1. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
                 hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"." : null,
                 $"{step3} With the blades off, check on the bench the swashplate directions for cyclic and collective, the pitch range, the tail rotor direction and the head-speed governor.",
-                $"{step4} Hover with care. Hover log calibration is not available for helicopters.",
+                first && canCalibrate
+                    ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log."
+                    : $"{step4} Hover with care.",
             ]
             : [
                 headline,
@@ -191,8 +225,8 @@ public partial class MainView
                     : $"{step3} Run Motor Test (Setup → Optional Hardware) and check each motor letter and spin direction.{benchExtra}",
                 isPlane ? null :
                     wing ? $"{step4} Hover first, then fly the first transition with height to spare." :
-                    first && canCalibrate ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
-                    !canCalibrate ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
+                    first && canCalibrate ? $"{step4} " + (vanesOrTilt ? "Check the vane and tilt-servo directions on the bench. Then hover" : "Hover") + " for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
+                    vanesOrTilt ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
                     $"{step4} Fly with care.",
             ];
         var kept = lines.Where(s => s != null).Select(s => s!).ToArray();
@@ -248,14 +282,25 @@ public partial class MainView
         var (r, problem) = reply;
         if (mine != edits) problem = "Airframe changed during calibration. Open the log again.";
         if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
+        ApplyCalibration(r);
+    }
+
+    // A helicopter, SingleCopter, CoaxCopter or Bicopter calibration writes the inertia only (no motor.tau_s): the flag marks
+    // the specification as calibrated until the next edit.
+    void ApplyCalibration(JsonNode r)
+    {
         Load(r["spec"]!.DeepClone().AsObject());
+        calibratedFromLog = true;
+        firstFlight.IsChecked = false;
+        UpdateTuneButtonLabel();
         outputDrawer.IsVisible = true;
         static string Change(double x, string more, string less) => Math.Abs(x - 1) < 0.03 ? "as expected" : $"{Math.Abs(x - 1):0%} {(x > 1 ? more : less)}";
         var ka = r["response"]!.AsArray().Select(x => (double)x!).ToArray();
         var warnLines = (r["warnings"] as JsonArray)?.Select(w => $"Warning: {w}").ToArray() ?? [];
         var summary = $"Calibration: hover throttle {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}).\n"
                       + $"Response: roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")}.\n"
-                      + $"Motor lag: {Change((double)r["motor_lag"]!, "slower", "faster")}.\nClick Final tune.";
+                      + (Get(r["spec"]!.AsObject(), "motor.tau_s") != null ? $"Motor lag: {Change((double)r["motor_lag"]!, "slower", "faster")}.\n" : "")  // not measured on helicopters and vane or tilt frames
+                      + "Click Final tune.";
         result.Text = warnLines.Length > 0 ? summary + "\n" + string.Join("\n", warnLines) : summary;
     }
 

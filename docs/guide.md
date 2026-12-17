@@ -34,13 +34,14 @@ Remove all propellers before bench testing.
 **Upload command.** Connect the flight controller with USB (or a telemetry radio) and close Mission Planner. Then run:
 
 ```sh
-uv run --extra sitl ardumorph upload out/ COM3
+uv run --extra upload ardumorph upload out/ COM3
 ```
 
 Use the serial port of your board (`/dev/ttyACM0` on Linux), or `udpin:0.0.0.0:14550` for a network link.
 The command sets each parameter and reads it back. It reboots when new parameters appear (for example `Q_` parameters after `Q_ENABLE`), then sets them.
 It writes `ardumorph.lua` to `APM/scripts` with MAVFTP and reboots the board. The vehicle must be disarmed.
 After the upload, do step 6 below.
+In the desktop app, open the arrow menu of **Export tune…** and click **Upload to flight controller**. Then click the port.
 
 **Manual load.** Use these steps if you do not use the upload command:
 
@@ -87,6 +88,7 @@ Both the Avalonia desktop app and WebAssembly browser app share the same split-p
 
 - **Top toolbar**: Pick a starting preset, or **Open…** and **Save…** a `.toml` specification. **Calibrate from log…** reads a hover log (`.bin`) of a supported rotorcraft or VTOL frame. **Gentle first flight** gives a first-flight tune at 70% bandwidth; clear it for a full-bandwidth tune. Click **First-flight tune** or **Final tune**. The moon or sun button changes the theme. Only one button has the primary look: the tune button before a tune, and **Export tune…** after it. After a tune, the tune button reads **Tune again**.
 - **Left inspector**: Configure **Frame and mass**, **Propulsion and battery** (or helicopter rotor / servo / vane panels), **Per-motor overrides**, **Wing and VTOL (ArduPlane 4.7)** (wings, control surfaces, and VTOL mode), and **Controller and measured data** (loop rate, `FSTRATE_ENABLE` on Copter, ESC RPM telemetry, CAD inertia, and thrust-stand data).
+- **Motor from the catalog**: At the top of **Propulsion and battery**. Pick a motor to fill KV, stator size, resistance, no-load current and mass. The catalog has 45 motors from T-Motor, SunnySky, EMAX, iFlight, Scorpion and BrotherHobby. Each value comes from the data sheet of the maker; the app shows the source page. The app also warns when the battery cells are outside the range of the maker.
 - **Airframe tab**: Shows the key figures of the airframe at the top: hover throttle, thrust to weight and takeoff weight, each with the range that tells if it is good. A range goes from no payload to full payload. Below them, it shows the 2D motor layout (ArduPilot motor numbers, Motor Test letters after a tune, spin colors) and the 3D view of wings, coaxial offsets and canted thrust axes. Drag the 3D view to turn it. A helicopter shows its main rotor and tail rotor, or its two tandem rotors.
 - **Tune tab**: Opens after a tune. Each section has one line that tells what it shows.
   - **Headline**: The tune type, and a badge that tells if all the safety checks pass. When a check fails, the badge is red and **Export tune…** is no longer the primary button. When a check passes within 10% of its limit, its row is amber and a note next to the badge gives the count.
@@ -94,5 +96,5 @@ Both the Avalonia desktop app and WebAssembly browser app share the same split-p
   - **Gains**: P, I, D, FF and angle P of each axis. A vehicle with a wing has one set for hover and one for each airspeed of the Lua gain schedule. Point at a gain to see its parameter name. A gain that `ardumorph.lua` sets in flight has no parameter. A dash is a gain of zero. The FF column is hidden when every FF gain is zero.
   - **Predicted step response**: The model response of each axis to a 20° step at minimum mass, with the exported gains. Select **Roll**, **Pitch** or **Yaw**. In a wide window, the gains and the step response are side by side.
   - **Before the first flight**: The bench and flight steps as a checklist.
-  - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file. In the browser app, the button opens the menu. **View report** shows the full report.
+  - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file, or uploads the tune to a flight controller on USB, the network or SITL. In the browser app, the button opens the menu. **View report** shows the full report.
 - **Status strip** (bottom): Shows progress, errors and the result of a log calibration.

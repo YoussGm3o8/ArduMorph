@@ -662,26 +662,28 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         # Semi-rigid FBL head stiffness: K_beta = (N_b / 2) * (nu_beta^2 - 1) * I_b * Omega^2 (~15-50 N*m/rad per head on 500-class)
         hub_k = n_heads * 0.05 * h.blades * i_blade * omega**2
     moment_per_rad = thrust * h.rotor_height + hub_k
+    # ArduPilot gives the full cyclic at a roll or pitch output of H_CYC_MAX / 4500 (AP_MotorsHeli_Single and _Dual)
+    per_output = h.cyclic_max * 4500.0 / h.cyc_max
     if h.dual_separation:
-        ka_r = moment_per_rad * h.cyclic_max / j[0]
+        ka_r = moment_per_rad * per_output / j[0]
         # Differential collective shifts front/rear rotor thrusts by +/- d_t bounded by per-rotor hover headroom and positive thrust.
         d_t = min(0.5 * (t_max - thrust), 0.5 * thrust)
         ka_p = d_t * h.dual_separation / j[1]
-        ka_y = thrust * (h.dual_separation / 2) * h.cyclic_max / j[2]
+        ka_y = thrust * (h.dual_separation / 2) * per_output / j[2]  # differential cyclic tilts the two thrust vectors
         damp_r = moment_per_rad * tau_flap / j[0]
         v_i_tandem = math.sqrt(thrust / (4 * RHO * area_disk))
         damp_p = (moment_per_rad * tau_flap + (thrust / max(2.0 * v_i_tandem, 1.0)) * (h.dual_separation / 2) ** 2) / j[1]
         damp_y = 0.3 * moment_per_rad * tau_flap / j[2]
     else:
-        # ArduPilot gives the full cyclic at a roll or pitch output of H_CYC_MAX / 4500 (AP_MotorsHeli_Single::move_actuators)
-        per_output = h.cyclic_max * 4500.0 / h.cyc_max
         ka_r = moment_per_rad * per_output / j[0]
         ka_p = moment_per_rad * per_output / j[1]
         tail_arm = h.tail_arm or 1.2 * r_tip
         v_induced = math.sqrt(thrust / (2 * RHO * area_disk))
         q_main = thrust * v_induced / (omega * FIGURE_OF_MERIT)
         t_tail_hover = q_main / tail_arm
-        t_tail = h.tail_thrust_max or (3.0 * t_tail_hover)
+        # one tail rotor for both masses: 3 times the tail thrust of the hover at maximum mass (as sitl._HeliRotor)
+        w_max = spec.mass_max * G
+        t_tail = h.tail_thrust_max or 3.0 * w_max * math.sqrt(w_max / (2 * RHO * area_disk)) / (omega * FIGURE_OF_MERIT) / tail_arm
         ka_y = t_tail * tail_arm / j[2]
         damp_r = moment_per_rad * tau_flap / j[0]
         damp_p = moment_per_rad * tau_flap / j[1]
@@ -756,7 +758,8 @@ def analyze(spec: Spec) -> Vehicle:
     if spec.tau_motor is not None and base_tau is not None:  # measured in hover: the rotor inertia of the model has the largest error
         scale = spec.tau_motor / max(base_tau, 1e-6)
         plist = [prop] * len(spec.rotors) if props is None else props
-        for pr in {id(p): p for p in [prop, *plist]}.values():
+        free = [pr for pr, r in zip(plist, spec.rotors) if r.tau_motor is None]  # a rotor with its own tau_s keeps its inertia
+        for pr in {id(p): p for p in free}.values():
             pr.rotor_inertia *= scale
     # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
     gyro_filter_hz = float(min(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)), GYRO_FILTER_MAX))

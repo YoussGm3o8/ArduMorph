@@ -227,3 +227,6 @@ def test_sport_profile_needs_a_calibrated_specification_and_gives_more_bandwidth
     assert "sport" in sport.report and "35 deg" in sport.report
     with pytest.raises(ValueError, match="multirotor"):
         predict(load_spec(EXAMPLES / "wing45.toml"), iters=30, profile="sport")
+    # the calibration does not measure the motor lag of vane and tilt frames: "calibrate" would send the user in a loop
+    with pytest.raises(ValueError, match="matrix multirotors and Tricopters"):
+        predict(load_spec(EXAMPLES / "single.toml"), iters=30, profile="sport")

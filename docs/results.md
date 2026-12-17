@@ -126,11 +126,12 @@ Full test flight (chirps at both masses, doublets, payload drop) in the SITL pla
 
 | Example | Firmware | Measured PM | Measured GM | Model against SITL near crossover |
 |---|---|---:|---:|---:|
-| `heli500` | ArduCopter-Heli 4.7.3 | 49.7 to 63.1 deg | 12.9 to 16.3 dB | model conservative |
+| `heli500` | ArduCopter-Heli 4.7.3 | 51.4 to 62.1 deg | 12.2 to 16.0 dB | model conservative (4.4 dB) |
 | `single` (SingleCopter) | ArduCopter 4.7.3 | 61.4 to 61.8 deg | 13.4 to 13.6 dB | 0.2 dB |
 | `coax` (CoaxCopter) | ArduCopter 4.7.3 | 61.2 to 62.1 deg | 13.3 to 25.3 dB | 0.1 dB |
 | `bicopter` | ArduCopter 4.7.3 | 60.9 to 63.6 deg | 12.6 to 12.9 dB | 0.7 dB |
 
+The `heli500` row counts the feed-forward (FF) as controller output. Before this log fix, the SYSID input held the FF of the helicopter tune.
 Before the three model fixes of 2026-12-17 (blade flapping, vane throttle division, Bicopter rotor height), `heli500` flew 23.7 to 48.6 deg and 2.9 to 5.9 dB, `single` and `coax` flew 40 to 42 deg, and `bicopter` could not hold its pitch.
 
 Hover calibration in the SITL plant, 2026-12-17. The plant is the example. The specification has the inertia times 1.3, 0.8 and 1.2 (roll, pitch, yaw). The hover has 35 s of stick inputs. The table gives the calibrated inertia over the true inertia (1.0 is correct).
@@ -159,7 +160,8 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
 - Hardware flight tests (see [flight-test.md](flight-test.md) for the flight-test procedure).
 - Real-airframe wing aerodynamics and axial thrust drop (`ZERO_THRUST_ADVANCE` in `aero.py`).
 - Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
-- SITL flights for tandem helicopters, SingleCopter, CoaxCopter, Bicopter, and control-surface tailsitters (verified in the model and unit-test suite). On `examples/flying_wing.toml`, `MIXING_GAIN = 0.5` with zero airfoil reflex camber (`C_m0 = 0`) saturates elevons in pitch during steep banked turns.
+- SITL flights for tandem helicopters and control-surface tailsitters (verified in the model and unit-test suite).
+- Measured margins in SITL for planes, QuadPlanes and tiltrotors in forward flight: these fly without a crash, but no chirp measures their margins.
 
 ## 6. Sport profile and AutoTune after ArduMorph (2026-12-17)
 
@@ -186,7 +188,7 @@ Scores are 0 to 10 for each axis. A score comes from the SITL flights of section
 
 | Tool | 1. Time and risk | 2. Tune quality | 3. Airframes | 4. Spec errors | 5. Pre-build insight | 6. Ease of use | 7. Trust |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **ArduMorph** | 7 | 7 | 8 | 7 | 7 | 6 | 4 |
+| **ArduMorph** | 7 | 7 | 9 | 7 | 8 | 7 | 4 |
 | ArduPilot AutoTune | 4 | 6 | 6 | 8 | 0 | 7 | 9 |
 | ArduPilot QuickTune | 6 | 3 | 5 | 7 | 0 | 7 | 8 |
 | Methodic Configurator | 6 | 7 | 4 | 7 | 2 | 7 | 8 |
@@ -197,7 +199,7 @@ Scores are 0 to 10 for each axis. A score comes from the SITL flights of section
 
 Evidence for each tool:
 
-- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1). Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters; the helicopter loop gain is about 6 dB above the model. Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim; no flight time, current or motor temperature. Ease: desktop and browser app, but the user must find motor data and load the files by hand. Trust: 345 tests, a CI check of every parameter name against the firmware, no real flight.
+- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1). Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, SingleCopters, CoaxCopters, Bicopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters, all with measured margins of 45 deg and 6 dB or more (section 2). Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim, hover current, hover time, full-throttle current and motor heat in hover. Ease: desktop and browser app, and `ardumorph upload` loads the parameters and the script over MAVLink; the user must find motor data. A sport profile for calibrated multirotors gives 1.09 to 1.33 times the disturbance rejection (section 6). Trust: 380 tests, a CI check of every parameter name against the firmware, no real flight.
 - **AutoTune.** The vehicle must already fly in AltHold, and the documentation warns that it can make gains that crash the vehicle ([Copter AutoTune](https://ardupilot.org/copter/docs/autotune.html)). Twitch test on each axis; no published margins. In section 1 it stopped itself on about half of the runs; the finished tunes had 23 to 31 deg PM and the highest disturbance rejection. Copter, Plane and QuadPlane ([Plane AutoTune](https://ardupilot.org/plane/docs/automatic-tuning-with-autotune.html)).
 - **QuickTune.** Raises each rate gain until it sees an oscillation, then cuts it by 60 % ([applet documentation](https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_Scripting/applets/VTOL-quicktune.md)). Needs a steady hover first ([Copter QuikTune](https://ardupilot.org/copter/docs/quiktune.html)). Section 1: PM about 10 deg, 0 of 8 met the limits. Multicopters and QuadPlanes in hover only.
 - **Methodic Configurator.** A guided parameter sequence: notch, QuickTune, AutoTune and optional system identification. ArduCopter is complete; Plane and Heli are "still very incomplete" ([repository](https://github.com/ArduPilot/MethodicConfigurator)). No pre-build physics.
@@ -209,11 +211,11 @@ Evidence for each tool:
 Axes where ArduMorph is below 10, largest gap first:
 
 1. **Trust (4).** No flight on real hardware. SITL shares the physics of the tuner, so it cannot show model errors that both have. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
-2. **Ease of use (6).** No upload of the parameters and the script over MAVLink, and no motor and propeller database.
-3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The helicopter model lumps servo and blade flapping into one lag; in SITL the loop gain is about 6 dB above the model near the crossover.
-4. **Pre-build insight (7).** No flight time, current, ESC or motor temperature. The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
+2. **Ease of use (7).** No motor and propeller database: the user must find the motor data. The upload is tested in SITL only.
+3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The sport profile closes part of the gap (section 6).
+4. **Pre-build insight (8).** No ESC or motor temperature, and the current and hover time are not compared with bench data. The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
 5. **Spec errors (7).** Motor lag and inertia errors give the largest margin loss (section 2 re-run in progress with the six robust variants).
 6. **Time and risk (7).** The maiden risk is not measured on real hardware.
-7. **Airframes (8).** No SITL plant for tandem helicopters; SingleCopter, CoaxCopter and Bicopter fly in the plant unit tests only.
+7. **Airframes (9).** No SITL plant and no calibration for tandem helicopters.
 
 Raw data: `local/scorecard/` (flights, tables, research notes and an independent review).

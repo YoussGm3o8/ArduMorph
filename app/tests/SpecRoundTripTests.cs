@@ -696,14 +696,126 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void AHelicopterCalibrationGivesTheFinalTuneAndAnEditClearsIt()
+    {
+        // calibrate.py writes the inertia only for a helicopter (no motor.tau_s). Before, the app kept "First-flight tune".
+        var view = new MainView(autoCheck: false);
+        view.SetFrameByClassForTest(6);
+        var spec = JsonNode.Parse("""
+            {"name": "heli500", "frame": {"class": 6, "type": 0}, "mass": {"min_kg": 2.2, "max_kg": 2.8, "inertia_kgm2": [0.05, 0.12, 0.1]},
+             "heli": {"rotor_diameter_m": 0.97, "blades": 2, "blade_chord_m": 0.042, "blade_mass_kg": 0.065, "head_rpm": 2200,
+                      "cyclic_max_deg": 9, "collective_max_deg": 12, "servo_tau_s": 0.03, "rotor_height_m": 0.14, "tail_arm_m": 0.62}}
+            """)!;
+        view.ApplyCalibrationForTest(JsonNode.Parse($$"""{"spec": {{spec.ToJsonString()}}, "hover": [0.4, 0.41], "response": [1.1, 0.9, 1.0], "motor_lag": 1.0, "warnings": []}""")!);
+        Assert.False(view.FirstFlightCheckedForTest);
+        Assert.Equal("Final tune", view.TuneButtonTextForTest);
+        view.SetFieldForTest("mass.min_kg", "2.3");
+        Assert.True(view.FirstFlightCheckedForTest);  // the measured inertia is for the old airframe
+    }
+
+    [AvaloniaFact]
+    public async Task AMotorFromTheCatalogFillsTheMotorAndShowsItsSource()
+    {
+        var prevTuner = App.Tuner;
+        JsonObject? checkedSpec = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "motors")
+                return Task.FromResult("""{"result":[{"name":"Maker M2212 920KV","kv":920,"stator_diameter_mm":22,"stator_height_mm":12,"resistance_ohm":0.1,"no_load_current_a":0.4,"mass_kg":0.056,"cells_min":3,"cells_max":3,"source":"https://example.com/m2212","notes":"mass with wires"}]}""");
+            if (name == "check") checkedSpec = JsonNode.Parse(args)!.AsArray()[0]!.AsObject();
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            await view.PickMotorForTest(0);
+            Assert.Equal(["Maker M2212 920KV"], view.CatalogNamesForTest);
+            Assert.Contains("Values from https://example.com/m2212", view.ResultTextForTest);
+            Assert.Contains("the maker gives 3 to 3 cells for this motor; the battery has 4", view.ResultTextForTest);  // the quad10 preset has 4S
+            await view.InvokeCheckForTest();
+            Assert.Equal(920, (double)checkedSpec!["motor"]!["kv"]!);
+            Assert.Equal(0.1, (double)checkedSpec["motor"]!["resistance_ohm"]!);
+            Assert.Equal(12, (double)checkedSpec["motor"]!["stator_height_mm"]!);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task UploadSendsTheFilesAndTheDeviceAndShowsTheResult()
+    {
+        var prevTuner = App.Tuner;
+        JsonArray? sent = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name != "upload") return Task.FromResult("""{"result":null,"error":"stub"}""");
+            sent = JsonNode.Parse(args)!.AsArray();
+            return Task.FromResult((string)sent[1]! == "COM9"
+                ? """{"error":"No heartbeat from COM9"}"""
+                : """{"result":{"set":46,"script":"/APM/scripts/ardumorph.lua"}}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var files = JsonNode.Parse("""{"ardumorph.param":"ATC_RAT_RLL_P,0.1\n","ardumorph.lua":"-- x"}""")!.AsObject();
+            await view.InvokeUploadForTest("COM3", files);
+            Assert.Equal("COM3", (string)sent![1]!);
+            Assert.Equal("-- x", (string)sent[0]!["ardumorph.lua"]!);
+            Assert.Contains("Uploaded 46 parameters and /APM/scripts/ardumorph.lua to COM3", view.ResultTextForTest);
+            await view.InvokeUploadForTest("COM9", files);
+            Assert.Contains("Upload to COM9 failed: No heartbeat from COM9", view.ResultTextForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AFrameSwitchToAHeliVaneTiltOrPlaneFrameLoadsAStarterThatChecks()
+    {
+        // Before, the quad values stayed and the helicopter fields were empty: "KeyError: 'rotor_diameter_m'".
+        var prevTuner = App.Tuner;
+        JsonObject? sent = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "check") sent = JsonNode.Parse(args)!.AsArray()[0]!.AsObject();
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            foreach (var (cls, key) in new[] { (6, "heli"), (8, "vanes"), (9, "vanes"), (10, "tilt"), (-2, "surfaces") })
+            {
+                view.SetFrameByClassForTest(1, 1);
+                view.SetFrameByClassForTest(cls);
+                sent = null;
+                await view.InvokeCheckForTest();
+                Assert.NotNull(sent);
+                Assert.NotNull(sent![key]);
+                Assert.Null(sent["prop"]?["diameter_in"] is JsonValue v && cls == 6 ? v : null);  // no quad propeller on the helicopter
+            }
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SportShowsForACalibratedMultirotorAndSendsTheProfile()
     {
         var prevTuner = App.Tuner;
         string? profile = null;
         App.Tuner = (name, args, _, _, _) =>
         {
-            if (name == "tune") profile = (string?)JsonNode.Parse(args)!.AsArray()[3];
-            return Task.FromResult("""{"result":null,"error":"stub"}""");
+            if (name != "tune") return Task.FromResult("""{"result":null,"error":"stub"}""");
+            profile = (string?)JsonNode.Parse(args)!.AsArray()[3];
+            return Task.FromResult("""
+                {"result":{"phase_margin":[40,41,42],"gain_margin":[5.0,5.2,5.4],"limits":[35,4.5],"factor":1.0,"maiden":false,"lua_mixer":false,"prop_m":0.254,"motors":[],"files":{"ardumorph.param":"FRAME_CLASS,1\n","report.md":"# Report"}}}
+                """);
         };
         var view = new MainView(autoCheck: false);
         try
@@ -722,8 +834,10 @@ public class SpecRoundTripTests
             Assert.Equal("Sport tune", view.TuneButtonTextForTest);
             await view.InvokeTuneForTest();
             Assert.Equal("sport", profile);
+            Assert.Contains("Phase margin: 40° (min 35°)", view.SafetyTextForTest);  // the sport floor, not 45 deg
+            Assert.Contains("Gain margin: 5.0 dB (min 4.5 dB)", view.SafetyTextForTest);
             view.SetFirstFlightForTest(true);
-            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
+            Assert.Equal("Tune again", view.TuneButtonTextForTest);  // after a tune
             await view.InvokeTuneForTest();
             Assert.Equal("standard", profile);
             view.SetFrameByClassForTest(6);

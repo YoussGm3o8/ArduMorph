@@ -310,8 +310,10 @@ class Coupling:
         c_fft, terms_fft = tune._pid(params, self._z_fft, self.dt, self._pre_fft)
         c_z, terms_z = tune._pid(params, self._z, self.dt, self._pre_z)
         cost, g_c_fft, g_c_z, g_k = np.zeros(3 * n), np.zeros_like(c_fft), np.zeros_like(c_z), np.zeros(3 * n)
-        transient, steady = 1 / (self._steps * self._ref_steps), 2 * tune.GYRO_NOISE**2 / self._steps
-        bin_w, w_angle, jitter = self._bin_w, tune.W_ANGLE / tune.ANGLE_STEP**2, tune.W_JITTER * power(1 - 1 / self._z_fft)
+        # the loop-rate scale of tune.py: the gyro noise and the command slew cost the same at any loop rate
+        rate = sim.DT / self.dt
+        transient, steady = 1 / (self._steps * self._ref_steps), 2 * tune.GYRO_NOISE**2 * rate / self._steps
+        bin_w, w_angle, jitter = self._bin_w, tune.W_ANGLE / tune.ANGLE_STEP**2, tune.W_JITTER * rate**2 * power(1 - 1 / self._z_fft)
         w_rate_base = tune.W_RATE * (sim.INPUT_TC / tune.ANGLE_STEP) ** 2
         loops, saved = None, []
         for axes, nominal, robust, path, qa, qr, qg, ng in blocks:

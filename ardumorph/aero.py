@@ -84,7 +84,12 @@ def coefficients(alpha, aspect, cd0, plate=None):
 def stall_speed(spec, mass: float) -> float:
     """m/s, the lowest level-flight airspeed of the model: the wings at their largest lift coefficient carry the weight."""
     alpha = np.radians(np.linspace(0.0, 30.0, 301))
-    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0)[0].max()) for w in spec.wings)
+    # a tail (a wing with an elevator or a ruddervator and less than half the area of the largest wing) is trimmed with a
+    # down load at the stall: it gives no lift. Tandem wings of near equal area both lift
+    largest = max(w.area for w in spec.wings)
+    tails = {s.wing for s in spec.surfaces if s.kind in ("elevator", "ruddervator")}
+    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0)[0].max())
+               for i, w in enumerate(spec.wings) if not (i in tails and w.area < 0.5 * largest))
     return math.sqrt(2.0 * mass * G / (RHO * max(lift, 1e-6)))
 
 

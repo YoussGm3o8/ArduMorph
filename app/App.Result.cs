@@ -251,8 +251,10 @@ public partial class MainView
         const string crossTip = " This row flies the gains of one payload end at the other end: the margin when the mass estimate of the Lua script is wrong.";
         const string stallTip = " This row is the wing stall in a transition: the gains of the points on each side, flown between them.";
 
-        AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", 45, "0", pmTip);
-        AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", 6, "0.0", gmTip);
+        // the margin floor of the tune profile (sport: 35 deg, 4.5 dB); an older tuner without "limits" is the standard floor
+        var floor = r["limits"] is JsonArray lim ? ((double)lim[0]!, (double)lim[1]!) : (45.0, 6.0);
+        AtLeast("Phase margin", r["phase_margin"]!.AsArray().Min(x => (double)x!), "°", floor.Item1, "0", pmTip);
+        AtLeast("Gain margin", r["gain_margin"]!.AsArray().Min(x => (double)x!), " dB", floor.Item2, "0.0", gmTip);
         if (r["cross_phase_margin"] is JsonArray cpm && r["cross_gain_margin"] is JsonArray cgm)
         {
             var range = AsDouble(Get(d, "mass.min_kg")) is double lo && AsDouble(Get(d, "mass.max_kg")) is double hi ? $", any mass {F(lo, "0.0#")}–{F(hi, "0.0#")} kg" : ", any payload";
@@ -391,8 +393,9 @@ public partial class MainView
         ContentControl button;
         if (Desktop)
         {
+            AddUploadItems(menu, outFiles);
             var split = new SplitButton { Content = "Export tune…", Flyout = menu };
-            ToolTip.SetTip(split, "Write all the files to a folder. The arrow saves one file.");
+            ToolTip.SetTip(split, "Write all the files to a folder. The arrow saves one file or uploads the tune to the flight controller.");
             split.Click += async (_, _) => await Safe(() => ExportAll(outFiles));
             button = split;
         }
@@ -401,6 +404,41 @@ public partial class MainView
         if (primary)  // a tune that fails a safety check keeps the export, without the primary look
             UiTheme.Primary(button, darkMode);
         return button;
+    }
+
+    // The ports are read when the menu opens: a flight controller plugged in after the tune shows.
+    void AddUploadItems(MenuFlyout menu, JsonObject outFiles)
+    {
+        var upload = new MenuItem { Header = "Upload to flight controller" };
+        ToolTip.SetTip(upload, "Set every parameter over MAVLink, write ardumorph.lua with MAVFTP and reboot. The vehicle must be disarmed.");
+        menu.Items.Add(new Separator());
+        menu.Items.Add(upload);
+        menu.Opening += async (_, _) =>
+        {
+            var (r, _) = await Call("ports", []);
+            upload.Items.Clear();
+            var targets = (r as JsonArray)?.Select(x => ($"USB {(string)x!}", (string)x!)).ToList() ?? [];
+            targets.Add(("Telemetry over the network (udp:0.0.0.0:14550)", "udp:0.0.0.0:14550"));
+            targets.Add(("SITL (tcp:127.0.0.1:5760)", "tcp:127.0.0.1:5760"));
+            foreach (var (label, device) in targets)
+            {
+                var item = new MenuItem { Header = label };
+                item.Click += async (_, _) => await Safe(() => UploadTo(device, outFiles));
+                upload.Items.Add(item);
+            }
+        };
+    }
+
+    async Task UploadTo(string device, JsonObject outFiles)
+    {
+        outputDrawer.IsVisible = true;
+        result.Text = $"Uploading the tune to {device}. The vehicle reboots at the end…";
+        var (r, problem) = await Long("upload", [outFiles.DeepClone(), JsonValue.Create(device)], steps: false);
+        outputDrawer.IsVisible = true;
+        result.Text = r == null
+            ? $"Upload to {device} failed: {problem}"
+            : $"Uploaded {(int)r["set"]!} parameters" + (r["script"] is JsonValue s ? $" and {(string)s!}" : "")
+              + $" to {device}. The vehicle rebooted. Check the parameters before you arm.";
     }
 
     void DrawChart(double[] t, double[] target, double[] angle)

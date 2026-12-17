@@ -88,6 +88,8 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
     if profile != "standard":
         if spec.wings or spec.heli is not None:
             raise ValueError(f"the {profile} profile is for multirotors only")
+        if spec.frame_class in (8, 9, 10):  # calibrate.py does not measure motor.tau_s on these frames
+            raise ValueError(f"the {profile} profile is for matrix multirotors and Tricopters: the calibration measures their motor lag")
         if spec.thrust_max is None or spec.tau_motor is None or spec.inertia is None or first_flight:
             raise ValueError(f"the {profile} profile needs a calibrated specification: fly the first-flight tune, "
                              "run `ardumorph calibrate`, then predict with the calibrated file")
@@ -372,7 +374,8 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     n = len(index)
     from . import aero, transition
     v_cruise = max(2, int(round(float(spec.cruise))))
-    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(trims["minimum mass"][index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
+    # the speed of the trim where the wing reaches the stall angle, at maximum mass: the heavy wing stalls first
+    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(trims["maximum mass"][index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
     v_min = max(1, min(int(round(v_min_raw)), v_cruise - 1))
     if spec.airspeed_max is not None:
         v_max_raw = float(spec.airspeed_max)

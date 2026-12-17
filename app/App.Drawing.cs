@@ -14,6 +14,7 @@ namespace ArduMorph;
 public partial class MainView
 {
     const double Cx = 210, Cy = 185;
+    IBrush CcwBrush => darkMode ? UiTheme.CcwOnDark : UiTheme.Ccw;  // the light blue has 3.5:1 on the dark canvas
     double Radius => Math.Max(shownProp / 2 * k, 22);
 
     void DrawTable()
@@ -91,7 +92,7 @@ public partial class MainView
             var (x, y) = At(i);
             var r = Radius;
             var pair = Enumerable.Range(0, m.Length).Where(j => Math.Abs(m[j].X - m[i].X) + Math.Abs(m[j].Y - m[i].Y) < 1e-3).ToList();
-            var stroke = m[i].Cw ? UiTheme.Cw : UiTheme.Ccw;
+            var stroke = m[i].Cw ? UiTheme.Cw : CcwBrush;
             var fill = darkMode
                 ? new SolidColorBrush(Color.Parse(m[i].Cw ? "#261C0E" : "#151E32"))
                 : new SolidColorBrush(Color.Parse(m[i].Cw ? "#FFFBEB" : "#EFF6FF"));
@@ -107,7 +108,7 @@ public partial class MainView
             Add(new TextBlock
             {
                 Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted,
-                Inlines = [new Run("● ") { Foreground = UiTheme.Ccw, FontSize = 16 }, new Run("CCW    "), new Run("● ") { Foreground = UiTheme.Cw, FontSize = 16 }, new Run("CW")],
+                Inlines = [new Run("● ") { Foreground = CcwBrush, FontSize = 16 }, new Run("CCW    "), new Run("● ") { Foreground = UiTheme.Cw, FontSize = 16 }, new Run("CW")],
             }, 0, 340);
         DrawWing();
 
@@ -136,14 +137,14 @@ public partial class MainView
         var fill = darkMode ? new SolidColorBrush(Color.Parse("#151E32")) : new SolidColorBrush(Color.Parse("#EFF6FF"));
         void Disc(double x, string label)
         {
-            add(new Ellipse { Width = d * s, Height = d * s, Stroke = UiTheme.Ccw, StrokeThickness = 1.5, Fill = fill, Opacity = 0.9 }, Cx - d * s / 2, Cy - x * s - d * s / 2);
+            add(new Ellipse { Width = d * s, Height = d * s, Stroke = CcwBrush, StrokeThickness = 1.5, Fill = fill, Opacity = 0.9 }, Cx - d * s / 2, Cy - x * s - d * s / 2);
             add(new TextBlock { Text = label, Width = 120, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted }, Cx - 60, Cy - x * s - 8);
         }
         if (dual) { Disc(sep / 2, "Front rotor"); Disc(-sep / 2, "Rear rotor"); return; }
         Disc(0, "Main rotor");
         drawing.Children.Add(new Line { StartPoint = new Point(Cx, Cy + d * s / 2), EndPoint = new Point(Cx, Cy + tail * s), Stroke = stroke, StrokeThickness = 2 });
         var tr = 0.18 * d * s;  // the tail rotor turns in a vertical plane: a short bar from above
-        drawing.Children.Add(new Line { StartPoint = new Point(Cx + 4, Cy + tail * s - tr / 2), EndPoint = new Point(Cx + 4, Cy + tail * s + tr / 2), Stroke = UiTheme.Ccw, StrokeThickness = 3 });
+        drawing.Children.Add(new Line { StartPoint = new Point(Cx + 4, Cy + tail * s - tr / 2), EndPoint = new Point(Cx + 4, Cy + tail * s + tr / 2), Stroke = CcwBrush, StrokeThickness = 3 });
         add(new TextBlock { Text = "Tail rotor", FontSize = 12, Foreground = muted }, Cx + 12, Cy + tail * s - 8);
     }
 
@@ -217,7 +218,7 @@ public partial class MainView
         }
         foreach (var m in shown)
         {
-            var rStroke = m.Cw ? UiTheme.Cw : UiTheme.Ccw;
+            var rStroke = m.Cw ? UiTheme.Cw : CcwBrush;
             var (u, v) = DiscBasis(m.Ax, m.Ay, m.Az);
             lines.Add(([(0, 0, 0), (m.X, m.Y, m.Z)], 1.3, armStroke));
             var r = shownProp / 2;

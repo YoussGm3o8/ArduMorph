@@ -595,7 +595,7 @@ def test_tandem_heli_differential_collective_hub_stiffness_and_tail_inflow_dampi
     # Explicit hub_stiffness doubles across the two heads
     tandem_zero_k = {**tandem_raw, "heli": {**tandem_raw["heli"], "hub_stiffness_nm_rad": 1e-6}}
     v_zero_k = physics.analyze(parse_spec(tandem_zero_k))
-    expected_delta_ka_r = (2 * 25.0) * v_tandem.spec.heli.cyclic_max / v_tandem.min.inertia[0]
+    expected_delta_ka_r = (2 * 25.0) * v_tandem.spec.heli.cyclic_max * 4500 / v_tandem.spec.heli.cyc_max / v_tandem.min.inertia[0]  # firmware cyclic scale
     assert v_tandem.min.ka[0] - v_zero_k.min.ka[0] == pytest.approx(expected_delta_ka_r, rel=1e-4)
 
     # H-6: Helicopter first_flight conservatively scales exported ATC_RAT_*_FF
@@ -793,6 +793,19 @@ def test_heli_cyclic_authority_follows_the_firmware_cyclic_scale():
         parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 5000}})
 
 
+def test_tandem_heli_roll_and_yaw_follow_the_firmware_cyclic_scale():
+    """AP_MotorsHeli_Dual uses the same swashplate: roll (lateral cyclic) and yaw (differential cyclic) reach the full
+    cyclic at an output of H_CYC_MAX / 4500. Pitch is differential collective and does not change. Before, the tandem
+    model had one unit of output as the full cyclic: 5.1 dB low on roll and yaw with the default 2500."""
+    raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    raw = raw | {"frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.0, "max_kg": 5.0},
+                 "heli": raw["heli"] | {"dual_separation_m": 1.0}}
+    default = physics.analyze(parse_spec(raw))
+    full = physics.analyze(parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 4500}}))
+    np.testing.assert_allclose(default.min.ka[[0, 2]], 4500 / default.spec.heli.cyc_max * full.min.ka[[0, 2]], rtol=1e-12)
+    assert default.min.ka[1] == full.min.ka[1]
+
+
 def test_vane_authority_has_the_throttle_division_of_the_firmware_mixer():
     """AP_MotorsSingle and AP_MotorsCoax divide the vane commands by the throttle, limited to 0.5 to 1
     (thrust_out_actuator). At a hover throttle of 0.5 or less, one unit of roll command deflects the vanes 2 times
@@ -821,3 +834,41 @@ def test_bicopter_rotors_sit_at_the_given_height_above_the_cg():
         assert cg[2] - r.position[2] == pytest.approx(0.12, abs=2e-3)
     af = sitl.Airframe(v, payload=0.0)
     assert np.mean([cg[2] - r.position[2] for r in af.spec.rotors]) == pytest.approx(0.12, abs=2e-3)
+
+
+def test_a_calibrated_motor_tau_leaves_a_motor_with_its_own_tau_alone():
+    """motor.tau_s scales the rotor inertia of the rotors without their own tau_s. Before, it scaled every rotor, so the
+    yaw torque lead of a motor with its own measured tau_s changed too."""
+    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    raw["frame"]["size_m"] = 0.5
+    raw["motors"] = [{"index": 1, "diameter_in": 11, "pitch_in": 4.5, "tau_s": 0.05}]
+    before = physics.analyze(parse_spec(raw))
+    after = physics.analyze(parse_spec(raw | {"motor": raw["motor"] | {"tau_s": 0.08}}))
+    assert after.props[0].rotor_inertia == before.props[0].rotor_inertia  # its own tau_s
+    assert after.props[1].rotor_inertia != before.props[1].rotor_inertia  # scaled by the calibration
+
+
+def test_the_heli_tail_rotor_has_one_maximum_thrust_at_both_masses():
+    """Without heli.tail_thrust_max, the tail is sized at 3 times the tail thrust of the hover at maximum mass, as in the SITL
+    rotor. Before, the model sized it at each mass: 1.44 times (3.1 dB) less yaw authority at minimum mass than SITL."""
+    v = physics.analyze(load_spec(EXAMPLES / "heli500.toml"))
+    assert v.min.ka[2] * v.min.inertia[2] == pytest.approx(v.max.ka[2] * v.max.inertia[2], rel=1e-9)
+
+
+def test_the_level_speed_uses_the_full_thrust_of_the_model():
+    """With no lean limit the speed is thrust-limited: 0.8 of the model full thrust (case.twr * weight), less the axial
+    inflow loss. Before, the full thrust was weight / hover throttle: 44 % high on quad5 (spin_min gives thrust at zero)."""
+    import math
+
+    from ardumorph import aero, export
+    from ardumorph.physics import G, RHO
+
+    v = physics.analyze(load_spec(EXAMPLES / "quad5.toml"))
+    c = v.min
+    speed = export.level_speed(v, c, 89.0)
+    weight = c.mass * G
+    drag = 0.5 * RHO * v.spec.body_drag_area * speed**2
+    lean = math.atan2(drag, weight)
+    v_zero = aero.ZERO_THRUST_ADVANCE * v.prop.pitch * float(v.prop.omega(1.0)) / (2 * math.pi)
+    available = export.LEAN_THROTTLE * c.twr * weight * (1 - speed * math.sin(lean) / v_zero)
+    assert math.hypot(weight, drag) == pytest.approx(available, rel=1e-3)

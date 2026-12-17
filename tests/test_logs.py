@@ -116,3 +116,23 @@ def test_axis_data_matches_nearest_pid_before_rate(tmp_path):
     data = logs.axis_data(p, "roll")
     assert np.allclose(data.pid, data.out)
 
+
+
+def test_axis_data_counts_the_feed_forward_as_controller_output(tmp_path):
+    """The rate controller output is P + I + D + FF (+ DFF). Before, FF was left out, so the SYSID injection out - pid held the
+    feed-forward of a helicopter tune and the measured heli margins were wrong."""
+    def pack(num, name, cols, rows):
+        rs = struct.Struct("<Q" + "f" * (len(cols) - 1))
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), ("Q" + "f" * (len(cols) - 1)).encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    n = 20
+    t = np.arange(1, n + 1) * 2500
+    p_term, ff, dff = np.linspace(0, 0.2, n), np.linspace(0.1, 0.3, n), np.full(n, 0.01)
+    rate_rows = [(int(t[i]), 0.0, 0.0, float(p_term[i] + ff[i] + dff[i]), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for i in range(n)]
+    pid_rows = [(int(t[i]), float(p_term[i]), 0.0, 0.0, float(ff[i]), float(dff[i])) for i in range(n)]
+    p = tmp_path / "ff.bin"
+    p.write_bytes(pack(50, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], rate_rows)
+                  + pack(51, "PIDR", ["TimeUS", "P", "I", "D", "FF", "DFF"], pid_rows))
+    data = logs.axis_data(p, "roll")
+    assert np.allclose(data.pid, data.out, atol=1e-6)  # no injection in this log
