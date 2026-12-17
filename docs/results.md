@@ -6,24 +6,26 @@ All flight numbers on this page come from ArduCopter 4.7.3 and ArduPlane 4.7.3 S
 
 ### Plant of 2026-12-17: battery sag, ESC delay and without active braking
 
-Five example frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`) fly in two random perturbed plants each: gyro noise, vibration, a bending mode, errors in thrust, torque, inertia, rotor inertia and CG, 8 % battery sag at full duty, an ESC delay of 2 to 8 ms, and an ESC without full active braking (`sitl.Rough`). The air is calm (`gust = 0`): pilots run in-flight tuners in calm air. All methods fly the same plants (same seeds). The in-flight tuners start from the prop-size rules and tune in the perturbed plant. The calibrated tune is the first-flight tune, one hover with stick inputs, `calibrate`, and a final tune.
+Five example frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`) fly in two random perturbed plants each: gyro noise, vibration, a bending mode, errors in thrust, torque, inertia, rotor inertia and CG, 8 % battery sag at full duty, an ESC delay of 2 to 8 ms, and an ESC without full active braking (`sitl.Rough`). The air is calm (`gust = 0`): pilots run in-flight tuners in calm air. All methods fly the same plants (same seeds). The in-flight tuners start from the prop-size rules and tune in the perturbed plant. The disturbance bandwidth is relative to the specification-only tune with five robust variants. The calibrated tune is the first-flight tune, one hover with stick inputs, `calibrate`, and a final tune.
 
 | Method | Completed | Both limits met | Lowest PM, worst / median (deg) | Lowest GM, worst / median (dB) | Doublet error, median (%) | Disturbance BW (ArduMorph = 1) | Drop settle, median (s) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **ArduMorph, calibrated from one hover** | 7 / 10 | **6 / 7** | **46.1 / 48.4** | 5.4 / 6.8 | 43 | 0.99 | **0.43** |
-| **ArduMorph, specification only** | **9 / 10** | **6 / 9** | 43.4 / 46.2 | 5.2 / 8.2 | 42 | 1.00 | 0.69 |
+| **ArduMorph, specification only** | **9 / 10** | **9 / 9** | 45.6 / 48.8 | **6.6 / 9.2** | 42 | 0.97 | 0.64 |
+| ArduMorph, specification only, five robust variants | 9 / 10 | 6 / 9 | 43.4 / 46.2 | 5.2 / 8.2 | 42 | 1.00 | 0.69 |
 | QuickTune (max mass) | 8 / 10 | 0 / 8 | 9.3 / 10.6 | 1.0 / 4.3 | 67 | 1.92 | 1.53 |
 | QuickTune (min mass) | 9 / 10 | 0 / 9 | 9.2 / 15.6 | 1.1 / 5.6 | 78 | 1.55 | 1.65 |
 | QuickTune, then AutoTune (max mass) | 4 / 10 | 0 / 4 | 23.1 / 25.9 | 4.8 / 6.6 | **37** | 1.54 | 1.65 |
 | QuickTune, then AutoTune (min mass) | 5 / 10 | 0 / 5 | 28.7 / 30.8 | 9.5 / 10.3 | 50 | 1.00 | 3.20 |
 
+- The calibrated row was flown with the five-variant tuner.
 - One plant (`x8_coax`, seed 1) cannot lift its maximum mass: thrust to weight 0.94 after the thrust error and the sag. No method flies it.
 - The calibration refuses 3 airframes: the measured thrust puts the maximum-mass hover throttle above the firmware limit (0.73 to 0.98 against 0.69). This is correct: these airframes cannot carry their maximum payload in this plant.
 - The prop-size start gains of the in-flight tuners cannot lift `hexa15` (seed 0) off the ground. AutoTune stopped on 8 of 20 runs (no progress in the twitch tests).
 - The in-flight tuners reach up to 1.9 times the disturbance-rejection bandwidth, at a worst phase margin of 9 to 29 deg. In the loop model, a tune that keeps 45 deg cannot reach that bandwidth on `quad5` (1.0 times), `deadcat7` (1.1 times) or `quad10` (1.3 times), also with no motor-noise penalty (`local/perf/jitter_sweep.py`).
 - With a random gust moment (`gust = 0.05`), QuickTune completed 5 of 10 runs and QuickTune then AutoTune 1 of 10. The gust also biases the chirp margin estimate low for every method.
 
-Changes behind these numbers (2026-12-16 and 2026-12-17): a slow-motor robust variant in the tuner (motor time constant times 1.35), the maiden factor only for inputs outside the training range, `prop.torque_scale` in the calibration, and a fix of the plant ESC model. Before these changes, the specification-only tune met both limits on 1 of 8 of these flights (median PM 39 deg).
+Changes behind these numbers (2026-12-16 and 2026-12-17): a slow-motor robust variant in the tuner (motor time constant times 1.35), a high-authority variant (authority times 1.2 with the extra delay; the specification-only row, the row below it is without), the maiden factor only for inputs outside the training range, `prop.torque_scale` in the calibration, and a fix of the plant ESC model. Before these changes, the specification-only tune met both limits on 1 of 8 of these flights (median PM 39 deg).
 
 ### Plant before 2026-12-14 (no sag, ESC delay or braking model)
 

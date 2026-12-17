@@ -265,7 +265,7 @@ The plant is linear between loop steps. Thus the discrete model is exact.
 
 ### Robust plant variants
 
-ArduMorph checks each axis with five plant variants:
+ArduMorph checks each axis with six plant variants:
 
 | Variant | Change |
 |---|---|
@@ -274,11 +274,14 @@ ArduMorph checks each axis with five plant variants:
 | Stiff arm mode | Bending mode at two times the soft frequency. |
 | More delay | Extra output delay of `max(dt, 5 ms)` (5 ms at 400 Hz and above; one loop below 200 Hz). |
 | Slow motor | Motor time constant times 1.35: an error in the rotor inertia, battery sag, or a slow ESC. |
+| High authority and delay | Control authority times 1.2 and the extra output delay together: thrust, torque and inertia errors of about 15 % with a slow ESC. |
 
 Arm length is in metres. The bending mode has a damping ratio of 0.03.
 Its peak is 3 times the rigid response, out of phase.
 
 The slow-motor variant was added on 2026-12-16. Without it, a rotor inertia 40 % above the specification cost `hexa15` 14 deg of phase margin in the model. With it, the tuner lowers the integrator and raises D. This also damps the low-frequency hump of the sensitivity, so the disturbance-rejection bandwidth rises on `quad10` (6 %) and `hexa15` (26 %).
+
+The high-authority variant was added on 2026-12-17. The perturbed SITL plant draws each error alone, so one airframe can have a low inertia and a long ESC delay together. The variants before it checked each error alone. In the perturbed plant, `quad5` (seed 0: pitch inertia 21 % low, 6.1 ms delay) measured a 5.2 dB gain margin and `deadcat7` (seed 1: yaw torque 15 % high) a 43.4 deg phase margin. With the variant, all 9 airframes that fly meet both limits: worst phase margin 45.6 deg, worst gain margin 6.6 dB. The disturbance-rejection bandwidth falls by about 3 %. An authority factor alone (1.2 to 1.4) did not change the `quad5` tune.
 
 ### Tuned parameters and bounds
 

@@ -124,7 +124,7 @@ def test_signed_margins_solve_large_inertia_payload():
         "motor": {"kv": 340, "stator_diameter_mm": 41, "stator_height_mm": 14},
         "prop": {"diameter_in": 18, "pitch_in": 6.0, "blades": 2}, "battery": {"cells": 6},
     }
-    p = predict.predict(spec.parse_spec(d), iters=200)
+    p = predict.predict(spec.parse_spec(d), iters=400)  # six robust cases: 200 steps stop 1 deg short at middle mass
     assert all((pm >= tune.PM_CROSS_LIMIT).all() and (gm >= tune.GM_CROSS_LIMIT).all() for pm, gm in p.checks.values())
     assert p.checks["minimum mass"][0].min() >= tune.PM_LIMIT and p.checks["maximum mass"][0].min() >= tune.PM_LIMIT
 
