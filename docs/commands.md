@@ -27,6 +27,8 @@ ardumorph calibrate SPEC LOG [-o OUT_SPEC]
 - `LOG`: Dataflash `.bin` file with `RATE` messages at 90 Hz or faster (`ATT` at 25 Hz or faster is used for roll/pitch desired-angle regression when present; otherwise falls back to `RATE.RDes/PDes` above 1 Hz).
 - `-o`, `--out`: Output `.toml` path (default: `<spec>_calibrated.toml`).
 
+Supports all rotorcraft, VTOLs, tailsitters, and helicopters. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
+
 ## `analyze`
 
 Print step tracking metrics and SYSID frequency-domain margins from a `.bin` flight log:

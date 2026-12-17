@@ -357,20 +357,74 @@ def test_low_rate_att_falls_back_to_rate_target(tmp_path):
     assert att_des is None
 
 
-def test_non_matrix_vane_tilt_calibration_rejected():
-    """H-7: SingleCopter (8), CoaxCopter (9), and Bicopter (10) must raise LogError instead of writing wrong tau field."""
-    base = {
-        "name": "nm_cal",
-        "mass": {"min_kg": 1.1, "max_kg": 1.3},
+@pytest.mark.parametrize("cls,yaw_from_torque", [(8, False), (9, True), (10, False)])
+def test_non_matrix_vane_tilt_calibration(tmp_path, cls, yaw_from_torque):
+    """SingleCopter (8), CoaxCopter (9), and Bicopter (10) calibrate thrust and inertia without fitting motor.tau_s."""
+    mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
+    d = {
+        "name": f"nm_cal_{cls}",
+        "frame": {"class": cls, "type": 0, "size_m": 0.5},
+        "mass": mass,
         "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
         "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
         "battery": {"cells": 4},
     }
-    for cls in (8, 9, 10):
-        mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
-        d = {**base, "mass": mass, "frame": {"class": cls, "type": 0, "size_m": 0.5}}
-        with pytest.raises(calibrate.LogError, match="not supported"):
-            calibrate.calibrate(d, "unused.bin")
+    ka_err = np.array([1.2, 0.85, 1.15])
+    log_path = tmp_path / f"cls{cls}.bin"
+    hover_log(log_path, d, ka=ka_err, tau=1.0)
+    out, m = calibrate.calibrate(d, log_path)
+    assert m.tau == pytest.approx(1.0)
+    assert "tau_s" not in out["motor"]
+    assert "thrust_max_n" in out["prop"]
+    if yaw_from_torque:
+        assert "torque_scale" in out["prop"]
+    else:
+        assert "torque_scale" not in out["prop"]
+    v0 = analyze(parse_spec(d))
+    v1 = analyze(parse_spec(out))
+    assert v1.min.ka == pytest.approx(v0.min.ka * ka_err, rel=0.06)
+
+
+def test_tricopter_calibration_puts_yaw_error_in_izz(tmp_path):
+    """Tricopter (class 7) fits motor.tau_s from roll/pitch and puts yaw-servo authority error in Izz, not torque_scale."""
+    from pathlib import Path
+
+    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter.toml").read_text(encoding="utf8"))
+    ka_err = np.array([1.15, 0.9, 1.25])
+    log_path = tmp_path / "tri.bin"
+    hover_log(log_path, d, ka=ka_err, tau=1.3)
+    out, m = calibrate.calibrate(d, log_path)
+    assert m.tau == pytest.approx(1.3, rel=0.12)
+    assert "tau_s" in out["motor"]
+    assert "torque_scale" not in out["prop"]
+    v0 = analyze(parse_spec(d))
+    v1 = analyze(parse_spec(out))
+    assert v1.min.ka == pytest.approx(v0.min.ka * ka_err, rel=0.06)
+
+
+def test_helicopter_calibration_fits_inertia_and_skips_thrust(tmp_path):
+    """Helicopters calibrate inertia from roll/pitch/yaw authority and skip thrust_max_n / motor.tau_s."""
+    from pathlib import Path
+
+    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "heli500.toml").read_text(encoding="utf8"))
+    ka_err = np.array([1.2, 0.85, 1.15])
+    log_path = tmp_path / "heli.bin"
+    hover_log(log_path, d, ka=ka_err, tau=1.0)
+    out, m = calibrate.calibrate(d, log_path)
+    assert m.tau == pytest.approx(1.0)
+    assert "prop" not in out and "motor" not in out
+    assert len(out["mass"]["inertia_kgm2"]) == 3
+    v0 = analyze(parse_spec(d))
+    v1 = analyze(parse_spec(out))
+    assert v1.min.ka == pytest.approx(v0.min.ka * ka_err, rel=0.06)
+
+
+def test_plane_calibration_rejected():
+    from pathlib import Path
+
+    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "plane.toml").read_text(encoding="utf8"))
+    with pytest.raises(calibrate.LogError, match="lift rotors or a helicopter"):
+        calibrate.calibrate(d, "unused.bin")
 
 
 

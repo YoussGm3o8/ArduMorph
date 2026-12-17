@@ -83,9 +83,11 @@ def test_a_vehicle_with_a_wing_gets_arduplane_names(tmp_path):
 
 
 def test_the_first_flight_report_offers_calibration_only_where_it_works():
+    plane = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "plane.toml")), False, 0.7, 1.0))
     heli = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "heli500.toml")), False, 0.7, 1.0))
     quad = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "quad10.toml")), False, 0.7, 1.0))
-    assert "not available for this frame" in heli and "ardumorph calibrate" not in heli
+    assert "not available for this frame" in plane and "ardumorph calibrate" not in plane
+    assert "`ardumorph calibrate`" in heli
     assert "`ardumorph calibrate`" in quad and "hover loop" not in quad
 
 

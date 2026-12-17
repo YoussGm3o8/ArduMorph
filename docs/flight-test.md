@@ -61,6 +61,7 @@ ardumorph predict my-drone_calibrated.toml
 
 In the app, click **Calibrate from log…**, then **Final tune**.
 The log must have the RATE messages at the loop rate. The `LOG_BITMASK` value of section 3 gives them.
+Hover-log calibration supports all rotorcraft, VTOLs, tailsitters, and helicopters. On vane, tilt-servo, and helicopter frames, `motor.tau_s` stays unchanged. When yaw does not come from motor torque, the yaw error updates `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` only.
 The calibration stops with a message if the log is too short or has too little stick movement.
 It also stops if the log does not agree with the specification.
 
