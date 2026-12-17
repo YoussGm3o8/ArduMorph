@@ -17,6 +17,7 @@ Margins use the loop broken at the mixer input with the angle loop closed.
 That is what a SYSID mixer chirp (SID_AXIS 10 to 12) measures.
 """
 
+import contextlib
 import functools
 import math
 from dataclasses import dataclass, fields, replace
@@ -37,6 +38,24 @@ ANGLE_STEP = math.radians(20.0)
 GUST = 0.3  # disturbance torque as a fraction of the hover authority
 GYRO_NOISE = 0.03  # rad/s per sample on the raw gyro
 W_ANGLE, W_RATE, W_JITTER, W_MARGIN = 1.0, 0.1, 500.0, 100.0
+# Tune profiles: margin floor (deg, dB), targets (floor + 5 deg, + 1 dB) and the factor on W_JITTER. "sport" was flown in the
+# perturbed SITL plant on 5 multirotors (docs/results.md): 1.15x disturbance-rejection bandwidth, 1.5x motor slew.
+PROFILES = {"standard": (45.0, 6.0, 1.0), "sport": (35.0, 4.5, 0.1)}
+
+
+@contextlib.contextmanager
+def profile(name: str):
+    """Use the margin floor and the motor-noise weight of a profile, then restore the module values."""
+    global PM_LIMIT, GM_LIMIT, PM_TARGET, GM_TARGET, W_JITTER
+    saved = PM_LIMIT, GM_LIMIT, PM_TARGET, GM_TARGET, W_JITTER
+    pm, gm, jitter = PROFILES[name]
+    PM_LIMIT, GM_LIMIT, PM_TARGET, GM_TARGET, W_JITTER = pm, gm, pm + 5, gm + 1, W_JITTER * jitter
+    try:
+        yield
+    finally:
+        PM_LIMIT, GM_LIMIT, PM_TARGET, GM_TARGET, W_JITTER = saved
+
+
 EXTRA_DELAY = 0.005  # s: robustness case for ESC / output latency (+5 ms -> 7 ms total at 400 Hz+)
 NOMINAL_DELAY = 0.002  # s: output latency of the flight controller and ESC
 SLOW_MOTOR = 1.35  # robustness case: motor time constant times this (rotor inertia error, battery sag, ESC); SITL: +20 to 40 % is common
@@ -722,6 +741,7 @@ def axis_plants(vehicle, case, delay=NOMINAL_DELAY) -> Plant:
     tau_m = getattr(case, "tau_axes", None)
     damping = getattr(case, "damping", None)
     ff = getattr(case, "ff", None)
+    flap = getattr(case, "tau_flap", None)
     return Plant(
         ka=t(case.ka), tau_m=t(case.tau_m if tau_m is None else tau_m), tau_z=t([0.0, 0.0, case.tau_z]), delay=t(delay), sat=t(case.sat),
         gyro_hz=t(vehicle.gyro_filter_hz), notch_hz=t(np.clip(case.hover_hz, 10.0, 495.0)), fltt_hz=t(vehicle.target_filter_hz()),
@@ -729,4 +749,5 @@ def axis_plants(vehicle, case, delay=NOMINAL_DELAY) -> Plant:
         yaw=np.array([False, False, True]),
         damping=None if damping is None else t(damping),
         ff=None if ff is None else t(ff),
+        tau_flap=None if flap is None else t(flap),
     )

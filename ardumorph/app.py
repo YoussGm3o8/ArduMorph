@@ -75,14 +75,14 @@ def check(d: dict) -> dict:
             "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated}}
 
 
-def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> dict:
-    """model: path of a surrogate model file; None is the model of the package."""
+def tune(d: dict, first_flight=True, model=None, profile="standard", progress=None, iters=300) -> dict:
+    """model: path of a surrogate model file; None is the model of the package. profile: predict.predict."""
     from . import export, surrogate
     from .predict import predict
 
     s = spec.parse_spec(d)
     checked = check(d)
-    p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
+    p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress, profile=profile)
     cases, cross, stall = _margin_groups(list(p.checks), s.mass_max > s.mass_min)
     worst = lambda names, k: [min(float(p.checks[case][k][axis]) for case in names) for axis in range(3)]
     out = checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),

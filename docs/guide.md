@@ -29,6 +29,21 @@ Review `out/report.md` for warnings, estimated parameters, and stability margins
 
 ## 3. Load parameters and script
 
+Remove all propellers before bench testing.
+
+**Upload command.** Connect the flight controller with USB (or a telemetry radio) and close Mission Planner. Then run:
+
+```sh
+uv run --extra sitl ardumorph upload out/ COM3
+```
+
+Use the serial port of your board (`/dev/ttyACM0` on Linux), or `udpin:0.0.0.0:14550` for a network link.
+The command sets each parameter and reads it back. It reboots when new parameters appear (for example `Q_` parameters after `Q_ENABLE`), then sets them.
+It writes `ardumorph.lua` to `APM/scripts` with MAVFTP and reboots the board. The vehicle must be disarmed.
+After the upload, do step 6 below.
+
+**Manual load.** Use these steps if you do not use the upload command:
+
 1. Remove all propellers before bench testing.
 2. In Mission Planner, open **Config > Full Parameter List**.
 3. Load `out/ardumorph.param` and click **Write Params**.
@@ -38,7 +53,7 @@ Review `out/report.md` for warnings, estimated parameters, and stability margins
 
 ## 4. Calibrate from a flight log
 
-For matrix multirotors, Tricopters, and VTOL hover frames (not fixed-wing planes, helicopters, SingleCopter, CoaxCopter, or Bicopter), hover **30 s (minimum 25 s airborne)** in AltHold or QLoiter without payload, applying four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
+For multirotors, single-rotor helicopters and VTOL hover frames, hover **30 s (minimum 25 s airborne)** in AltHold or QLoiter without payload, applying four crisp roll, pitch, and yaw stick doublets. Fixed-wing planes and tandem helicopters have no calibration. Download the `.bin` log and run:
 
 ```sh
 uv run ardumorph calibrate my_drone.toml flight.bin
@@ -46,6 +61,16 @@ uv run ardumorph predict my_drone_calibrated.toml -o out/
 ```
 
 Write the updated `out/ardumorph.param` and `out/ardumorph.lua` to the vehicle.
+
+**Sport profile (multirotors).** For faster disturbance rejection, predict the calibrated file with `--profile sport`:
+
+```sh
+uv run ardumorph predict my_drone_calibrated.toml --profile sport -o out_sport/
+```
+
+The sport tune keeps a margin of 35 deg and 4.5 dB (standard: 45 deg and 6 dB) and gives less weight to motor noise.
+In SITL, it rejected disturbances 1.15 times faster and settled after a payload drop in 0.42 s (standard: 0.69 s).
+The motor commands were 1.5 times more noisy, so the motors become hotter. ArduMorph refuses the sport profile for a specification that is not calibrated.
 
 ## 5. Onboard controls
 

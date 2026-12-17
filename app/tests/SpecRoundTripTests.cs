@@ -696,6 +696,46 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task SportShowsForACalibratedMultirotorAndSendsTheProfile()
+    {
+        var prevTuner = App.Tuner;
+        string? profile = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "tune") profile = (string?)JsonNode.Parse(args)!.AsArray()[3];
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var quad = JsonNode.Parse("""
+            {"name": "sport_ui", "frame": {"class": 1, "type": 1}, "mass": {"min_kg": 1.1, "max_kg": 2.1},
+             "battery": {"cells": 4, "mass_kg": 0.47}, "prop": {"diameter_in": 10, "pitch_in": 4.5}, "motor": {"kv": 920}}
+            """)!.AsObject();
+            Assert.True(view.Load(quad));
+            Assert.False(view.SportVisibleForTest);  // not calibrated
+            quad["motor"]!["tau_s"] = 0.04;
+            Assert.True(view.Load(quad));
+            Assert.True(view.SportVisibleForTest);
+            view.SetSportForTest(true);
+            Assert.False(view.FirstFlightCheckedForTest);
+            Assert.Equal("Sport tune", view.TuneButtonTextForTest);
+            await view.InvokeTuneForTest();
+            Assert.Equal("sport", profile);
+            view.SetFirstFlightForTest(true);
+            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
+            await view.InvokeTuneForTest();
+            Assert.Equal("standard", profile);
+            view.SetFrameByClassForTest(6);
+            Assert.False(view.SportVisibleForTest);  // helicopter
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task FirstFlightToggleAndCalibrateGatingWorkAcrossVehicleClasses()
     {
         var prevTuner = App.Tuner;
@@ -729,7 +769,7 @@ public class SpecRoundTripTests
             }
             """)!.AsObject();
             Assert.True(view.Load(heli));
-            Assert.False(view.CalibrateEnabledForTest);
+            Assert.True(view.CalibrateEnabledForTest);
             Assert.True(view.FirstFlightCheckedForTest);
             Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
 
@@ -749,12 +789,14 @@ public class SpecRoundTripTests
             Assert.False(view.FastRateEnabledForTest);
             Assert.False(view.HasWingEnabledForTest);
 
-            // SingleCopter / CoaxCopter / Bicopter disable Calibrate from log; Tricopter & Quad X enable it.
+            // SingleCopter, CoaxCopter, Bicopter, Tricopter and Quad X enable Calibrate from log; the tandem helicopter does not.
             foreach (var cls in new[] { 8, 9, 10 })
             {
                 view.SetFrameByClassForTest(cls);
-                Assert.False(view.CalibrateEnabledForTest);
+                Assert.True(view.CalibrateEnabledForTest);
             }
+            view.SetFrameByClassForTest(11);
+            Assert.False(view.CalibrateEnabledForTest);
             view.SetFrameByClassForTest(7);
             Assert.True(view.CalibrateEnabledForTest);
             view.SetFrameByClassForTest(1, 1);

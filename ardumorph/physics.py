@@ -85,6 +85,7 @@ class MassCase:
     tau_axes: np.ndarray | None = None  # per-axis actuator lag (s) when axes differ (e.g. tricopter yaw servo, heli)
     damping: np.ndarray | None = None  # per-axis natural rate damping (1/s)
     ff: np.ndarray | None = None  # per-axis rate feedforward gain
+    tau_flap: np.ndarray | None = None  # per-axis blade flapping lag (s) of a single-rotor helicopter, inside tau_axes (sim.Plant)
 
 
 @dataclass
@@ -460,6 +461,17 @@ def battery_resistance(spec: Spec) -> float:
     return spec.cells * CELL_RESISTANCE_KG / max(spec.battery_mass / spec.cells, 1e-3)
 
 
+CELL_AH_KG = 33.0  # Ah per kg of one LiPo cell (5 Ah for a 4S pack of 0.6 kg)
+USABLE = 0.8  # share of the capacity that a flight uses
+
+
+def battery_capacity(spec: Spec) -> float:
+    """Ah of the pack: battery.capacity_mah, or an estimate from the cell mass."""
+    if spec.battery_capacity is not None:
+        return spec.battery_capacity
+    return CELL_AH_KG * spec.battery_mass / spec.cells
+
+
 @dataclass
 class PackEnd:
     """Thrust at the two ends of the battery, with the sag of the internal resistance."""
@@ -469,6 +481,11 @@ class PackEnd:
     hover_duty_full: float  # ESC duty in hover, full pack
     hover_duty_empty: float  # ESC duty in hover, empty pack
     lean_empty: float  # deg, the largest lean that holds altitude at the end of the pack (0.8 of the full thrust)
+    hover_current_full: float  # A from the battery in hover, full pack
+    hover_current_empty: float  # A from the battery in hover, empty pack
+    full_current: float  # A from the battery at full throttle, full pack
+    motor_current_max: float  # A in the largest motor phase current at full throttle, full pack: the ESC must carry it
+    hover_loss: float  # W of heat in the hottest motor in hover, full pack (winding, ESC and wiring, and the no-load loss)
 
 
 def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
@@ -484,9 +501,9 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
         props = [replace(pr, volts=pr.volts * volts / nominal) for pr in plist]
         duty = np.array([pr.duty(x) for pr, x in zip(props, demand * vehicle.factors[:, 3])])
         omega = np.array([float(pr.omega(d)) for pr, d in zip(props, duty)])
-        current = sum(d * max((d * pr.volts - w / pr.kv) / pr.resistance, 0.0) for pr, d, w in zip(props, duty, omega))
+        motor = np.array([max((d * pr.volts - w / pr.kv) / pr.resistance, 0.0) for pr, d, w in zip(props, duty, omega)])
         lift = float(up @ np.array([pr.k_t * w * w for pr, w in zip(props, omega)]))
-        return lift, current, duty
+        return lift, float(duty @ motor), duty, motor
 
     def loaded(v_open, demand):
         """Bus voltage under the load of a thrust demand: v = v_open - R * I(v)."""
@@ -511,8 +528,18 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
     lift_empty = at(loaded(v_open_empty, 1.0), 1.0)[0]
     twr_empty = lift_empty / weight
     lean = math.degrees(math.acos(min(1.0 / (LEAN_THROTTLE * twr_empty), 1.0)))
-    return PackEnd(lift_full / weight, twr_empty, float(at(loaded(v_full, x_full), x_full)[2].max()),
-                   float(at(v_hover_empty, x_empty)[2].max()), lean)
+    hover_full, hover_empty = at(loaded(v_full, x_full), x_full), at(v_hover_empty, x_empty)
+    full = at(loaded(v_full, 1.0), 1.0)
+    loss = max(i * i * pr.resistance + pr.no_load_current * d * pr.volts * loaded(v_full, x_full) / nominal
+               for pr, i, d in zip(plist, hover_full[3], hover_full[2]))
+    return PackEnd(lift_full / weight, twr_empty, float(hover_full[2].max()), float(hover_empty[2].max()), lean,
+                   hover_full[1], hover_empty[1], full[1], float(full[3].max()), float(loss))
+
+
+def hover_minutes(vehicle: Vehicle, case: MassCase) -> float:
+    """Hover time (min) on the usable share of the pack, at the mean of the full and the empty pack current."""
+    e = pack_ends(vehicle, case)
+    return 60 * USABLE * battery_capacity(vehicle.spec) / (0.5 * (e.hover_current_full + e.hover_current_empty))
 
 
 def _invariants(ka, tau_axes, j, twr, tau_m, gyro_filter_hz, dt):
@@ -558,22 +585,25 @@ def _vane_copter_case(spec, b, slope, factors, t_hover, x, j, tau_m, tau_z_rot):
     # Near-wake slipstream velocity immediately below rotor disk (half of far-wake dynamic pressure)
     v_slip = math.sqrt(max(float(t_hover.sum()), 1e-3) / (RHO * math.pi * (d_prop / 2) ** 2))
     a_v = 2 * math.pi * aspect / (2 + math.sqrt(4 + aspect**2))
-    f_vane = 0.5 * RHO * v_slip**2 * area * a_v * max_deg
+    # AP_MotorsSingle and AP_MotorsCoax divide the vane commands by thrust_out_actuator = constrain(throttle, 0.5, 1):
+    # in hover one unit of command deflects the vanes max_deg / that throttle
+    act = min(max(float(np.max(x)), 0.5), 1.0)
+    f_vane = 0.5 * RHO * v_slip**2 * area * a_v * max_deg / act  # the vanes reach max_deg at a command of act
     if spec.frame_class == 9:
         # CoaxCopter (AP_MotorsCoax): vanes control roll/pitch, differential motor torque controls yaw
         ka_y = float(b[2] @ (slope * factors[:, 2])) / j[2]
         room_y = float((np.minimum(x, 1 - x) / np.maximum(np.abs(factors[:, 2]), 1e-9)).min())
         ka = np.array([2 * f_vane * arm_v / j[0], 2 * f_vane * arm_v / j[1], ka_y])
-        return ka, np.array([tau_s, tau_s, tau_m]), np.array([1.0, 1.0, min(room_y, 1.0)]), tau_s, tau_z_rot
+        return ka, np.array([tau_s, tau_s, tau_m]), np.array([act, act, min(room_y, 1.0)]), tau_s, tau_z_rot
     ka = np.array([2 * f_vane * arm_v / j[0], 2 * f_vane * arm_v / j[1], 4 * f_vane * (0.5 * arm_v) / j[2]])
-    return ka, np.array([tau_s, tau_s, tau_s]), np.ones(3), tau_s, 0.0
+    return ka, np.array([tau_s, tau_s, tau_s]), np.full(3, act), tau_s, 0.0
 
 
 def _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=None):
     tl = spec.tilt
     max_deg, tau_s = (tl.max_deflection, tl.tau_servo) if tl else (math.radians(35.0), 0.04)
     ka_r = float(b[0] @ (slope * factors[:, 0])) / j[0]
-    arm_z = tl.cg_below_rotors_m if (tl and tl.cg_below_rotors_m is not None) else max(abs(float(np.mean([r.position[2] for r in spec.rotors]) - cg[2])), 0.08)
+    arm_z = float(cg[2] - np.mean([r.position[2] for r in spec.rotors]))  # spec._place_bicopter_rotors: tilt.cg_below_rotors_m at minimum mass
     arm_y = max(float(np.mean([abs(r.position[1] - cg[1]) for r in spec.rotors])), 0.08)
     ka = np.array([ka_r, float(t_hover.sum()) * math.sin(max_deg) * arm_z / j[1], float(t_hover.sum()) * math.sin(max_deg) * arm_y / j[2]])
     room_r = float((np.minimum(x, 1 - x) / np.maximum(np.abs(factors[:, 0]), 1e-9)).min())
@@ -673,8 +703,11 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         twr,
         (tau_cyclic + tau_loop + tau_filt) / tau_cyclic,
     ])
+    # single rotor: the cyclic tilts the tip-path plane through the flapping lag (sitl._HeliRotor). The tandem model keeps
+    # the lumped lag: its pitch comes from the differential collective, and there is no SITL plant to check it.
+    flap = None if h.dual_separation else np.array([tau_flap, tau_flap, 0.0])
     return MassCase(mass, cg, j, hover, h.head_rpm / 60.0, tau_cyclic, 0.0, ka, np.ones(3), twr, invariants,
-                    tau_axes=tau_axes, damping=damping, ff=ff)
+                    tau_axes=tau_axes, damping=damping, ff=ff, tau_flap=flap)
 
 
 def _fixed_wing_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float = 1 / LOOP_HZ) -> MassCase:

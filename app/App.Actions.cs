@@ -136,7 +136,8 @@ public partial class MainView
         var mine = edits;
         outputDrawer.IsVisible = true;
         result.Text = "Computing tune…";
-        var (r, problem) = await Long("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model)], true);
+        var profile = sport.IsChecked == true ? "sport" : "standard";
+        var (r, problem) = await Long("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model), JsonValue.Create(profile)], true);
         if (mine != edits) problem = "Airframe changed during tuning. Run tune again.";
         if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
 

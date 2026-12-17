@@ -61,8 +61,8 @@ Generate a first-flight parameter file, Lua script, and margin report from a TOM
 uv run ardumorph predict examples/tquad.toml --first-flight
 ```
 
-1. Load `ardumorph.param` in Mission Planner (`Config` -> `Full Parameter List` -> `Load from file` -> `Write Params`).
-2. Copy `ardumorph.lua` to `APM/scripts` on the flight controller SD card and reboot.
+1. Load the parameters and the script over USB: `uv run --extra sitl ardumorph upload tquad_ardumorph/ COM3` (or load `ardumorph.param` in Mission Planner and copy `ardumorph.lua` to `APM/scripts` on the SD card).
+2. Check that the `ArduMorph adapter loaded` message appears after the reboot.
 3. Hover **30 s (minimum 25 s airborne)** in AltHold with four crisp roll, pitch, and yaw stick doublets, then calibrate from the `.bin` log:
 
 ```sh

@@ -109,6 +109,7 @@ cells = 4
 cell_v_max = 4.2
 cell_v_min = 3.3                # Cell voltage under the hover load when you land (MOT_BAT_VOLT_MIN)
 resistance_mohm = 9.0           # Optional internal resistance of the whole pack; default: an estimate from the cell mass
+capacity_mah = 5000             # Optional pack capacity for the hover time; default: an estimate from the cell mass (33 Ah/kg)
 mass_kg = 0.35
 position_m = [0.0, 0.0, -0.04]
 size_m = [0.14, 0.05, 0.04]

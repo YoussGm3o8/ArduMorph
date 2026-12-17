@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ardumorph import app, calibrate, export, params, physics, predict, spec, tune
+from ardumorph import app, calibrate, export, params, physics, predict, sitl, spec, tune
 from ardumorph.spec import STANDARD_FRAMES, SpecError, load_spec, parse_spec
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -482,7 +482,8 @@ def test_tricopter_plusrev_vectored_yaw_coax_bicopter_and_override_mass():
     assert any("cg_below_rotors_m" in w for w in physics.warnings(v_bi_default))
     v_bi_10 = physics.analyze(parse_spec({**bi_base, "tilt": {**bi_base["tilt"], "cg_below_rotors_m": 0.10}}))
     v_bi_20 = physics.analyze(parse_spec({**bi_base, "tilt": {**bi_base["tilt"], "cg_below_rotors_m": 0.20}}))
-    assert v_bi_20.min.ka[1] == pytest.approx(2.0 * v_bi_10.min.ka[1], rel=1e-6)
+    # the pitch moment doubles with the depth; the higher rotors also add pitch inertia
+    assert v_bi_20.min.ka[1] * v_bi_20.min.inertia[1] == pytest.approx(2.0 * v_bi_10.min.ka[1] * v_bi_10.min.inertia[1], rel=0.02)
 
     # L2: Per-motor heavy overrides reduce estimated battery.mass_kg instead of triggering body <= 0
     d_het = {
@@ -790,3 +791,33 @@ def test_heli_cyclic_authority_follows_the_firmware_cyclic_scale():
     assert default.min.ka[2] == full.min.ka[2]
     with pytest.raises(SpecError, match="h_cyc_max"):
         parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 5000}})
+
+
+def test_vane_authority_has_the_throttle_division_of_the_firmware_mixer():
+    """AP_MotorsSingle and AP_MotorsCoax divide the vane commands by the throttle, limited to 0.5 to 1
+    (thrust_out_actuator). At a hover throttle of 0.5 or less, one unit of roll command deflects the vanes 2 times
+    max_deg / 1. In SITL the measured loop gain was 4.6 to 6.1 dB above the model without this division."""
+    for name in ("single", "coax"):
+        v = physics.analyze(load_spec(EXAMPLES / f"{name}.toml"))
+        for case in (v.min, v.max):
+            assert case.hover < 0.65
+            vn, d = v.spec.vanes, v.spec.prop_diameter
+            j = case.inertia
+            t_hover = case.mass * physics.G
+            v_slip = math.sqrt(t_hover / (physics.RHO * math.pi * (d / 2) ** 2))
+            a_v = 2 * math.pi * vn.aspect / (2 + math.sqrt(4 + vn.aspect**2))
+            f_vane = 0.5 * physics.RHO * v_slip**2 * vn.area * a_v * vn.max_deflection
+            scale = 1 / min(max(case.hover, 0.5), 1.0)
+            assert case.ka[0] == pytest.approx(2 * f_vane * vn.arm / j[0] * scale, rel=0.02)
+
+
+def test_bicopter_rotors_sit_at_the_given_height_above_the_cg():
+    """tilt.cg_below_rotors_m is geometry: the rotors are placed that far above the CG (minimum mass), so the SITL plant
+    has the same tilt-to-pitch arm as the model. Before, the rotors stayed at z = 0 next to the CG: in SITL the pitch had
+    almost no authority and swung +-55 deg."""
+    v = physics.analyze(load_spec(EXAMPLES / "bicopter.toml"))
+    cg = physics.mass_properties(v.spec, 0.0)[1]
+    for r in v.spec.rotors:
+        assert cg[2] - r.position[2] == pytest.approx(0.12, abs=2e-3)
+    af = sitl.Airframe(v, payload=0.0)
+    assert np.mean([cg[2] - r.position[2] for r in af.spec.rotors]) == pytest.approx(0.12, abs=2e-3)

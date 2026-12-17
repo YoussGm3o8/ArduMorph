@@ -1,0 +1,29 @@
+# Bicopter: two 10-inch rotors on tilt servos, 500 mm apart. Roll from differential thrust, pitch and yaw from the tilt. ArduCopter FRAME_CLASS 10.
+name = "bicopter"
+
+[frame]
+class = 10
+type = 0
+size_m = 0.5
+
+[mass]
+min_kg = 1.2
+max_kg = 1.4
+
+[battery]
+cells = 4
+
+[motor]
+kv = 1100
+stator_diameter_mm = 22
+stator_height_mm = 16
+
+[prop]
+diameter_in = 10
+pitch_in = 4.5
+blades = 2
+
+[tilt]
+max_deg = 35
+tau_s = 0.04
+cg_below_rotors_m = 0.12
