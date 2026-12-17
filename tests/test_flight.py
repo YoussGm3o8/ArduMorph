@@ -213,3 +213,21 @@ def test_altitude_hold_uses_custom_pos_p_and_vel_p(wing45):
     assert not np.allclose(loop_default, loop_scaled, rtol=1e-4, atol=1e-6)
 
 
+
+
+def test_the_stall_speed_has_the_lift_of_the_main_wing_not_of_the_tail():
+    """At the stall the main wing is at its largest lift coefficient. A trimmed horizontal tail (a wing with an elevator,
+    less than half the main wing area) carries a down load. Before, its largest lift was added: 8 % low on plane.toml."""
+    import math
+    import tomllib
+
+    from ardumorph.physics import G, RHO
+
+    s = parse_spec(tomllib.loads((Path(__file__).parent.parent / "examples/plane.toml").read_text()))
+    main = s.wings[0]
+    alpha = np.radians(np.linspace(0.0, 30.0, 301))
+    cl_max = float(aero.coefficients(alpha, main.span**2 / main.area, s.cd0)[0].max())
+    expected = math.sqrt(2 * 2.4 * G / (RHO * main.area * cl_max))
+    assert aero.stall_speed(s, 2.4) == pytest.approx(expected, rel=1e-6)
+    flying_wing = parse_spec(tomllib.loads((Path(__file__).parent.parent / "examples/flying_wing.toml").read_text()))
+    assert aero.stall_speed(flying_wing, 1.0) < 1e3  # one wing with elevons keeps its lift
