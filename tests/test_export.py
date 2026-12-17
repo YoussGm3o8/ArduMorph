@@ -2,6 +2,7 @@
 
 import math
 import re
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,7 @@ import pytest
 
 from ardumorph import export, params
 from ardumorph.physics import analyze
-from ardumorph.spec import load_spec
+from ardumorph.spec import SpecError, load_spec, parse_spec
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 # rate P, I, D, FLTD, FLTE, angle P for roll, pitch, yaw
@@ -94,3 +95,43 @@ def test_the_report_gives_the_lean_limit_that_holds_altitude():
     lean = math.degrees(math.acos(v.max.hover / 0.8))
     assert f"| Lean limit that holds altitude (deg) | {math.degrees(math.acos(v.min.hover / 0.8)):.0f} | {lean:.0f} |" in text
     assert f"{9.80665 * math.tan(math.radians(lean)):.1f} |" in text and "ATC_ANGLE_MAX" in text
+
+
+def test_multirotor_aero_drag_area_parsing():
+    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    est = parse_spec(raw)
+    assert not est.body_drag_area_given and est.body_drag_area > 0
+    given = parse_spec(raw | {"aero": {"body_drag_area_m2": 0.04}})
+    assert given.body_drag_area == pytest.approx(0.04) and given.body_drag_area_given
+    for bad in ({"cruise_ms": 15.0}, {"body_drag_area_m2": 0.04, "cd0": 0.03}, {}, {"body_drag_area_m2": 0.0}):
+        with pytest.raises(SpecError):
+            parse_spec(raw | {"aero": bad})
+
+
+def test_report_level_speed_scales_with_inverse_sqrt_drag_area():
+    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    v1 = analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.04}}))
+    v4 = analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.16}}))
+    for case1, case4 in ((v1.min, v4.min), (v1.max, v4.max)):
+        th_def = min(export.ANGLE_MAX_DEFAULT, export.lean_limit(case1))
+        assert export.level_speed(case4, v4.spec.body_drag_area, th_def) == pytest.approx(
+            0.5 * export.level_speed(case1, v1.spec.body_drag_area, th_def)
+        )
+    text1 = "\n".join(export._report_model(v1))
+    text_est = "\n".join(export._report_model(analyze(parse_spec(raw))))
+    v_min_1 = export.level_speed(v1.min, 0.04, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.min)))
+    v_max_1 = export.level_speed(v1.max, 0.04, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.max)))
+    assert f"| Max level speed / steady wind at default lean (m/s) | {v_min_1:.1f} | {v_max_1:.1f} |" in text1
+    assert "given in `[aero] body_drag_area_m2`" in text1 and "Rotor drag" in text1
+    assert "estimated from body, battery, motors and arms" in text_est
+    # Heli and winged reports do not include multirotor level speed rows
+    assert "Max level speed" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "heli500.toml"))))
+    assert "Max level speed" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "wing45.toml"))))
+
+
+def test_report_warns_when_high_drag_speed_is_below_wp_spd_default():
+    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    normal = "\n".join(export._report_model(analyze(parse_spec(raw))))
+    assert "WP_SPD" not in normal
+    high_drag = "\n".join(export._report_model(analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.25}}))))
+    assert "**High drag for default waypoint speed:**" in high_drag and "`WP_SPD`" in high_drag

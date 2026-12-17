@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report and specification: a multirotor without wings can give `[aero] body_drag_area_m2`; otherwise ArduMorph estimates `CdA` from the body box, battery box, motors and arms. The airframe model of a multirotor now reports the maximum level speed (and strongest steady wind held) at the default lean limit and at the altitude-holding lean limit, and warns when the default-lean speed is below the ArduCopter 4.7 `WP_SPD` default (10 m/s).
 - Stall speed: `AIRSPEED_MIN` and `Q_ASSIST_SPEED` now use the stall speed of the wing model (largest lift coefficient about 1.0), not an assumed lift coefficient of 1.2 or 1.15. Before, `AIRSPEED_MIN` of `wing45` and `tandem` was only 6 % above the model stall speed; it is now 20 % above.
 - Report: the airframe model of a multirotor gives the largest lean that holds altitude, acos(hover throttle / 0.8) as ArduCopter sets it in Alt Hold, Loiter and Auto, and the level acceleration at that lean. The margin section names all five plant variants.
 - Physics: a centered wing with dihedral is two mirrored halves in the inertia, as in the aerodynamic model. Before, it was one tilted plate, which gave a false roll-pitch product of inertia.

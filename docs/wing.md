@@ -19,7 +19,7 @@ cruise_ms = 19.0
 airspeed_min_ms = 13.0          # Optional; estimated from wing loading if omitted
 airspeed_max_ms = 28.0          # Optional; defaults to 1.35 * cruise_ms
 cd0 = 0.03
-body_drag_area_m2 = 0.02
+body_drag_area_m2 = 0.02        # Also accepted alone in [aero] for multirotors without wings
 
 [[wings]]
 span_m = 1.8
