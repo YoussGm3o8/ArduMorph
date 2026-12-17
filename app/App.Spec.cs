@@ -640,6 +640,7 @@ public partial class MainView
     }
 
     internal void SetFrameSelectedIndexForTest(int idx) => frame.SelectedIndex = idx;
+    internal void SelectMotorForTest(int i) => Select(i);
 
     internal void SetFrameByClassForTest(int cls, int type = 0)
     {

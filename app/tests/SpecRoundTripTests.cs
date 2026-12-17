@@ -235,6 +235,30 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task ASelectedMotorDoesNotCrashTheDrawingWhenTheFrameBecomesAHelicopter()
+    {
+        var prevTuner = App.Tuner;
+        App.Tuner = (name, _, _, _, _) => Task.FromResult(name != "check" ? """{"result":null,"error":"stub"}""" : """
+            {"result":{"hover":[0.4,0.4],"thrust_to_weight":[2.5,2.5],"warnings":[],"estimated":{},"prop_m":0.254,"lua_mixer":false,"motors":[
+                {"x":0.2,"y":0.2,"z":0.0,"spin":"ccw","axis":[0.0,0.0,-1.0],"number":1,"test_letter":"A"},
+                {"x":-0.2,"y":-0.2,"z":0.0,"spin":"ccw","axis":[0.0,0.0,-1.0],"number":2,"test_letter":"C"}]}}
+            """);
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            await view.InvokeCheckForTest();
+            view.SelectMotorForTest(0);
+            view.SetFrameByClassForTest(6);  // the rotor discs draw at once, before a new check
+            Assert.Contains("Main rotor", view.DrawingTextsForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
     public void MotorOverridePreserves3DAxisUntilEdited()
     {
         var input = JsonNode.Parse("""

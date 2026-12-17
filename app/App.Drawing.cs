@@ -57,11 +57,11 @@ public partial class MainView
     void Redraw()
     {
         drawing.Children.Clear();
-        if (selected >= shown.Length) selected = -1;
-        var selBg = darkMode ? new SolidColorBrush(Color.Parse("#27272A")) : new SolidColorBrush(Color.Parse("#F4F4F5"));
-        for (var j = 0; j < rows.Count; j++) rows[j].Row.Background = j == selected ? selBg : null;
         var cls = Frames[FrameIdx].Class;
         var m = cls is 6 or 11 ? [] : shown;  // a helicopter has rotor discs, not motors
+        if (selected >= m.Length) selected = -1;
+        var selBg = darkMode ? new SolidColorBrush(Color.Parse("#27272A")) : new SolidColorBrush(Color.Parse("#F4F4F5"));
+        for (var j = 0; j < rows.Count; j++) rows[j].Row.Background = j == selected ? selBg : null;
         var armStroke = darkMode ? new SolidColorBrush(Color.Parse("#52525B")) : new SolidColorBrush(Color.Parse("#71717A"));
         var axisStroke = UiTheme.Hairline(darkMode);
         var ink = UiTheme.Ink(darkMode);
