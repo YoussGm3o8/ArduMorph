@@ -419,6 +419,11 @@ class Airframe:
                 item["act_l"] = _ServoActuator(fn_to_ch[77], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
                 item["act_r"] = _ServoActuator(fn_to_ch[78], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
                 self._surface_items.append(item)
+            elif s.kind == "ruddervator" and abs(w.position[1]) <= 1e-3 and 79 in fn_to_ch and 80 in fn_to_ch:
+                # one centered V-tail wing: its left half is VTAIL_LEFT, its right half VTAIL_RIGHT (as the elevons)
+                item["act_l"] = _ServoActuator(fn_to_ch[79], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
+                item["act_r"] = _ServoActuator(fn_to_ch[80], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
+                self._surface_items.append(item)
             elif s.kind == "ruddervator":
                 is_right = (w.position[1] > 0.0) if abs(w.position[1]) > 1e-3 else (w.dihedral > 0.0)
                 fn = 80 if is_right else 79
@@ -467,7 +472,7 @@ class Airframe:
                     d_cm[wi][rm] -= cm_d * ang
                     drag_d = 0.9 * cf * math.sin(ang) ** 2
                     d_cd[wi][item["mask"]] += drag_d
-                elif kind == "elevon":
+                elif kind == "elevon" or "act_l" in item:  # elevons and the halves of a centered V-tail
                     ang_l = item["act_l"].step(pwm, dt)
                     ang_r = item["act_r"].step(pwm, dt)
                     lm, rm = item["left_mask"], item["right_mask"]

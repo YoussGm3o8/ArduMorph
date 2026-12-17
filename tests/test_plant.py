@@ -45,3 +45,26 @@ def test_the_rough_plant_runs_without_lift_rotors(name):
     for _ in range(20):
         af.step(np.full(16, 1500.0), 1 / 1200)
     assert np.isfinite(af.gyro).all() and np.any(af.gyro != 0)
+
+
+def test_a_centered_vtail_moves_its_halves_on_the_two_vtail_channels():
+    """A V-tail on one centered wing (position y = 0, dihedral): the left half is VTAIL_LEFT (79), the right half
+    VTAIL_RIGHT (80), as the firmware mixes them. Before, the whole tail was on channel 80: no differential, no yaw."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    raw = tomllib.loads((ROOT / "examples" / "plane.toml").read_text())
+    raw["wings"] = [raw["wings"][0], {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0,
+                                      "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08}]
+    raw["surfaces"] = [{"type": "aileron", "wing": 0, "span_fraction": [0.55, 0.95], "chord_fraction": 0.22, "max_deg": 20.0, "tau_s": 0.04},
+                       {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.30, "max_deg": 25.0, "tau_s": 0.04}]
+    af = sitl.Airframe(physics.analyze(parse_spec(raw)), 0.0)
+    pwm = np.full(16, 1500.0)
+    pwm[af.servo_functions[79]] = 1900.0  # the left half only
+    for _ in range(400):
+        _, deltas = af._step_actuators(pwm, 1 / 1200)
+    d_cl = deltas[1][0]
+    item = next(i for i in af._surface_items if i["kind"] == "ruddervator")
+    assert np.abs(d_cl[item["left_mask"]]).min() > 0.01
+    assert np.all(d_cl[item["right_mask"]] == 0)

@@ -294,3 +294,19 @@ def test_frames_that_gazebo_cannot_fly_are_refused(tmp_path, name, extra):
     with pytest.raises(ValueError, match="Gazebo"):
         gazebo_export.export(parse_spec(d), tmp_path)
     assert not any(tmp_path.iterdir())
+
+
+def test_a_centered_vtail_has_a_left_and_a_right_joint():
+    """One centered V-tail wing: the left half on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80), as the elevons.
+    Before, the whole tail was one joint on 79: no differential, no yaw."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text())
+    raw["wings"] = [raw["wings"][0], {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0,
+                                      "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08}]
+    raw["surfaces"] = [{"type": "aileron", "wing": 0, "span_fraction": [0.55, 0.95], "chord_fraction": 0.22, "max_deg": 20.0, "tau_s": 0.04},
+                       {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.30, "max_deg": 25.0, "tau_s": 0.04}]
+    plan = [p for p in gazebo_export._surface_plan(parse_spec(raw)) if p["name"].startswith("ruddervator")]
+    assert sorted((p["function"], p["side"]) for p in plan) == [(79, 1.0), (80, -1.0)]

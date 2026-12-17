@@ -347,6 +347,15 @@ def _surface_plan(spec: Spec) -> list[dict]:
                 "max_deflection": surf.max_deflection, "multiplier": 2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
+        elif surf.kind == "ruddervator" and abs(float(w.position[1])) <= 1e-3:
+            # one centered V-tail wing: the left half (+Y_flu) on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80)
+            for name, side, ch, fn in (("left", 1.0, 1, 79), ("right", -1.0, 3, 80)):
+                plan.append({
+                    "name": f"ruddervator_{si}_{name}", "wing": surf.wing, "side": side,
+                    "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
+                    "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                    "offset": -0.5, "rad_to_cl": cl_delta,
+                })
         elif surf.kind == "ruddervator":
             # Left V-tail (y_flu > 0 or first): channel 1 (fn 79 VTailLeft); Right V-tail: channel 3 (fn 80 VTailRight).
             is_left = (float(_flu(w.position)[1]) > 0.0) if abs(float(w.position[1])) > 1e-3 else (ruddervator_idx == 0)
