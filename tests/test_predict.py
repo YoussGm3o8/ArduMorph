@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from ardumorph import export, params, physics, surrogate, tune
-from ardumorph.predict import MAIDEN_FACTOR, _stall, predict
+from ardumorph.predict import MAIDEN_FACTOR, _stall, kind, predict
 from ardumorph.spec import load_spec, parse_spec
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -18,7 +18,7 @@ ITERS = 150
 
 def inside_limits(checks):
     for name, (pm, gm) in checks.items():
-        pm_limit, gm_limit = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if "gains at" in name else (tune.PM_LIMIT, tune.GM_LIMIT)
+        pm_limit, gm_limit = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if kind(name) == "cross" else (tune.PM_LIMIT, tune.GM_LIMIT)
         if not ((pm >= pm_limit).all() and (gm >= gm_limit).all()):
             return False
     return True
@@ -87,8 +87,9 @@ def test_wing_prediction_has_an_airspeed_schedule():
     sensors = [p.sensor for p in speed]
     assert all(b > a for a, b in zip(sensors, sensors[1:]))
     assert any(b.airspeed - a.airspeed < 1.0 for a, b in zip(speed, speed[1:]))  # two points close together: one on each side of the stall
+    assert {"own", "cross", "stall"} <= {kind(name) for name in prediction.checks}  # the names keep their groups (app rows and limits)
     for name, (pm, gm) in prediction.checks.items():
-        short_time = "gains at" in name or name.startswith("through")
+        short_time = kind(name) != "own"
         pm_limit, gm_limit = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short_time else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= pm_limit).all() and (gm >= gm_limit).all(), name
     # less motor authority at cruise: the roll rate P is higher than in hover
@@ -98,6 +99,7 @@ def test_wing_prediction_has_an_airspeed_schedule():
     assert data.count("{airspeed = ") == len(speed) - 1 and "mass_ratio = " in data
     names = export.firmware_values(prediction.vehicle, prediction.values)
     assert names["Q_A_ANGLE_MAX"] == pytest.approx(-math.degrees(speed[-1].trims[1].pitch), abs=0.5) and "Q_A_RAT_RLL_P" in names
+    assert names["Q_ASSIST_SPEED"] < names["AIRSPEED_MIN"] < names["AIRSPEED_CRUISE"] < names["AIRSPEED_MAX"]
     assert "## Forward flight" in prediction.report and "through the stall" in prediction.report and "inf times" not in prediction.report
 
 
@@ -127,3 +129,33 @@ def test_stall_ignores_a_scan_with_no_stall():
     stalled = np.radians([0.0, 1.0, 2.0, 3.0, 10.0, 11.0])  # 7 deg jump at index 3
     assert _stall([smooth, stalled]) == (3, 4)
     assert _stall([smooth, smooth]) is None
+
+
+def test_a_quadplane_tune_reports_one_rising_progress():
+    """The fixed-wing tune and the VTOL tune share one progress bar: it does not go back to zero half way."""
+    seen = []
+    predict(load_spec(EXAMPLES / "quadplane.toml"), iters=20, progress=seen.append)
+    assert seen and all(b >= a for a, b in zip(seen, seen[1:])) and seen[-1] <= 1.0 and max(seen) > 0.5
+
+
+def test_a_first_flight_tailsitter_scales_the_hover_gains_only():
+    """The first flights are hovers. At airspeed a lower rate P brings back the updraft limit cycle (upset.py), so the airspeed
+    points keep the gains of the full tune."""
+    s = load_spec(EXAMPLES / "wing45.toml")
+    full, first = predict(s, iters=40), predict(s, iters=40, first_flight=True)
+    assert first.factor < 1.0
+    hover_full, hover_first = full.speed[0].low["ATC_RAT_PIT_P"], first.speed[0].low["ATC_RAT_PIT_P"]
+    assert hover_first == pytest.approx(max(first.factor * hover_full, hover_first), rel=1e-6) and hover_first < hover_full
+    for a, b in zip(full.speed[1:], first.speed[1:]):
+        assert b.low["ATC_RAT_PIT_P"] == pytest.approx(a.low["ATC_RAT_PIT_P"], rel=1e-9)
+        assert b.high["ATC_RAT_RLL_P"] == pytest.approx(a.high["ATC_RAT_RLL_P"], rel=1e-9)
+
+
+def test_the_plane_report_shows_the_exported_gains_and_a_change_from_the_tuner_start():
+    plane = predict(load_spec(EXAMPLES / "plane.toml"), iters=20)
+    damp = plane.values["YAW2SRV_DAMP"]
+    assert f"| yaw damper (YAW2SRV_DAMP) | {damp:.4g} | | | | | |" in plane.report  # one gain, no invented filters
+    assert "from the start of the tuner to the refined value: 1.00 times" not in plane.report
+    qp = predict(load_spec(EXAMPLES / "quadplane.toml"), iters=20)
+    assert "## Tuned gains (ArduPlane fixed-wing)" in qp.report and "| Minimum mass | roll |" in qp.report
+    assert f"{qp.values['RLL_RATE_P']:.4g}" in qp.report.split("## Tuned gains (ArduPlane fixed-wing)")[1]

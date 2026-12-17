@@ -18,7 +18,7 @@ class TuneError(RuntimeError):
     """No gain set meets the margin limits."""
 
 
-from .frames import NON_MATRIX_FRAMES, STANDARD_FRAMES, frame_motors  # noqa: E402, F401
+from .frames import NON_MATRIX_FRAMES, STANDARD_FRAMES, frame_motors, motor_channels  # noqa: E402, F401
 
 
 @dataclass
@@ -50,6 +50,7 @@ class Wing:
     position: np.ndarray  # m, quarter-chord point at mid span
     mass: float  # kg
     dihedral: float = 0.0  # rad, roll angle of the wing panel about chord (90 deg = vertical fin)
+    sweep: float = 0.0  # rad, quarter-chord sweepback angle (positive sweeps tips aft)
 
 
 @dataclass
@@ -79,6 +80,7 @@ class HeliSpec:
     tail_thrust_max: float | None = None
     hub_stiffness: float | None = None
     dual_separation: float | None = None
+    head_type: str = "fbl"  # "fbl" (flybarless semi-rigid) or "teetering"
 
 
 @dataclass
@@ -103,6 +105,7 @@ class TiltSpec:
     max_deflection: float
     tau_servo: float
     mask: int = 3
+    cg_below_rotors_m: float | None = None
 
 
 @dataclass
@@ -115,6 +118,7 @@ class VtolSpec:
     tilt_tau: float = 0.04
     assist_speed: float | None = None
     cruise_motor_thrust: float | None = None
+    tilt_yaw_angle_deg: float | None = None
 
 
 @dataclass
@@ -221,6 +225,12 @@ def _positive(value, name):
     return float(value)
 
 
+def _between(value, name, lo, hi):
+    if not lo <= value <= hi:
+        raise SpecError(f"{name} must be from {lo} to {hi}, got {value:g}")
+    return float(value)
+
+
 def load_spec(path) -> Spec:
     path = Path(path)
     with open(path, "rb") as f:
@@ -230,8 +240,8 @@ def load_spec(path) -> Spec:
 KEYS = {
     "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero",
              "surfaces", "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"},
-    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
-    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "position_m", "mass_kg"},
+    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
+    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "position_m", "mass_kg"},
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
@@ -243,12 +253,12 @@ KEYS = {
                "mass_kg", "motor_mass_kg", "prop_mass_kg", "stator_diameter_mm", "stator_height_mm",
                "diameter_in", "pitch_in", "blades", "thrust_max_n", "tau_s"},
     "surfaces": {"type", "wing", "span_fraction", "chord_fraction", "max_deg", "tau_s"},
-    "vtol": {"type", "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "assist_speed_ms", "cruise_motor_thrust_n"},
+    "vtol": {"type", "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "assist_speed_ms", "cruise_motor_thrust_n", "tilt_yaw_angle_deg"},
     "heli": {"rotor_diameter_m", "blades", "blade_chord_m", "blade_mass_kg", "head_rpm", "cyclic_max_deg", "collective_max_deg",
-             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m"},
+             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type"},
     "vanes": {"area_m2", "arm_m", "max_deg", "tau_s", "aspect", "count"},
     "yaw_servo": {"max_deg", "tau_s", "motor_index"},
-    "tilt": {"max_deg", "tau_s", "mask"},
+    "tilt": {"max_deg", "tau_s", "mask", "cg_below_rotors_m"},
     "controller": {"loop_hz", "fast_rate", "gyro_rate_hz"},
 }
 
@@ -320,16 +330,28 @@ def _merge_frame_motors(frame: dict, overrides: list, diameter_m: float) -> list
     return [{**b, **o} for b, o in zip(base, overrides)]
 
 
+def prop_mass(diameter_in: float, blades: float) -> float:
+    """Estimated propeller mass (kg) from its diameter and blade count."""
+    return 0.012 * (diameter_in / 10) ** 2.3 * blades / 2
+
+
+def motor_estimates(stator_diameter_mm: float, stator_height_mm: float, kv: float) -> tuple[float, float, float]:
+    """Estimated motor mass (kg), winding resistance (ohm) and no-load current (A) from the stator size and kv."""
+    shape = lambda a, b: (stator_diameter_mm / 25) ** a * (stator_height_mm / 10) ** b
+    return (0.058 * shape(1.49, 0.89), 1116 * shape(-3.85, -1.09) / (kv * 2 * math.pi / 60) ** 2,
+            0.65 * shape(2.85, 0.68) * (kv / 1000) ** 1.37)
+
+
 def _estimate_motor_and_prop(prop: dict, motor: dict, diameter: float, estimate):
-    estimate("prop", "mass_kg", 0.012 * (diameter / 10) ** 2.3 * _num(prop, "blades", "prop") / 2)
+    estimate("prop", "mass_kg", prop_mass(diameter, _num(prop, "blades", "prop")))
     if any(k not in motor for k in ("mass_kg", "resistance_ohm", "no_load_current_a")) or "stator_height_mm" in motor:
         wide = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm")
         high = _positive(_num(motor, "stator_height_mm", "motor"), "motor.stator_height_mm")
         kv = _positive(_num(motor, "kv", "motor"), "motor.kv")
-        shape = lambda a, b: (wide / 25) ** a * (high / 10) ** b
-        estimate("motor", "mass_kg", 0.058 * shape(1.49, 0.89))
-        estimate("motor", "resistance_ohm", 1116 * shape(-3.85, -1.09) / (kv * 2 * math.pi / 60) ** 2)
-        estimate("motor", "no_load_current_a", 0.65 * shape(2.85, 0.68) * (kv / 1000) ** 1.37)
+        m_kg, ohm, amp = motor_estimates(wide, high, kv)
+        estimate("motor", "mass_kg", m_kg)
+        estimate("motor", "resistance_ohm", ohm)
+        estimate("motor", "no_load_current_a", amp)
 
 
 def complete(d: dict) -> tuple[dict, list]:
@@ -372,7 +394,31 @@ def complete(d: dict) -> tuple[dict, list]:
     wing_mass = _positive(_num(d["wing"], "mass_kg", "wing"), "wing.mass_kg") if "wing" in d and "mass_kg" in d["wing"] else 0.0
     wings = d.get("wings") if isinstance(d.get("wings"), list) else []
     wing_mass += sum(_positive(_num(w, "mass_kg", f"wings[{i}]"), f"wings[{i}].mass_kg") for i, w in enumerate(wings) if isinstance(w, dict) and "mass_kg" in w)
-    parts = len(motors) * sum(_num(*x) for x in ((prop, "mass_kg", "prop"), (motor, "mass_kg", "motor"), (mass, "arm_kg", "mass"))) + wing_mass
+    base_prop_m = _num(prop, "mass_kg", "prop")
+    base_motor_m = _num(motor, "mass_kg", "motor")
+    base_arm_m = _num(mass, "arm_kg", "mass")
+    base_blades = _num(prop, "blades", "prop", integer=True)
+    parts = wing_mass
+    for i, m in enumerate(motors):
+        where = f"motors[{i}]"
+        if "prop_mass_kg" in m:
+            pm = _positive(_num(m, "prop_mass_kg", where), f"{where}.prop_mass_kg")
+        elif "diameter_in" in m or "blades" in m:
+            d_i = _positive(_num(m, "diameter_in", where, default=diameter), f"{where}.diameter_in")
+            bl_i = _num(m, "blades", where, default=base_blades, integer=True)
+            pm = prop_mass(d_i, bl_i)
+        else:
+            pm = base_prop_m
+        if "motor_mass_kg" in m or "mass_kg" in m:
+            mk = "motor_mass_kg" if "motor_mass_kg" in m else "mass_kg"
+            mm = _positive(_num(m, mk, where), f"{where}.{mk}")
+        elif "stator_diameter_mm" in m and "stator_height_mm" in m:
+            w_i = _positive(_num(m, "stator_diameter_mm", where), f"{where}.stator_diameter_mm")
+            h_i = _positive(_num(m, "stator_height_mm", where), f"{where}.stator_height_mm")
+            mm = motor_estimates(w_i, h_i, 1.0)[0]
+        else:
+            mm = base_motor_m
+        parts += pm + mm + base_arm_m
     free = low - parts
     estimate("battery", "mass_kg", min(0.3 * low, 0.6 * free) if free > 0 else 0.01 * low)
     estimate("battery", "position_m", [0.0, 0.0, -0.16 * arm])
@@ -426,6 +472,9 @@ def _wings(d, allow_low_incidence=False):
         dihedral_deg = _num(t, "dihedral_deg", w, default=0.0)
         if not -90.0 <= dihedral_deg <= 90.0:
             raise SpecError(f"{w}.dihedral_deg must be from -90 to 90")
+        sweep_deg = _num(t, "sweep_deg", w, default=0.0)
+        if not -60.0 <= sweep_deg <= 60.0:
+            raise SpecError(f"{w}.sweep_deg must be from -60 to 60")
         wing = Wing(
             span=_positive(_num(t, "span_m", w), f"{w}.span_m"),
             area=_positive(_num(t, "area_m2", w), f"{w}.area_m2"),
@@ -433,12 +482,13 @@ def _wings(d, allow_low_incidence=False):
             position=_vec(t, "position_m", w),
             mass=_positive(_num(t, "mass_kg", w), f"{w}.mass_kg"),
             dihedral=math.radians(dihedral_deg),
+            sweep=math.radians(sweep_deg),
         )
         if not math.radians(inc_lo) <= wing.incidence <= math.radians(90):
             raise SpecError(f"{w}.incidence_deg must be from {int(inc_lo)} to 90")
         wings.append(wing)
     aero = {
-        "cruise": _positive(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms"),
+        "cruise": _between(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms", 1, 150),  # AIRSPEED_CRUISE range
         "cd0": _num(a, "cd0", a_where, default=0.03),
         "body_drag_area": _num(a, "body_drag_area_m2", a_where, default=0.02),
         "airspeed_min": _optional(a, "airspeed_min_ms", a_where),
@@ -521,7 +571,7 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
         if p_mass is None and (d_in is not None or blades is not None):
             d_eff = d_in if d_in is not None else default_prop_in
             b_eff = blades if blades is not None else default_blades
-            p_mass = 0.012 * (d_eff / 10.0) ** 2.3 * b_eff / 2.0
+            p_mass = prop_mass(d_eff, b_eff)
         if p_in is None and d_in is not None:
             p_in = d_in * default_pitch_ratio
         if stator_d_mm is not None or stator_h_mm is not None or kv_val is not None:
@@ -529,10 +579,10 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
             h_mm = stator_h_mm if stator_h_mm is not None else default_stator_h_mm
             kv_eff = kv_val if kv_val is not None else default_kv
             if h_mm is not None:
-                shape = lambda a, b: (w_mm / 25.0) ** a * (h_mm / 10.0) ** b
-                m_mass = m_mass if m_mass is not None else 0.058 * shape(1.49, 0.89)
-                res = res if res is not None else 1116.0 * shape(-3.85, -1.09) / (kv_eff * 2 * math.pi / 60.0) ** 2
-                i0 = i0 if i0 is not None else 0.65 * shape(2.85, 0.68) * (kv_eff / 1000.0) ** 1.37
+                est = motor_estimates(w_mm, h_mm, kv_eff)
+                m_mass = m_mass if m_mass is not None else est[0]
+                res = res if res is not None else est[1]
+                i0 = i0 if i0 is not None else est[2]
         rotors.append(Rotor(
             position=_vec(m, "position_m", where),
             spin=1 if spin == "ccw" else -1,
@@ -553,7 +603,7 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
     return rotors
 
 
-def _parse_vtol(d: dict, n_rotors: int, has_wings: bool) -> VtolSpec | None:
+def _parse_vtol(d: dict, n_rotors: int, has_wings: bool, frame_class: int | None = None) -> VtolSpec | None:
     if "vtol" not in d:
         return None
     vt = d["vtol"]
@@ -562,16 +612,27 @@ def _parse_vtol(d: dict, n_rotors: int, has_wings: bool) -> VtolSpec | None:
         raise SpecError("vtol.type must be 'quadplane', 'tiltrotor', or 'tailsitter'")
     if not has_wings:
         raise SpecError("[vtol] requires [wing] or [[wings]]")
-    default_mask = (1 << n_rotors) - 1 if vkind == "tiltrotor" else 0
+    channels = motor_channels(frame_class, n_rotors)
+    default_mask = sum(1 << ch for ch in channels) if vkind == "tiltrotor" else 0
+    tilt_type = _num(vt, "tilt_type", "vtol", default=0, integer=True)
+    if tilt_type not in (0, 1, 2):
+        raise SpecError(f"vtol.tilt_type must be 0, 1, or 2, got {tilt_type}")
+    tilt_max_deg = _num(vt, "tilt_max_deg", "vtol", default=45.0)
+    if not 10.0 <= tilt_max_deg <= 80.0:
+        raise SpecError(f"vtol.tilt_max_deg must be from 10 to 80, got {tilt_max_deg:g}")
+    tilt_yaw_angle_deg = _num(vt, "tilt_yaw_angle_deg", "vtol") if "tilt_yaw_angle_deg" in vt else None
+    if tilt_yaw_angle_deg is not None and not 0.0 <= tilt_yaw_angle_deg <= 30.0:
+        raise SpecError(f"vtol.tilt_yaw_angle_deg must be from 0 to 30, got {tilt_yaw_angle_deg:g}")
     return VtolSpec(
         kind=vkind,
         tilt_mask=_num(vt, "tilt_mask", "vtol", default=default_mask, integer=True),
-        tilt_type=_num(vt, "tilt_type", "vtol", default=0, integer=True),
-        tilt_max_deg=_num(vt, "tilt_max_deg", "vtol", default=45.0),
+        tilt_type=tilt_type,
+        tilt_max_deg=tilt_max_deg,
         tilt_rate_dps=_positive(_num(vt, "tilt_rate_dps", "vtol", default=40.0), "vtol.tilt_rate_dps"),
         tilt_tau=_positive(_num(vt, "tilt_tau_s", "vtol", default=0.04), "vtol.tilt_tau_s"),
         assist_speed=_optional(vt, "assist_speed_ms", "vtol"),
         cruise_motor_thrust=_optional(vt, "cruise_motor_thrust_n", "vtol"),
+        tilt_yaw_angle_deg=tilt_yaw_angle_deg,
     )
 
 
@@ -579,6 +640,9 @@ def _parse_heli(d: dict) -> HeliSpec | None:
     if "heli" not in d:
         return None
     h = d["heli"]
+    head_type = h.get("head_type", "fbl")
+    if head_type not in ("fbl", "teetering"):
+        raise SpecError(f"heli.head_type must be 'fbl' or 'teetering', got {head_type!r}")
     return HeliSpec(
         rotor_diameter=_positive(_num(h, "rotor_diameter_m", "heli"), "heli.rotor_diameter_m"),
         blades=_num(h, "blades", "heli", default=2, integer=True),
@@ -593,6 +657,7 @@ def _parse_heli(d: dict) -> HeliSpec | None:
         tail_thrust_max=_optional(h, "tail_thrust_max_n", "heli"),
         hub_stiffness=_optional(h, "hub_stiffness_nm_rad", "heli"),
         dual_separation=_optional(h, "dual_separation_m", "heli"),
+        head_type=head_type,
     )
 
 
@@ -612,7 +677,7 @@ def _parse_aux_actuators(d: dict):
     if "yaw_servo" in d:
         ys = d["yaw_servo"]
         yaw_servo = YawServoSpec(
-            max_deflection=math.radians(_positive(_num(ys, "max_deg", "yaw_servo", default=30.0), "yaw_servo.max_deg")),
+            max_deflection=math.radians(_between(_num(ys, "max_deg", "yaw_servo", default=30.0), "yaw_servo.max_deg", 10, 80)),
             tau_servo=_positive(_num(ys, "tau_s", "yaw_servo", default=0.04), "yaw_servo.tau_s"),
             motor_index=_num(ys, "motor_index", "yaw_servo", default=2, integer=True),
         )
@@ -623,22 +688,39 @@ def _parse_aux_actuators(d: dict):
             max_deflection=math.radians(_positive(_num(tl, "max_deg", "tilt", default=35.0), "tilt.max_deg")),
             tau_servo=_positive(_num(tl, "tau_s", "tilt", default=0.04), "tilt.tau_s"),
             mask=_num(tl, "mask", "tilt", default=3, integer=True),
+            cg_below_rotors_m=_optional(tl, "cg_below_rotors_m", "tilt"),
         )
     return vanes, yaw_servo, tilt
 
 
-def _parse_controller(d: dict) -> ControllerSpec:
+def _parse_controller(d: dict, has_wings: bool = False, is_pure_plane: bool = False) -> ControllerSpec:
     ctrl_tbl = d.get("controller", {})
     fast_rate = ctrl_tbl.get("fast_rate", False)
     if not isinstance(fast_rate, bool):
         raise SpecError("controller.fast_rate must be true or false")
+    if fast_rate and has_wings:
+        raise SpecError("controller.fast_rate is supported on ArduCopter only, not ArduPlane or VTOL")
+    default_hz = 50.0 if is_pure_plane else 400.0
     ctrl = ControllerSpec(
-        loop_hz=_positive(_num(ctrl_tbl, "loop_hz", "controller", default=400.0), "controller.loop_hz"),
+        loop_hz=_positive(_num(ctrl_tbl, "loop_hz", "controller", default=default_hz), "controller.loop_hz"),
         fast_rate=fast_rate,
         gyro_rate_hz=_positive(_num(ctrl_tbl, "gyro_rate_hz", "controller", default=4000.0), "controller.gyro_rate_hz"),
     )
-    if not 50.0 <= ctrl.loop_hz <= 4000.0:
-        raise SpecError("controller.loop_hz must be from 50 to 4000")
+    max_hz = 4000.0 if fast_rate else 400.0
+    if not 50.0 <= ctrl.loop_hz <= max_hz:
+        raise SpecError(f"controller.loop_hz must be from 50 to {int(max_hz)}" + (" when controller.fast_rate is false" if not fast_rate else ""))
+    if fast_rate:
+        if ctrl.loop_hz > ctrl.gyro_rate_hz:
+            raise SpecError(f"controller.loop_hz ({ctrl.loop_hz:g} Hz) cannot exceed controller.gyro_rate_hz ({ctrl.gyro_rate_hz:g} Hz)")
+        div = round(ctrl.gyro_rate_hz / ctrl.loop_hz)
+        if not 1 <= div <= 10:
+            raise SpecError(f"controller.gyro_rate_hz / controller.loop_hz = {ctrl.gyro_rate_hz / ctrl.loop_hz:.2f} is outside FSTRATE_DIV range 1 to 10")
+        actual_hz = ctrl.gyro_rate_hz / div
+        if abs(actual_hz - ctrl.loop_hz) / ctrl.loop_hz > 0.05:
+            raise SpecError(
+                f"controller.loop_hz ({ctrl.loop_hz:g} Hz) cannot be achieved from controller.gyro_rate_hz ({ctrl.gyro_rate_hz:g} Hz) "
+                f"with integer FSTRATE_DIV = {div} ({actual_hz:.1f} Hz); set loop_hz = {actual_hz:.0f}"
+            )
     return ctrl
 
 
@@ -672,6 +754,38 @@ def _validate_spec(spec: Spec, frame: dict):
             raise SpecError(f"prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
     if (spec.frame_class is None) != (spec.frame_type is None):
         raise SpecError("frame.class and frame.type must be given together")
+    if spec.wings and spec.rotors and spec.surfaces and spec.vtol is None:
+        raise SpecError("rotors with wings and [[surfaces]] need [vtol] type = \"quadplane\", \"tiltrotor\" or \"tailsitter\"; "
+                        "a motor-only tailsitter has no [[surfaces]]")
+    if spec.heli is not None and spec.wings:
+        raise SpecError("[heli] cannot be combined with [wing] or [[wings]]: ArduMorph tunes helicopters on ArduCopter-Heli only")
+    if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.frame_class in NON_MATRIX_FRAMES:
+        raise SpecError(f"a motor-only tailsitter needs a matrix frame (frame.class {spec.frame_class} uses servos or vanes): "
+                        "use a matrix frame, frame.class 17 with [[motors]], or add [[surfaces]] and [vtol] type = \"tailsitter\"")
+    if spec.vtol and spec.vtol.assist_speed is not None and spec.airspeed_min is not None and spec.vtol.assist_speed >= spec.airspeed_min:
+        raise SpecError(f"vtol.assist_speed_ms ({spec.vtol.assist_speed:g}) must be < aero.airspeed_min_ms ({spec.airspeed_min:g})")
+    if spec.vtol and spec.vtol.kind == "tiltrotor":
+        n_rot = len(spec.rotors)
+        channels = motor_channels(spec.frame_class, n_rot)
+        valid_bits = sum(1 << ch for ch in channels)
+        mask = spec.vtol.tilt_mask
+        if mask < 1 or (mask & ~valid_bits) != 0:
+            ch_str = ", ".join(f"MOT_{ch + 1}" for ch in channels)
+            raise SpecError(f"vtol.tilt_mask = {mask} uses invalid motor bits for {ch_str} (valid bitmask subset of {valid_bits})")
+        tilted = [spec.rotors[i] for i, ch in enumerate(channels) if mask & (1 << ch)]
+        ref_arm = max((math.hypot(float(r.position[0]), float(r.position[1])) for r in spec.rotors), default=0.1)
+        tol = 0.15 * max(ref_arm, 0.1)
+        for r in tilted:
+            if abs(float(r.position[1])) <= tol:
+                continue
+            has_mirror = any(
+                abs(float(o.position[0] - r.position[0])) <= tol and abs(float(o.position[1] + r.position[1])) <= tol
+                for o in tilted
+            )
+            if not has_mirror:
+                raise SpecError(
+                    f"vtol.tilt_mask = {mask} selects an asymmetric rotor set (for Quad X dual-front use tilt_mask = 5, not 3)"
+                )
 
 
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
@@ -687,19 +801,21 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
 
     inch = 0.0254
     rotors = _parse_rotors(motors, prop, motor)
-    wings, aero = _wings(d, allow_low_incidence=("surfaces" in d or "vtol" in d))
+    tailsitter = isinstance(d.get("vtol"), dict) and d["vtol"].get("type") == "tailsitter"
+    wings, aero = _wings(d, allow_low_incidence=("surfaces" in d or "vtol" in d) and not tailsitter)
     surfaces = _surfaces(d, len(wings))
-    vtol = _parse_vtol(d, len(rotors), bool(wings))
     heli = _parse_heli(d)
-    vanes, yaw_servo, tilt = _parse_aux_actuators(d)
-    controller = _parse_controller(d)
-
     frame = d.get("frame", {})
     frame_class, frame_type = frame.get("class"), frame.get("type")
     if frame_class is None and heli is not None:
         frame_class, frame_type = (11 if heli.dual_separation else 6), 0
     if frame_class is not None and frame_type is None and int(frame_class) in NON_MATRIX_FRAMES:
         frame_type = 0
+    vtol = _parse_vtol(d, len(rotors), bool(wings), frame_class=frame_class)
+    vanes, yaw_servo, tilt = _parse_aux_actuators(d)
+    if yaw_servo is not None and not 0 <= yaw_servo.motor_index < len(rotors):
+        raise SpecError(f"yaw_servo.motor_index must be from 0 to {len(rotors) - 1} (0 is the first motor), got {yaw_servo.motor_index}")
+    controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors)
 
     spec = Spec(
         name=d.get("name", default_name), rotors=rotors,

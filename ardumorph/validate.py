@@ -253,7 +253,9 @@ def _wing_cases(prediction):
 def _point_model(prediction, case, trim, gains):
     """Coupled plant at a trim with gains [3, 6]: the plants, the plant of each loop with the other loops closed, the loop gains on tune.Z."""
     plant = coupled.point_plants(prediction.vehicle, case, trim)
-    eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(prediction.vehicle, trim)], tune.Z), plant, gains, tune.Z)
+    pos_p = float(prediction.values.get("Q_P_D_POS_P", flight.POS_P))
+    vel_p = float(prediction.values.get("Q_P_D_VEL_P", flight.VEL_P))
+    eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(prediction.vehicle, trim, pos_p=pos_p, vel_p=vel_p)], tune.Z), plant, gains, tune.Z)
     return plant, eff, sim.loop_gain(plant, gains, eff, tune.Z)
 
 
@@ -331,13 +333,7 @@ def fly_transitions(s, prediction: Prediction) -> list:
     """QHOVER to FBWB and back, with the sticks centred, as a pilot flies them. FBWB holds the altitude (TECS) and flies the airspeed of
     the throttle stick (centre: AIRSPEED_CRUISE = the cruise airspeed of the specification). QHOVER holds the altitude.
     The altitude is plant truth, against the altitude at the mode change."""
-    a = s.airframe
-    cruise = prediction.vehicle.spec.cruise
-    above = prediction.above_stall
-    stall = prediction.speed[above].trims[0].airspeed if above is not None else 0.0
-    low = min(max(0.7 * cruise, 1.1 * stall), 0.9 * cruise)
-    # AIRSPEED_MIN and AIRSPEED_MAX are integers in the firmware
-    s.set_params({"AIRSPEED_MIN": float(round(low)), "AIRSPEED_CRUISE": cruise, "AIRSPEED_MAX": float(round(2 * cruise - low))})
+    a = s.airframe  # the airspeed limits are the exported AIRSPEED_MIN, AIRSPEED_CRUISE and AIRSPEED_MAX
     s.rc[1] = s.rc[2] = 1500
     out = []
     for mode in ("FBWB", "QHOVER"):

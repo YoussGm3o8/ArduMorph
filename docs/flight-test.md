@@ -2,7 +2,7 @@
 
 This procedure is for the first flight of a vehicle with ArduMorph parameters.
 It also gives the validation flight that measures the stability margins.
-For a vehicle with a wing, refer to [wing.md](wing.md). A vehicle with a wing has no first-flight tune.
+For a vehicle with a wing, refer to [wing.md](wing.md). Winged vehicles also support `--first-flight` for uncalibrated maiden flights.
 
 > **WARNING: Remove the propellers before all bench work. A motor can start at any time.**
 
@@ -12,8 +12,8 @@ For a vehicle with a wing, refer to [wing.md](wing.md). A vehicle with a wing ha
 
 ## 1. Prepare
 
-1. Do the usual ArduCopter setup: frame, accelerometer, compass, radio, ESC calibration, failsafes.
-2. Run `ardumorph predict <spec> --first-flight -o out`. This makes the first-flight tune. In the app, click **Make the first-flight tune** (refer to [guide.md](guide.md)).
+1. Do the usual ArduCopter (or `arducopter-heli` for helicopters, or ArduPlane for winged/VTOL vehicles) setup: frame, accelerometer, compass, radio, ESC calibration, battery monitor, failsafes.
+2. Run `ardumorph predict <spec> --first-flight -o out`. This makes the first-flight tune. In the app, click **First-flight tune** (refer to [guide.md](guide.md)).
 3. Read `out/report.md`.
 4. Make sure that the mass, hover throttle and thrust-to-weight values agree with the vehicle.
 5. Read the stability margin table. The last two rows are the cross cases: the gains of one mass case at the other mass.
@@ -27,15 +27,17 @@ For a vehicle with a wing, refer to [wing.md](wing.md). A vehicle with a wing ha
 3. Copy `out/ardumorph.lua` to the `APM/scripts` folder on the SD card.
 4. Restart the flight controller.
 5. Make sure that the message `ArduMorph adapter loaded` shows.
-6. Do the motor test of the ground station.
+6. Do the motor test of the ground station (for helicopters on `arducopter-heli`, skip Motor Test and bench-verify swashplate cyclic/collective directions, pitch range, tail rotor direction, and head-speed governor blades-off).
 7. Make sure that each motor number is at the position given in the specification file.
 8. Make sure that each motor turns in the direction given in the specification file.
+9. Verify battery voltage compensation: confirm `BATT_MONITOR` is configured, live pack voltage matches a multimeter, and `MOT_BAT_IDX` points to the flight battery so `MOT_BAT_VOLT_MAX`/`MIN` compensate for in-flight voltage sag.
+10. If `esc.telemetry = true` (`INS_HNTCH_MODE = 3`), spin motors briefly props-off and confirm valid per-motor RPM telemetry (`ESC[x].RPM` or `RPM` in MAVLink Inspector) before flight—`INS_HNTCH_MODE = 3` is not exercised by SITL's JSON backend.
 
 > **WARNING: With `FRAME_CLASS` = 17, the Lua script is the motor mixer. Do not fly if the message `ArduMorph adapter loaded` does not show.**
 
 ## 3. Logging
 
-1. Make sure that `LOG_BITMASK` is 180223. The parameter file sets this value. It adds bit 0 (fast attitude) and bit 12 (PID) to the default 176126.
+1. Make sure that `LOG_BITMASK` is 180223 on ArduCopter (bit 0, fast attitude, and bit 12, PID, added to the default 176126) or 1114111 on ArduPlane (all bits and bit 20, QuadPlane PID). The parameter file sets this value.
 2. Make sure that the SD card has free space.
 
 ## 4. Maiden hover
@@ -46,7 +48,7 @@ This tune has more margin than the final tune. Thus small errors in the specific
 1. Install the propellers.
 2. Select ALT_HOLD.
 3. Arm the vehicle and take off to 2 m to 5 m.
-4. Hover for 15 seconds. The Lua script starts with the maximum-mass gains. After approximately 3 seconds of steady hover, it uses the minimum-mass gains.
+4. Hover for **30 seconds (minimum 25 seconds airborne)**. The Lua script starts with the maximum-mass gains. After approximately 3 seconds of steady hover, it uses the minimum-mass gains.
 5. Move the roll stick quickly from side to side, approximately half way, four times. Do the same with pitch, then with yaw.
 6. Hover for a few seconds, then land.
 
@@ -57,7 +59,7 @@ ardumorph calibrate my-drone.toml 00000001.BIN
 ardumorph predict my-drone_calibrated.toml
 ```
 
-In the app, click **Open flight log...**, then **Make the final tune**.
+In the app, click **Calibrate from log…**, then **Final tune**.
 The log must have the RATE messages at the loop rate. The `LOG_BITMASK` value of section 3 gives them.
 The calibration stops with a message if the log is too short or has too little stick movement.
 It also stops if the log does not agree with the specification.
@@ -69,11 +71,11 @@ If the vehicle oscillates:
 3. Check the specification file. If you can, measure `motor.tau_s`, `mass.inertia_kgm2` and `prop.thrust_max_n`. Then run `predict` again.
 
 The oscillation guard compares the slew rate of each rate controller output (`SRate` in the PID messages) with its level in normal flight.
-Gyro noise and rotor vibration give a high level, but the vehicle does not move. The level starts when you arm.
-It changes only while the body rate is less than 6 deg/s RMS.
-The guard operates when the slew rate stays above 3 times the level, and above `AMRF_OSC`, for 1.5 s.
-It does not operate in the first 3 s after lift-off. Refer to [method.md](method.md), Layer 3, for the lift-off of ArduPlane.
-It multiplies rate P, rate D and angle P of the axis by 0.7 for each event, and rate I by 0.49.
+Gyro noise and rotor vibration give a high level, but the vehicle does not move. The level initializes after 1.0 s airborne (avoiding ground-idle zero bias).
+It updates only while the 1 s RMS body rate is less than 6 deg/s.
+The guard accumulates time above the limit (3 times the level, or `AMRF_OSC` if higher) using a leaky timer that decays at `-dt` rather than resetting on a single quiet sample, and trips after 1.5 s (or fast-trips in 0.4 s past the 1.0 s warmup during severe divergence when 0.2 s RMS body rate is 45 deg/s or more and slew rate exceeds 5 times the limit).
+The normal 1.5 s path does not operate in the first 3 s after lift-off. Refer to [method.md](method.md), Layer 3, for the lift-off of ArduPlane.
+It multiplies rate P, rate D, rate FF, and angle P of the axis by 0.7 for each event, and rate I by 0.49.
 The minimum factor is 0.25. The factor goes back to 1 when you disarm.
 
 > **WARNING: Do not take off again before you disarm. With the minimum factor, some vehicles tip over at takeoff with a payload.**

@@ -6,7 +6,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from ardumorph import app, tune
+from ardumorph import app, spec, tune
 
 from test_predict import SPEC
 
@@ -73,3 +73,151 @@ def test_a_tandem_round_trips_and_a_wing_error_names_the_wing():
     assert call("check", d)["result"]["wing"]
     d["wings"][1]["span_m"] = 0
     assert call("check", d) == {"error": "The wing span (wing 2) must be > 0, got 0.0"}
+
+
+def test_the_desktop_worker_serve_protocol():
+    reqs = [
+        json.dumps({"name": "check", "arguments": [SHORT]}),
+        "{not valid json",
+        json.dumps({"name": "write", "arguments": [SHORT]}),
+    ]
+    out = subprocess.run(
+        [sys.executable, "-m", "ardumorph.app", "--serve"],
+        input="\n".join(reqs) + "\n",
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).parent.parent,
+        check=True,
+    )
+    lines = [json.loads(line) for line in out.stdout.splitlines() if line.strip()]
+    assert len(lines) == 3
+    assert len(lines[0]["result"]["motors"]) == 4
+    assert "z" in lines[0]["result"]["motors"][0] and len(lines[0]["result"]["motors"][0]["axis"]) == 3
+    assert "error" in lines[1]
+    assert "min_kg" in lines[2]["result"]
+
+
+def test_motor_numbers_and_test_letters_match_firmware():
+    """H-7: app.check() must return exact ArduPilot MOT_N numbers and Mission Planner Motor Test letters."""
+    quad = call("check", SHORT)["result"]["motors"]
+    assert [m["number"] for m in quad] == [1, 2, 3, 4]
+    assert [m["test_letter"] for m in quad] == ["A", "C", "D", "B"]  # M1=FR(A), M4=RR(B), M2=RL(C), M3=FL(D)
+
+    tri = tomllib.loads((Path(__file__).parent.parent / "examples" / "tricopter.toml").read_text())
+    tri_m = call("check", tri)["result"]["motors"]
+    assert [m["number"] for m in tri_m] == [1, 2, 4]  # AP_MotorsTri skips MOT_3 (tail servo)
+    assert [m["test_letter"] for m in tri_m] == ["A", "B", "D"]
+
+    # N-3.4: Y6A (5, 0) coaxial arms put upper rotors before lower rotors (M5=A, M1=B, M6=C, M4=D, M2=E, M3=F)
+    y6a = {**SHORT, "frame": {"class": 5, "type": 0, "size_m": 0.65}}
+    y6a_m = call("check", y6a)["result"]["motors"]
+    assert [m["number"] for m in y6a_m] == [1, 2, 3, 4, 5, 6]
+    assert [m["test_letter"] for m in y6a_m] == ["B", "E", "F", "D", "A", "C"]
+
+
+
+
+
+def test_the_cross_margins_leave_out_the_hover_gains_at_airspeed(monkeypatch):
+    """The "hover gains at" checks are for the hover_limit warning and can fail by design: they are not cross margins."""
+    from ardumorph import predict as pred
+
+    real = pred.predict
+
+    def with_bad_hover_check(*a, **k):
+        p = real(*a, **k)
+        p.checks["hover gains at 9.0 m/s, minimum mass"] = ([1.0, 1.0, 1.0], [0.5, 0.5, 0.5])
+        return p
+
+    monkeypatch.setattr(pred, "predict", with_bad_hover_check)
+    r = app.tune(SHORT, True, iters=30)
+    assert min(r.get("cross_phase_margin", [90.0])) > 1.0
+
+
+def test_a_tune_that_fails_the_disturbance_check_says_so(monkeypatch):
+    """The app gets the disturbance check of a tailsitter; when no rung of WING_LADDER passes it shows a warning."""
+    from types import SimpleNamespace
+
+    from ardumorph import predict as pred
+    from ardumorph import upset
+
+    real = pred.predict
+    failed = SimpleNamespace(ok=False, worst=4.0, dash=3.0, alt_min=30.0)
+
+    def with_failed_check(*a, **k):
+        p = real(*a, **k)
+        p.upset = failed
+        return p
+
+    monkeypatch.setattr(pred, "predict", with_failed_check)
+    r = app.tune(SHORT, True, iters=30)
+    assert r["disturbance"] == {"ok": False, "error": 4.0, "limit": upset.LIMIT, "dash": 3.0, "dash_limit": upset.DASH_LIMIT, "ground": False}
+    failed.ok = True
+    assert app.tune(SHORT, True, iters=30)["disturbance"]["ok"] is True
+
+
+def test_the_tune_gives_the_app_the_gains_and_a_step_response():
+    r = app.tune(SHORT, True, iters=30)
+    roll = r["gains"][0]["axes"][0]
+    assert r["gains"][0]["label"] == "Hover" and roll["axis"] == "Roll" and roll["P"] > 0 and roll["angle_P"] > 0
+    assert roll["names"]["P"] == "ATC_RAT_RLL_P" and roll["names"]["angle_P"] == "ATC_ANG_RLL_P"
+    resp = r["response"]
+    assert len(resp["t"]) == len(resp["axes"]["Pitch"]["angle"]) == len(resp["axes"]["Pitch"]["target"])
+    # the tuned roll follows the shaped 20 deg step: near the top of the step by 0.8 s, back near zero at the end
+    at = lambda t: min(range(len(resp["t"])), key=lambda k: abs(resp["t"][k] - t))
+    assert resp["axes"]["Roll"]["angle"][at(0.8)] > 0.9 and abs(resp["axes"]["Roll"]["angle"][-1]) < 0.6
+
+
+def test_the_cross_margins_need_a_payload_range():
+    # with no payload the gains of one mass at the other are the same case: no "from 1.1 to 1.1 kg" row in the app
+    fixed = SHORT | {"mass": {"min_kg": 1.1, "max_kg": 1.1}}
+    r = app.tune(fixed, True, iters=30)
+    assert "cross_phase_margin" not in r and "stall_phase_margin" not in r
+
+
+def test_the_margin_rows_keep_payload_and_stall_checks_apart():
+    names = ["hover, minimum mass", "9.3 m/s, minimum mass", "maximum-mass gains at minimum mass",
+             "9.3 m/s, minimum mass gains at maximum mass", "hover gains at 9.3 m/s, minimum mass",
+             "through the stall, between 5.2 m/s and 8.5 m/s, minimum mass", "between 8.5 m/s and 9.3 m/s, minimum mass"]
+    cases, cross, stall = app._margin_groups(names, True)
+    assert cases == ["hover, minimum mass", "9.3 m/s, minimum mass", "between 8.5 m/s and 9.3 m/s, minimum mass"]
+    assert cross == ["maximum-mass gains at minimum mass", "9.3 m/s, minimum mass gains at maximum mass"]
+    assert stall == ["through the stall, between 5.2 m/s and 8.5 m/s, minimum mass"]
+    assert app._margin_groups(names, False)[1] == [] and app._margin_groups(names, False)[2] == stall
+
+
+def test_a_plane_gets_its_fixed_wing_gains_and_no_step_response():
+    r = app.tune(tomllib.loads((Path(__file__).parents[1] / "examples" / "plane.toml").read_text()), True, iters=30)
+    assert r["response"] is None
+    (point,) = r["gains"]
+    assert point["label"].endswith(" m/s") and [a["axis"] for a in point["axes"]] == ["Roll", "Pitch"]
+    assert all(a["P"] > 0 and a["angle_P"] > 0 for a in point["axes"])
+    assert point["axes"][0]["names"]["P"] == "RLL_RATE_P"
+
+
+def test_the_step_response_flies_the_exported_feedforward():
+    # a first-flight helicopter exports a scaled rate FF; the plot must use that FF, not the FF of the plant model
+    from ardumorph.predict import predict
+    p = predict(spec.load_spec(Path(__file__).parents[1] / "examples" / "heli500.toml"), None, 30, True)
+    before = app._response(p)["axes"]["Roll"]["angle"]
+    p.values["ATC_RAT_RLL_FF"] *= 2
+    after = app._response(p)["axes"]["Roll"]["angle"]
+    rise = slice(1, 30)  # the first quarter of the plot: more feedforward, a faster rise
+    assert sum(after[rise]) > 1.05 * sum(before[rise])
+
+
+def test_the_tailsitter_motor_mask_skips_the_tricopter_tail_servo():
+    from ardumorph import export
+    assert export.plane_setup(3, 45.0, 400.0, 7)["Q_TAILSIT_MOTMX"] == 0b1011
+    assert export.plane_setup(4, 45.0)["Q_TAILSIT_MOTMX"] == 0b1111
+
+
+def test_the_gain_names_of_a_tailsitter_are_the_arduplane_names_and_the_lua_points_have_none():
+    from ardumorph.export import firmware_values
+    from ardumorph.predict import predict
+    p = predict(spec.load_spec(Path(__file__).parents[1] / "examples" / "wing45.toml"), None, 30, True)
+    gains = app._gains(p)
+    hover, cruise = gains[0]["axes"][0], gains[-1]["axes"][0]
+    exported = firmware_values(p.vehicle, p.values)  # the names in ardumorph.param
+    assert hover["names"]["P"] == "Q_A_RAT_RLL_P" and all(name in exported for name in hover["names"].values() if name)
+    assert cruise["names"] is None

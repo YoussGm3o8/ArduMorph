@@ -1,5 +1,6 @@
 // IPC calls to ardumorph/app.py, HUD telemetry readout, and toolbar command handlers.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -15,8 +16,13 @@ namespace ArduMorph;
 
 public partial class MainView
 {
+    bool factsIsError;
+
+    static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
     void ShowBanner(string? text, bool isError)
     {
+        factsIsError = isError;
         factsBanner.IsVisible = !string.IsNullOrWhiteSpace(text);
         facts.Text = text ?? "";
         factsBanner.Background = isError ? UiTheme.ErrBg(darkMode) : UiTheme.WarnBg(darkMode);
@@ -29,7 +35,7 @@ public partial class MainView
         return (reply["result"], reply["details"] is { } details ? $"{reply["error"]}\n{details}" : (string?)reply["error"]);
     }
 
-    async Task<(JsonNode? Result, string? Error)> Long(string name, JsonNode?[] arguments, bool steps = true)
+    async Task<(JsonNode? Result, string? Error)> Long(string name, JsonNode?[] arguments, bool steps = true, byte[]? log = null)
     {
         if (!tune.IsEnabled) return (null, "Wait until the current operation ends.");
         tune.IsEnabled = false;
@@ -38,86 +44,176 @@ public partial class MainView
         bar.IsIndeterminate = !steps;
         bar.Value = 0;
         stop.IsVisible = Desktop;
-        try { return await Call(name, arguments, null, stopping.Token); }
+        tune.IsVisible = !Desktop;  // Stop takes the place of the tune button, so the toolbar keeps its width
+        try { return await Call(name, arguments, log, stopping.Token); }
         finally
         {
+            var old = stopping;
             stopping = new CancellationTokenSource();
+            old.Dispose();
             tune.IsEnabled = true;
             bar.IsVisible = stop.IsVisible = false;
+            tune.IsVisible = true;
         }
     }
 
     async Task Check()
     {
         var mine = ++round;
-        var (d, error) = Read();
-        var (c, problem) = d == null ? (null, error) : await Call("check", [d]);
-        if (mine != round) return;
-        shownWings = d?["wings"] as JsonArray;
-        if (c == null)
+        var cts = new CancellationTokenSource();
+        var prev = Interlocked.Exchange(ref checkCts, cts);
+        if (prev != null)
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+        try
         {
-            hudText.Text = "HOVER —   ·   TWR —";
-            ShowBanner(problem, isError: true);
-            if (!Custom) Draw([], 0.254, false, false);
-            return;
+            var token = cts.Token;
+            var (d, error) = Read();
+            var (c, problem) = d == null ? (null, error) : await Call("check", [d], stop: token);
+            if (mine != round || token.IsCancellationRequested) return;
+            shownWings = d?["wings"] as JsonArray;
+            if (c == null)
+            {
+                ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane")] : [("Hover throttle", "—"), ("Thrust to weight", "—")]);
+                ShowBanner(problem, isError: true);
+                foreach (var b in boxes) if (b[0].PlaceholderText == "auto") b[0].PlaceholderText = null;  // a blank required field must not read "auto"
+                if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
+                return;
+            }
+            var items = new List<(string, string)>();
+            if (Frames[FrameIdx].Class == -2)  // no lift rotors: no hover throttle or thrust/weight
+                items.Add(("Vehicle", "Fixed-wing plane"));
+            else
+            {
+                double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
+                items.Add(("Hover throttle", Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0] * 100:0}–{hover[1]:0%}"));
+                items.Add(("Thrust to weight", Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×"));
+            }
+            if (AsDouble(Get(d!, "mass.min_kg")) is double lo)
+                items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#}–{hi:0.0#} kg" : $"{lo:0.0#} kg"));
+            ShowStats([.. items]);
+            var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
+            ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
+            for (var i = 0; i < Fields.Length; i++)
+                if (Fields[i].Size == 1)
+                    boxes[i][0].PlaceholderText = c["estimated"]?[Fields[i].Path] is JsonNode v
+                        ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
+                        : "auto";  // a blank field: ArduMorph uses its own value
+            Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
         }
-        double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
-        var hoverStr = Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0]:0%}–{hover[1]:0%}";
-        var twrStr = Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×";
-        hudText.Text = $"HOVER {hoverStr}   ·   TWR {twrStr}";
-        var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
-        ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
-        for (var i = 0; i < Fields.Length; i++)
-            if (Fields[i].Size == 1)
-                boxes[i][0].PlaceholderText = c["estimated"]?[Fields[i].Path] is JsonNode v
-                    ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
-                    : null;
-        tune.Content = (bool)c["wing"]! ? "Tune" : Get(d!, "motor.tau_s") == null ? "First-Flight Tune" : "Final Tune";
-        Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
+        finally
+        {
+            Interlocked.CompareExchange(ref checkCts, null, cts);
+            cts.Dispose();
+        }
     }
 
-    static (double X, double Y, bool Cw)[] Motors(JsonNode c) =>
-        [.. c["motors"]!.AsArray().Select(n => ((double)n!["x"]!, (double)n["y"]!, (string?)n["spin"] == "cw"))];
+    static MotorGeom[] Motors(JsonNode c) =>
+        [.. c["motors"]!.AsArray().Select((n, idx) =>
+        {
+            var ax = n!["axis"] as JsonArray;
+            return new MotorGeom(
+                (double)n["x"]!, (double)n["y"]!, AsDouble(n["z"]) ?? 0.0,
+                (string?)n["spin"] == "cw",
+                ax is { Count: 3 } ? AsDouble(ax[0]) ?? 0.0 : 0.0,
+                ax is { Count: 3 } ? AsDouble(ax[1]) ?? 0.0 : 0.0,
+                ax is { Count: 3 } ? AsDouble(ax[2]) ?? -1.0 : -1.0,
+                (int)(AsDouble(n["number"]) ?? (idx + 1)),
+                (string?)n["test_letter"] ?? "");
+        })];
 
     async Task Tune()
     {
         var (d, error) = Read();
         if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
         var wing = d["wings"] != null;
-        var first = Get(d, "motor.tau_s") == null;
+        var cls = Frames[FrameIdx].Class;
+        var isHeli = cls is 6 or 11;
+        var isPlane = cls == -2;
+        var hasMultirotorMotors = !isHeli && !isPlane;
+        var canCalibrate = hasMultirotorMotors && cls is not (8 or 9 or 10);
+        var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
+        var first = firstFlight.IsChecked == true;
         var mine = edits;
-        files.Children.Clear();
-        marginLine.IsVisible = false;
         outputDrawer.IsVisible = true;
         result.Text = "Computing tune…";
         var (r, problem) = await Long("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model)], true);
         if (mine != edits) problem = "Airframe changed during tuning. Run tune again.";
-        if (r == null || mine != edits) { result.Text = problem; return; }
+        if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
 
-        var minPm = r["phase_margin"]!.AsArray().Min(x => (double)x!);
-        var minGm = r["gain_margin"]!.AsArray().Min(x => (double)x!);
-        marginLine.Text = $"PM {minPm:0}° (≥ 45°)   ·   GM {minGm:0.0} dB (≥ 6 dB)";
-        marginLine.IsVisible = true;
+        var factor = (double?)r["factor"] ?? 1.0;
+        marginWarn = r["disturbance"] is JsonObject checkedDist && checkedDist["ok"]?.GetValue<bool>() != true;
 
-        string?[] lines =
-        [
-            wing ? "ArduPlane 4.7 tune ready." : first ? "First-flight tune (extra margin for spec tolerances)." : "Final calibrated tune.",
-            (bool)r["maiden"]! ? "Warning: outside surrogate training range; verify hover carefully." : null,
-            "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
-                + (wing ? " Reboot, then load and write once more after Q_ENABLE = 1." : ""),
-            "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"."
-                + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : ""),
-            "3. Run Motor Test (Setup → Optional Hardware) and verify each letter and spin direction.",
-            wing ? "4. Fly with care (see docs/wing.md)." : first ? "4. Hover 15 s in AltHold (no payload) with 4 quick roll/pitch/yaw inputs, then click Calibrate .bin." : "4. Fly with care.",
-        ];
-        result.Text = string.Join("\n", lines.Where(s => s != null));
-        foreach (var (name, text) in r["files"]!.AsObject())
-        {
-            var btn = UiTheme.ToolButton($"Save {name}", () => Safe(() => SaveText(name, (string)text!)));
-            btn.Margin = new Thickness(0, 0, 6, 4);
-            files.Children.Add(btn);
-        }
+        var outFiles = r["files"]!.AsObject();
+        var hasLua = outFiles.ContainsKey("ardumorph.lua");
+        var gentle = first ? "first-flight tune" : "reduced tune";  // without Gentle first flight, a factor below 1 comes from an airframe outside the training range
+        var headline = marginWarn ? (wing ? "ArduPlane 4.7 tune fails the large-disturbance check" : "Tune fails the large-disturbance check") : Capitalize(isHeli
+            ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"{gentle} at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
+            : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
+                ? (wing && VtolKind() == null ? $"{gentle} at {factor:0%} hover bandwidth." : $"{gentle} at {factor:0%} bandwidth.")
+                : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
+        var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
+        var benchExtra = hasSurfaces && isTiltrotor
+            ? " Also check the control-surface directions and throws and the tilt-servo directions on the bench."
+            : hasSurfaces
+                ? " Also check the control-surface directions and throws on the bench."
+                : isTiltrotor
+                    ? " Also check the tilt-servo directions on the bench."
+                    : "";
+        var disturbance = marginWarn && r["disturbance"] is JsonObject dist
+            ? dist["ground"]?.GetValue<bool>() == true
+                ? "Warning: in the large-disturbance check the tune touches the ground. Do not fly it; read the report."
+                : $"Warning: the tune fails the large-disturbance check (attitude error {(double)dist["error"]!:0.0}° of {(double)dist["limit"]!:0.0}°, hard stop {(double)dist["dash"]!:0.0}° of {(double)dist["dash_limit"]!:0.0}°). Read the report before flight."
+            : null;
+        var step3 = hasLua ? "3." : "2.";
+        var step4 = hasLua ? "4." : "3.";
+        string?[] lines = isHeli
+            ? [
+                headline,
+                (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
+                "1. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
+                hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"." : null,
+                $"{step3} With the blades off, check on the bench the swashplate directions for cyclic and collective, the pitch range, the tail rotor direction and the head-speed governor.",
+                $"{step4} Hover with care. Hover log calibration is not available for helicopters.",
+            ]
+            : [
+                headline,
+                (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
+                disturbance,
+                "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
+                    + (wing && hasMultirotorMotors ? (isTiltrotor
+                        ? " Reboot after Q_ENABLE = 1, load and write again, then reboot once more after Q_TILT_ENABLE = 1 and write a final time."
+                        : " Reboot, then load and write once more after Q_ENABLE = 1.") : ""),
+                hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"."
+                    + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : "") : null,
+                isPlane
+                    ? $"{step3} Check the control-surface directions and throws on the bench before the first flight."
+                    : $"{step3} Run Motor Test (Setup → Optional Hardware) and check each motor letter and spin direction.{benchExtra}",
+                isPlane ? null :
+                    wing ? $"{step4} Hover first, then fly the first transition with height to spare." :
+                    first && canCalibrate ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
+                    !canCalibrate ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
+                    $"{step4} Fly with care.",
+            ];
+        var kept = lines.Where(s => s != null).Select(s => s!).ToArray();
+        lastSummary = string.Join("\n", kept);
+        lastReport = (string?)outFiles["report.md"];
+        showingReport = false;
+        result.Text = "";
+        outputDrawer.IsVisible = false;
+        var steps = kept.Where(s => s.Length > 2 && char.IsDigit(s[0]) && s[1] == '.').ToArray();
+        ShowTune(r, d, headline, [.. kept.Skip(1).Except(steps)], [.. steps.Select(s => s[2..].TrimStart())], outFiles);
         Draw(Motors(r), (double)r["prop_m"]!, true, (bool)r["lua_mixer"]!);
+    }
+
+    async Task ExportAll(JsonObject outFiles)
+    {
+        var folders = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "Export ArduMorph files", AllowMultiple = false });
+        if (folders.Count == 0 || folders[0].TryGetLocalPath() is not string dir) return;
+        Directory.CreateDirectory(dir);
+        foreach (var (name, text) in outFiles)
+            await File.WriteAllTextAsync(Path.Combine(dir, name), (string)text!);
+        outputDrawer.IsVisible = true;
+        result.Text = $"Exported {outFiles.Count} files to {dir}";
     }
 
     async Task Log()
@@ -126,22 +222,40 @@ public partial class MainView
         var (d, error) = Read();
         var picked = d == null ? [] : await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [new("Flight log") { Patterns = ["*.bin", "*.BIN"] }] });
         if (d == null || picked.Count == 0) { if (error != null) { outputDrawer.IsVisible = true; result.Text = error; } return; }
-        await using var stream = await picked[0].OpenReadAsync();
-        using var bytes = new MemoryStream();
-        await stream.CopyToAsync(bytes);
         outputDrawer.IsVisible = true;
-        result.Text = "Analyzing flight log…";
         var mine = edits;
-        var (r, problem) = await Call("calibrate", [d], bytes.ToArray());
+        (JsonNode? r, string? problem) reply;
+        if (Desktop && picked[0].TryGetLocalPath() is string localPath && File.Exists(localPath))
+        {
+            result.Text = "Analyzing flight log…";
+            reply = await Long("calibrate", [d, JsonValue.Create(localPath)], steps: false);
+        }
+        else
+        {
+            var props = await picked[0].GetBasicPropertiesAsync();
+            if (props.Size > 80UL * 1024 * 1024)
+            {
+                result.Text = "This flight log is larger than 80 MB. Use the Desktop app or CLI (`ardumorph calibrate`) to avoid browser memory limits.";
+                return;
+            }
+            await using var stream = await picked[0].OpenReadAsync();
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes);
+            result.Text = "Analyzing flight log…";
+            reply = await Long("calibrate", [d], steps: false, log: bytes.ToArray());
+        }
+        var (r, problem) = reply;
         if (mine != edits) problem = "Airframe changed during calibration. Open the log again.";
-        if (r == null || mine != edits) { result.Text = problem; return; }
+        if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
         Load(r["spec"]!.DeepClone().AsObject());
         outputDrawer.IsVisible = true;
         static string Change(double x, string more, string less) => Math.Abs(x - 1) < 0.03 ? "as expected" : $"{Math.Abs(x - 1):0%} {(x > 1 ? more : less)}";
         var ka = r["response"]!.AsArray().Select(x => (double)x!).ToArray();
-        result.Text = $"Calibration: hover {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}) · "
-                      + $"roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")} · "
-                      + $"motors {Change((double)r["motor_lag"]!, "slower", "faster")}. Click Final Tune.";
+        var warnLines = (r["warnings"] as JsonArray)?.Select(w => $"Warning: {w}").ToArray() ?? [];
+        var summary = $"Calibration: hover throttle {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}).\n"
+                      + $"Response: roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")}.\n"
+                      + $"Motor lag: {Change((double)r["motor_lag"]!, "slower", "faster")}.\nClick Final tune.";
+        result.Text = warnLines.Length > 0 ? summary + "\n" + string.Join("\n", warnLines) : summary;
     }
 
     async Task Train()

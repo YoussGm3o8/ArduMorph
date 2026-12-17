@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
@@ -27,7 +28,7 @@ public class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new Window { Title = "ArduMorph", Width = 1220, Height = 820, MinWidth = 860, MinHeight = 600, Content = new MainView() };
+            desktop.MainWindow = new Window { Title = "ArduMorph", Width = 1220, Height = 820, MinWidth = 960, MinHeight = 600, Content = new MainView() };
         else if (ApplicationLifetime is ISingleViewApplicationLifetime view)
             view.MainView = new MainView();
         base.OnFrameworkInitializationCompleted();
@@ -41,14 +42,15 @@ public partial class MainView : UserControl
         ("frame", "Size (motor-to-motor)", "mm", "frame.size_m", 1000, 1, NumericKind.UnsignedFloat, "Diagonal distance between opposite motor shafts (mm). Measure shaft-to-shaft across the center."),
         ("frame", "Takeoff weight (no payload)", "kg", "mass.min_kg", 1, 1, NumericKind.UnsignedFloat, "Ready-to-fly weight with battery installed and zero payload (kg). Weigh on a scale."),
         ("frame", "Max payload", "kg", "payload", 1, 1, NumericKind.UnsignedFloat, "Heaviest payload carried in flight (kg). Set 0 if constant mass; the Lua script schedules gains across payload."),
-        ("prop", "Stator diameter", "mm", "motor.stator_diameter_mm", 1, 1, NumericKind.UnsignedFloat, "Motor stator width from the datasheet (mm). E.g. '2212' is 22 mm; verify exceptions like MAD 1005 (100×5 mm)."),
+        ("prop", "Stator diameter", "mm", "motor.stator_diameter_mm", 1, 1, NumericKind.UnsignedFloat, "Stator diameter from the datasheet (mm): the first two of the four digits in the motor name. For example, 2212 is 22 mm by 12 mm. Some names differ, for example MAD 1005 is 100 mm by 5 mm."),
         ("prop", "Stator height", "mm", "motor.stator_height_mm", 1, 1, NumericKind.UnsignedFloat, "Motor stator height from the datasheet (mm). Used to estimate resistance, no-load current, and motor mass."),
-        ("prop", "Motor KV", "KV", "motor.kv", 1, 1, NumericKind.UnsignedFloat, "Unloaded RPM per volt from the motor datasheet (e.g. 920 KV)."),
+        ("prop", "Motor KV", "rpm/V", "motor.kv", 1, 1, NumericKind.UnsignedFloat, "Unloaded RPM per volt from the motor datasheet (e.g. 920 KV)."),
         ("prop", "Propeller diameter", "in", "prop.diameter_in", 1, 1, NumericKind.UnsignedFloat, "Tip-to-tip propeller diameter in inches (e.g. '1045' = 10 in diameter)."),
         ("prop", "Propeller pitch", "in", "prop.pitch_in", 1, 1, NumericKind.UnsignedFloat, "Geometric pitch per revolution in inches (e.g. '1045' = 4.5 in pitch)."),
         ("prop", "Propeller blades", "", "prop.blades", 1, 1, NumericKind.UnsignedInt, "Number of blades per propeller (typically 2 or 3)."),
         ("prop", "Battery series cells", "S", "battery.cells", 1, 1, NumericKind.UnsignedInt, "Number of LiPo/Li-Ion cells in series (S). Full voltage = cells × 4.2 V."),
-        ("more", "Control loop rate", "Hz", "controller.loop_hz", 1, 1, NumericKind.UnsignedFloat, "ArduPilot rate controller frequency (50–4000 Hz, default 400 Hz). Match SCHED_LOOP_RATE or fast-rate target."),
+        ("more", "Control loop rate", "Hz", "controller.loop_hz", 1, 1, NumericKind.UnsignedFloat, "ArduPilot rate controller frequency (50–400 Hz standard; up to 4000 Hz with fast_rate on Copter)."),
+        ("fstrate", "Gyro rate (INS_GYRO_RATE)", "Hz", "controller.gyro_rate_hz", 1, 1, NumericKind.UnsignedFloat, "IMU gyro sampling rate matching INS_GYRO_RATE (Hz, e.g. 2000 or 4000 Hz) when fast rate is enabled."),
         ("more", "One propeller mass", "g", "prop.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one propeller (g). Weigh on a scale or leave blank to estimate from diameter and blades."),
         ("more", "One motor mass", "g", "motor.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one motor without propeller (g). From datasheet or scale; blank uses stator estimate."),
         ("more", "Battery mass", "g", "battery.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of the flight battery (g). Weigh on a scale or leave blank to estimate."),
@@ -56,20 +58,38 @@ public partial class MainView : UserControl
         ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),
         ("more", "CAD inertia (Ixx, Iyy, Izz)", "kg·m²", "mass.inertia_kgm2", 1, 3, NumericKind.UnsignedFloat, "Principal moments of inertia about CG with battery and no payload (kg·m²; 1 kg·m² = 10⁶ kg·mm²)."),
         ("wing", "Cruise airspeed", "m/s", "aero.cruise_ms", 1, 1, NumericKind.UnsignedFloat, "Target fixed-wing level cruise airspeed (m/s). Sets AIRSPEED_CRUISE and airspeed gain schedule."),
+        ("wing", "Min airspeed", "m/s", "aero.airspeed_min_ms", 1, 1, NumericKind.UnsignedFloat, "Minimum safe fixed-wing airspeed (m/s). Sets AIRSPEED_MIN; must exceed VTOL assist speed."),
+        ("wing", "Max airspeed", "m/s", "aero.airspeed_max_ms", 1, 1, NumericKind.UnsignedFloat, "Maximum fixed-wing airspeed for envelope tuning (m/s). Sets AIRSPEED_MAX."),
         ("tri", "Yaw servo max angle", "°", "yaw_servo.max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum tail motor tilt angle of the yaw servo (deg, default 30°). Exports MOT_YAW_SV_ANGLE."),
         ("tri", "Yaw servo lag", "ms", "yaw_servo.tau_s", 1000, 1, NumericKind.UnsignedFloat, "Yaw servo response time constant (ms, typically 30–60 ms)."),
         ("bi", "Tilt servo max angle", "°", "tilt.max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum rotor tilt angle of the bicopter tilt servos (deg, default 35°)."),
         ("bi", "Tilt servo lag", "ms", "tilt.tau_s", 1000, 1, NumericKind.UnsignedFloat, "Bicopter tilt servo time constant (ms, typically 30–60 ms)."),
+        ("bi", "CG below rotors", "mm", "tilt.cg_below_rotors_m", 1000, 1, NumericKind.UnsignedFloat, "Vertical distance from bicopter tilt axis down to CG (mm). Directly sets pitch authority."),
         ("vane", "Vane area (each)", "cm²", "vanes.area_m2", 10000, 1, NumericKind.UnsignedFloat, "Area of one control vane in the rotor slipstream (cm²)."),
         ("vane", "Vane moment arm", "mm", "vanes.arm_m", 1000, 1, NumericKind.UnsignedFloat, "Distance from CG to the vane center of pressure (mm)."),
         ("vane", "Vane max deflection", "°", "vanes.max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum vane deflection angle (deg, default 30°)."),
         ("vane", "Vane servo lag", "ms", "vanes.tau_s", 1000, 1, NumericKind.UnsignedFloat, "Control vane servo time constant (ms, typically 30–60 ms)."),
-        ("vtol", "Tilt motor mask", "", "vtol.tilt_mask", 1, 1, NumericKind.UnsignedInt, "Bitmask of motors that tilt forward (e.g. 3 = motors 1 & 2, 15 = motors 1–4). Exports Q_TILT_MASK."),
+        ("vtol_common", "VTOL assist speed", "m/s", "vtol.assist_speed_ms", 1, 1, NumericKind.UnsignedFloat, "Airspeed below which hover motors assist fixed-wing flight (m/s). Must be below AIRSPEED_MIN."),
+        ("vtol", "Tilt motor mask", "", "vtol.tilt_mask", 1, 1, NumericKind.UnsignedInt, "Bitmask of motors that tilt forward (Quad X front = 5 [M1 & M3]; Tricopter front = 3 [M1 & M2]). Exports Q_TILT_MASK."),
+        ("vtol", "Tilt type (0/1/2)", "", "vtol.tilt_type", 1, 1, NumericKind.UnsignedInt, "Q_TILT_TYPE: 0 = continuous, 1 = binary, 2 = vectored yaw."),
         ("vtol", "Max tilt in hover", "°", "vtol.tilt_max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum tilt angle during forward transition wait (deg, default 45°). Exports Q_TILT_MAX."),
-        ("vtol", "VTOL assist speed", "m/s", "vtol.assist_speed_ms", 1, 1, NumericKind.UnsignedFloat, "Airspeed below which hover motors assist fixed-wing flight (m/s). Leave blank for automatic."),
+        ("vtol", "Max tilt rate", "°/s", "vtol.tilt_rate_dps", 1, 1, NumericKind.UnsignedFloat, "Maximum servo tilt rate cap for Q_TILT_RATE_DN / Q_TILT_RATE_UP (deg/s)."),
+        ("vtol", "Vectored yaw angle", "°", "vtol.tilt_yaw_angle_deg", 1, 1, NumericKind.UnsignedFloat, "Max differential tilt yaw angle (deg, tilt_type = 2). Exports Q_TILT_YAW_ANGLE."),
+        ("heli", "Main rotor diameter", "mm", "heli.rotor_diameter_m", 1000, 1, NumericKind.UnsignedFloat, "Tip-to-tip main rotor diameter (mm)."),
+        ("heli", "Main rotor blades", "", "heli.blades", 1, 1, NumericKind.UnsignedInt, "Number of main rotor blades (typically 2–4)."),
+        ("heli", "Head speed", "RPM", "heli.head_rpm", 1, 1, NumericKind.UnsignedFloat, "Governed main rotor head speed (RPM)."),
+        ("heli", "Blade chord", "mm", "heli.blade_chord_m", 1000, 1, NumericKind.UnsignedFloat, "Main rotor blade chord (mm)."),
+        ("heli", "One blade mass", "g", "heli.blade_mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one main rotor blade (g)."),
+        ("heli", "Cyclic max", "°", "heli.cyclic_max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum cyclic pitch deflection (deg)."),
+        ("heli", "Collective max", "°", "heli.collective_max_deg", 1, 1, NumericKind.UnsignedFloat, "Maximum collective pitch deflection (deg)."),
+        ("heli", "Swash servo lag", "ms", "heli.servo_tau_s", 1000, 1, NumericKind.UnsignedFloat, "Swashplate and tail servo time constant (ms)."),
+        ("heli", "Rotor mast height", "mm", "heli.rotor_height_m", 1000, 1, NumericKind.UnsignedFloat, "Height of main rotor hub above CG (mm)."),
+        ("heli", "Tail rotor arm", "mm", "heli.tail_arm_m", 1000, 1, NumericKind.UnsignedFloat, "Distance from main mast to tail rotor (mm)."),
+        ("heli", "Hub stiffness", "N·m/rad", "heli.hub_stiffness_nm_rad", 1, 1, NumericKind.UnsignedFloat, "Optional measured main-hub flapping stiffness (N·m/rad). Blank estimates from head type."),
+        ("heli_dual", "Dual rotor separation", "mm", "heli.dual_separation_m", 1000, 1, NumericKind.UnsignedFloat, "Center-to-center distance between the two main rotor masts on a dual-rotor helicopter (mm)."),
     ];
     static readonly (string Key, double Scale)[] WingColumns =
-        [("span_m", 1000), ("area_m2", 100), ("incidence_deg", 1), ("mass_kg", 1000), ("position_m", 1000), ("position_m", 1000), ("position_m", 1000)];
+        [("span_m", 1000), ("area_m2", 1), ("mass_kg", 1000), ("incidence_deg", 1), ("dihedral_deg", 1), ("sweep_deg", 1), ("position_m", 1000), ("position_m", 1000), ("position_m", 1000)];
     static readonly (string Name, int Class, int Type)[] Frames =
         [("Quad X", 1, 1), ("Quad X (Betaflight)", 1, 12), ("Quad X (BF Rev)", 1, 18), ("Quad +", 1, 0), ("Quad + Reversed", 1, 6),
          ("Quad H", 1, 3), ("Quad V", 1, 2), ("Quad V-Tail", 1, 4), ("Quad A-Tail", 1, 5), ("Quad DJI X", 1, 13), ("Quad CW X", 1, 14), ("Quad Y4", 1, 19),
@@ -79,101 +99,158 @@ public partial class MainView : UserControl
          ("OctaQuad CW X", 4, 14), ("OctaQuad BF X Rev", 4, 18), ("OctaQuad X Co-Rot", 4, 20), ("OctaQuad CW-X Co-Rot", 4, 21),
          ("Y6A", 5, 0), ("Y6B", 5, 10), ("Y6F", 5, 11),
          ("DodecaHexa +", 12, 0), ("DodecaHexa X", 12, 1), ("Deca +", 14, 0), ("Deca X", 14, 1),
-         ("Tricopter", 7, 0), ("SingleCopter", 8, 0), ("CoaxCopter", 9, 0), ("Bicopter", 10, 0),
+         ("Tricopter", 7, 0), ("Tricopter (+ Rev)", 7, 6), ("SingleCopter", 8, 0), ("CoaxCopter", 9, 0), ("Bicopter", 10, 0),
+         ("Helicopter (Single)", 6, 0), ("Helicopter (Dual)", 11, 0),
+         ("Fixed-Wing Plane", -2, 0),
          ("Custom layout", 0, 0)];
     static readonly (string Label, string? Kind)[] VtolModes =
         [("Motors-only tailsitter", null), ("QuadPlane (lift + cruise)", "quadplane"), ("Tiltrotor", "tiltrotor"), ("Surface tailsitter", "tailsitter")];
+    static readonly string[] SurfaceTypes = ["aileron", "elevator", "rudder", "elevon", "ruddervator"];
+    static readonly string[] HeliHeads = ["fbl", "teetering"];
     static readonly string[] Measured = ["motor.tau_s", "mass.inertia_kgm2", "prop.thrust_max_n"];
+    static readonly string[] MotorGeometryPaths = ["motor.kv", "motor.stator_diameter_mm", "motor.stator_height_mm"];
     static readonly int Prop = Array.FindIndex(Fields, f => f.Path == "prop.diameter_in");
     static readonly bool Desktop = !OperatingSystem.IsBrowser();
 
+    record struct MotorGeom(double X, double Y, double Z, bool Cw, double Ax = 0, double Ay = 0, double Az = -1, int Number = 0, string TestLetter = "");
     record MotorRow(Border Row, TextBlock Number, TextBox[] Position, ComboBox Spin, JsonObject Extra);
-    record OverrideRow(Panel Row, TextBox Index, TextBox PropIn, TextBox PitchIn, TextBox Kv, TextBox StatorD, TextBox StatorH, TextBox CantDeg, JsonObject Extra);
+    sealed class OverrideRow(Panel row, TextBox index, TextBox propIn, TextBox pitchIn, TextBox kv, TextBox statorD, TextBox statorH, TextBox cantDeg, JsonObject extra)
+    {
+        public Panel Row { get; } = row;
+        public TextBox Index { get; } = index;
+        public TextBox PropIn { get; } = propIn;
+        public TextBox PitchIn { get; } = pitchIn;
+        public TextBox Kv { get; } = kv;
+        public TextBox StatorD { get; } = statorD;
+        public TextBox StatorH { get; } = statorH;
+        public TextBox CantDeg { get; } = cantDeg;
+        public JsonObject Extra { get; } = extra;
+        public bool CantEdited { get; set; }
+    }
+    record WingRow(Border Row, TextBlock Header, TextBox[] Boxes, JsonObject Extra);
+    internal record SurfaceRow(Border Row, ComboBox Type, TextBox WingIdx, TextBox SpanStart, TextBox SpanEnd, TextBox ChordFrac, TextBox MaxDeg, TextBox TauMs, JsonObject Extra);
 
     JsonObject spec = new();
-    string? model;
-    bool loading, darkMode;
+    string? model, lastReport, lastSummary;
+    bool loading, darkMode, explicitMotors, showingReport;
+    readonly bool autoCheck;
     int round, edits, selected = -1;
     CancellationTokenSource stopping = new();
+    CancellationTokenSource? checkCts;
 
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
-    readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
-    readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
-    readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false };
+    readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly StackPanel propSection = new() { Spacing = 0 };
+    readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
+    readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false };
+    Grid vtolRow = new();  // VTOL type: hidden on a fixed-wing plane
+    readonly StackPanel surfaceSection = new() { Spacing = UiTheme.SpaceSm };  // hidden on a motor-only tailsitter
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
-    readonly CheckBox hasWing = new() { Content = "Enable wings (ArduPlane 4.7)", FontSize = 12 };
+    readonly CheckBox hasWing = new() { Content = "Enable wings", FontSize = 12 };
+    readonly CheckBox firstFlight = new() { Content = "Gentle first flight", [ToolTip.TipProperty] = "On: the tune lowers the bandwidth (how fast the loops respond) to 70% for calmer gains on the first flight. Off: full bandwidth.", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
-    readonly List<TextBox[]> wingRows = [];
-    readonly StackPanel wingTable = new() { Spacing = UiTheme.SpaceSm }, table = new() { Spacing = UiTheme.SpaceXs }, overrideTable = new() { Spacing = UiTheme.SpaceSm };
+    readonly List<WingRow> wingRows = [];
+    internal readonly List<SurfaceRow> surfaceRows = [];
+    readonly StackPanel wingTable = new() { Spacing = UiTheme.SpaceSm }, surfaceTable = new() { Spacing = UiTheme.SpaceSm }, table = new() { Spacing = UiTheme.SpaceXs }, overrideTable = new() { Spacing = UiTheme.SpaceSm };
     readonly StackPanel custom = new() { Spacing = UiTheme.SpaceSm, IsVisible = false };
-    readonly Expander overrideCard = new() { Header = "Per-motor overrides", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
-    readonly Expander wingCard = new() { Header = "Wing & VTOL (ArduPlane 4.7)", HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSection, CornerRadius = UiTheme.Radius };
+    readonly Expander overrideCard = new() { Header = UiTheme.SectionHeader("Per-motor overrides"), HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
+    readonly Expander wingCard = new() { Header = UiTheme.SectionHeader("Wing and VTOL (ArduPlane 4.7)"), HorizontalAlignment = HorizontalAlignment.Stretch, Padding = UiTheme.PadSectionBody, CornerRadius = new CornerRadius(0) };
     readonly Canvas drawing = new() { Width = 420, Height = 360, Background = Brushes.Transparent };
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
-    readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock hudText = new() { FontFamily = UiTheme.Mono, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+    readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
+    readonly WrapPanel stats = new() { Orientation = Orientation.Horizontal, ItemSpacing = 32, LineSpacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, UiTheme.SpaceLg, 0) };
+    (string Label, string Value)[] statItems = [];  // the key figures of the airframe, above the drawing
+    readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.Medium, Text = "Model-space verified only (not yet SITL- or flight-verified for this vehicle class). Bench-verify motor/surface directions and hover cautiously." };
+    readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock facts = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
-    readonly TextBlock marginLine = new() { FontFamily = UiTheme.Mono, FontSize = 12, FontWeight = FontWeight.SemiBold, IsVisible = false };
+    bool marginWarn; // the tune fails the large-disturbance check
     readonly SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18 };
-    readonly Button tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
-    readonly Button themeBtn = new() { Content = "Dark", FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
+    readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
+    readonly Button themeBtn = new() { FontSize = 12, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs), MinHeight = 28, MinWidth = 32 };
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
-    readonly WrapPanel files = new() { Orientation = Orientation.Horizontal };
     readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceMd), IsVisible = false };
     readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
     readonly TextBox seed = UiTheme.NumericBox(NumericKind.UnsignedInt, "0", width: 56);
-    readonly TextBlock trained = new() { Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, Text = "Using bundled surrogate model." };
+    readonly TextBlock trained = new() { Classes = { "muted" }, FontSize = 12, TextWrapping = TextWrapping.Wrap, Text = "Using bundled surrogate model." };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
     readonly Border toolbarBorder = new() { BorderThickness = new Thickness(0, 0, 0, 1), Padding = UiTheme.PadBar };
     readonly Border sidebarBorder = new() { BorderThickness = new Thickness(0) };
     readonly GridSplitter splitter = new() { Width = 4, ResizeDirection = GridResizeDirection.Columns };
     readonly Border hudBar = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = UiTheme.PadBar };
-    readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
+    readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
 
-    (double X, double Y, bool Cw)[] shown = [];
+    MotorGeom[] shown = [];
     double shownProp = 0.254, k = 1, yaw = 1.0, tilt = 0.5;
     bool shownLetters, shownLua;
     JsonArray? shownWings;
     Point? dragged;
 
-    public MainView()
+    int FrameIdx => Math.Max(0, frame.SelectedIndex);
+
+    public MainView() : this(true) { }
+
+    internal MainView(bool autoCheck)
     {
-        tune = UiTheme.ToolButton("First-Flight Tune", () => Safe(Tune), primary: true);
+        this.autoCheck = autoCheck;
+        calibrateBtn = UiTheme.ToolButton("Calibrate from log…", () => Safe(Log));
+        tune = UiTheme.ToolButton("First-flight tune", () => Safe(Tune), primary: true);
         BuildLayout();
         ApplyTheme();
         WireEvents();
         Load(JsonNode.Parse(Presets[0].Json)!.AsObject());
     }
 
+    internal void StopTimers()
+    {
+        timer.Stop();
+        var prev = Interlocked.Exchange(ref checkCts, null);
+        if (prev != null)
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
     static Border Divider() => new() { Classes = { "hairline" }, Height = 1, Margin = new Thickness(0, UiTheme.SpaceMd, 0, UiTheme.SpaceXs) };
 
     static Expander FlatSection(string header, Control content) => new()
     {
-        Header = header,
+        Header = UiTheme.SectionHeader(header),
         HorizontalAlignment = HorizontalAlignment.Stretch,
-        Padding = UiTheme.PadSection,
-        CornerRadius = UiTheme.Radius,
+        Padding = UiTheme.PadSectionBody,
+        CornerRadius = new CornerRadius(0),
         Content = content,
     };
 
     Grid BuildForm(string group)
     {
-        var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,38") };
+        var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,52") };  // 52: room for "rpm/V"
         if (group == "frame")
         {
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var lbl = new TextBlock { Text = "Frame", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 6) };
-            const string frameTip = "ArduCopter FRAME_CLASS / FRAME_TYPE layout. Select 'Custom layout' for asymmetric or canted motor positions (uses Lua mixer).";
+            var lbl = new TextBlock { Text = "Frame", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
+            const string frameTip = "ArduPilot FRAME_CLASS / FRAME_TYPE layout, Helicopter, Fixed-Wing Plane, or Custom layout (uses Lua mixer).";
             ToolTip.SetTip(lbl, frameTip); ToolTip.SetTip(frame, frameTip);
-            frame.Margin = new Thickness(0, 0, 0, 6);
-            Grid.SetRow(lbl, 0); Grid.SetRow(frame, 0); Grid.SetColumn(frame, 1); Grid.SetColumnSpan(frame, 2);
-            form.Children.Add(lbl); form.Children.Add(frame);
+            frame.Margin = new Thickness(0, 0, 0, 8);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, frame } };  // the dropdown does not widen the field column
+            Grid.SetColumn(frame, 1); Grid.SetColumnSpan(row, 3);
+            form.Children.Add(row);
+        }
+        if (group == "heli")
+        {
+            form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var lbl = new TextBlock { Text = "Head type", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
+            const string headTip = "Main rotor head type used when hub stiffness is blank: 'fbl' (semi-rigid flybarless) or 'teetering'.";
+            ToolTip.SetTip(lbl, headTip); ToolTip.SetTip(heliHead, headTip);
+            heliHead.Margin = new Thickness(0, 0, 0, 8);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, heliHead } };  // the dropdown does not widen the field column
+            Grid.SetColumn(heliHead, 1); Grid.SetColumnSpan(row, 3);
+            form.Children.Add(row);
         }
         for (var i = 0; i < Fields.Length; i++)
         {
@@ -182,17 +259,18 @@ public partial class MainView : UserControl
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             if (Fields[i].Size == 1)
             {
-                var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 5) };
+                var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
                 ToolTip.SetTip(lbl, Fields[i].Tip); ToolTip.SetTip(boxes[i][0], Fields[i].Tip);
-                boxes[i][0].Margin = new Thickness(0, 0, 0, 5);
-                var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 5) };
+                boxes[i][0].Margin = new Thickness(0, 0, 0, 8);
+                boxes[i][0].HorizontalAlignment = HorizontalAlignment.Right;  // every form: the fields end on one line, next to the units
+                var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 8) };
                 Grid.SetRow(lbl, r); Grid.SetRow(boxes[i][0], r); Grid.SetColumn(boxes[i][0], 1); Grid.SetRow(unit, r); Grid.SetColumn(unit, 2);
                 form.Children.Add(lbl); form.Children.Add(boxes[i][0]); form.Children.Add(unit);
             }
             else
             {
                 var ph = Fields[i].Path.Contains("inertia") ? new[] { "Ixx", "Iyy", "Izz" } : new[] { "Fwd", "Right", "Down" };
-                var vec = new Grid { ColumnDefinitions = new ColumnDefinitions("*,4,*,4,*"), Margin = new Thickness(0, 2, 0, 6) };
+                var vec = new Grid { ColumnDefinitions = new ColumnDefinitions("*,4,*,4,*"), Margin = new Thickness(0, 4, 0, 8) };
                 for (var j = 0; j < 3; j++)
                 {
                     boxes[i][j].PlaceholderText = ph[j];
@@ -200,7 +278,7 @@ public partial class MainView : UserControl
                     Grid.SetColumn(boxes[i][j], j * 2);
                     vec.Children.Add(boxes[i][j]);
                 }
-                var lbl = new TextBlock { Text = $"{Fields[i].Label} ({Fields[i].Unit})", FontSize = 12, Margin = new Thickness(0, 2, 0, 2) };
+                var lbl = new TextBlock { Text = $"{Fields[i].Label} ({Fields[i].Unit})", FontSize = 12, Margin = new Thickness(0, 4, 0, 4) };
                 ToolTip.SetTip(lbl, Fields[i].Tip);
                 var block = new StackPanel { Children = { lbl, vec } };
                 Grid.SetRow(block, r);
@@ -213,16 +291,17 @@ public partial class MainView : UserControl
 
     void BuildLayout()
     {
-        ToolTip.SetTip(fastRate, "Enables ArduPilot 4.7 high-rate PID loop (FSTRATE_ENABLE = 1) with FSTRATE_DIV matched to the loop rate.");
+        ToolTip.SetTip(fastRate, "Enables ArduCopter 4.7 high-rate PID loop (FSTRATE_ENABLE = 1). Not supported on ArduPlane/VTOL.");
         ToolTip.SetTip(telemetry, "Enable if ESCs report live RPM via bidirectional DShot or ESC telemetry (uses INS_HNTCH_MODE = 3).");
-        ToolTip.SetTip(hasWing, "Include lifting surfaces for ArduPlane 4.7 QuadPlanes, tiltrotors, or tailsitters.");
+        ToolTip.SetTip(hasWing, "Include lifting surfaces for ArduPlane 4.7 planes, QuadPlanes, tiltrotors, or tailsitters.");
+        ToolTip.SetTip(firstFlight, "Conservative lower bandwidth (0.70×) for maiden flights. Uncheck for a full-bandwidth tune after verifying the model or log calibration.");
         // Top toolbar
         var leftTools = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = "ArduMorph", FontSize = 14, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 6, 0) },
+                new TextBlock { Text = "ArduMorph", FontSize = 15, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
                 preset,
                 UiTheme.ToolButton("Open…", () => Safe(Open)),
                 UiTheme.ToolButton("Save…", () => Safe(Save)),
@@ -233,7 +312,8 @@ public partial class MainView : UserControl
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                UiTheme.ToolButton("Calibrate .bin…", () => Safe(Log)),
+                calibrateBtn,
+                firstFlight,
                 stop,
                 tune,
                 themeBtn,
@@ -247,7 +327,7 @@ public partial class MainView : UserControl
 
         // Left inspector sidebar
         var customHdr = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
-        void AddHdr(string txt, int col) { var t = new TextBlock { Classes = { "muted" }, Text = txt, FontSize = 10.5 }; Grid.SetColumn(t, col); customHdr.Children.Add(t); }
+        void AddHdr(string txt, int col) { var t = new TextBlock { Classes = { "muted" }, Text = txt, FontSize = 12 }; Grid.SetColumn(t, col); customHdr.Children.Add(t); }
         AddHdr("Fwd", 1); AddHdr("Right", 3); AddHdr("Down", 5); AddHdr("Spin", 7);
         custom.Children.AddRange([
             UiTheme.Hint("Click the canvas to place a motor, or edit coordinates from CG (mm)."),
@@ -267,42 +347,58 @@ public partial class MainView : UserControl
             },
         };
 
-        triPanel.Children.AddRange([UiTheme.SectionLabel("Yaw Servo (Tricopter)"), BuildForm("tri")]);
-        biPanel.Children.AddRange([UiTheme.SectionLabel("Tilt Servos (Bicopter)"), BuildForm("bi")]);
-        vanePanel.Children.AddRange([UiTheme.SectionLabel("Control Vanes"), BuildForm("vane")]);
+        triPanel.Children.AddRange([UiTheme.SectionLabel("Yaw servo (tricopter)"), BuildForm("tri")]);
+        biPanel.Children.AddRange([UiTheme.SectionLabel("Tilt servos (bicopter)"), BuildForm("bi")]);
+        vanePanel.Children.AddRange([UiTheme.SectionLabel("Control vanes"), BuildForm("vane")]);
+        heliPanel.Children.AddRange([UiTheme.SectionLabel("Helicopter rotor (arducopter-heli)"), BuildForm("heli")]);
+        heliDualPanel.Children.Add(BuildForm("heli_dual"));
+        vtolCommonPanel.Children.Add(BuildForm("vtol_common"));
         vtolPanel.Children.Add(BuildForm("vtol"));
+        fastRatePanel.Children.Add(BuildForm("fstrate"));
 
-        var vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,185") };
+        vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var vtolLbl = new TextBlock { Text = "VTOL type", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         const string vtolTip = "ArduPlane 4.7 VTOL architecture: motors-only tailsitter (coupled hover+wing), lift+cruise QuadPlane, tiltrotor, or control-surface tailsitter.";
         ToolTip.SetTip(vtolLbl, vtolTip); ToolTip.SetTip(vtolMode, vtolTip);
         vtolRow.Children.Add(vtolLbl); Grid.SetColumn(vtolMode, 1); vtolRow.Children.Add(vtolMode);
 
+        surfaceSection.Children.AddRange([
+            Divider(),
+            UiTheme.SectionLabel("Control surfaces"),
+            UiTheme.Hint("Required for fixed-wing planes, QuadPlanes, tiltrotors, and control-surface tailsitters."),
+            surfaceTable,
+            UiTheme.ToolButton("+ Add surface", () => { AddSurface(); Changed(); return Task.CompletedTask; }),
+        ]);
         wingCard.Content = new StackPanel
         {
             Spacing = UiTheme.SpaceSm,
             Children =
             {
-                hasWing, vtolRow, vtolPanel, BuildForm("wing"),
+                hasWing, vtolRow, vtolCommonPanel, vtolPanel, BuildForm("wing"),
                 UiTheme.Hint("First wing sets the fixed-wing reference frame."),
                 wingTable,
                 UiTheme.ToolButton("+ Add wing", () => { AddWing(); Changed(); return Task.CompletedTask; }),
+                surfaceSection,
             },
         };
+
+        propSection.Children.AddRange([
+            Divider(),
+            UiTheme.SectionLabel("Propulsion and battery"),
+            BuildForm("prop"),
+            UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
+        ]);
 
         var inspector = new StackPanel
         {
             Margin = UiTheme.PadPage,
             Children =
             {
-                UiTheme.SectionLabel("Frame & Mass"),
+                UiTheme.SectionLabel("Frame and mass"),
                 BuildForm("frame"),
-                triPanel, biPanel, vanePanel,
+                triPanel, biPanel, vanePanel, heliPanel, heliDualPanel,
                 custom,
-                Divider(),
-                UiTheme.SectionLabel("Propulsion & Battery"),
-                BuildForm("prop"),
-                UiTheme.Hint("Stator dimensions from datasheet (e.g. 2212 = 22×12 mm)."),
+                propSection,
                 new StackPanel
                 {
                     Spacing = UiTheme.SpaceSm, Margin = new Thickness(0, UiTheme.SpaceMd, 0, 0),
@@ -310,12 +406,12 @@ public partial class MainView : UserControl
                     {
                         overrideCard,
                         wingCard,
-                        FlatSection("Controller & Measured Data", new StackPanel
+                        FlatSection("Controller and measured data", new StackPanel
                         {
                             Spacing = UiTheme.SpaceSm,
                             Children =
                             {
-                                BuildForm("more"), fastRate, telemetry,
+                                BuildForm("more"), fastRate, fastRatePanel, telemetry,
                                 UiTheme.Hint("Blank fields use first-principles estimates."),
                             },
                         }),
@@ -325,7 +421,7 @@ public partial class MainView : UserControl
         };
         if (Desktop)
         {
-            var adv = FlatSection("Surrogate Model (Advanced)", new StackPanel
+            var adv = FlatSection("Surrogate model (advanced)", new StackPanel
             {
                 Spacing = UiTheme.SpaceSm,
                 Children =
@@ -344,46 +440,49 @@ public partial class MainView : UserControl
         sidebarBorder.Child = new ScrollViewer { Content = inspector };
 
         // Center viewport + HUD + output drawer
+        modelOnlyBanner.Child = modelOnlyText;
         factsBanner.Child = facts;
         viewBorder.Child = view;
-        var canvasHost = new WrapPanel
+        // the 2D drawing and the 3D view side by side, scaled down together in a small window
+        var canvasHost = new Viewbox
         {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Children = { drawing, viewBorder },
+            Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { drawing, viewBorder } },
         };
+        var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };
 
-        var hudGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        hudGrid.Children.Add(hudText);
-        Grid.SetColumn(about, 1);
-        hudGrid.Children.Add(about);
-        hudBar.Child = hudGrid;
+        hudBar.Child = about;
 
-        var drawerTop = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        marginLine.VerticalAlignment = VerticalAlignment.Center;
-        marginLine.Margin = new Thickness(0, 0, 16, 4);
-        drawerTop.Children.Add(marginLine);
-        drawerTop.Children.Add(files);
+        // status strip: progress, errors and calibration results
         outputDrawer.Child = new StackPanel
         {
-            Spacing = 6,
-            Children = { bar, drawerTop, new ScrollViewer { MaxHeight = 165, Content = result } },
+            Spacing = 8,
+            Children = { bar, new ScrollViewer { MaxHeight = 300, Content = result } },
         };
 
-        Grid.SetRow(factsBanner, 0);
-        Grid.SetRow(canvasHost, 1);
+        var airframe = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { stats, canvasCell, hudBar } };
+        Grid.SetRow(canvasCell, 1);
         Grid.SetRow(hudBar, 2);
+        airframeTab.Content = airframe;
+        var tuneScroll = new ScrollViewer { Content = tunePanel };
+        WatchTuneWidth(tuneScroll);
+        tuneTab.Content = tuneScroll;
+        tabs.ItemsSource = new[] { airframeTab, tuneTab };
+        Grid.SetRow(modelOnlyBanner, 0);
+        Grid.SetRow(factsBanner, 1);
+        Grid.SetRow(tabs, 2);
         Grid.SetRow(outputDrawer, 3);
-        viewportArea.Children.AddRange([factsBanner, canvasHost, hudBar, outputDrawer]);
+        viewportArea.Children.AddRange([modelOnlyBanner, factsBanner, tabs, outputDrawer]);
 
         // Root shell: top toolbar + resizable split body
         var body = new Grid
         {
             ColumnDefinitions =
             {
-                new ColumnDefinition(400, GridUnitType.Pixel) { MinWidth = 310, MaxWidth = 680 },
+                new ColumnDefinition(31, GridUnitType.Star) { MinWidth = 360, MaxWidth = 680 },  // 400 px at a 1280 px window; 360 px fits the longest label and its field
                 new ColumnDefinition(4, GridUnitType.Pixel),
-                new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 420 },
+                new ColumnDefinition(69, GridUnitType.Star) { MinWidth = 580 },  // the Tune tab tables fit: the splitter stops here
             },
         };
         body.Children.Add(sidebarBorder);
@@ -399,11 +498,37 @@ public partial class MainView : UserControl
         Content = shell;
     }
 
+    // One cell for each figure: a muted label over the value.
+    void ShowStats((string Label, string Value)[] items)
+    {
+        statItems = items;
+        stats.Children.Clear();
+        foreach (var (label, value) in items)
+            stats.Children.Add(new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = label, FontSize = 12, Foreground = UiTheme.Muted(darkMode) },
+                    new TextBlock { Text = value, FontSize = 20, FontFeatures = UiTheme.Tabular, FontWeight = FontWeight.SemiBold, Foreground = UiTheme.Ink(darkMode) },
+                    new TextBlock { Text = label switch  // the range that tells if the figure is good
+                    {
+                        "Hover throttle" => "Firmware range 13–69%",
+                        "Thrust to weight" => "Warning below 1.6×",
+                        "Takeoff weight" => "No payload to full payload",
+                        _ => "",
+                    }, FontSize = 11, Foreground = UiTheme.Muted(darkMode) },
+                },
+            });
+    }
+
     void ApplyTheme()
     {
         if (Application.Current != null)
             Application.Current.RequestedThemeVariant = darkMode ? ThemeVariant.Dark : ThemeVariant.Light;
-        themeBtn.Content = darkMode ? "Light" : "Dark";
+        themeBtn.Content = new PathIcon { Width = 14, Height = 14, Data = darkMode ? UiTheme.SunIcon : UiTheme.MoonIcon };
+        ToolTip.SetTip(themeBtn, darkMode ? "Light theme" : "Dark theme");
+        AutomationProperties.SetName(themeBtn, darkMode ? "Light theme" : "Dark theme");
         var hair = UiTheme.Hairline(darkMode);
         var panel = UiTheme.PanelBg(darkMode);
         var canvas = UiTheme.CanvasBg(darkMode);
@@ -415,10 +540,13 @@ public partial class MainView : UserControl
         viewBorder.BorderBrush = hair;
         hudBar.Background = panel; hudBar.BorderBrush = hair;
         outputDrawer.Background = panel; outputDrawer.BorderBrush = hair;
-        tune.Background = UiTheme.PrimaryBg(darkMode);
-        tune.Foreground = UiTheme.PrimaryFg(darkMode);
+        UiTheme.Primary(tune, darkMode, renderTune == null);
+        ShowStats(statItems);
         bar.Foreground = UiTheme.Ink(darkMode);
-        marginLine.Foreground = UiTheme.OkFg(darkMode);
+        modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
+        modelOnlyText.Foreground = UiTheme.WarnFg(darkMode);
+        factsBanner.Background = factsIsError ? UiTheme.ErrBg(darkMode) : UiTheme.WarnBg(darkMode);
+        facts.Foreground = factsIsError ? UiTheme.ErrFg(darkMode) : UiTheme.WarnFg(darkMode);
 
         var subBg = UiTheme.SubPanelBg(darkMode);
         void Walk(Control c)
@@ -426,12 +554,96 @@ public partial class MainView : UserControl
             if (c is Border b && b.Classes.Contains("hairline")) b.Background = hair;
             else if (c is Border sub && sub.Classes.Contains("subpanel")) { sub.Background = subBg; sub.BorderBrush = hair; }
             else if (c is TextBlock t && t.Classes.Contains("muted")) t.Foreground = muted;
+            if (c is Avalonia.Controls.Primitives.HeaderedContentControl h && h.Header is Control header) Walk(header);
+            if (c is TabControl tc) foreach (var item in tc.Items) if (item is Control tab) Walk(tab);  // the Airframe and Tune tabs
             if (c is Panel p) foreach (var ch in p.Children) Walk(ch);
             else if (c is ContentControl cc && cc.Content is Control inner) Walk(inner);
             else if (c is Decorator dec && dec.Child is Control child) Walk(child);
         }
         if (Content is Control root) Walk(root);
         Redraw();
+        if (renderTune != null) renderTune(); else ClearTune();
+    }
+
+    // The [vtol] type: "" for a plane (no VTOL), null without a wing or for a motor-only tailsitter (no control surfaces).
+    string? VtolKind() => Frames[FrameIdx].Class == -2 ? ""
+        : hasWing.IsChecked == true ? VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind : null;
+
+    // A group of Fields is on screen. UpdateFrameVisibility shows the panel of each group, and Read() reads only these groups.
+    bool GroupShown(string group)
+    {
+        var cls = Frames[FrameIdx].Class;
+        var vk = VtolKind();
+        return group switch
+        {
+            "prop" => cls is not (6 or 11 or -2),
+            "wing" => cls == -2 || hasWing.IsChecked == true,
+            "tri" => cls == 7,
+            "bi" => cls == 10,
+            "vane" => cls is 8 or 9,
+            "heli" => cls is 6 or 11,
+            "heli_dual" => cls == 11,
+            "fstrate" => fastRate.IsEnabled && fastRate.IsChecked == true,
+            "vtol_common" => vk is "quadplane" or "tiltrotor",
+            "vtol" => vk == "tiltrotor",
+            _ => true,  // frame, more
+        };
+    }
+
+    void UpdateModelOnlyBanner() =>
+        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 6 or 11 or 7 or 8 or 9 or 10 or -2 || VtolKind() != null || fastRate.IsChecked == true;
+
+    // With a current tune on the Tune tab the button is a plain "Tune again": Export is the next step, and a grey bold button looked disabled.
+    void UpdateTuneButtonLabel()
+    {
+        tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : "Final tune";
+        tune.FontWeight = renderTune != null ? FontWeight.Normal : FontWeight.SemiBold;
+    }
+
+    void UpdateFrameVisibility()
+    {
+        var cls = Frames[FrameIdx].Class;
+        var isCustom = cls == 0;
+        var isHeli = cls is 6 or 11;
+        var isPlane = cls == -2;
+        var showMotors = isCustom || explicitMotors;
+        boxes[0][0].IsEnabled = !showMotors && !isHeli && !isPlane;
+        custom.IsVisible = showMotors;
+        overrideCard.IsVisible = !showMotors && !isHeli && !isPlane;
+        propSection.IsVisible = GroupShown("prop");
+        triPanel.IsVisible = GroupShown("tri");
+        biPanel.IsVisible = GroupShown("bi");
+        vanePanel.IsVisible = GroupShown("vane");
+        heliPanel.IsVisible = GroupShown("heli");
+        heliDualPanel.IsVisible = GroupShown("heli_dual");
+        hasWing.IsEnabled = !isPlane && !isHeli;  // spec.py rejects [heli] with wings
+        if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
+        if (isHeli && hasWing.IsChecked == true) hasWing.IsChecked = false;
+        wingCard.IsVisible = !isHeli;
+        drawing.IsVisible = !isPlane;  // the 2D view shows rotors; a plane has the 3D wing view only
+        viewBorder.BorderThickness = new Thickness(isPlane ? 0 : 1, 0, 0, 0);
+        viewBorder.Padding = new Thickness(isPlane ? 0 : 16, 0, 0, 0);
+        vtolRow.IsVisible = !isPlane;
+        UpdateVtolVisibility();
+        var wingsActive = isPlane || hasWing.IsChecked == true;
+        fastRate.IsEnabled = !wingsActive;
+        if (!fastRate.IsEnabled && fastRate.IsChecked == true) fastRate.IsChecked = false;
+        fastRatePanel.IsVisible = GroupShown("fstrate");
+        var canCalibrate = !isHeli && !isPlane && cls is not (8 or 9 or 10);
+        calibrateBtn.IsEnabled = canCalibrate;
+        ToolTip.SetTip(calibrateBtn, canCalibrate
+            ? "Calibrate hover thrust, inertia, and motor lag from an ArduPilot DataFlash (.bin) hover log."
+            : "Flight-log calibration (.bin) is only supported for matrix multirotors, Tricopters, and VTOL hover frames.");
+        UpdateModelOnlyBanner();
+        if (isHeli) Redraw();  // the rotor discs follow the frame, not the check
+    }
+
+    void UpdateVtolVisibility()
+    {
+        vtolCommonPanel.IsVisible = GroupShown("vtol_common");
+        vtolPanel.IsVisible = GroupShown("vtol");
+        surfaceSection.IsVisible = VtolKind() != null;  // a motor-only tailsitter has no control surfaces; a plane has
+        UpdateModelOnlyBanner();
     }
 
     void WireEvents()
@@ -444,34 +656,74 @@ public partial class MainView : UserControl
         };
         frame.SelectionChanged += (_, _) =>
         {
-            var cls = Frames[frame.SelectedIndex].Class;
-            var isCustom = cls == 0;
-            boxes[0][0].IsEnabled = !isCustom;
-            custom.IsVisible = isCustom;
-            overrideCard.IsVisible = !isCustom;
-            triPanel.IsVisible = cls == 7;
-            biPanel.IsVisible = cls == 10;
-            vanePanel.IsVisible = cls is 8 or 9;
-            if (isCustom && !loading)
+            if (!loading) explicitMotors = false;
+            var cls = Frames[FrameIdx].Class;
+            if (cls == 0 && !loading)
             {
+                var (ovs, _) = ReadOverrides();
+                var byIndex = new Dictionary<int, JsonObject>();
+                if (ovs != null)
+                    foreach (var ov in ovs.OfType<JsonObject>())
+                        if (AsDouble(ov["index"]) is double idx)
+                            byIndex[(int)idx] = ov;
                 table.Children.Clear();
                 rows.Clear();
-                foreach (var m in shown) AddRow([m.X * 1000, m.Y * 1000, 0], m.Cw);
+                for (var i = 0; i < shown.Length; i++)
+                {
+                    var m = shown[i];
+                    JsonObject? extra = null;
+                    if (byIndex.TryGetValue(i + 1, out var ov))
+                    {
+                        extra = ov.DeepClone().AsObject();
+                        extra.Remove("index");
+                    }
+                    if (extra?["axis"] == null && (Math.Abs(m.Ax) > 1e-4 || Math.Abs(m.Ay) > 1e-4 || Math.Abs(m.Az + 1.0) > 1e-4))
+                    {
+                        extra ??= new JsonObject();
+                        extra["axis"] = new JsonArray(Math.Round(m.Ax, 5), Math.Round(m.Ay, 5), Math.Round(m.Az, 5));
+                    }
+                    AddRow([m.X * 1000, m.Y * 1000, m.Z * 1000], m.Cw, extra);
+                }
+                overrideTable.Children.Clear();
+                overrideRows.Clear();
                 spec.Remove("frame");
             }
+            else if (cls == -2 && !loading)
+            {
+                hasWing.IsChecked = true;
+                wingCard.IsExpanded = true;
+                if (wingRows.Count == 0) AddWing();
+                if (surfaceRows.Count == 0) EnsureDefaultSurfaces();
+            }
+            UpdateFrameVisibility();
             Changed();
         };
         vtolMode.SelectionChanged += (_, _) =>
         {
-            vtolPanel.IsVisible = VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind == "tiltrotor";
+            UpdateVtolVisibility();
+            var vk = VtolModes[Math.Max(0, vtolMode.SelectedIndex)].Kind;
+            if (!loading && vk != null && surfaceRows.Count == 0) EnsureDefaultSurfaces();
             Changed();
         };
-        foreach (var box in boxes.SelectMany(b => b)) box.TextChanging += (_, _) => Changed(box);
-        fastRate.IsCheckedChanged += (_, _) => Changed();
-        telemetry.IsCheckedChanged += (_, _) => Changed();
+        heliHead.SelectionChanged += (_, _) => Changed();
+        firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
+        for (var i = 0; i < Fields.Length; i++)
+        {
+            var path = Fields[i].Path;
+            foreach (var box in boxes[i])
+                box.TextChanging += (_, _) => OnFieldChanged(path, box);
+        }
+        fastRate.IsCheckedChanged += (_, _) =>
+        {
+            fastRatePanel.IsVisible = GroupShown("fstrate");
+            UpdateModelOnlyBanner();
+            Changed(clearsCalibration: false);
+        };
+        telemetry.IsCheckedChanged += (_, _) => Changed(clearsCalibration: false);
         hasWing.IsCheckedChanged += (_, _) =>
         {
             if (hasWing.IsChecked == true && wingRows.Count == 0 && !loading) AddWing();
+            UpdateFrameVisibility();
             Changed();
         };
         stop.Click += (_, _) => stopping.Cancel();

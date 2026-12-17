@@ -11,8 +11,6 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-16a34a.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/Docs-Online-6366f1.svg)](https://youssgm3o8.github.io/ArduMorph/)
 
-[Quick Start](#quick-start) · [Supported Vehicles](#supported-vehicles) · [Desktop & Browser App](#desktop-and-browser-app) · [Measured Results](#measured-results) · [Documentation](#documentation)
-
 </div>
 
 ---
@@ -20,27 +18,31 @@
 ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transition parameters, and an onboard Lua adapter directly from an airframe specification. Every output meets `>= 45 deg` phase margin and `>= 6 dB` gain margin across payload extremes, frame flex, and loop delay.
 
 <div align="center">
-  <img src="docs/images/app-tune.png" alt="ArduMorph GUI showing frame layout, hover throttle, stability margins, and parameter export" width="880" />
+  <img src="docs/images/app-tune.png" alt="ArduMorph Tune tab with stability margins against their limits, the predicted step response, the gains and the pre-flight checklist" width="880" />
   <br />
-  <sub><em>ArduMorph desktop and WebAssembly browser interface: airframe inputs, motor test diagram, stability margins, and one-click export.</em></sub>
+  <sub><em>The Tune tab after a first-flight tune of the Winged Tailsitter (45°) example. The desktop app and the browser app are the same.</em></sub>
+  <br /><br />
+  <img src="docs/images/app-wing.png" alt="ArduMorph Airframe tab with the motor layout, spin directions and a 3D view of the wing" width="880" />
+  <br />
+  <sub><em>The Airframe tab: motor layout, spin directions, hover throttle and a 3D view of the wing.</em></sub>
 </div>
 
 ## Supported Vehicles
 
-| Firmware | Vehicle class | Support |
-|---|---|---|
-| **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) |
-| **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer |
-| **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) |
-| **ArduCopter 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) |
-| **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` |
-| **ArduPlane 4.7** | VTOL aircraft | Lift+cruise QuadPlanes, tiltrotors, control-surface tailsitters, and motors-only tailsitters |
-| **Both** | Fast rate loops | Custom loop rates (`50–4000 Hz`) and `FSTRATE_ENABLE` fast rate loops |
+| Firmware | Vehicle class | Support | Validation |
+|---|---|---|---|
+| **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) | **SITL-verified** (100+ unseen frames) |
+| **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer | **SITL-verified** (`deadcat7`, `tquad`) |
+| **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) | Model-space only (bench & careful maiden required) |
+| **ArduCopter-Heli 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli` build) | Model-space only (bench & careful maiden required) |
+| **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` | Model-space only (bench & careful maiden required) |
+| **ArduPlane 4.7** | VTOL aircraft | Motors-only tailsitters (**SITL-verified**); lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters | Motors-only tailsitters: **SITL-verified**; others: model-space only |
+| **Both** | Fast rate loops | Custom loop rates (`50–400 Hz` standard; `FSTRATE_ENABLE` fast rate loops on ArduCopter only) | Model-space + schema-verified |
 
 <div align="center">
   <img src="docs/images/random-airframes.png" alt="Randomized airframes verified across all ArduPilot 4.7 vehicle classes" width="880" />
   <br />
-  <sub><em>Randomized airframes across ArduPilot 4.7 classes with computed worst-case phase and gain margins.</em></sub>
+  <sub><em>Randomized airframes across ArduPilot 4.7 classes with computed worst-case phase and gain margins. Standard/custom multirotors and motors-only tailsitters are SITL-verified; helicopters, non-matrix rotorcraft, fixed-wing planes, QuadPlanes, tiltrotors, and surface tailsitters are currently model-space verified only.</em></sub>
 </div>
 
 ## Quick Start
@@ -61,7 +63,7 @@ uv run ardumorph predict examples/tquad.toml --first-flight
 
 1. Load `ardumorph.param` in Mission Planner (`Config` -> `Full Parameter List` -> `Load from file` -> `Write Params`).
 2. Copy `ardumorph.lua` to `APM/scripts` on the flight controller SD card and reboot.
-3. Fly a 15-second hover with short roll, pitch, and yaw stick inputs, then calibrate from the `.bin` log:
+3. Hover **30 s (minimum 25 s airborne)** in AltHold with four crisp roll, pitch, and yaw stick doublets, then calibrate from the `.bin` log:
 
 ```sh
 uv run ardumorph calibrate examples/tquad.toml flight.bin
@@ -95,7 +97,7 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 | **Unseen multirotors** | 100 random frames (`2.4–50 in` props, `0.04–75.4 kg`, 4–8 motors) | **100 / 100** meet `>= 45 deg` PM and `>= 6 dB` GM at both masses (lowest: `48.7 deg`, `8.4 dB`) |
 | **Firmware replica** | 5 example frames across both masses | Largest error near crossover: `0.32 dB`, `4.9 deg`, `2.6%` RMS step rate |
 | **Baselines with noise & errors** | 10 noisy SITL cases per tuner | ArduMorph **9 / 10** pass limits; Prop-size rules, QuickTune, and AutoTune **0 / 10** |
-| **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45`: **-15%** forward altitude loss (`4.06 m` vs `4.78 m`), **-22%** back climb (`6.30 m` vs `8.13 m`); zero timeouts |
+| **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45` (`validate.fly_transitions`): forward loss **2.97 m** (4.78 m with ArduPlane defaults), back climb **1.88 m** (8.13 m with defaults); zero timeouts |
 
 ## Documentation
 

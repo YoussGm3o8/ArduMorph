@@ -107,3 +107,280 @@ def test_calibration_ignores_long_ground_idle(tmp_path):
     write_log(tmp_path / "idle.bin", {k: columns[k] for k in RATE.split(",")})
     _, m = calibrate.calibrate(d, tmp_path / "idle.bin")
     assert m.hover == pytest.approx(vehicle.min.hover, abs=0.01)
+
+
+def _pack_message(number: int, name: str, df_fmt: str, columns: list[str], rows: list[tuple]) -> bytes:
+    struct_fmt = "<" + "".join("16s" if c == "N" else c for c in df_fmt)
+    row_s = struct.Struct(struct_fmt)
+    head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, number, 3 + row_s.size, name.encode(), df_fmt.encode(), ",".join(columns).encode())
+    return head + b"".join(b"\xa3\x95" + bytes([number]) + row_s.pack(*r) for r in rows)
+
+
+def test_cached_log_arrays_are_read_only(tmp_path):
+    t = np.arange(5) * 0.0025
+    write_log(tmp_path / "ro.bin", {"TimeUS": t * 1e6, "RDes": t + 1, "R": -t})
+    out = logs.read(tmp_path / "ro.bin", ("RATE",))["RATE"]
+    assert not out["RDes"].flags.writeable
+    with pytest.raises(ValueError):
+        out["RDes"][0] = 999.0
+
+
+def test_calibration_reads_parm_and_warns_on_mismatch(tmp_path):
+    d = tomllib.loads(SPEC.read_text())
+    vehicle = analyze(parse_spec(d))
+    dt = 1.0 / 200.0
+    plant = tune.axis_plants(vehicle, vehicle.min).replace(gyro_hz=np.full(3, 20.0), notch_hz=np.zeros(3))
+    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    n = int(40.0 / dt)
+    spectrum = np.fft.rfft(np.random.default_rng(2).normal(size=(3, n)))
+    f = np.fft.rfftfreq(n, dt)
+    stick = np.fft.irfft(spectrum * ((f > 0.5) & (f < 8)), n)
+    stick *= 0.5 / stick.std(axis=1, keepdims=True)
+    params = predict(parse_spec(d), iters=20).tuned["min"]
+    _, error, command, gyro = sim.rollout(true, sim.discretize(true, dt), params, np.cumsum(stick, 1) * dt, stick, np.zeros((3, n)), np.zeros((3, n)), dt=dt)
+    t = np.arange(n) * dt + 1.0
+    throttle = np.where(t < 2.0, 0.0, vehicle.min.hover)
+    cols = {"TimeUS": t * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        cols |= {des: np.degrees(error[axis] + gyro[axis]), rate: np.degrees(gyro[axis]), out: command[axis]}
+    cols |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    rate_cols = RATE.split(",")
+    rate_rows = [(int(cols["TimeUS"][i]), *(float(cols[k][i]) for k in rate_cols[1:])) for i in range(n)]
+    parm_rows = [
+        (1000, b"SCHED_LOOP_RATE".ljust(16, b"\0"), 200.0),
+        (2000, b"INS_GYRO_FILTER".ljust(16, b"\0"), 20.0),
+        (3000, b"INS_HNTCH_ENABLE".ljust(16, b"\0"), 0.0),
+    ]
+    log_path = tmp_path / "parm_mismatch.bin"
+    log_path.write_bytes(
+        _pack_message(50, "RATE", "Q" + "f" * (len(rate_cols) - 1), rate_cols, rate_rows)
+        + _pack_message(51, "PARM", "QNf", ["TimeUS", "Name", "Value"], parm_rows)
+    )
+    parsed = logs.read_params(log_path)
+    assert parsed["SCHED_LOOP_RATE"] == 200.0 and parsed["INS_GYRO_FILTER"] == 20.0 and parsed["INS_HNTCH_ENABLE"] == 0.0
+    m = calibrate.measure(vehicle, log_path)
+    assert m.ka == pytest.approx(KA, rel=0.08)
+    assert m.tau == pytest.approx(TAU, rel=0.12)
+    assert any("SCHED_LOOP_RATE" in w for w in m.warnings)
+    assert any("INS_GYRO_FILTER" in w for w in m.warnings)
+    assert any("INS_HNTCH_ENABLE" in w for w in m.warnings)
+
+
+def test_calibration_uses_exogenous_att_des_under_low_freq_gust(tmp_path):
+    d = tomllib.loads(SPEC.read_text())
+    vehicle = analyze(parse_spec(d))
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    n = int(40.0 / sim.DT)
+    rng = np.random.default_rng(7)
+    f = np.fft.rfftfreq(n, sim.DT)
+    rate_spec = np.fft.rfft(rng.normal(size=(3, n)))
+    rate_ff = np.fft.irfft(rate_spec * ((f > 0.5) & (f < 8.0)), n)
+    rate_ff *= 0.8 / rate_ff.std(axis=1, keepdims=True)
+    att_des = np.cumsum(rate_ff, axis=1) * sim.DT
+    att_des -= att_des.mean(axis=1, keepdims=True)
+    # Low-frequency wind gust on roll and pitch (biases RATE.RDes/PDes below 1 Hz in ALT_HOLD)
+    gust_spec = np.fft.rfft(rng.normal(size=(3, n)))
+    gust = np.fft.irfft(gust_spec * ((f > 0.2) & (f < 1.2)), n)
+    gust *= 0.06 * true.ka[:, None] / np.maximum(gust.std(axis=1, keepdims=True), 1e-6)
+    params = predict(parse_spec(d), iters=20).tuned["min"]
+    angle, error, command, gyro = sim.rollout(true, sim.discretize(true), params, att_des, rate_ff, gust, np.zeros((3, n)))
+    t = np.arange(n) * sim.DT + 1.0
+    throttle = np.where(t < 2.0, 0.0, vehicle.min.hover)
+    cols = {"TimeUS": t * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        cols |= {des: np.degrees(error[axis] + gyro[axis]), rate: np.degrees(gyro[axis]), out: command[axis]}
+    cols |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    rate_cols = RATE.split(",")
+    rate_rows = [(int(cols["TimeUS"][i]), *(float(cols[k][i]) for k in rate_cols[1:])) for i in range(n)]
+    att_cols = ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch"]
+    att_rows = [(int(t[i] * 1e6), float(np.degrees(att_des[0, i])), float(np.degrees(angle[0, i])),
+                 float(np.degrees(att_des[1, i])), float(np.degrees(angle[1, i]))) for i in range(0, n, 4)]
+    log_path = tmp_path / "att_gust.bin"
+    log_path.write_bytes(
+        _pack_message(50, "RATE", "Q" + "f" * (len(rate_cols) - 1), rate_cols, rate_rows)
+        + _pack_message(52, "ATT", "Qffff", att_cols, att_rows)
+    )
+    m = calibrate.measure(vehicle, log_path)
+    assert m.ka == pytest.approx(KA, rel=0.08)
+    assert m.tau == pytest.approx(TAU, rel=0.12)
+
+
+def test_tailsitter_calibration_ignores_fw_frame_att(tmp_path):
+    """H1: Tailsitter hover logs have ATT in fixed-wing frame (45/90 deg pitch) while RATE is in hover frame."""
+    from pathlib import Path
+
+    wing_raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "wing45.toml").read_text(encoding="utf8"))
+    vehicle = analyze(parse_spec(wing_raw))
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    n = int(40.0 / sim.DT)
+    rng = np.random.default_rng(11)
+    f = np.fft.rfftfreq(n, sim.DT)
+    stick = np.fft.irfft(np.fft.rfft(rng.normal(size=(3, n))) * ((f > 1.0) & (f < 8.0)), n)
+    stick *= 0.5 / stick.std(axis=1, keepdims=True)
+    params = predict(parse_spec(wing_raw), iters=30).tuned["min"]
+    _, error, command, gyro = sim.rollout(true, sim.discretize(true), params, np.cumsum(stick, 1) * sim.DT, stick, np.zeros((3, n)), np.zeros((3, n)))
+    t = np.arange(n) * sim.DT + 1.0
+    throttle = np.where(t < 2.0, 0.0, vehicle.min.hover)
+    cols = {"TimeUS": t * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        cols |= {des: np.degrees(error[axis] + gyro[axis]), rate: np.degrees(gyro[axis]), out: command[axis]}
+    cols |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    rate_cols = RATE.split(",")
+    rate_rows = [(int(cols["TimeUS"][i]), *(float(cols[k][i]) for k in rate_cols[1:])) for i in range(n)]
+    # Orthogonal/rotated fixed-wing ATT frame (45 deg pitch in hover + unrelated DesRoll/DesPitch)
+    att_cols = ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch"]
+    att_rows = [(int(t[i] * 1e6), 15.0 * np.sin(0.5 * t[i]), 0.0, 45.0, 45.0) for i in range(0, n, 4)]
+    parm_rows = [(1000, b"Q_TAILSIT_ENABLE".ljust(16, b"\0"), 2.0)]
+    log_path = tmp_path / "tailsit.bin"
+    log_path.write_bytes(
+        _pack_message(50, "RATE", "Q" + "f" * (len(rate_cols) - 1), rate_cols, rate_rows)
+        + _pack_message(52, "ATT", "Qffff", att_cols, att_rows)
+        + _pack_message(51, "PARM", "QNf", ["TimeUS", "Name", "Value"], parm_rows)
+    )
+    m = calibrate.measure(vehicle, log_path)
+    assert m.hover == pytest.approx(vehicle.min.hover, abs=0.01)
+    assert m.ka == pytest.approx(KA, rel=0.08)
+    assert m.tau == pytest.approx(TAU, rel=0.12)
+
+
+def test_fstrate_calibration_does_not_overwrite_dt_with_sched_loop_rate(tmp_path):
+    """H1: With FSTRATE_ENABLE = 1, SCHED_LOOP_RATE = 400 must not clobber fast plant_dt."""
+    d = tomllib.loads(SPEC.read_text())
+    d["controller"] = {"loop_hz": 1000.0, "fast_rate": True, "gyro_rate_hz": 4000.0}
+    vehicle = analyze(parse_spec(d))
+    dt = vehicle.dt  # 1 ms (1000 Hz)
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    n = int(35.0 / dt)
+    f = np.fft.rfftfreq(n, dt)
+    stick = np.fft.irfft(np.fft.rfft(np.random.default_rng(13).normal(size=(3, n))) * ((f > 0.5) & (f < 8.0)), n)
+    stick *= 0.5 / stick.std(axis=1, keepdims=True)
+    params = predict(parse_spec(d), iters=20).tuned["min"]
+    _, error, command, gyro = sim.rollout(true, sim.discretize(true, dt), params, np.cumsum(stick, 1) * dt, stick, np.zeros((3, n)), np.zeros((3, n)), dt=dt)
+    # Decimate RATE log to 200 Hz while FSTRATE_ENABLE=1 and SCHED_LOOP_RATE=400 in PARM
+    step = 5
+    t = (np.arange(0, n, step) * dt) + 1.0
+    throttle = np.where(t < 2.0, 0.0, vehicle.min.hover)
+    cols = {"TimeUS": t * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        cols |= {des: np.degrees(error[axis, ::step] + gyro[axis, ::step]), rate: np.degrees(gyro[axis, ::step]), out: command[axis, ::step]}
+    cols |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    rate_cols = RATE.split(",")
+    rate_rows = [(int(cols["TimeUS"][i]), *(float(cols[k][i]) for k in rate_cols[1:])) for i in range(len(t))]
+    parm_rows = [
+        (1000, b"SCHED_LOOP_RATE".ljust(16, b"\0"), 400.0),
+        (2000, b"FSTRATE_ENABLE".ljust(16, b"\0"), 1.0),
+    ]
+    log_path = tmp_path / "fstrate.bin"
+    log_path.write_bytes(
+        _pack_message(50, "RATE", "Q" + "f" * (len(rate_cols) - 1), rate_cols, rate_rows)
+        + _pack_message(51, "PARM", "QNf", ["TimeUS", "Name", "Value"], parm_rows)
+    )
+    m = calibrate.measure(vehicle, log_path)
+    assert not any("SCHED_LOOP_RATE" in w for w in m.warnings)
+    assert m.ka == pytest.approx(KA, rel=0.08)
+    assert m.tau == pytest.approx(TAU, rel=0.12)
+
+
+def test_heterogeneous_indexed_calibration_scales_overridden_motor_thrust(tmp_path, monkeypatch):
+    """H1: Indexed [[motors]] propulsion overrides without thrust_max_n must also be scaled by calibrate()."""
+    from pathlib import Path
+
+    raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+    v0 = analyze(parse_spec(raw))
+    target_hover = v0.min.hover * 1.15
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=target_hover, ka=np.ones(3), tau=1.0))
+    out, _ = calibrate.calibrate(raw, "unused.bin")
+    assert "thrust_max_n" in out["motors"][0]
+    v1 = analyze(parse_spec(out))
+    assert v1.min.hover == pytest.approx(target_hover, abs=2e-3)
+
+
+def test_vtol_log_bitmask_sitl_guard_and_app_plain_errors():
+    """L1, L3, L4: ArduPlane VTOL LOG_BITMASK bit 20, Sitl non-matrix/surface guard, and app error text / cross margins."""
+    import json
+    from pathlib import Path
+
+    from ardumorph import app, export, sitl
+
+    examples = Path(__file__).resolve().parent.parent / "examples"
+    v_qp = analyze(parse_spec(tomllib.loads((examples / "quadplane.toml").read_text(encoding="utf8"))))
+    assert export.fixed(v_qp)["LOG_BITMASK"] == (65535 | (1 << 20))
+
+    with pytest.raises(NotImplementedError):
+        sitl.Sitl(v_qp, ".", {})
+    v_tri = analyze(parse_spec(tomllib.loads((examples / "tricopter.toml").read_text(encoding="utf8"))))
+    with pytest.raises(NotImplementedError):
+        sitl.Sitl(v_tri, ".", {})
+
+    # L4: Plain-English error translation for vtol/controller fields and cross_phase_margin in app.tune()
+    bad = tomllib.loads((examples / "tiltrotor.toml").read_text(encoding="utf8"))
+    bad["vtol"]["tilt_mask"] = 3
+    err = json.loads(app.call("check", json.dumps([bad])))["error"]
+    assert "tilt motor mask" in err.lower() and "vtol.tilt_mask" not in err
+
+    res = app.tune(tomllib.loads(SPEC.read_text()), first_flight=False, iters=60)
+    assert "cross_phase_margin" in res and "cross_gain_margin" in res
+    assert "z" in res["motors"][0] and "axis" in res["motors"][0]
+
+
+def test_esc_telemetry_notch_mode3_preserves_hover_notch():
+    """B-4 & N-3.3: Dynamic INS_HNTCH_MODE (2/3/4/5) uses INS_HNTCH_FREQ as tracking floor; calibration keeps hover notch."""
+    d = tomllib.loads(SPEC.read_text())
+    d["esc"] = {"telemetry": True}
+    vehicle = analyze(parse_spec(d))
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    for mode in (2.0, 3.0, 4.0, 5.0):
+        logged = {"INS_HNTCH_ENABLE": 1.0, "INS_HNTCH_MODE": mode, "INS_HNTCH_FREQ": 0.5 * vehicle.min.hover_hz}
+        out_plant, _, warn = calibrate._logged_plant(vehicle, logged, vehicle.min.hover, vehicle.dt)
+        assert np.allclose(out_plant.notch_hz, plant.notch_hz)
+        assert not any("notch" in w.lower() for w in warn)
+
+
+def test_low_rate_att_falls_back_to_rate_target(tmp_path):
+    """M-3: ATT logged below 25 Hz (e.g. 10 Hz) must not be used as att_des for 0.5-8 Hz system ID."""
+    d = tomllib.loads(SPEC.read_text())
+    vehicle = analyze(parse_spec(d))
+    hover_log(tmp_path / "base.bin", d, seconds=30.0)
+    base_bytes = (tmp_path / "base.bin").read_bytes()
+    # Append 10 Hz ATT messages (dt = 0.1 s)
+    t_att = np.arange(1.0, 31.0, 0.1)
+    att_rows = [(int(ti * 1e6), 5.0 * float(np.sin(ti)), 0.0, 5.0 * float(np.cos(ti)), 0.0) for ti in t_att]
+    log_path = tmp_path / "slow_att.bin"
+    log_path.write_bytes(base_bytes + _pack_message(52, "ATT", "Qffff", ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch"], att_rows))
+    _, hover, att_des = calibrate._flight(log_path, use_att=True)
+    assert hover == pytest.approx(vehicle.min.hover, abs=0.01)
+    assert att_des is None
+
+
+def test_non_matrix_vane_tilt_calibration_rejected():
+    """H-7: SingleCopter (8), CoaxCopter (9), and Bicopter (10) must raise LogError instead of writing wrong tau field."""
+    base = {
+        "name": "nm_cal",
+        "mass": {"min_kg": 1.1, "max_kg": 1.3},
+        "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+        "battery": {"cells": 4},
+    }
+    for cls in (8, 9, 10):
+        mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
+        d = {**base, "mass": mass, "frame": {"class": cls, "type": 0, "size_m": 0.5}}
+        with pytest.raises(calibrate.LogError, match="not supported"):
+            calibrate.calibrate(d, "unused.bin")
+
+
+
+def test_calibration_scales_per_motor_time_constants(monkeypatch):
+    from pathlib import Path
+
+    raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+    raw["motors"][0]["tau_s"] = 0.03
+    v0 = analyze(parse_spec(raw))
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.ones(3), tau=1.5))
+    out, _ = calibrate.calibrate(raw, "unused.bin")
+    assert out["motors"][0]["tau_s"] == pytest.approx(0.045)
+    # every rotor time constant scales by 1.5, also the rotors without their own tau_s
+    v1 = analyze(parse_spec(out))
+    assert v1.min.tau_m == pytest.approx(1.5 * v0.min.tau_m, rel=0.02)

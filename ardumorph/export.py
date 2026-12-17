@@ -6,13 +6,15 @@ from pathlib import Path
 import numpy as np
 
 from . import params as table
+from .frames import motor_channels
 from . import tune
-from .physics import HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, vertical_gains, warnings
+from .physics import HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
 ACC = ("R", "P", "Y")
 LOG_BITMASK = 180223  # ArduCopter default + fast attitude + PID: `ardumorph calibrate` and `analyze` can read the log
+PLANE_LOG_BITMASK = 65535 | (1 << 20)  # ArduPlane all + Fullrate Attitude / QuadPlane PID for VTOL hover calibration
 BANK_RATE_LOW = 30.0  # deg/s: below this, the report tells the user that the vehicle banks slowly
 
 
@@ -42,19 +44,36 @@ def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
 def notch(vehicle: Vehicle, esc_telemetry: bool) -> dict:
     """Harmonic notch on the rotor frequency.
 
-    Mode 3 follows ESC RPM; FREQ is then the lowest notch frequency, half of the hover frequency (firmware minimum 10 Hz).
-    Mode 1 scales FREQ with sqrt(throttle / REF), so FREQ and REF are the hover values at minimum mass.
+    Governed helicopters hold constant head RPM: use MODE 3 (RPM sensor) or MODE 0 (fixed frequency), REF = 1.0.
+    Multirotors: MODE 3 follows ESC RPM (FREQ = 0.5 * hover_hz); MODE 1 scales FREQ with sqrt(throttle / REF).
     """
     lo = vehicle.min
-    hz = min(max(0.5 * lo.hover_hz if esc_telemetry else lo.hover_hz, 10.0), 495.0)
-    blades = vehicle.spec.heli.blades if vehicle.spec.heli else vehicle.spec.prop_blades
+    is_heli = vehicle.spec.heli is not None
+    blades = vehicle.spec.heli.blades if is_heli else vehicle.spec.prop_blades
+    if is_heli:
+        mode = 3 if esc_telemetry else 0
+        hz = min(max(0.5 * lo.hover_hz if esc_telemetry else lo.hover_hz, 10.0), 495.0)
+        bw = min(max(hz / 2, 5.0), 250.0)
+        ref = 1.0
+    elif not esc_telemetry and vehicle.props is not None and len(vehicle.spec.rotors) > 1:
+        mode = 1
+        hzs = hover_frequencies(vehicle)
+        hz_lo, hz_hi = float(hzs.min()), float(hzs.max())
+        hz = min(max(hz_lo, 10.0), 495.0)
+        bw = min(max(0.5 * hz_lo + (hz_hi - hz_lo), hz / 2, 5.0), 250.0)
+        ref = _round(lo.hover)
+    else:
+        mode = 3 if esc_telemetry else 1
+        hz = min(max(0.5 * lo.hover_hz if esc_telemetry else lo.hover_hz, 10.0), 495.0)
+        bw = min(max(hz / 2, 5.0), 250.0)
+        ref = 1.0 if esc_telemetry else _round(lo.hover)
     return {
         "INS_HNTCH_ENABLE": 1,
-        "INS_HNTCH_MODE": 3 if esc_telemetry else 1,
+        "INS_HNTCH_MODE": mode,
         "INS_HNTCH_FREQ": _round(hz),
-        "INS_HNTCH_BW": _round(min(max(hz / 2, 5.0), 250.0)),
+        "INS_HNTCH_BW": _round(bw),
         "INS_HNTCH_ATT": 40,
-        "INS_HNTCH_REF": 1.0 if esc_telemetry else _round(lo.hover),
+        "INS_HNTCH_REF": ref,
         "INS_HNTCH_HMNCS": 1 | 1 << (blades - 1),  # rotation frequency and blade-pass frequency
     }
 
@@ -64,16 +83,17 @@ def fixed(vehicle: Vehicle) -> dict:
     spec = vehicle.spec
     out = {f"ATC_RAT_{axis}_FLTT": hz for axis, hz in zip(AXES, vehicle.target_filter_hz())}
     out |= notch(vehicle, spec.esc_telemetry)
+    heap = 102400 if (spec.wings or spec.frame_class is None) else 81920
     out |= {
         "ATC_INPUT_TC": INPUT_TC,
         "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
         "SCR_ENABLE": 1,
-        "SCR_HEAP_SIZE": 204800,
+        "SCR_HEAP_SIZE": heap,
     }
     if spec.heli is None:
         out |= {
             "MOT_THST_EXPO": vehicle.prop.expo,
-            "MOT_HOVER_LEARN": 2 if spec.mass_max == spec.mass_min and not spec.wings else 0,
+            "MOT_HOVER_LEARN": 2 if spec.mass_max == spec.mass_min and not (spec.wings and not spec.surfaces and spec.vtol is None) else 0,
             "MOT_SPIN_MIN": SPIN_MIN,
             "MOT_SPIN_MAX": SPIN_MAX,
             "MOT_BAT_VOLT_MAX": spec.cells * spec.cell_v_max,
@@ -83,7 +103,7 @@ def fixed(vehicle: Vehicle) -> dict:
         out |= {"FRAME_CLASS": spec.frame_class, "FRAME_TYPE": spec.frame_type}
     else:
         out |= {"FRAME_CLASS": 17}  # dynamic scripting matrix: ardumorph.lua is the mixer
-    if spec.frame_class == 7:
+    if spec.frame_class == 7 and not (spec.vtol and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2):
         out["MOT_YAW_SV_ANGLE"] = _round(math.degrees(spec.yaw_servo.max_deflection) if spec.yaw_servo else 30.0)
     if spec.controller.fast_rate:
         div = max(1, min(10, round(spec.controller.gyro_rate_hz / spec.controller.loop_hz)))
@@ -92,20 +112,22 @@ def fixed(vehicle: Vehicle) -> dict:
         out["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))
     if not spec.wings:
         out["LOG_BITMASK"] = LOG_BITMASK
+    elif spec.rotors:
+        out["LOG_BITMASK"] = PLANE_LOG_BITMASK
     return {k: _round(v) for k, v in out.items()}
 
 
-def plane_setup(motors: int, view_deg: float) -> dict:
+def plane_setup(motors: int, view_deg: float, loop_hz: float = 400.0, frame_class: int | None = None) -> dict:
     """ArduPlane parameters of a motor-only QuadPlane tailsitter. view_deg: pitch of the hover frame from the fixed-wing frame."""
     return {
         "Q_ENABLE": 1,
         "Q_TAILSIT_ENABLE": 2,  # no control surfaces: the motors control the attitude in all modes
-        "Q_TAILSIT_MOTMX": (1 << motors) - 1,
+        "Q_TAILSIT_MOTMX": sum(1 << ch for ch in motor_channels(frame_class, motors)),  # a tricopter skips MOT_3
         "Q_TRIM_PITCH": view_deg - 90,  # the firmware adds this to the 90 deg of a tailsitter. The documented range is -10 to 10.
-        "Q_TAILSIT_ANGLE": round(min(45.0, 0.7 * view_deg)),  # forward tilt that completes the change to fixed-wing flight
+        "Q_TAILSIT_ANGLE": round(min(45.0, view_deg)),  # hand over to fixed-wing control near the fixed-wing attitude (transition.py)
         "Q_TAILSIT_ANG_VT": round(min(45.0, 0.7 * view_deg)),
         "Q_OPTIONS": 1 << 14,  # the tilt limit in Q modes is Q_A_ANGLE_MAX only
-        "SCHED_LOOP_RATE": 400,  # the tune is for a 400 Hz loop; the QuadPlane default is 300
+        "SCHED_LOOP_RATE": int(round(loop_hz)),
     }
 
 
@@ -119,7 +141,7 @@ def firmware_values(vehicle: Vehicle, values: dict) -> dict:
         return values
     if spec.vtol is not None or spec.surfaces:
         return table.plane(values)
-    return table.plane(values) | plane_setup(len(spec.rotors), float(np.degrees(spec.incidence)))
+    return table.plane(values) | plane_setup(len(spec.rotors), float(np.degrees(spec.incidence)), spec.controller.loop_hz, spec.frame_class)
 
 
 def _round(value):
@@ -138,7 +160,11 @@ def param_file(values: dict, comment: str) -> str:
 
 def files(vehicle: Vehicle, values: dict, script: str, report: str) -> dict:
     """The output files: name -> text."""
-    return {"ardumorph.param": param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set"), "ardumorph.lua": script, "report.md": report}
+    out = {"ardumorph.param": param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set")}
+    if script:
+        out["ardumorph.lua"] = script
+    out["report.md"] = report
+    return out
 
 
 def write(out_dir, vehicle: Vehicle, values: dict, script: str, report: str):
@@ -157,10 +183,30 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
         if takeoff > 1:
             lines += ["For 2 s after lift-off, the script flies roll and pitch at the full bandwidth. This keeps the tilt from an off-centre payload small.", ""]
     elif factor < 1:
-        lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth,
-                  "Use the log of the first hover to make the full tune (`ardumorph calibrate`).", ""]
+        if spec.wings and spec.vtol is None and not spec.surfaces:  # motor-only tailsitter: the factor scales the hover gains only
+            bandwidth = f"The hover loop bandwidth is lower: rate P and angle P x {factor:.2f}, rate I x {factor**2:.2f}. The airspeed gains are full."
+        calibrate = ("Use the log of the first hover to make the full tune (`ardumorph calibrate`)." if spec.rotors and spec.frame_class not in (8, 9, 10)
+                     else "Hover log calibration is not available for this frame.")
+        lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth, calibrate, ""]
     for text in warnings(vehicle):
         lines += [f"**Check:** {text}", ""]
+    if spec.controller.fast_rate:
+        lines += [
+            f"**Check:** Fast rate loop (`FSTRATE_ENABLE = 1`) is enabled; verify `INS_GYRO_RATE` matches "
+            f"`controller.gyro_rate_hz` ({spec.controller.gyro_rate_hz:.0f} Hz). Before switching to "
+            "`FSTRATE_ENABLE = 2` (fixed when armed) on H7 boards, check props-off CPU load in `@SYS/threads.txt` "
+            "(CPU saturation under `FSTRATE_ENABLE = 2` can starve RC and disarm handling).",
+            "",
+        ]
+    tailsitter = (spec.vtol is None and not spec.surfaces) or (spec.vtol is not None and spec.vtol.kind == "tailsitter")
+    if spec.wings and spec.rotors and tailsitter:
+        trim_deg = float(np.degrees(spec.incidence)) - 90.0
+        if abs(trim_deg) > 10.0:
+            lines += [
+                f"**Note:** `Q_TRIM_PITCH = {trim_deg:.0f}` deg is outside ArduPlane's documented `[-10, 10]` deg metadata range "
+                "because the wing incidence is below 80 deg; accept the red range warning in Mission Planner or QGroundControl when loading `ardumorph.param`.",
+                "",
+            ]
     if spec.estimated:
         lines += ["**Estimated values:** " + ", ".join(f"`{name}`" for name in spec.estimated) + ". Give the measured values if you have them.", ""]
     return lines
@@ -184,7 +230,8 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     ]
     lines += [f"| {name} | {f(vehicle.min)} | {f(vehicle.max)} |" for name, f in rows]
     if spec.heli is not None:
-        lines += ["", f"Main rotor head speed: {spec.heli.head_rpm:.0f} RPM, {spec.heli.blades} blades. Gyro filter: {vehicle.gyro_filter_hz:.0f} Hz.", ""]
+        lines += ["", f"Main rotor head speed: {spec.heli.head_rpm:.0f} RPM, {spec.heli.blades} blades ({spec.heli.head_type} head). "
+                  f"Firmware: `arducopter-heli` 4.7. Gyro filter: {vehicle.gyro_filter_hz:.0f} Hz.", ""]
     elif spec.rotors:
         lines += ["", f"Thrust curve exponent: {vehicle.prop.expo:.2f}. Maximum static thrust of one rotor: "
                   f"{float(vehicle.prop.thrust(1.0)):.1f} N. Gyro filter: {vehicle.gyro_filter_hz:.0f} Hz.", ""]
@@ -196,16 +243,23 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     return lines
 
 
+def _fixed_wing_gains(rows, yaw_damp: float) -> list[str]:
+    """The roll and pitch rows of the fixed-wing tuner, and the yaw damper, which has one gain."""
+    lines = ["## Tuned gains (ArduPlane fixed-wing)", "", "| Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P (1/TCONST) |", "|---|---|---|---|---|---|---|"]
+    for axis, row in zip(("roll", "pitch"), np.asarray(rows).tolist()):
+        lines.append(f"| {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
+    return [*lines, f"| yaw damper (YAW2SRV_DAMP) | {yaw_damp:.4g} | | | | | |"]
+
+
 def _report_gains(spec, tuned: dict) -> list[str]:
     if not spec.rotors and spec.wings:
-        lines = ["## Tuned gains (ArduPlane fixed-wing)", "", "| Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P (1/TCONST) |", "|---|---|---|---|---|---|---|"]
-        for axis, row in zip(("roll", "pitch", "yaw damper"), tuned["min"].tolist()):
-            lines.append(f"| {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
-        return lines
+        return _fixed_wing_gains(tuned["min"][:2], float(tuned["min"][2, 0]))
     lines = ["## Tuned gains", "", "| Case | Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P |", "|---|---|---|---|---|---|---|---|"]
     for case, label in (("min", "Minimum mass"), ("max", "Maximum mass")):
         for axis, row in zip(("roll", "pitch", "yaw"), tuned[case].tolist()):
             lines.append(f"| {label} | {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
+    if "fixed_wing" in tuned:  # a QuadPlane, tiltrotor or control-surface tailsitter: the VTOL gains, then the fixed-wing gains
+        lines += ["", *_fixed_wing_gains(*tuned["fixed_wing"])]
     return lines
 
 
@@ -245,21 +299,23 @@ def _report_forward_flight(vehicle: Vehicle, speed, hover_limit) -> list[str]:
 
 def _report_margins(spec, checks: dict, speed) -> list[str]:
     lines = ["", "## Stability margins", "",
-             "Worst case over four plant variants: nominal, soft arm mode, stiff arm mode, one more loop of delay.",
+             "Worst case over four plant variants: nominal, soft arm mode, stiff arm mode, extra output delay.",
              f"Limits: phase margin {tune.PM_LIMIT:.0f} deg, gain margin {tune.GM_LIMIT:.0f} dB.",
              f"Cross-case limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.", "",
              "| Case | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) |", "|---|---|---|"]
     for name, (pm, gm) in checks.items():
         lines.append(f"| {name} | " + ", ".join(f"{x:.1f}" for x in pm.tolist()) + " | " + ", ".join(f"{x:.1f}" for x in gm.tolist()) + " |")
     if not spec.rotors and spec.wings:
-        lua_note = "ArduPlane schedules fixed-wing rate gains by airspeed natively; `ardumorph.lua` is optional."
+        lua_note = "ArduPlane schedules fixed-wing rate gains by airspeed natively; no `ardumorph.lua` is generated or needed."
     elif spec.frame_class is None:
         lua_note = "`ardumorph.lua` is **required**: it provides the motor mixer (`FRAME_CLASS` = 17)."
     elif speed:
         lua_note = "`ardumorph.lua` is **required** for airspeed gain scheduling in forward flight."
+    elif spec.heli is not None:
+        lua_note = "`ardumorph.lua` is **optional** for helicopters: it keeps the fixed minimum-mass gains (`lambda = 0`, no collective mass estimation) and adds the oscillation guard and feel dial."
     elif spec.mass_max > spec.mass_min:
         lua_note = "`ardumorph.lua` schedules the gains with payload mass and runs the oscillation guard."
-    elif spec.heli is not None or spec.vtol is not None or spec.surfaces:
+    elif spec.vtol is not None or spec.surfaces:
         lua_note = "`ardumorph.lua` is **optional** for this fixed-mass configuration; the script adds the oscillation guard and feel dial."
     else:
         lua_note = "`ardumorph.lua` is **optional** for this fixed-mass standard frame (`MOT_HOVER_LEARN` is enabled in `.param`); the script adds the oscillation guard and feel dial."

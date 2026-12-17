@@ -1,7 +1,7 @@
 [project]
 name = "ardumorph"
 version = "0.1.0b1"
-description = "Tuning parameters for ArduPilot multirotors and tailsitters, from the hardware data"
+description = "Zero-shot PID tuning, notch filters, and adaptive Lua scheduling for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
@@ -13,9 +13,10 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering",
 ]
-dependencies = ["numpy>=1.26", "pymavlink>=2.4.40"]
+dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
+sitl = ["pymavlink>=2.4.40"]  # SITL & Gazebo verification (`ardumorph.sitl`, `ardumorph.gazebo`)
 torch = ["torch>=2.2"]  # `ardumorph train`
 
 [project.urls]
@@ -27,7 +28,7 @@ Issues = "https://github.com/YoussGm3o8/ArduMorph/issues"
 ardumorph = "ardumorph.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "torch>=2.2", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6"]
 docs = ["mkdocs-material>=9.5"]
 
 [build-system]

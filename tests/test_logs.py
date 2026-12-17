@@ -1,5 +1,7 @@
 """Log analysis checks on synthetic data from a loop with a known response."""
 
+import struct
+
 import numpy as np
 import pytest
 
@@ -91,3 +93,26 @@ def test_settle_time_and_tracking():
     assert track["rate_error_rms_deg_s"] == pytest.approx(np.degrees(0.1))
     assert track["rate_target_rms_deg_s"] == pytest.approx(np.degrees(0.2))
     assert track["command_step_rms"] == pytest.approx(0.01)
+
+
+def test_axis_data_matches_nearest_pid_before_rate(tmp_path):
+    """M-3: Hardware logs where PIDR is logged slightly before RATE in the same loop must align without a 1-step lag."""
+    def pack(num, name, cols, rows):
+        fmt = "Q" + "f" * (len(cols) - 1)
+        rs = struct.Struct("<" + fmt)
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), fmt.encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    n = 20
+    t_rate = np.arange(1, n + 1) * 2500  # 400 Hz in us
+    t_pid = t_rate - 50  # PIDR emitted 50 us before RATE in the same loop
+    rate_rows = [(int(t_rate[i]), 0.0, 0.0, float(i), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for i in range(n)]
+    pid_rows = [(int(t_pid[i]), float(i), 0.0, 0.0) for i in range(n)]
+    p = tmp_path / "pid_before_rate.bin"
+    p.write_bytes(
+        pack(50, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], rate_rows)
+        + pack(51, "PIDR", ["TimeUS", "P", "I", "D"], pid_rows)
+    )
+    data = logs.axis_data(p, "roll")
+    assert np.allclose(data.pid, data.out)
+

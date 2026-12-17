@@ -10,6 +10,8 @@ import re
 import sys
 import tomllib
 
+import numpy as np
+
 from . import spec
 from .physics import analyze, warnings
 from .spec import TuneError
@@ -17,20 +19,56 @@ from .spec import TuneError
 # ponytail: the tuner modules are imported in the functions that use them: the app starts a new process for each check
 
 # spec names in error messages -> the names in the app
-_PLAIN = {"mass.min_kg": "the weight", "mass.max_kg": "the weight with payload", "frame.size_m": "the frame size", "battery.cells": "the battery cells",
-          "motor.stator_diameter_mm": "the stator diameter", "motor.stator_height_mm": "the stator height", "motor.kv": "the motor KV",
-          "prop.diameter_in": "the propeller diameter", "prop.pitch_in": "the propeller pitch", "prop.thrust_max_n": "the thrust of one motor", "mass.inertia_kgm2": "the inertia",
-          "prop pitch/diameter": "propeller pitch divided by diameter", "wing.span_m": "the wing span", "wing.area_m2": "the wing area",
-          "wing.incidence_deg": "the wing angle", "wing.position_m": "the wing centre", "wing.mass_kg": "the wing weight", "wing.cruise_ms": "the cruise airspeed", "aero.cruise_ms": "the cruise airspeed",
-          "missing field": "enter"}
+_PLAIN = {
+    "mass.min_kg": "the weight", "mass.max_kg": "the weight with payload", "mass.inertia_kgm2": "the inertia",
+    "frame.size_m": "the frame size", "frame.class": "the frame class", "frame.type": "the frame type",
+    "battery.cells": "the battery cells", "battery.cell_v_min": "the minimum cell voltage", "battery.cell_v_max": "the maximum cell voltage",
+    "motor.stator_diameter_mm": "the stator diameter", "motor.stator_height_mm": "the stator height",
+    "motor.kv": "the motor KV", "motor.resistance_ohm": "the motor resistance", "motor.tau_s": "the motor lag",
+    "prop.diameter_in": "the propeller diameter", "prop.pitch_in": "the propeller pitch",
+    "prop.thrust_max_n": "the thrust of one motor", "prop.blades": "the propeller blades",
+    "prop pitch/diameter": "propeller pitch divided by diameter", "esc.telemetry": "ESC telemetry",
+    "wing.span_m": "the wing span", "wing.area_m2": "the wing area", "wing.incidence_deg": "the wing angle",
+    "wing.dihedral_deg": "the wing dihedral", "wing.sweep_deg": "the wing sweep",
+    "wing.position_m": "the wing centre", "wing.mass_kg": "the wing weight", "wing.cruise_ms": "the cruise airspeed",
+    "aero.cruise_ms": "the cruise airspeed", "aero.airspeed_min_ms": "the minimum airspeed",
+    "aero.airspeed_max_ms": "the maximum airspeed", "aero.cd0": "the zero-lift drag",
+    "vtol.type": "the VTOL type", "vtol.tilt_mask": "the tilt motor mask", "vtol.tilt_type": "the tilt type",
+    "vtol.tilt_max_deg": "the maximum tilt angle", "vtol.tilt_rate_dps": "the tilt rate",
+    "vtol.tilt_tau_s": "the tilt servo lag", "vtol.assist_speed_ms": "the VTOL assist speed",
+    "vtol.tilt_yaw_angle_deg": "the vectored yaw angle",
+    "heli.rotor_diameter_m": "the main rotor diameter", "heli.blades": "the rotor blade count",
+    "heli.blade_chord_m": "the blade chord", "heli.blade_mass_kg": "the blade mass",
+    "heli.head_rpm": "the head RPM", "heli.cyclic_max_deg": "the cyclic pitch limit",
+    "heli.collective_max_deg": "the collective pitch limit", "heli.servo_tau_s": "the swash servo lag",
+    "heli.rotor_height_m": "the rotor height", "heli.tail_arm_m": "the tail boom arm",
+    "heli.dual_separation_m": "the dual rotor separation", "heli.head_type": "the rotor head type",
+    "yaw_servo.max_deg": "the tail servo max angle", "yaw_servo.tau_s": "the tail servo lag",
+    "tilt.max_deg": "the tilt servo max angle", "tilt.tau_s": "the tilt servo lag",
+    "tilt.cg_below_rotors_m": "the CG depth below rotors",
+    "vanes.area_m2": "the vane area", "vanes.arm_m": "the vane moment arm",
+    "vanes.max_deg": "the vane max deflection", "vanes.tau_s": "the vane servo lag",
+    "controller.loop_hz": "the PID loop rate", "controller.fast_rate": "fast rate mode",
+    "controller.gyro_rate_hz": "the gyro rate",
+    "missing field": "enter",
+}
 
 
 def check(d: dict) -> dict:
     """What ArduMorph understands from a specification, to compare with the vehicle."""
+    from .frames import motor_channels, motor_test_letters
+
     s = spec.parse_spec(d)
     v = analyze(s)
     full, estimated = spec.complete(d)
-    motors = [{"x": m["position_m"][0], "y": m["position_m"][1], "spin": m["spin"]} for m in full.get("motors", [])]
+    raw_motors = full.get("motors", [])
+    channels = motor_channels(s.frame_class, len(raw_motors))
+    letters = motor_test_letters(s.frame_class, s.frame_type, [(m["position_m"][0], m["position_m"][1]) for m in raw_motors])
+    motors = [{
+        "x": m["position_m"][0], "y": m["position_m"][1], "z": m["position_m"][2],
+        "spin": m["spin"], "axis": m.get("axis", [0.0, 0.0, -1.0]),
+        "number": ch + 1, "test_letter": letter,
+    } for m, ch, letter in zip(raw_motors, channels, letters)]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings),
@@ -45,10 +83,87 @@ def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> di
     s = spec.parse_spec(d)
     checked = check(d)
     p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
-    # each mass, and each airspeed of a wing; not the cross checks, which have lower limits
-    cases = [name for name in p.checks if "gains at" not in name and not name.startswith("through the stall")] or list(p.checks)
-    worst = lambda k: [min(float(p.checks[case][k][axis]) for case in cases) for axis in range(3)]
-    return checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "phase_margin": worst(0), "gain_margin": worst(1)}
+    cases, cross, stall = _margin_groups(list(p.checks), s.mass_max > s.mass_min)
+    worst = lambda names, k: [min(float(p.checks[case][k][axis]) for case in names) for axis in range(3)]
+    out = checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
+                     "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}
+    if cross:
+        out |= {"cross_phase_margin": worst(cross, 0), "cross_gain_margin": worst(cross, 1)}
+    if stall:
+        out |= {"stall_phase_margin": worst(stall, 0), "stall_gain_margin": worst(stall, 1)}
+    out["gains"] = _gains(p)
+    out["response"] = _response(p)
+    if p.upset is not None:  # motor-only tailsitter; not ok: no rung of WING_LADDER passes, the tune is the best of them
+        from . import upset
+        out["disturbance"] = {"ok": bool(p.upset.ok), "error": float(p.upset.worst), "limit": upset.LIMIT, "dash": float(p.upset.dash),
+                              "dash_limit": upset.DASH_LIMIT, "ground": bool(p.upset.alt_min < upset.GROUND)}
+    return out
+
+
+def _margin_groups(names: list, payload_range: bool) -> tuple:
+    """The check names for the app rows: (each mass and airspeed, own limits), (the gains of one payload end at the other,
+    only with a payload range), (through the wing stall). The cross rows have lower limits. Hover gains flown at airspeed
+    (predict.kind "hover") are for the hover_limit warning only and can fail by design: in no group."""
+    from .predict import kind
+
+    group = lambda k: [n for n in names if kind(n) == k]
+    return group("own") or list(names), group("cross") if payload_range else [], group("stall")
+
+
+_AXES = (("Roll", "RLL"), ("Pitch", "PIT"), ("Yaw", "YAW"))
+
+
+def _gains(p) -> list:
+    """The tuned gains for the app table: [{"label", "axes": [{"axis", "P", "I", "D", "FF", "angle_P", "names"}]}], the parameter
+    file set (minimum mass). A vehicle with a wing has one entry for hover and one for each airspeed of the Lua schedule.
+    "names": the firmware parameter of each gain (None: not in the file, the firmware default); None for a point that ardumorph.lua
+    sets in flight."""
+    from .params import plane
+
+    wing = bool(p.vehicle.spec.wings)
+    rename = (lambda n: next(iter(plane({n: 0.0})))) if wing else (lambda n: n)
+
+    def copter(values, named=True):
+        return [{"axis": name, **{k: float(values.get(f"ATC_RAT_{a}_{k}", 0.0)) for k in ("P", "I", "D", "FF")},
+                 "angle_P": float(values.get(f"ATC_ANG_{a}_P", 0.0)),
+                 "names": {k: rename(n) if n in values else None for k, n in (*((k, f"ATC_RAT_{a}_{k}") for k in ("P", "I", "D", "FF")), ("angle_P", f"ATC_ANG_{a}_P"))}
+                 if named else None}
+                for name, a in _AXES]
+    if p.speed:
+        return [{"label": "Hover" if k == 0 else f"{round(sp.sensor, 1):g} m/s", "axes": copter(sp.low if k else p.values, k == 0)} for k, sp in enumerate(p.speed)]
+    out = [{"label": "Hover", "axes": copter(p.values)}] if any(k.startswith("ATC_RAT_") for k in p.values) else []
+    if "RLL_RATE_P" in p.values:  # ArduPlane fixed-wing loops; the angle P is 1 / TCONST
+        v = p.values
+        out.append({"label": f"{v['AIRSPEED_CRUISE']:g} m/s", "axes": [
+            {"axis": name, **{k: float(v[f"{a}_RATE_{k}"]) for k in ("P", "I", "D", "FF")}, "angle_P": 1.0 / float(v[f"{a}2SRV_TCONST"]),
+             "names": {**{k: f"{a}_RATE_{k}" for k in ("P", "I", "D", "FF")}, "angle_P": f"{a}2SRV_TCONST (1 / value)"}}
+            for name, a in (("Roll", "RLL"), ("Pitch", "PTCH"))]})
+    return out
+
+
+def _response(p, seconds: float = 1.2, points: int = 120):
+    """Predicted closed-loop step response in hover at minimum mass (the plant model of the tuner, with the exported gains):
+    the shaped target angle (Stabilize input shaping) and the angle of each axis, as a fraction of the step. None without rotors.
+    No default-gain curve: on the nominal model the defaults track a step well too; they fail on the margins (delay, flex)."""
+    from . import sim, tune
+    v = p.values
+    if not any(k.startswith("ATC_RAT_") for k in v):
+        return None
+    plant = tune.axis_plants(p.vehicle, p.vehicle.min)
+    dt = p.vehicle.dt
+    # rate P, I, D, filters, angle P and the exported rate FF (a first-flight helicopter scales it)
+    tuned = np.array([[float(v.get(f"ATC_RAT_{a}_{k}", 0.0)) for k in ("P", "I", "D", "FLTD", "FLTE")]
+                      + [float(v.get(f"ATC_ANG_{a}_P", 4.5)), float(v.get(f"ATC_RAT_{a}_FF", 0.0))] for _, a in _AXES])
+    angle, rate, _ = tune.scenarios(plant, dt)
+    zero = np.zeros_like(angle)
+    d = sim.discretize(plant, dt)
+    n = min(angle.shape[1], int(seconds / dt))
+    keep = np.linspace(0, n - 1, points).astype(int)
+    angle, rate, zero = angle[:, :n], rate[:, :n], zero[:, :n]  # fly only the plotted part
+    ours = np.clip((angle - sim.rollout(plant, d, tuned, angle, rate, zero, zero, dt)[0]) / tune.ANGLE_STEP, -1.0, 2.0)
+    r = lambda x: [round(float(y), 4) for y in x]
+    return {"t": r(keep * dt), "axes": {name: {"target": r(angle[i, keep] / tune.ANGLE_STEP), "angle": r(ours[i, keep])}
+                                         for i, (name, _) in enumerate(_AXES)}}
 
 
 def calibrate(d: dict, log: str) -> dict:
@@ -57,7 +172,7 @@ def calibrate(d: dict, log: str) -> dict:
 
     before = analyze(spec.parse_spec(d)).min
     out, m = calibration.calibrate(d, log)
-    return {"spec": out, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau}
+    return {"spec": out, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
 
 
 def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
@@ -74,7 +189,12 @@ def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
         if progress:
             progress(0.95 * len(done) / chunks)
     data = surrogate.make_dataset(vehicles, seed, "cuda" if torch.cuda.is_available() else "cpu", chunk=84, progress=tuned)
-    model = surrogate.train(data, progress=lambda _: None)
+    trained = [0]
+    def on_member(msg):
+        if progress and msg.startswith("ensemble member "):
+            trained[0] += 1
+            progress(0.95 + 0.05 * min(trained[0] / surrogate.ENSEMBLE, 1.0))
+    model = surrogate.train(data, progress=on_member)
     np.savez_compressed(path, **model)
     return {"path": path, "vehicles": int(model["vehicles"]), "dropped": int(len(data["ok"]) - model["vehicles"])}
 
@@ -91,6 +211,8 @@ def call(name: str, arguments: str, progress=None) -> str:
         return json.dumps({"error": "No tune is stable enough for this drone. Try a smaller payload, and check the motor, propeller and weight values.", "details": str(error)})
     except ValueError as error:  # SpecError, LogError, TOML errors
         text = re.sub(r"wings\[(\d+)\]\.(\w+)", lambda m: f"wing.{m[2]} (wing {int(m[1]) + 1})", str(error))
+        text = re.sub(r"surfaces\[(\d+)\]\.(\w+)", lambda m: f"surface {int(m[1]) + 1} {m[2].replace('_', ' ')}", text)
+        text = re.sub(r"motors\[(\d+)\]\.(\w+)", lambda m: f"motor {int(m[1]) + 1} {m[2].replace('_', ' ')}", text)
         for field, plain in _PLAIN.items():
             text = text.replace(field, plain)
         return json.dumps({"error": text[:1].upper() + text[1:]})
@@ -98,6 +220,27 @@ def call(name: str, arguments: str, progress=None) -> str:
         return json.dumps({"error": "The tuner stopped with an error.", "details": f"{type(error).__name__}: {error}"})
 
 
+def _serve():
+    """Persistent JSON-lines worker for fast desktop check/read/write requests."""
+    for raw in sys.stdin:
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+            name = req["name"]
+            args = req["arguments"]
+            args_str = args if isinstance(args, str) else json.dumps(args)
+            print(call(name, args_str), flush=True)
+        except Exception as error:  # noqa: BLE001 - keep worker alive on malformed request
+            print(json.dumps({"error": "Invalid request.", "details": f"{type(error).__name__}: {error}"}), flush=True)
+
+
 if __name__ == "__main__":
-    progress = lambda x: print(json.dumps({"progress": x}), flush=True)
-    print(call(sys.argv[1], sys.stdin.read(), progress if sys.argv[1] in ("tune", "train") else None))
+    from . import upset
+    upset.use_workers()  # a long tune flies the tailsitter check in worker processes
+    if len(sys.argv) > 1 and sys.argv[1] == "--serve":
+        _serve()
+    else:
+        progress = lambda x: print(json.dumps({"progress": x}), flush=True)
+        print(call(sys.argv[1], sys.stdin.read(), progress if sys.argv[1] in ("tune", "train") else None))

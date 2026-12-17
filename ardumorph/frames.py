@@ -89,7 +89,7 @@ def frame_motors(frame: dict, prop_diameter: float, num, positive) -> list:
         if typ not in (0, 6):
             raise SpecError(f"frame class/type {key} is not supported")
         spins = ("cw", "ccw", "ccw") if typ == 6 else ("ccw", "cw", "ccw")
-        angs = (math.radians(60), math.radians(-60), math.pi)
+        angs = (math.radians(120), math.radians(-120), 0.0) if typ == 6 else (math.radians(60), math.radians(-60), math.pi)
         return [{"position_m": [radius * math.cos(a), radius * math.sin(a), 0.0], "spin": s} for a, s in zip(angs, spins)]
     if cls == 8:
         return [{"position_m": [0.0, 0.0, 0.0], "spin": "ccw"}]
@@ -102,10 +102,48 @@ def frame_motors(frame: dict, prop_diameter: float, num, positive) -> list:
     motors = []
     for i, (_, _, yaw, px, py, lower, _) in enumerate(STANDARD_FRAMES[key]):
         z = z_coax if lower else 0.0
-        entry = {"position_m": [radius * px, radius * py, z], "spin": "ccw" if yaw > 0 else "cw"}
+        spin = ("ccw" if i == 0 else "cw") if key in ((1, 4), (1, 5)) and i in (0, 2) else ("ccw" if yaw > 0 else "cw")
+        entry = {"position_m": [radius * px, radius * py, z], "spin": spin}
         if key in ((1, 4), (1, 5)) and i in (1, 3):
             sign = 1.0 if (i == 1) == (key == (1, 4)) else -1.0
-            entry["position_m"] = [-0.94 * radius, (0.34 if i == 1 else -0.34) * radius, 0.0]
+            entry["position_m"] = [-0.94 * radius, (-0.34 if i == 1 else 0.34) * radius, 0.0]
             entry["axis"] = [0.0, sign * math.sin(math.radians(40)), -math.cos(math.radians(40))]
         motors.append(entry)
     return motors
+
+
+def motor_channels(frame_class: int | None, n_rotors: int) -> list[int]:
+    """0-based ArduPilot MOT_N channel indices for each rotor in spec order.
+
+    AP_MotorsTri (FRAME_CLASS = 7) maps its 3 motors to MOT_1 (0), MOT_2 (1), and MOT_4 (3),
+    skipping MOT_3 (2) which is reserved for the tail yaw servo.
+    """
+    if frame_class == 7 and n_rotors == 3:
+        return [0, 1, 3]
+    return list(range(n_rotors))
+
+
+def motor_test_letters(frame_class: int | None, frame_type: int | None, positions: list[tuple[float, float]]) -> list[str]:
+    """Mission Planner Motor Test letters (A, B, ...) for each rotor in spec order."""
+    n = len(positions)
+    if n == 0:
+        return []
+    channels = motor_channels(frame_class, n)
+    if frame_class == 7 and n == 3:
+        return [chr(ord("A") + ch) for ch in channels]  # MOT_1=A, MOT_2=B, MOT_4=D (C skipped)
+    if frame_class is not None and (frame_class, frame_type) in STANDARD_FRAMES:
+        # AP_MotorsMatrix orders motor-test letters clockwise from front (+X) in FRD, upper rotor before lower on coaxial arms.
+        table = STANDARD_FRAMES[(frame_class, frame_type)]
+        tau = 2 * math.pi
+
+        def _cw_key(i: int):
+            ang = math.atan2(positions[i][1], positions[i][0]) % tau
+            return (0.0 if ang > tau - 1e-6 else round(ang, 6), int(table[i][5]), channels[i])
+
+        order = sorted(range(n), key=_cw_key)
+        letters = [""] * n
+        for rank, idx in enumerate(order):
+            letters[idx] = chr(ord("A") + rank)
+        return letters
+    return [chr(ord("A") + ch) for ch in channels]
+

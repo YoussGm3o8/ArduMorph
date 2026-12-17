@@ -24,28 +24,36 @@ static class UiTheme
 
     public static readonly Thickness PadPage = new(SpaceLg);
     public static readonly Thickness PadBar = new(SpaceLg, SpaceSm);
-    public static readonly Thickness PadSection = new(SpaceMd);
-    public static readonly Thickness PadSubPanel = new(SpaceMd, 10);
+    public static readonly Thickness PadSectionBody = new(0, SpaceSm, 0, SpaceMd);  // a flat section: the fields line up with the fields above it
+    public static readonly Thickness PadSubPanel = new(SpaceMd);
     public static readonly Thickness PadInput = new(SpaceSm, SpaceXs);
-    public static readonly Thickness PadBtn = new(SpaceMd, 5);
-    public static readonly Thickness PadBtnSm = new(SpaceSm, 3);
+    public static readonly Thickness PadBtn = new(SpaceMd, SpaceXs);
+    public static readonly Thickness PadBtnSm = new(SpaceSm, SpaceXs);
     public static readonly CornerRadius Radius = new(6);
+    public const double DropDownWidth = 185;  // every dropdown of the left panel: one left edge
 
+    public static readonly Geometry MoonIcon = Geometry.Parse("M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z");
+    public static readonly Geometry SunIcon = Geometry.Parse("M12 7a5 5 0 1 1 0 10a5 5 0 0 1 0-10zM11 0h2v4h-2zM11 20h2v4h-2zM0 11h4v2H0zM20 11h4v2h-4zM3.5 5l1.5-1.5l2.8 2.8l-1.5 1.5zM16.2 17.7l1.5-1.5l2.8 2.8l-1.5 1.5zM3.5 19l2.8-2.8l1.5 1.5L5 20.5zM16.2 6.3L19 3.5l1.5 1.5l-2.8 2.8z");
+
+    public static readonly FontFeatureCollection Tabular = [FontFeature.Parse("tnum")];  // figures: the interface font, with digits of one width so columns line up
     public static readonly FontFamily Mono = new("Cascadia Mono, JetBrains Mono, Consolas, ui-monospace, monospace");
 
     public static readonly IBrush Ccw = new SolidColorBrush(Color.Parse("#2563EB"));
+    public static readonly IBrush CloseOnDark = new SolidColorBrush(Color.Parse("#F59E0B"));  // amber for a close-to-limit bar on a dark background
+    public static readonly IBrush CcwOnDark = new SolidColorBrush(Color.Parse("#60A5FA"));  // the same blue, lighter for a dark background
     public static readonly IBrush Cw = new SolidColorBrush(Color.Parse("#D97706"));
     public static readonly IBrush Wing = new SolidColorBrush(Color.Parse("#0284C7"));
 
     public static IBrush CanvasBg(bool d) => Brush(d ? "#111113" : "#FAFAFA");
     public static IBrush PanelBg(bool d) => Brush(d ? "#18181B" : "#FFFFFF");
     public static IBrush SubPanelBg(bool d) => Brush(d ? "#1F1F23" : "#F8FAFC");
-    public static IBrush Hairline(bool d) => Brush(d ? "#27272A" : "#E4E4E7");
+    public static IBrush Hairline(bool d) => Brush(d ? "#3F3F46" : "#E4E4E7");
     public static IBrush Ink(bool d) => Brush(d ? "#F4F4F5" : "#18181B");
     public static IBrush Muted(bool d) => Brush(d ? "#A1A1AA" : "#71717A");
-    public static IBrush PrimaryBg(bool d) => Brush(d ? "#F4F4F5" : "#18181B");
-    public static IBrush PrimaryFg(bool d) => Brush(d ? "#18181B" : "#FFFFFF");
+    public static IBrush PrimaryBg(bool d) => Brush("#0067C0");  // the Fluent accent of the selected toggle buttons: one accent
+    public static IBrush PrimaryFg(bool d) => Brush("#FFFFFF");
     public static IBrush OkFg(bool d) => Brush(d ? "#4ADE80" : "#15803D");
+    public static IBrush OkBg(bool d) => Brush(d ? "#0B2A17" : "#F0FDF4");
     public static IBrush WarnBg(bool d) => Brush(d ? "#29200A" : "#FEFCE8");
     public static IBrush WarnFg(bool d) => Brush(d ? "#FBBF24" : "#854D0E");
     public static IBrush ErrBg(bool d) => Brush(d ? "#2A1215" : "#FEF2F2");
@@ -56,24 +64,64 @@ static class UiTheme
     public static void ApplyTo(Application app)
     {
         app.Styles.Add(new FluentTheme());
+        // Secondary buttons and the off state of toggle buttons: the panel color with a hairline border, not the Fluent grey fill,
+        // which reads as a disabled button. The on state of a toggle button keeps the accent.
+        foreach (var dark in new[] { false, true })
+        {
+            var (rest, over, down, line, lineOver) = dark
+                ? ("#18181B", "#27272A", "#3F3F46", "#52525B", "#71717A")
+                : ("#FFFFFF", "#F4F4F5", "#E4E4E7", "#A1A1AA", "#71717A");  // border: visible against white
+            var keys = new ResourceDictionary();
+            foreach (var kind in new[] { "Button", "ToggleButton", "SplitButton", "RepeatButton" })
+            {
+                keys[kind + "Background"] = Brush(rest);
+                keys[kind + "BackgroundPointerOver"] = Brush(over);
+                keys[kind + "BackgroundPressed"] = Brush(down);
+                keys[kind + "BorderBrush"] = Brush(line);
+                keys[kind + "BorderBrushPointerOver"] = Brush(lineOver);
+                keys[kind + "BorderBrushPressed"] = Brush(lineOver);
+            }
+            // Expanders: flat sections like "Frame and mass", a hairline on top of the header and no card
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+            {
+                keys["ExpanderHeaderBackground" + state] = state == "" ? Brushes.Transparent : Brush(over);
+                keys["ExpanderHeaderBorderBrush" + state] = Brush(dark ? "#27272A" : "#E4E4E7");
+            }
+            // the on state of a toggle button: the same blue as the primary button, whatever the Windows accent color
+            keys["ToggleButtonBackgroundChecked"] = PrimaryBg(dark);
+            keys["ToggleButtonBackgroundCheckedPointerOver"] = Brush("#005AA9");
+            keys["ToggleButtonBackgroundCheckedPressed"] = Brush("#004E93");
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+            {
+                keys["ToggleButtonForegroundChecked" + state] = PrimaryFg(dark);
+                keys["ToggleButtonBorderBrushChecked" + state] = Brushes.Transparent;
+            }
+            keys["ExpanderContentBackground"] = Brushes.Transparent;
+            keys["ExpanderContentBorderBrush"] = Brushes.Transparent;
+            app.Resources.ThemeDictionaries[dark ? ThemeVariant.Dark : ThemeVariant.Light] = keys;
+        }
+        app.Resources["ExpanderHeaderBorderThickness"] = new Thickness(0, 1, 0, 0);
+        app.Resources["ExpanderHeaderPadding"] = new Thickness(0, 0, SpaceXs, 0);
+        app.Resources["ExpanderMinHeight"] = 40.0;
         app.RequestedThemeVariant = ThemeVariant.Light;
     }
 
     public static TextBlock SectionLabel(string text) => new()
     {
-        Classes = { "muted" },
-        Text = text.ToUpperInvariant(),
-        FontSize = 10.5,
+        Text = text,
+        FontSize = 13,
         FontWeight = FontWeight.SemiBold,
-        LetterSpacing = 0.8,
-        Margin = new Thickness(0, SpaceSm, 0, SpaceSm),
+        Margin = new Thickness(0, SpaceLg, 0, SpaceSm),
     };
+
+    // The header of a collapsible section: the same look as SectionLabel
+    public static TextBlock SectionHeader(string text) => new() { Text = text, FontSize = 13, FontWeight = FontWeight.SemiBold };
 
     public static TextBlock Hint(string text) => new()
     {
         Classes = { "muted" },
         Text = text,
-        FontSize = 11,
+        FontSize = 12,
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, SpaceXs, 0, SpaceXs),
     };
@@ -89,15 +137,35 @@ static class UiTheme
             MinHeight = 28,
             FontWeight = primary ? FontWeight.SemiBold : FontWeight.Normal,
         };
-        if (primary) b.Classes.Add("primary");
         b.Click += async (_, _) => await click();
         return b;
+    }
+
+    // The primary look on one control: its own resources win over the theme, so it keeps the look in the hover and pressed states.
+    public static void Primary(Control c, bool dark, bool on = true)
+    {
+        foreach (var kind in new[] { "Button", "SplitButton", "DropDownButton" })  // DropDownButton: the browser app
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+            {
+                if (on)
+                {
+                    c.Resources[kind + "Background" + state] = state == "" ? PrimaryBg(dark) : Brush(state == "Pressed" ? "#004E93" : "#005AA9");
+                    c.Resources[kind + "Foreground" + state] = PrimaryFg(dark);
+                    c.Resources[kind + "BorderBrush" + state] = Brushes.Transparent;
+                }
+                else
+                {
+                    c.Resources.Remove(kind + "Background" + state);
+                    c.Resources.Remove(kind + "Foreground" + state);
+                    c.Resources.Remove(kind + "BorderBrush" + state);
+                }
+            }
     }
 
     public static Button RemoveButton(string text = "Remove") => new()
     {
         Content = text,
-        FontSize = 11,
+        FontSize = 12,
         CornerRadius = Radius,
         Padding = PadBtnSm,
         MinHeight = 24,
@@ -112,7 +180,7 @@ static class UiTheme
             MinHeight = 28,
             Height = 28,
             FontSize = 12,
-            FontFamily = Mono,
+            FontFeatures = Tabular,
             CornerRadius = Radius,
             Padding = PadInput,
             HorizontalContentAlignment = HorizontalAlignment.Right,
@@ -124,6 +192,25 @@ static class UiTheme
         return box;
     }
 
+    internal static bool AcceptNumericInput(string current, int selStart, int selEnd, string incoming, NumericKind kind)
+    {
+        var allowDot = kind != NumericKind.UnsignedInt;
+        var allowNeg = kind == NumericKind.SignedFloat;
+        var start = Math.Clamp(Math.Min(selStart, selEnd), 0, current.Length);
+        var end = Math.Clamp(Math.Max(selStart, selEnd), 0, current.Length);
+        var candidate = current[..start] + incoming + current[end..];
+        var hasDot = false;
+        for (var i = 0; i < candidate.Length; i++)
+        {
+            var ch = candidate[i];
+            if (char.IsDigit(ch)) continue;
+            if (allowNeg && ch == '-' && i == 0) continue;
+            if (allowDot && (ch == '.' || ch == ',') && !hasDot) { hasDot = true; continue; }
+            return false;
+        }
+        return true;
+    }
+
     public static void AttachNumericFilter(TextBox box, NumericKind kind)
     {
         var allowDot = kind != NumericKind.UnsignedInt;
@@ -133,15 +220,8 @@ static class UiTheme
         box.AddHandler(InputElement.TextInputEvent, (_, e) =>
         {
             if (string.IsNullOrEmpty(e.Text)) return;
-            var current = box.Text ?? "";
-            foreach (var ch in e.Text)
-            {
-                if (char.IsDigit(ch)) continue;
-                if (allowDot && (ch == '.' || ch == ',') && !current.Contains('.') && !current.Contains(',')) continue;
-                if (allowNeg && ch == '-' && box.CaretIndex == 0 && !current.Contains('-')) continue;
+            if (!AcceptNumericInput(box.Text ?? "", box.SelectionStart, box.SelectionEnd, e.Text, kind))
                 e.Handled = true;
-                return;
-            }
         }, RoutingStrategies.Tunnel);
 
         box.TextChanged += (_, _) =>

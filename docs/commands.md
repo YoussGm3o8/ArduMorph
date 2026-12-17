@@ -11,7 +11,7 @@ ardumorph predict SPEC [-o OUT_DIR] [--iters 300] [--first-flight]
 ```
 
 - `SPEC`: Path to airframe `.toml` specification.
-- `-o`, `--out`: Output directory (default: `SPEC` directory).
+- `-o`, `--out`: Output directory (default: `<name>_ardumorph` in the current working directory).
 - `--iters`: Optimizer iterations (default: `300`).
 - `--first-flight`: Reduce loop bandwidth to add extra robustness margin on uncalibrated airframes.
 
@@ -24,7 +24,7 @@ ardumorph calibrate SPEC LOG [-o OUT_SPEC]
 ```
 
 - `SPEC`: Path to input `.toml` specification.
-- `LOG`: Dataflash `.bin` file with `RATE` and `ATT` messages at 90 Hz or faster.
+- `LOG`: Dataflash `.bin` file with `RATE` messages at 90 Hz or faster (`ATT` at 25 Hz or faster is used for roll/pitch desired-angle regression when present; otherwise falls back to `RATE.RDes/PDes` above 1 Hz).
 - `-o`, `--out`: Output `.toml` path (default: `<spec>_calibrated.toml`).
 
 ## `analyze`
@@ -37,7 +37,7 @@ ardumorph analyze LOG
 
 ## `train`
 
-Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate (`--extra train` required):
+Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate (`--extra torch` required):
 
 ```sh
 ardumorph train [--vehicles 5000] [--seed 0] [--chunk 84] [--device cuda]
@@ -45,7 +45,7 @@ ardumorph train [--vehicles 5000] [--seed 0] [--chunk 84] [--device cuda]
 
 ## `sitl`
 
-Fly the test flight in ArduCopter or ArduPlane SITL. Set `ARDUMORPH_SITL_BIN` to the `arducopter` SITL binary. The `arduplane` binary must be in the same folder.
+Fly the test flight in ArduCopter or ArduPlane SITL (`uv sync --extra sitl` required for `pymavlink`). Set `ARDUMORPH_SITL_BIN` to the `arducopter` SITL binary. The `arduplane` binary must be in the same folder.
 
 ```sh
 ardumorph sitl SPEC [-o RUN_DIR] [--mode ardumorph]
@@ -53,7 +53,7 @@ ardumorph sitl SPEC [-o RUN_DIR] [--mode ardumorph]
 
 ## `view`
 
-Run a visual Gazebo SITL comparison with a mid-flight payload drop:
+Run a visual Gazebo SITL comparison with a mid-flight payload drop (`uv sync --extra sitl` required for `pymavlink`):
 
 ```sh
 ardumorph view SPEC [--compare BASELINE] [--follow] [--flex] [--stock-frame CLASS,TYPE]

@@ -1,0 +1,630 @@
+"""Headless Lua 5.3 runtime tests for ardumorph.lua (B1, B2, B3, H3, H4, H6.5, H7, M4, M5, L1)."""
+
+import json
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from ardumorph import export, lua, params, physics, predict, spec
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+LUA_BIN = shutil.which("lua5.3") or shutil.which("lua")
+
+HARNESS = r"""
+local state = {
+    params = {},
+    texts = {},
+    logs = {},
+    loaded_factors = {},
+    mixer_ops = {},
+    mixer_motors = 0,
+    armed = false,
+    flying = false,
+    rel_d = 0,
+    throttle = 0.4,
+    roll_cmd = 0,
+    pitch_cmd = 0,
+    airspeed = 0,
+    accel_z = -9.80665,
+    up_z = -1,
+    gyro_len = 0.02,
+    srate = {0.5, 0.5, 0.5},
+    fw_type = 2,
+    in_vtol = true,
+    in_assist = false,
+    dial_norm = nil,
+    add_table_ok = true,
+}
+
+function Vector3f()
+    local v = {_x = 0, _y = 0, _z = 0}
+    function v:x(val) if val ~= nil then self._x = val end return self._x end
+    function v:y(val) if val ~= nil then self._y = val end return self._y end
+    function v:z(val) if val ~= nil then self._z = val end return self._z end
+    function v:length() return math.sqrt(self._x^2 + self._y^2 + self._z^2) end
+    return v
+end
+
+param = {
+    add_table = function(_, _, _, _) return state.add_table_ok end,
+    add_param = function(_, _, _, name, default)
+        state.params["AMRF_" .. name] = default
+        return true
+    end,
+    get = function(_, name) return state.params[name] end,
+}
+
+-- Matches ArduPilot AP_Scripting: zero-arg Parameter() + p:init(name) is safe for missing params;
+-- 1-arg Parameter(name) raises an error when the parameter does not exist.
+function Parameter(name)
+    local bound = nil
+    if name ~= nil then
+        if state.params[name] == nil then
+            error("Parameter(" .. tostring(name) .. ") not found in parameter tree")
+        end
+        bound = name
+    end
+    local obj = {}
+    function obj:init(n)
+        if state.params[n] ~= nil then
+            bound = n
+            return true
+        end
+        return false
+    end
+    function obj:get()
+        if bound == nil then return nil end
+        return state.params[bound]
+    end
+    function obj:set(val)
+        assert(bound ~= nil and state.params[bound] ~= nil, "set on unbound Parameter")
+        state.params[bound] = val
+    end
+    return obj
+end
+
+function motor_factor_table()
+    local t = {r = {}, p = {}, y = {}, th = {}}
+    function t:roll(i, v) assert(i >= 0, "negative motor index"); self.r[i + 1] = v end
+    function t:pitch(i, v) assert(i >= 0, "negative motor index"); self.p[i + 1] = v end
+    function t:yaw(i, v) assert(i >= 0, "negative motor index"); self.y[i + 1] = v end
+    function t:throttle(i, v) assert(i >= 0, "negative motor index"); self.th[i + 1] = v end
+    return t
+end
+
+Motors_dynamic = {
+    add_motor = function(_, idx, num)
+        assert(idx >= 0 and num >= 1, "invalid motor index/num")
+        state.mixer_motors = state.mixer_motors + 1
+        state.mixer_ops[#state.mixer_ops + 1] = "add"
+    end,
+    load_factors = function(_, t)
+        assert(state.mixer_motors > 0, "load_factors called before add_motor")
+        state.loaded_factors = t
+        state.mixer_ops[#state.mixer_ops + 1] = "load"
+    end,
+    init = function(_, n)
+        assert(n == state.mixer_motors, "init motor count mismatch")
+        state.mixer_ops[#state.mixer_ops + 1] = "init"
+        return true
+    end,
+}
+
+motors = {
+    set_frame_string = function() end,
+    get_throttle = function() return state.throttle end,
+    get_roll = function() return state.roll_cmd end,
+    get_pitch = function() return state.pitch_cmd end,
+}
+
+arming = {is_armed = function() return state.armed end}
+vehicle = {get_likely_flying = function() return state.flying end}
+FWVersion = {type = function() return state.fw_type end}
+rc = {
+    find_channel_for_option = function(_, opt)
+        if opt == 300 and state.dial_norm ~= nil then
+            return {norm_input_ignore_trim = function() return state.dial_norm end}
+        end
+        return nil
+    end,
+}
+gcs = {send_text = function(_, sev, text) state.texts[#state.texts + 1] = text end}
+logger = {
+    write = function(_, name, cols, fmt, ...)
+        state.logs[#state.logs + 1] = {name = name, cols = cols, vals = {...}}
+    end
+}
+ahrs = {
+    get_accel = function() local v = Vector3f(); v:z(state.accel_z); return v end,
+    body_to_earth = function(_, v)
+        local out = Vector3f()
+        if v:z() == state.accel_z then out:z(state.accel_z) else out:z(state.up_z) end
+        return out
+    end,
+    airspeed_estimate = function() return state.airspeed end,
+    get_gyro = function() local v = Vector3f(); v:x(state.gyro_len); return v end,
+    get_relative_position_D_home = function() return state.rel_d end,
+}
+AC_AttitudeControl = {
+    get_rpy_srate = function() return state.srate[1], state.srate[2], state.srate[3] end
+}
+"""
+
+QUADPLANE_GLOBAL = r"""
+if state.fw_type == 3 then
+    quadplane = {
+        in_vtol_mode = function() return state.in_vtol end,
+        in_assisted_flight = function() return state.in_assist end,
+    }
+end
+"""
+
+
+def _seed_params(prediction, plane: bool = False) -> str:
+    merged = {**prediction.low, **prediction.values}
+    fw = params.plane(merged) if plane else merged
+    lines = []
+    for k, v in fw.items():
+        if isinstance(v, (int, float)):
+            lines.append(f'state.params["{k}"] = {v}')
+    tc = "Q_A_INPUT_TC" if plane else "ATC_INPUT_TC"
+    lines.append(f'state.params["{tc}"] = 0.15')
+    return "\n".join(lines)
+
+
+def _run_lua(script: str, scenario: str, init: str = "") -> dict:
+    assert LUA_BIN is not None, "lua5.3 is required to run Lua runtime tests"
+    driver = (
+        HARNESS
+        + "\n"
+        + init
+        + "\n"
+        + QUADPLANE_GLOBAL
+        + "\nlocal update = (function()\n"
+        + script
+        + "\nend)()\n"
+        + scenario
+        + "\n"
+    )
+    proc = subprocess.run([LUA_BIN, "-e", driver], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Lua error:\n{proc.stderr}\n{proc.stdout}"
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_handles_nil_params_before_q_enable_reboot():
+    v = physics.analyze(spec.load_spec(EXAMPLES / "quadplane.toml"))
+    p = predict.predict(v.spec, iters=60)
+    script = lua.render(v, p.low, p.high, predict.GENTLE, plane=True)
+    # Q_* parameters are completely absent (nil) before Q_ENABLE=1 reboot.
+    scenario = """
+    for _ = 1, 5 do update() end
+    print(string.format('{"texts": %d, "warn": %q}', #state.texts, state.texts[#state.texts] or ""))
+    """
+    out = _run_lua(script, scenario, init="state.fw_type = 3")
+    assert "reboot required" in out["warn"]
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_freezes_hover_and_lambda_in_quadplane_fw_cruise_and_resets_guard_blanking():
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.rel_d = -15.0
+    -- Calm hover (< 3 m/s airspeed) at low mass adapts lambda downward
+    state.in_vtol = true
+    state.throttle = 0.28
+    state.airspeed = 1.5
+    for _ = 1, 100 do update() end
+    local lam_hover = state.logs[#state.logs].vals[1]
+    local hov_hover = state.logs[#state.logs].vals[2]
+    -- Moderate headwind (5 m/s >= 3 m/s) with low throttle must NOT drag hover/lambda further
+    state.throttle = 0.16
+    state.airspeed = 5.0
+    for _ = 1, 100 do update() end
+    local lam_wind = state.logs[#state.logs].vals[1]
+    -- Q-assist mode with nil airspeed must NOT corrupt hover/lambda
+    state.in_vtol = false
+    state.in_assist = true
+    state.airspeed = nil
+    state.throttle = 0.15
+    for _ = 1, 100 do update() end
+    local lam_assist = state.logs[#state.logs].vals[1]
+    -- Transition to fixed-wing cruise: VTOL motors off, airspeed 22 m/s
+    state.in_assist = false
+    state.throttle = 0.0
+    state.airspeed = 22.0
+    for _ = 1, 120 do update() end
+    local lam_cruise = state.logs[#state.logs].vals[1]
+    local hov_cruise = state.logs[#state.logs].vals[2]
+    local spd_cruise = state.logs[#state.logs].vals[9]
+    -- Return to VTOL back-transition with transient high slew for 2.0 s (< OSC_DELAY = 3.0 s): guard must NOT trip
+    state.in_vtol = true
+    state.throttle = 0.45
+    state.srate = {25.0, 0.2, 0.2}
+    state.gyro_len = 0.2
+    for _ = 1, 50 do update() end
+    local gr_back = state.logs[#state.logs].vals[3]
+    print(string.format('{"lam_h":%.4f,"hov_h":%.4f,"lam_w":%.4f,"lam_a":%.4f,"lam_c":%.4f,"hov_c":%.4f,"spd_c":%.2f,"gr_b":%.3f}',
+        lam_hover, hov_hover, lam_wind, lam_assist, lam_cruise, hov_cruise, spd_cruise, gr_back))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["lam_h"] < 0.85
+    assert out["lam_w"] == pytest.approx(out["lam_h"], abs=1e-2)
+    assert out["lam_a"] == pytest.approx(out["lam_w"], abs=1e-3)
+    assert out["spd_c"] > 15.0
+    assert out["lam_c"] == pytest.approx(out["lam_a"], abs=1e-3)
+    assert out["hov_c"] == pytest.approx(out["hov_h"], abs=1e-2)
+    assert out["gr_b"] == pytest.approx(1.0)  # fresh post-cruise OSC_DELAY blanking prevented false trip
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_plane_no_gps_liftoff_fallback():
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    # High-TWR VTOL with u_min = 0.22 must detect liftoff below 0.25 throttle when GPS rel_d is nil
+    script = p.script.replace(f"u_min = {p.vehicle.min.hover:.6g}", "u_min = 0.22")
+    init = "state.fw_type = 3\nstate.rel_d = nil\n" + _seed_params(p, plane=True)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.in_vtol = true
+    state.throttle = 0.20
+    state.airspeed = 0.0
+    for _ = 1, 100 do update() end
+    local lam = state.logs[#state.logs].vals[1]
+    print(string.format('{"lam":%.4f}', lam))
+    """
+    out = _run_lua(script, scenario, init=init)
+    assert out["lam"] < 0.85
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_heli_keeps_lambda_zero_and_guard_scales_ff():
+    v = physics.analyze(spec.load_spec(EXAMPLES / "heli500.toml"))
+    p = predict.predict(v.spec, iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.40
+    state.srate = {0.2, 0.2, 0.2}
+    for _ = 1, 90 do update() end
+    local lam_fly = state.logs[#state.logs].vals[1]
+    local ff_before = state.params["ATC_RAT_RLL_FF"]
+    local p_before = state.params["ATC_RAT_RLL_P"]
+    -- Inject beating oscillation (3 ticks high, 1 tick low) for 3.5 s: leaky decay must still trip guard
+    state.gyro_len = 0.3
+    for i = 1, 90 do
+        state.srate = {(i % 4 == 0) and 1.0 or 25.0, 0.2, 0.2}
+        update()
+    end
+    local ff_after = state.params["ATC_RAT_RLL_FF"]
+    local p_after = state.params["ATC_RAT_RLL_P"]
+    -- Disarm and verify reset back to lambda = 0 and nominal FF
+    state.armed = false
+    state.flying = false
+    update()
+    local ff_reset = state.params["ATC_RAT_RLL_FF"]
+    local lam_disarm = state.logs[#state.logs].vals[1]
+    print(string.format('{"lam":%.3f,"lam_d":%.3f,"ff0":%.5f,"ff1":%.5f,"p0":%.5f,"p1":%.5f,"ffr":%.5f}',
+        lam_fly, lam_disarm, ff_before, ff_after, p_before, p_after, ff_reset))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["lam"] == 0.0 and out["lam_d"] == 0.0
+    assert out["ff1"] < out["ff0"] * 0.75
+    assert out["p1"] < out["p0"] * 0.75
+    assert out["ffr"] == pytest.approx(out["ff0"], rel=1e-2)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trips_on_severe_oscillation():
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    -- 1.2 s airborne (> OSC_WARMUP = 1.0 s, < OSC_DELAY = 3.0 s)
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_len = 0.02
+    for _ = 1, 30 do update() end
+    -- Moderate calibration doublet (srate 18 < 5*5=25, gyro 34 deg/s < 45 deg/s) must NOT fast-trip
+    state.srate = {18.0, 0.2, 0.2}
+    state.gyro_len = 0.60
+    for _ = 1, 15 do update() end
+    local gr_doublet = state.logs[#state.logs].vals[3]
+    -- Severe oscillation (> 5x limit and > 45 deg/s RMS) for 0.6 s must fast-trip before OSC_DELAY
+    state.srate = {40.0, 0.2, 0.2}
+    state.gyro_len = 0.9
+    for _ = 1, 15 do update() end
+    local gr_severe = state.logs[#state.logs].vals[3]
+    print(string.format('{"gr_d":%.3f,"gr_s":%.3f}', gr_doublet, gr_severe))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr_d"] == pytest.approx(1.0)
+    assert out["gr_s"] <= 0.71
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_cg_trim_bounds_throttle_factors_below_one_and_keeps_mass_unbiased():
+    """H-1: CG trim throttle saturation must not bias hover throttle or lambda upward."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "tquad.toml"), iters=60)
+    u_min = p.vehicle.min.hover
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = f"""
+    local orig_sum = 0
+    for _, v in ipairs(state.loaded_factors.th) do orig_sum = orig_sum + v end
+    state.armed = true
+    state.flying = true
+    state.pitch_cmd = 0.35
+    for _ = 1, 200 do
+        local cur_sum = 0
+        for _, v in ipairs(state.loaded_factors.th) do cur_sum = cur_sum + v end
+        -- ArduPilot raises collective throttle inversely when mixer throttle factors shrink
+        state.throttle = {u_min:.6f} * (orig_sum / cur_sum)
+        update()
+    end
+    local max_th, cur_sum = 0, 0
+    for _, v in ipairs(state.loaded_factors.th) do
+        if v > max_th then max_th = v end
+        cur_sum = cur_sum + v
+    end
+    local lam = state.logs[#state.logs].vals[1]
+    local hov = state.logs[#state.logs].vals[2]
+    local cgp = state.logs[#state.logs].vals[7]
+    local mot_hov = state.params["MOT_THST_HOVER"]
+    print(string.format('{{"max_th":%.6f,"scale":%.4f,"lam":%.4f,"hov":%.4f,"mot_hov":%.4f,"cgp":%.5f,"ops":%d}}',
+        max_th, cur_sum / orig_sum, lam, hov, mot_hov, cgp, #state.mixer_ops))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert abs(out["cgp"]) > 0.01
+    assert out["max_th"] <= 1.0 + 1e-6
+    assert out["scale"] < 0.99  # saturation occurred
+    assert out["hov"] == pytest.approx(u_min, abs=0.01)
+    assert out["mot_hov"] == pytest.approx(min(max(u_min / max(out["scale"], 0.5), 0.125), 0.6875), abs=0.015)
+    assert out["lam"] < 0.05  # unbiased: remains at minimum mass
+    assert out["ops"] >= 6
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_quadplane_nil_airspeed_emits_notice_once_and_resets_on_disarm():
+    """N-3.2: Variable-mass QuadPlane notifies pilot once when airspeed is nil and resets notice on disarm."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = """
+    local n0 = #state.texts
+    state.armed = true
+    state.flying = true
+    state.rel_d = -10.0
+    state.in_vtol = true
+    state.airspeed = nil
+    for _ = 1, 20 do update() end
+    local n1 = #state.texts - n0
+    local msg1 = state.texts[#state.texts] or ""
+    -- Disarm and re-arm: notice must fire once again in the next flight
+    state.armed = false
+    state.flying = false
+    update()
+    state.armed = true
+    state.flying = true
+    for _ = 1, 10 do update() end
+    local n2 = #state.texts - n0
+    print(string.format('{"n1":%d,"n2":%d,"msg":%q}', n1, n2, msg1))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["n1"] == 1
+    assert out["n2"] == 2
+    assert "mass adaptation paused" in out["msg"]
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_mixer_initializes_before_param_table_collision():
+    """L-1: A KEY=73 param:add_table conflict must not prevent Motors_dynamic mixer initialization."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "tquad.toml"), iters=60)
+    init = "state.fw_type = 2\nstate.add_table_ok = false\n" + _seed_params(p, plane=False)
+    driver = (
+        HARNESS
+        + "\n"
+        + init
+        + "\nlocal ok, err = pcall(function()\n"
+        + p.script
+        + '\nend)\nprint(string.format(\'{"ok":%s,"ops":%d,"motors":%d}\', tostring(ok), #state.mixer_ops, state.mixer_motors))\n'
+    )
+    proc = subprocess.run([LUA_BIN, "-e", driver], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out["ok"] is False  # param:add_table failed as simulated
+    assert out["motors"] == 4 and out["ops"] >= 6  # Motors_dynamic add_motor/load_factors/init already ran
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_tailsitter_speed_schedule_mass_ratio_and_no_airspeed_warning():
+    """L-4: Tailsitter DATA.speed interpolation, mass_ratio sqrt scaling, and no_airspeed warning."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=120)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = f"""
+    state.armed = true
+    state.flying = true
+    state.rel_d = -10.0
+    state.in_vtol = true
+    -- Hover at min mass
+    state.throttle = {p.vehicle.min.hover:.6f}
+    state.airspeed = 0.0
+    for _ = 1, 80 do update() end
+    local rll_hover = state.params["Q_A_RAT_RLL_P"]
+    -- Forward flight at 16 m/s (min mass -> high roll P)
+    state.airspeed = 16.0
+    for _ = 1, 150 do update() end
+    local rll_min_fast = state.params["Q_A_RAT_RLL_P"]
+    -- Now simulate missing airspeed sensor -> emits warning once and decays to hover gains
+    state.airspeed = nil
+    for _ = 1, 10 do update() end
+    local warn_txt = state.texts[#state.texts] or ""
+    -- Re-arm at max mass (lambda = 1) and test same 16 m/s -> sqrt(mass_ratio) shifts lookup to lower effective speed
+    state.armed = false
+    state.flying = false
+    update()
+    state.armed = true
+    state.flying = true
+    state.throttle = {p.vehicle.max.hover:.6f}
+    state.airspeed = 16.0
+    for _ = 1, 150 do update() end
+    local rll_max_fast = state.params["Q_A_RAT_RLL_P"]
+    print(string.format('{{"rh":%.5f,"rmin":%.5f,"rmax":%.5f,"warn":%q}}', rll_hover, rll_min_fast, rll_max_fast, warn_txt))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["rmin"] > out["rh"] * 1.15
+    assert out["rmin"] != pytest.approx(out["rmax"], rel=1e-2)
+    assert "no airspeed estimate" in out["warn"]
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_tailsitter_cruise_guard_counts_through_throttle_dips():
+    """Tailsitter in QHOVER at cruise: an updraft can take the throttle demand to zero while the VTOL rate controller still
+    flies. A pitch oscillation there must trip the guard; a Q assist that drops out for less than VTOL_EXIT keeps the count."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.rel_d = -20.0
+    state.in_vtol = true
+    state.throttle = 0.5
+    state.airspeed = 18.0
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end  -- climb, hover and 15 s of cruise
+    local function gust(seconds, dip_every, dip_len)
+        local gp = nil
+        for i = 1, math.floor(25 * seconds) do
+            state.srate = {0.05, (i % 6 < 4) and 7.0 or 3.0, 0.05}  -- above AMRF_OSC = 5 in 2 of 3 samples
+            state.gyro_len = 1.4
+            state.throttle = (i % dip_every < dip_len) and 0.0 or 0.45
+            update()
+            if gp == nil and state.logs[#state.logs].vals[4] < 1 then gp = i / 25 end
+        end
+        return gp or -1
+    end
+    local t_dip = gust(7.0, 40, 5)  -- throttle demand at zero for 0.2 s every 1.6 s
+    -- a new flight, then a throttle demand at zero for the whole gust (longer than VTOL_EXIT)
+    state.armed = false
+    state.flying = false
+    update()
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.5
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end
+    local t_zero = gust(7.0, 40, 40)
+    -- Q assist in FBWA: the VTOL rate controller stops for 0.4 s, under VTOL_EXIT
+    state.armed = false
+    state.flying = false
+    update()
+    state.armed = true
+    state.flying = true
+    state.in_vtol = false
+    state.in_assist = true
+    state.throttle = 0.5
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 10 do update() end
+    local gp_assist = nil
+    for i = 1, 25 * 7 do
+        state.in_assist = not (i >= 20 and i < 30)
+        state.srate = {0.05, 7.0, 0.05}
+        state.gyro_len = 1.4
+        update()
+        if gp_assist == nil and state.logs[#state.logs].vals[4] < 1 then gp_assist = i / 25 end
+    end
+    print(string.format('{"t_dip":%.2f,"t_zero":%.2f,"t_assist":%.2f}', t_dip, t_zero, gp_assist or -1))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert 0 < out["t_dip"] < 5.0  # 2 of 3 samples above the limit: the leaky timer gains dt / 3 a sample, 4.5 s to OSC_HOLD
+    assert 0 < out["t_zero"] < 5.0
+    assert 0 < out["t_assist"] < 2.5
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_feel_dial_takeoff_boost_and_amrf_enable_toggle():
+    """L-4: Feel dial (RCx_OPTION=300), calibrated takeoff boost, and mid-flight AMRF_ENABLE=0 toggle."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    script = p.script.replace("takeoff = 1,", "takeoff = 1.4,")
+    init = "state.fw_type = 2\nstate.dial_norm = 1.0\n" + _seed_params(p, plane=False)
+    scenario = f"""
+    -- Arm on ground first so the script sees lift-off (airborne: -1 -> 0 -> >0)
+    state.armed = true
+    state.flying = false
+    update()
+    state.flying = true
+    state.throttle = {p.vehicle.max.hover:.6f}
+    -- During first 2.0 s airborne: takeoff boost (1.4x) applies to roll rate P
+    for _ = 1, 10 do update() end
+    local p_takeoff = state.params["ATC_RAT_RLL_P"]
+    -- Past TAKEOFF_TIME (2.0 s): boost turns off
+    for _ = 1, 60 do update() end
+    local p_nominal = state.params["ATC_RAT_RLL_P"]
+    local ang_tuned = state.params["ATC_ANG_RLL_P"]
+    local acc_tuned = state.params["ATC_ACC_R_MAX"]
+    local tc_tuned = state.params["ATC_INPUT_TC"]
+    -- Turn feel dial to gentle (-1.0 -> dial = 0)
+    state.dial_norm = -1.0
+    update()
+    local ang_gentle = state.params["ATC_ANG_RLL_P"]
+    local acc_gentle = state.params["ATC_ACC_R_MAX"]
+    local tc_gentle = state.params["ATC_INPUT_TC"]
+    -- Disable AMRF_ENABLE mid-flight: changing dial back must not update params
+    state.params["AMRF_ENABLE"] = 0
+    state.dial_norm = 1.0
+    update()
+    local ang_frozen = state.params["ATC_ANG_RLL_P"]
+    print(string.format('{{"pt":%.5f,"pn":%.5f,"at":%.4f,"ag":%.4f,"af":%.4f,"acct":%.2f,"accg":%.2f,"tct":%.4f,"tcg":%.4f}}',
+        p_takeoff, p_nominal, ang_tuned, ang_gentle, ang_frozen, acc_tuned, acc_gentle, tc_tuned, tc_gentle))
+    """
+    out = _run_lua(script, scenario, init=init)
+    assert out["pt"] == pytest.approx(out["pn"] * 1.4, rel=1e-2)
+    assert out["ag"] == pytest.approx(max(out["at"] * predict.GENTLE["angle_p"], 3.0), rel=1e-2)
+    assert out["accg"] == pytest.approx(out["acct"] * predict.GENTLE["accel"], rel=1e-2)
+    assert out["tcg"] == pytest.approx(out["tct"] * predict.GENTLE["input_tc"], rel=1e-2)
+    assert out["af"] == pytest.approx(out["ag"], rel=1e-4)
+
+
+def test_fixed_mass_quadplane_enables_hover_learn():
+    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d["mass"]["max_kg"] = d["mass"]["min_kg"]
+    v = physics.analyze(spec.parse_spec(d))
+    fx = export.fixed(v)
+    assert fx["MOT_HOVER_LEARN"] == 2
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():
+    """No GPS (no relative altitude): a throttle demand at zero in flight must not reset liftoff and the guard."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
+    init = "state.fw_type = 3\nstate.rel_d = nil\n" + _seed_params(p, plane=True)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.in_vtol = true
+    state.throttle = 0.5
+    state.airspeed = 18.0
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end
+    local gp = -1
+    for i = 1, 25 * 7 do
+        state.srate = {0.05, (i % 6 < 4) and 7.0 or 3.0, 0.05}
+        state.gyro_len = 1.4
+        state.throttle = (i % 40 < 5) and 0.0 or 0.45
+        update()
+        if gp < 0 and state.logs[#state.logs].vals[4] < 1 then gp = i / 25 end
+    end
+    print(string.format('{"gp":%.3f}', gp))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gp"] > 0

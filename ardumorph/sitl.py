@@ -13,15 +13,23 @@ import struct
 import subprocess
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-from pymavlink import mavutil
 
 from . import aero, export, physics, sim
 from . import params as table
 from .sim import FLEX_DAMPING, FLEX_GAIN
+
+
+def _mavutil():
+    try:
+        from pymavlink import mavutil
+    except ImportError as error:
+        raise RuntimeError("pymavlink is required for SITL flights; install it with `pip install 'ardumorph[sitl]'`") from error
+    return mavutil
 
 LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
 COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "AUTOTUNE": 15, "SYSTEMID": 25}
@@ -56,36 +64,57 @@ class Rough:
     inertia: float = 0.15  # of the mean square distance of the mass along each axis, not of Ixx, Iyy, Izz
     rotor: float = 0.20
     cg: float = 0.03
+    voltage_sag: float = 0.08  # fractional bus voltage drop at 100% average motor duty
+    spindown_factor: float = 0.6  # deceleration scaling when motor is braking (active braking off / current-limited)
+    delay_ms: tuple[float, float] = (2.0, 8.0)  # ESC/PWM transport latency range (ms)
+    gust: float = 0.05  # external random-walk disturbance moment (fraction of hover thrust * arm length)
 
 
 class Airframe:
     def __init__(self, vehicle: physics.Vehicle, payload: float, flex_hz: float = 0.0, view_pitch: float = 0.0, rough: Rough | None = None):
         """view_pitch (rad): pitch of the hover frame (the spec frame) from the firmware body frame. 90 deg for a tailsitter."""
         self.rough, self.spread_factor, self.cg_error = rough, np.ones(3), np.zeros(3)
+        self.delay_s = 0.0
+        self._delay_queue: deque[np.ndarray] = deque()
+        self._delay_dt: float | None = None
+        self._gust = np.zeros(3)
         if rough:
             # draws first, in a fixed order: the same seed gives the same airframe with and without the other effects
             draws = np.random.default_rng(rough.seed).normal(size=8)
             flex = np.random.default_rng(rough.seed + 1).uniform(1, 2)
             self._rng = np.random.default_rng(rough.seed + 2)
+            lo_ms, hi_ms = rough.delay_ms
+            self.delay_s = float(np.random.default_rng(rough.seed + 3).uniform(lo_ms, hi_ms)) / 1000.0 if hi_ms > 0 else 0.0
             if rough.airframe:
                 e = lambda x, size: float(np.exp(x * size))
-                prop = replace(vehicle.prop, k_t=vehicle.prop.k_t * e(draws[0], rough.thrust), k_q=vehicle.prop.k_q * e(draws[1], rough.thrust),
-                               rotor_inertia=vehicle.prop.rotor_inertia * e(draws[2], rough.rotor))
-                vehicle = replace(vehicle, prop=prop)
+                kt_s, kq_s, jr_s = e(draws[0], rough.thrust), e(draws[1], rough.thrust), e(draws[2], rough.rotor)
+                perturb = lambda pr: replace(pr, k_t=pr.k_t * kt_s, k_q=pr.k_q * kq_s, rotor_inertia=pr.rotor_inertia * jr_s)
+                prop = perturb(vehicle.prop)
+                props = None if vehicle.props is None else [perturb(pr) for pr in vehicle.props]
+                vehicle = replace(vehicle, prop=prop, props=props)
                 self.spread_factor = np.exp(draws[[4, 3, 5]] * rough.inertia)  # x, y, z; the spread on y sets most of the roll inertia
                 self.cg_error = np.array([*draws[6:8], 0.0]) * rough.cg * vehicle.arm_length
             if rough.flex:
-                flex_hz = flex * physics.FLEX_HZ_M / vehicle.arm_length
-                if flex_hz > SENSOR_HZ:
-                    flex_hz = 0.0
+                flex_hz = min(flex * physics.FLEX_HZ_M / vehicle.arm_length, 0.45 * SENSOR_HZ)
         self.phase = np.zeros(len(vehicle.spec.rotors))
         self.vehicle, self.prop, self.spec = vehicle, vehicle.prop, vehicle.spec
+        if vehicle.props is not None:
+            self._volts = np.array([pr.volts for pr in vehicle.props])
+            self._kv = np.array([pr.kv for pr in vehicle.props])
+            self._res = np.array([pr.resistance for pr in vehicle.props])
+            self._i0 = np.array([pr.no_load_current for pr in vehicle.props])
+            self._kq = np.array([pr.k_q for pr in vehicle.props])
+            self._jr = np.array([pr.rotor_inertia for pr in vehicle.props])
+        else:
+            p = vehicle.prop
+            self._volts, self._kv, self._res, self._i0, self._kq, self._jr = p.volts, p.kv, p.resistance, p.no_load_current, p.k_q, p.rotor_inertia
         c, s = math.cos(view_pitch), math.sin(view_pitch)
         self.to_hover = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])  # firmware body frame to hover frame (AP_AHRS_View)
         self.view_quat = np.array([math.cos(view_pitch / 2), 0.0, math.sin(view_pitch / 2), 0.0])
         self.flex_hz = flex_hz
         self.set_payload(payload)
         self.pos, self.vel = np.zeros(3), np.zeros(3)
+        self.wind = np.zeros(3)  # m/s, NED velocity of the air mass (a gust test sets it in flight)
         self.quat = np.array([1.0, 0.0, 0.0, 0.0])
         self.omega = np.zeros(3)
         self.rotor = np.zeros(len(self.spec.rotors))  # rad/s
@@ -113,17 +142,36 @@ class Airframe:
         self.flex = state[:, :2]
 
     def step(self, pwm, dt):
-        p = self.prop
         duty = np.clip((np.asarray(pwm[: len(self.rotor)], dtype=float) - 1000) / 1000, 0, 1)
-        torque = ((duty * p.volts - self.rotor / p.kv) / p.resistance - p.no_load_current) / p.kv
-        rotor_accel = (torque - p.k_q * self.rotor**2) / p.rotor_inertia
+        if self.delay_s > 0:
+            steps = max(0, int(round(self.delay_s / dt)))
+            if self._delay_dt != dt:
+                self._delay_queue = deque([np.zeros_like(duty) for _ in range(steps)], maxlen=steps + 1)
+                self._delay_dt = dt
+            if steps > 0:
+                self._delay_queue.append(duty)
+                duty = self._delay_queue.popleft()
+        volts = self._volts
+        if self.rough and self.rough.voltage_sag > 0:
+            volts = volts * max(0.7, 1.0 - self.rough.voltage_sag * float(np.mean(duty)))
+        torque = ((duty * volts - self.rotor / self._kv) / self._res - self._i0) / self._kv
+        net = torque - self._kq * self.rotor**2
+        if self.rough and 0 < self.rough.spindown_factor < 1:
+            net = np.where(net < 0, net * self.rough.spindown_factor, net)
+        rotor_accel = net / self._jr
         self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
 
         rot = _rotation(self.quat)
-        force_body, moment = aero.loads(self.vehicle, self.cg, rot.T @ self.vel, self.omega, self.rotor, rotor_accel)
+        force_body, moment = aero.loads(self.vehicle, self.cg, rot.T @ (self.vel - self.wind), self.omega, self.rotor, rotor_accel)
+        if self.rough and self.rough.gust > 0:
+            tau_g = 0.5  # s, correlation time of external wind gust moment
+            decay = math.exp(-dt / tau_g)
+            sigma = self.rough.gust * (self.mass * physics.G * self.vehicle.arm_length) * 0.15
+            self._gust = decay * self._gust + math.sqrt(max(0.0, 1.0 - decay * decay)) * sigma * self._rng.normal(size=3)
+            moment = moment + self._gust
         accel = rot @ force_body / self.mass
         if not self.spec.wings:
-            accel = accel - LINEAR_DRAG * self.vel
+            accel = accel - LINEAR_DRAG * (self.vel - self.wind)
         accel_total = accel + np.array([0.0, 0.0, physics.G])
         on_ground = self.pos[2] >= 0 and accel_total[2] >= 0
         if on_ground:
@@ -134,7 +182,7 @@ class Airframe:
             thrust_accel = np.zeros(3)
         else:
             thrust_accel = self.inertia_inv @ moment
-            self.omega += (thrust_accel - self.inertia_inv @ np.cross(self.omega, self.inertia @ self.omega)) * dt
+            self.omega += (thrust_accel - self.inertia_inv @ aero.cross(self.omega, self.inertia @ self.omega)) * dt
             self.vel += accel_total * dt
             self.pos += self.vel * dt
             self.accel_body = rot.T @ accel
@@ -142,7 +190,7 @@ class Airframe:
             ox, oy, oz = self.omega
             self.quat += 0.5 * dt * np.array([-x * ox - y * oy - z * oz, w * ox + y * oz - z * oy,
                                               w * oy - x * oz + z * ox, w * oz + x * oy - y * ox])
-            self.quat /= np.linalg.norm(self.quat)
+            self.quat /= math.sqrt(self.quat @ self.quat)  # np.linalg.norm of a vector, without its overhead
         if self.flex_hz > 0:
             self._flex_step(thrust_accel, dt)
         self.gyro = self.omega + self.flex[:, 1]
@@ -212,16 +260,21 @@ class Sitl:
 
         view_deg: pitch of the hover frame from the fixed-wing frame of the firmware. The default is the incidence of the reference wing, or 90.
         """
-        wings = vehicle.spec.wings
+        spec = vehicle.spec
+        if spec.frame_class in physics.NON_MATRIX_FRAMES or spec.surfaces:
+            raise NotImplementedError(
+                "Sitl JSON backend supports matrix multirotors and motor-only tailsitters only "
+                f"(not frame_class={spec.frame_class} or control surfaces)"
+            )
+        wings = spec.wings
         plane = bool(wings) if plane is None else plane
         if view_deg is None:
-            view_deg = math.degrees(vehicle.spec.incidence) if wings else 90.0
+            view_deg = math.degrees(spec.incidence) if wings else 90.0
         autotest = binary(plane).parents[3] / "Tools/autotest"
         defaults = [autotest / "models/plane.parm", autotest / "default_params/quadplane.parm"] if plane else [autotest / "default_params/copter.parm"]
         for file in defaults:
             if not file.is_file():
                 raise RuntimeError(f"missing {file}")
-        spec = vehicle.spec
         self.vehicle = vehicle
         self.run_dir = Path(run_dir)
         self.payload = spec.mass_max - spec.mass_min if payload is None else payload
@@ -242,7 +295,7 @@ class Sitl:
             "LOG_DISARMED": 0,
             "LOG_FILE_DSRMROT": 1,
             "LOG_FILE_BUFSIZE": 16000,  # KiB: with the default 200 KiB, a slow disk (WSL /mnt/c) loses log rows
-            "SCHED_LOOP_RATE": 400,
+            "SCHED_LOOP_RATE": 400 if spec.controller.fast_rate else int(round(spec.controller.loop_hz)),  # FSTRATE runs the fast loop
             "RC_OVERRIDE_TIME": -1,
             "FLTMODE_CH": 0,
             "BARO_GND_TEMP": 15,  # standard atmosphere, so the firmware air-density gain is 1
@@ -252,7 +305,7 @@ class Sitl:
         if plane:
             sim_params |= {
                 "LOG_BITMASK": 65535 | 1 << 20,  # all + attitude and QuadPlane PID at the loop rate
-                **export.plane_setup(n, view_deg),
+                **export.plane_setup(n, view_deg, spec.controller.loop_hz, spec.frame_class),
                 "THR_FAILSAFE": 0,
                 f"RC{SYSID_SWITCH + 1}_OPTION": 184,
             }
@@ -281,6 +334,7 @@ class Sitl:
         self._plant.start()
         self._log = open(self.run_dir / "sitl.log", "w")
         self._process = subprocess.Popen(self._command, cwd=self.run_dir, stdout=self._log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        mavutil = _mavutil()
         self.mav = mavutil.mavlink_connection(f"tcp:127.0.0.1:{5760 + 10 * self.instance}", retries=30)
         self.mav.wait_heartbeat(timeout=60)
         self.mav.mav.request_data_stream_send(self.mav.target_system, self.mav.target_component, mavutil.mavlink.MAV_DATA_STREAM_ALL, 20, 1)
@@ -370,6 +424,7 @@ class Sitl:
 
     def arm(self, on=True):
         """Arm or disarm, without the firmware checks."""
+        mavutil = _mavutil()
         self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
                                        mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, int(on), 21196, 0, 0, 0, 0, 0)
         self.pump(until=lambda: bool(self.mav.motors_armed()) == on, timeout=20)

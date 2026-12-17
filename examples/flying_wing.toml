@@ -14,7 +14,8 @@ cd0 = 0.028
 span_m = 1.2
 area_m2 = 0.32
 incidence_deg = 2.0
-position_m = [0.0, 0.0, 0.0]
+sweep_deg = 22.0
+position_m = [0.04, 0.0, 0.0]
 mass_kg = 0.35
 
 [[surfaces]]

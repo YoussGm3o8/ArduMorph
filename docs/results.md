@@ -79,14 +79,16 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 
 ### VTOL transitions: ArduMorph parameters vs ArduPlane defaults
 
-`QHOVER -> FBWB` and `FBWB -> QHOVER` transitions in ArduPlane 4.7.3 SITL (`validate.fly_transitions`), comparing stock ArduPlane transition defaults against ArduMorph transition parameters (`Q_ASSIST_SPEED`, `Q_TRANSITION_MS`, `Q_TRANS_DECEL`, `Q_P_POSZ_P`, `Q_P_VELZ_P`, `PTCH_TRIM_DEG`, `Q_TAILSIT_RAT_FW`, `Q_TAILSIT_RAT_VT`):
+`QHOVER -> FBWB` and `FBWB -> QHOVER` transitions in ArduPlane 4.7.3 SITL (`validate.fly_transitions`), comparing stock ArduPlane transition defaults against ArduMorph transition parameters (`Q_ASSIST_SPEED`, `Q_TRANSITION_MS`, `Q_TRANS_DECEL`, `Q_P_D_POS_P`, `Q_P_D_VEL_P`, `PTCH_TRIM_DEG`, `Q_TAILSIT_RAT_FW`, `Q_TAILSIT_RAT_VT`, `Q_TAILSIT_ANGLE`, `Q_TAILSIT_THR_VT`):
 
 | Vehicle | Direction | ArduPlane defaults: loss / climb (m) | ArduMorph: loss / climb (m) | Firmware completion |
 |---|---|---:|---:|---|
-| `wing45` | QHOVER to FBWB | 4.78 / 1.79 | **4.06** / 2.40 (-15% loss) | Transition FW done |
-| `wing45` | FBWB to QHOVER | 0.01 / 8.13 | 0.01 / **6.30** (-22% climb) | Transition VTOL done |
-| `tandem` | QHOVER to FBWB | 4.86 / 1.91 | **4.29** / 1.30 (-12% loss) | Transition FW done |
-| `tandem` | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.02 / 10.45 | Transition VTOL done |
+| `wing45` | QHOVER to FBWB | 4.78 / 1.79 | **2.97** / 2.94 (-38% loss) | Transition FW done |
+| `wing45` | FBWB to QHOVER | 0.01 / 8.13 | 0.33 / **1.88** (-77% climb) | Transition VTOL done |
+| `tandem` | QHOVER to FBWB | 4.86 / 1.91 | **2.90** / 3.03 (-40% loss) | Transition FW done |
+| `tandem` | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.10 / 8.25 | Transition VTOL done |
+
+The ArduMorph column uses the current export: `Q_TAILSIT_RAT_FW` of 10 to 20 deg/s, `Q_TAILSIT_ANGLE` up to the wing angle, and `Q_TAILSIT_THR_VT` for a quarter of hover thrust (`ardumorph sitl`, 2026-12-16). The back transition of `tandem` still climbs 8.25 m: its quarter-hover throttle does not stop the climb as on `wing45`. See `CHANGELOG.md`.
 
 ### Other ArduPilot 4.7 vehicle classes (model-space verification)
 
@@ -106,5 +108,5 @@ Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helico
 
 - Hardware flight tests (see [flight-test.md](flight-test.md) for the flight-test procedure).
 - Real-airframe wing aerodynamics and axial thrust drop (`ZERO_THRUST_ADVANCE` in `aero.py`).
-- Real flight-controller Lua CPU load and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON).
-- SITL flights for helicopters, pure fixed-wing planes, lift+cruise QuadPlanes, and tiltrotors (currently verified in the physics/control model suite).
+- Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
+- SITL flights for non-matrix rotorcraft (Tricopter, SingleCopter, CoaxCopter, Bicopter), helicopters, pure fixed-wing planes, lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters (currently verified in the physics/control model suite only).

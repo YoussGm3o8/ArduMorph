@@ -72,8 +72,7 @@ V   = cells * cell_v_max
 The three constants are the thrust coefficient factor (0.22), the figure of merit (0.75) and the resistance factor (3.0).
 They are a fit to 182 published static tests of 86 motors with propellers from 3.6 inch to 34 inch.
 The median thrust error is 10%. Propellers of 6 inch and less read approximately 25% high.
-The resistance factor is a bench value. It does not include battery voltage sag.
-The resistance factor includes the hot winding, the ESC and the battery.
+The resistance factor (3.0) accounts for hot motor windings, ESC on-resistance, and wiring losses measured on a bench power supply; dynamic battery voltage sag under load is compensated separately in flight by ArduPilot's `MOT_BAT_VOLT_MAX`/`MIN` voltage compensation.
 
 Rotor speed `w` at ESC duty `u` is the solution of:
 
@@ -130,13 +129,13 @@ The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 
 |---|---|
 | `MOT_THST_HOVER` | `x_h`, limited to 0.125 to 0.6875 as in the firmware. The report tells you when the value is at the minimum. |
 | `MOT_THST_EXPO` | Refer to Propulsion. |
-| `MOT_HOVER_LEARN` | 2 for a fixed-mass multirotor without a wing: the firmware learns the hover throttle. 0 for a payload range or a wing: the Lua adapter sets the hover throttle. |
+| `MOT_HOVER_LEARN` | 2 for a fixed mass (multirotor, QuadPlane, tiltrotor or control-surface tailsitter): the firmware learns the hover throttle. 0 for a payload range or a motor-only tailsitter: the Lua adapter sets the hover throttle. |
 | `MOT_SPIN_MIN`, `MOT_SPIN_MAX` | 0.15, 0.95. |
 | `MOT_BAT_VOLT_MAX`, `MOT_BAT_VOLT_MIN` | `cells * cell_v_max`, `cells * cell_v_min`. |
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |
 | `ATC_ACC_R_MAX`, `ATC_ACC_P_MAX`, `ATC_ACC_Y_MAX` | `0.5 * ka * sat`. Maximum 1800, 1800 and 720 deg/s^2. |
 | `ATC_INPUT_TC` | 0.15 s. |
-| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 204800. |
+| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 81920 for standard multirotors and helicopters; 102400 for winged vehicles or `FRAME_CLASS` = 17 custom mixers (omitted on rotorless fixed-wing planes). |
 | `FRAME_CLASS`, `FRAME_TYPE` | From `[frame]`. Without `[frame]`: `FRAME_CLASS` = 17. |
 
 Values in the parameter file have 4 significant digits and a maximum of 9 decimal places.
@@ -162,6 +161,53 @@ mu_j = clip( 2 * (ln g_j - ln lo_j) / (ln hi_j - ln lo_j) - 1,  -1,  1 )
 
 `lo_j` and `hi_j` are the smallest and largest values in the training data.
 
+### Non-matrix rotorcraft
+
+The firmware does not mix these frames with a factor table on all three axes. A servo, a vane or a tilt gives one or more axes:
+
+| Frame | Roll | Pitch | Yaw |
+|---|---|---|---|
+| Tricopter (`FRAME_CLASS` 7) | motors | motors | tail servo |
+| SingleCopter (8) | vanes | vanes | vanes |
+| CoaxCopter (9) | vanes | vanes | motor torque difference |
+| Bicopter (10) | motors | motor tilt | motor tilt |
+
+```
+tail servo (tricopter)  ka_y = T_tail * sin(servo_max) * |x_tail - x_cg| / I_z
+vane force              f_v  = 0.5 * rho * v_s^2 * A_v * a_v * vane_max,   v_s = sqrt(T_hover / (rho * pi * (D/2)^2))
+vane lift slope         a_v  = 2 * pi * AR / (2 + sqrt(4 + AR^2))
+vane roll and pitch     ka   = 2 * f_v * arm_v / I_axis
+bicopter tilt           ka_p = T_hover * sin(tilt_max) * h_cg / I_y,   ka_y = T_hover * sin(tilt_max) * y_arm / I_z
+```
+
+`v_s` is the slipstream speed below the rotor disk. Without a `[vanes]`, `[yaw_servo]` or `[tilt]` section, ArduMorph uses
+30 deg (35 deg for a tilt), a 0.04 s servo lag and vane sizes from the propeller diameter.
+An axis on a servo uses the servo lag as its actuator lag (`tau_axes`). The other axes use the motor lag.
+These frames get no surrogate start: the tuner starts from the analytic gains (`tune.initial_guess`).
+A tricopter sends the same throttle to all three motors. If the hover needs more than 0.35 of pitch trim on the mixer,
+`predict` stops with an error. Remove `[frame]` to use the Lua mixer (`FRAME_CLASS` 17) for such a layout.
+
+### Traditional helicopters
+
+A helicopter (`[heli]`, `FRAME_CLASS` 6 or 11) has no rotor table. Its model comes from blade-element and flapping terms:
+
+```
+Lock number         gamma     = rho * c * 5.73 * R^4 / I_b,      I_b = m_b * R^2 / 3
+flapping lag        tau_flap  = 16 / (gamma * Omega)
+cyclic lag          tau_c     = tau_servo + tau_flap
+maximum thrust      T_max     = 0.5 * rho * pi * R^2 * (Omega * R)^2 * 0.015 * (collective_max / 12 deg)
+hub moment          M / beta  = T * h_rotor + K_hub
+roll and pitch      ka        = (M / beta) * cyclic_max / I_axis,   damping = (M / beta) * tau_flap / I_axis
+tail rotor yaw      ka_y      = T_tail * l_tail / I_z,   T_tail = 3 * Q_main / l_tail   (Q_main from the induced power)
+```
+
+`K_hub` is `heli.hub_stiffness_nm_rad` if you give it. Otherwise ArduMorph estimates it from the head type
+(teetering: 0.05 * T * R; flybarless: 0.05 * N_b * I_b * Omega^2). The report then has a warning.
+A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw.
+The tuner uses the bounds of `AC_AttitudeControl_Heli` (`tune.heli_bounds`) and no surrogate start: it starts from the analytic gains.
+The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero yaw FF, as the firmware default.
+The calibration from a hover log does not apply to helicopters.
+
 ## Layer 2: meta-tuner
 
 Sources: `ardumorph/sim.py`, `tune.py`, `surrogate.py`, `predict.py`.
@@ -173,6 +219,8 @@ The model is one axis of the ArduCopter 4.7 attitude controller at 400 Hz:
 - Rate loop: `AC_PID` with target filter (FLTT), error filter (FLTE), D filter (FLTD) and integrator limit 0.5.
 - Angle loop: angle P with the square-root controller.
 - Input shaping of stabilize mode with `ATC_INPUT_TC`.
+
+Note on ArduCopter 4.7 input shaping: ArduCopter 4.7 replaces the 4.6 `sqrt_controller` pilot attitude shaper with a Real-Time S-Curve shaper during large step commands. Because open-loop stability margins (`L`) and closed-loop disturbance rejection depend on the inner feedback loop after the input shaper, the frequency-domain stability margins remain unchanged while large-angle pilot step shapes differ slightly from the 4.6 `sqrt_controller` rollout.
 
 The plant is:
 
@@ -193,7 +241,7 @@ ArduMorph checks each axis with four plant variants:
 | Nominal | None. |
 | Soft arm mode | Bending mode at `15 / arm length` Hz. |
 | Stiff arm mode | Bending mode at two times the soft frequency. |
-| More delay | One more loop of delay (2.5 ms). |
+| More delay | Extra output delay of `max(dt, 5 ms)` (5 ms at 400 Hz and above; one loop below 200 Hz). |
 
 Arm length is in metres. The bending mode has a damping ratio of 0.03.
 Its peak is 3 times the rigid response, out of phase.
@@ -355,6 +403,51 @@ The report shows when the maiden factor is active.
    The error shows all margins. A smaller payload range (`mass.max_kg`) makes the two mass cases closer.
 7. The parameter file gets the minimum-mass set. The Lua script gets the two sets.
 
+### Fixed-wing planes and hybrid VTOLs
+
+`fixedwing.py` tunes the ArduPlane rate loops of every vehicle with control surfaces: planes, QuadPlanes, tiltrotors and control-surface tailsitters.
+For a tailsitter, the axes turn by the wing incidence into the fixed-wing body frame of ArduPlane.
+
+1. **Trim points.** Six points: minimum and maximum mass at `AIRSPEED_MIN`, cruise and `AIRSPEED_MAX`.
+   At each point a bisection finds the angle of attack where the wing lift (`aero.wing_loads`) holds the weight.
+   Without `airspeed_min_ms`, `AIRSPEED_MIN` is 1.2 times the stall speed at maximum mass (lift coefficient 1.2), between 0.5 and 0.85 times cruise.
+2. **Surface authority.** For each surface strip: lift change `q * S_strip * cl_alpha * tau_f * delta_max` and the quarter-chord moment `q * S_strip * c * Cm_delta * delta_max`.
+   `tau_f` and `Cm_delta` are the thin-airfoil Glauert flap terms of the surface chord fraction. `cl_alpha` is the finite-span lift slope.
+   Elevons and ruddervators use `MIXING_GAIN`. The servo lag of an axis is the authority-weighted mean of its surfaces.
+3. **Damping and stiffness.** Central differences of the wing moments give the rate damping (per body rate)
+   and the static stiffness in pitch (per angle of attack) and yaw (per sideslip). A negative pitch stiffness (CG behind the neutral point)
+   or a negative yaw stiffness with a fin stops `predict` with an error.
+4. **Plant.** One roll and one pitch plant at cruise. ArduPlane multiplies P, I and D by the square of `SCALING_SPEED / airspeed`
+   and FF by that ratio, so each point has `ka * scaler^2`. The FF is damping / ka at cruise, so the FF alone gives the rate in still air.
+   Each point also has the robust variants of the multirotor tuner (flex, flex at 100 Hz, extra delay).
+5. **Tune.** The tuner of Layer 2 tunes P, I, D, the filters and `1 / TCONST` on all points, inside `FW_MAX` (P up to 0.35, I up to 0.6, D up to 0.03) and
+   `TCONST` 0.4 to 1.0 s. For a first flight it tries 0.70, 0.85 and 1.0 times the bandwidth and keeps the first that meets 45 deg and 6 dB.
+6. **Yaw damper.** The ArduPlane yaw damper is a rate-only loop. `YAW2SRV_DAMP` is the largest of 0.5, 0.35, 0.25, 0.15 and 0.05 that meets the limits on all points.
+
+A hybrid VTOL then gets the hover tune of the multirotor sequence for its rotors (`Q_A_*`), the transition values of `transition.py`
+and the setup of its type (`Q_TILT_*` or `Q_TAILSIT_*`). The progress bar shows the fixed-wing tune as the first half and the hover tune as the second half.
+
+### Large disturbances of a motor-only tailsitter
+
+The margin checks are linear, at trim points. A motor-only tailsitter at cruise in QHOVER also meets a nonlinear case: the wing carries the weight, so an updraft or a pull-up takes the throttle demand to zero. In SITL (ArduPlane 4.7.3, `hwing`: `wing45` at 1.7 kg with the wing at 50 deg, 18 m/s) the tune that met every margin held a pitch limit cycle in a 4 m/s updraft: a 45 deg swing at 1.4 Hz, 114 deg/s RMS pitch rate. Two causes, two changes:
+
+- **Throttle mix.** With `Q_A_THR_MIX_MAX` at its default 0.5 the mixer keeps little room for the attitude when the throttle demand is zero. `predict` exports 0.9 for a motor-only tailsitter: the attitude comes before the altitude. QSTABILIZE and QACRO use `Q_A_THR_MIX_MAN` instead (default 0.1), so `predict` exports 0.9 for it too. In SITL the same tune then holds the 4 m/s updraft at 1.9 deg RMS pitch error. The vehicle rises with the air (about 20 m in 7 s at 4 m/s): in forward flight the throttle cannot push it down.
+- **Rate P at airspeed.** In a weak updraft (1 to 1.5 m/s) the throttle demand sits at the edge of zero and the loop changes from one side to the other. A rate integrator corner (rate I / rate P) near the crossover then holds a slow cycle (SITL, 1 m/s: 5.6 deg RMS error, 69 deg/s RMS rate). A floor on the roll and pitch rate P at airspeed, as a factor on the start rate P of the tuner, ends it: the tuner keeps the margins by lowering the corner (15 to 10 rad/s at 18 m/s) and the angle P (7 to 3). A cap on the corner alone, with or without a cap on the angle P, does worse: it slows the pull-up of a hard stop (6 to 14 deg RMS error against 3).
+
+`predict` checks each tailsitter tune with `upset.py`: the 6-DoF plant of the SITL backend flown in time with a model of the QHOVER control (input shaping, the sqrt angle controller and its rate limits, the rate PIDs with IMAX and the limit flags, the mixer with the throttle mix, angle boost, the vertical position controller, the airspeed schedule of the script on a pitot along the wing chord with the SITL pitot model). The scenarios, at minimum mass (lowest throttle): updrafts of 1, 1.5, 2, 3, 4 and 5 m/s at cruise, a 6 m/s side gust at cruise, 6 m/s gusts in hover and a hard stop from cruise (full back stick for 4 s). With a payload range, the hard stop is also flown at maximum mass with the maximum-mass gains (the Lua adapter at full payload): the most inertia for the pull-up. The attitude error is the body-frame error to the shaped target, so a pitch near 90 deg does not distort it. The limits: 2.2 deg RMS attitude error in a disturbance, 6 deg RMS pitch error in the hard stop, 5 m lowest altitude (each scenario starts at 40 m; the plant stops on the ground, so a crash can look calm). A tune that fails is tuned again with the next rate P floor of `WING_LADDER` (no floor, 1.6 times the start rate P, then 2.2 times). A tune that misses the margin limits is not flown; the report shows it as "margins fail". The first tune that meets the margins and the check is the result. A first-flight tune of a motor-only tailsitter scales the hover gains only, so the check flies the full gains at airspeed. If none meets the check, `predict` keeps the best and says so in the report. The app then shows a warning, and the disturbance rows on the Tune tab are red. The report has a "Large disturbances" section with each scenario. The check adds 10 to 15 s per tune.
+
+SITL check of the `hwing` result (rate P floor 2.2, guard on, no guard event): updrafts of 1 to 5 m/s at 1.7 to 2.3 deg RMS pitch error and 9 to 28 deg/s RMS rate; hard stop 2.0 deg (the tune with no floor: 11.1, stock gains: 24.9); side gust and hover gusts under 0.1 deg. The model reads about 1.5 deg low at a 1 m/s updraft, the edge of the cycle, so the limit is below the SITL level of a clean flight.
+
+### Transitions of a motor-only tailsitter
+
+`transition.py` sets the transition parameters. Each value below was flown in ArduPlane 4.7.3 SITL with `wing45`, `hwing` and `tandem`: transitions, and updrafts and gusts in FBWB and QHOVER. `ardumorph sitl` flies the transitions of a specification.
+
+- **Forward transition.** The firmware ends the forward transition on the pitch angle (`Q_TAILSIT_ANGLE`) alone. It does not check the airspeed. A fast pitch-over gave the vehicle to fixed-wing control while it still hovered. TECS then demanded full throttle, the motors saturated, and the oscillation guard cut the pitch gains. `Q_TAILSIT_RAT_FW` is 10 to 20 deg/s, and `Q_TAILSIT_ANGLE` is the wing angle, up to 45 deg.
+- **Back transition.** Until the nose is up, the firmware holds `Q_TAILSIT_THR_VT`, or hover or cruise throttle when it is -1. With hover throttle, the vehicle changes its speed into height. `predict` exports the actuator level for a quarter of hover thrust (`Propulsion.duty`, as `thrust_to_actuator` in the firmware). From 17 m/s the climb fell from 9.2 to 1.8 m (`wing45`) and from 6.7 to 2.5 m (`hwing`), with 0.3 m loss or less. The pitch rate peak at the end of the transition rose to 134 to 171 deg/s.
+- **Throttle mix.** `Q_A_THR_MIX_MAX` (QHOVER, QLOITER) and `Q_A_THR_MIX_MAN` (QSTABILIZE, QACRO) are 0.9. See "Large disturbances of a motor-only tailsitter".
+
+QuadPlane, tiltrotor and control-surface tailsitter transitions use the same module. The SITL plant cannot fly surfaces or tilt servos, so their values are model results only.
+
 ### The parameter file without the Lua adapter
 
 The parameter file has the minimum-mass set only.
@@ -421,19 +514,20 @@ For a fixed-mass multirotor, the script does not change these three parameters. 
 ### 3. Oscillation guard
 
 The firmware calculates the slew rate of each rate controller output.
-For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level starts when the motors arm.
+For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level initializes after 1.0 s airborne (`OSC_WARMUP = 1.0 s`), avoiding ground-idle zero bias.
 The limit is 3 times the level, or `AMRF_OSC` if `AMRF_OSC` is higher.
-The level does not change while the RMS body rate is 6 deg/s or more. The RMS body rate is the norm of the gyro vector, with a 1 s low-pass.
-If the slew rate of an axis is above the limit for 1.5 s, the script cuts the gains of that axis. In the first 3 s after lift-off, the script does not count this time.
+The level updates only while the 1 s RMS body rate is below 6 deg/s.
+A leaky timer (`osc_time`) counts up while the slew rate exceeds the limit and decays at `-dt` otherwise (so beating oscillations still trip the guard). When it reaches 1.5 s, the script cuts the gains of that axis. Past the 1.0 s airborne warmup, during severe divergence (0.2 s RMS body rate 45 deg/s or more and slew rate above 5 times the limit), the guard fast-trips in 0.4 s instead of 1.5 s. In the first 3 s after lift-off, the normal 1.5 s path does not count time.
+On ArduPlane the guard counts while the VTOL rate controller runs: a VTOL mode or Q assist (`quadplane:in_vtol_mode()` or `in_assisted_flight()`), whatever the throttle. At cruise in a VTOL mode, an updraft can take the throttle demand to zero while the rate controller still flies the vehicle. After 1 s of fixed-wing flight the guard restarts its warmup timer and its 3 s delay, so a back transition gets the same blanking as a lift-off. It keeps the slew-rate level of each axis. A shorter gap keeps the guard state.
 The guard factor is 0.7 after the first event. Each new event multiplies it by 0.7 again. The minimum is 0.25.
-The script multiplies rate P, rate D and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
+The script multiplies rate P, rate D, rate FF, and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
 The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each event. `<axis>` is `RLL`, `PIT` or `YAW`.
 The factor stays until disarm.
 
 The guard is for a vehicle that has more loop gain than the model, for example from wrong specification data.
 Gyro noise and rotor vibration give a high slew rate, but the body rate stays low. Thus they go into the level, and the guard does not operate.
 An oscillation from too much loop gain moves the vehicle. Thus the level stops and the slew rate goes above the limit. Stick movements also stop the level.
-The level starts on the ground because a vehicle can oscillate from lift-off. The delay of 3 s after takeoff is for the lift-off transient.
+The 1.0 s airborne warmup seeds the baseline from real hover vibration instead of ground-idle zeros, while the 3 s delay protects normal lift-off transients and the 0.4 s severe-divergence path catches runaway gain errors early.
 The level also learns while the slew rate is above the limit, if the vehicle does not move. Thus a sudden increase of vibration at lift-off goes into the level.
 Limit: if the vibration in the gyro signal is 6 deg/s RMS or more, the level stops, and the guard operates.
 In SITL, this occurred on 1 of 3 vehicles with 3 times the vibration of the noise plant (refer to section 3 of [results.md](results.md)).
@@ -461,10 +555,14 @@ It moves the throttle factors until the steady roll and pitch demand is zero.
 ```
 demand_lp = low-pass (2 s) of the roll or pitch mixer demand
 c        += dt * demand_lp / (2 * throttle * 5 s)          limit: -0.3 to 0.3
-throttle_factor_i = T_i * (1 + 2 * c_roll * R_i + 2 * c_pitch * P_i)
+raw_i     = max(0, T_i * (1 + 2 * c_roll * R_i + 2 * c_pitch * P_i))
+norm      = (sum T_i / sum raw_i), capped so max_i(raw_i * norm) <= 1.0
+th_scale  = (sum raw_i * norm) / sum T_i
+throttle_factor_i = raw_i * norm
 ```
 
 `T_i`, `R_i`, `P_i` are the throttle, roll and pitch factors of motor `i`.
+When clamping `max_i(raw_i * norm) <= 1.0` shrinks collective authority (`th_scale < 1`), the script scales the measured throttle by `th_scale` when updating `hover` and `lambda` (so mass estimation stays unbiased), while writing `hover / max(th_scale, 0.5)` to `MOT_THST_HOVER` and `PSC_D_ACC_P/I` so they track the actual collective hover throttle.
 The script loads new factors when `c_roll` or `c_pitch` is 0.001 or more away from the loaded value.
 
 ### 5. Feel dial
@@ -489,8 +587,8 @@ Without this channel, the dial is 1.
 | `AMRF_OSC` | 5 | Lowest slew rate limit of the oscillation guard. The limit is also 3 times the slew rate level in normal flight. Compare with `SRate` in the PID log messages. |
 | `AMRF_CG` | 1 | 1 enables CG trim. |
 
-The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`, `CgR`, `CgP`, `Dial`, `Spd`.
-`Spd` is the airspeed of the schedule. It is 0 for a vehicle without a wing.
+The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`, `CgR`, `CgP`, `Dial`, `Spd`, `OscR`, `OscP`, `OscY`.
+`Spd` is the airspeed of the schedule (0 for a vehicle without a wing) and `OscR/P/Y` are the learned oscillation-guard baseline slew rates.
 
 ## Differences from the research plan
 

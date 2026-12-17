@@ -32,10 +32,9 @@ _FORMATS = {"b": ("i1", 1), "B": ("u1", 1), "M": ("u1", 1), "h": ("<i2", 1), "H"
 _SYNC, _FMT, _FMT_SIZE = b"\xa3\x95", 128, 89
 
 
-@lru_cache(maxsize=2)
-def _read(path, types, modified) -> dict:
-    data = Path(path).read_bytes()
-    size, layout, rows = {_FMT: _FMT_SIZE}, {}, {}  # by message number: length, (name, numpy type, scales), positions in the file
+def _scan(data: bytes, types: tuple[str, ...]) -> dict:
+    """Scan dataflash binary bytes for the requested message types and return {name: (structured_array, scales)}."""
+    size, layout, rows = {_FMT: _FMT_SIZE}, {}, {}
     at = 0
     while 0 <= at <= len(data) - 3:
         kind = data[at + 2]
@@ -56,14 +55,47 @@ def _read(path, types, modified) -> dict:
         elif kind in rows:
             rows[kind].append(at + 3)
         at += size[kind]
-    out = {}
     raw = np.frombuffer(data, dtype="u1")
+    tables = {}
     for number, (name, dtype, scales) in layout.items():
         if rows[number]:
-            table = raw[np.array(rows[number])[:, None] + np.arange(dtype.itemsize)].copy().view(dtype)[:, 0]
-            out[name] = {column: table[column] * float(scale) for column, scale in scales.items() if scale}
-            out[name]["t"] = out[name].pop("TimeUS") * 1e-6
+            tables[name] = (raw[np.array(rows[number])[:, None] + np.arange(dtype.itemsize)].copy().view(dtype)[:, 0], scales)
+    return tables
+
+
+@lru_cache(maxsize=2)
+def _read(path, types, modified) -> dict:
+    out = {}
+    for name, (table, scales) in _scan(Path(path).read_bytes(), types).items():
+        fields = {column: table[column] * float(scale) for column, scale in scales.items() if scale}
+        if "TimeUS" in fields:
+            fields["t"] = fields.pop("TimeUS") * 1e-6
+        for arr in fields.values():
+            arr.flags.writeable = False
+        out[name] = fields
     return out
+
+
+def read_params(path) -> dict[str, float]:
+    """PARM messages in a dataflash log as {name: value}."""
+    return dict(_read_params(str(path), os.path.getmtime(path)))
+
+
+@lru_cache(maxsize=2)
+def _read_params(path, modified) -> tuple[tuple[str, float], ...]:
+    tables = _scan(Path(path).read_bytes(), ("PARM",))
+    if "PARM" not in tables:
+        return ()
+    table, _ = tables["PARM"]
+    names = table.dtype.names or ()
+    if "Name" not in names or "Value" not in names:
+        return ()
+    params = {}
+    for raw_name, val in zip(table["Name"], table["Value"]):
+        key = bytes(raw_name).rstrip(b"\0").decode("ascii", "replace").strip()
+        if key:
+            params[key] = float(val)
+    return tuple(params.items())
 
 
 @dataclass
@@ -85,8 +117,10 @@ def axis_data(path, axis: str, window=None) -> AxisData:
         raise ValueError(f"the log has no RATE or {pid_name} messages; set LOG_BITMASK bits 0 and 12 (Copter) or 0, 1 and 20 (Plane)")
     rate, pid = log["RATE"], log[pid_name]
     des, act, out = _RATE[axis]
-    # RATE and PID rows of one loop have different time stamps on hardware: take the PID row of the same loop
-    same_loop = np.searchsorted(pid["t"], rate["t"]).clip(max=len(pid["t"]) - 1)
+    # RATE and PID rows of one loop have different time stamps on hardware: take the nearest PID row of the same loop
+    right = np.searchsorted(pid["t"], rate["t"]).clip(max=len(pid["t"]) - 1)
+    left = np.maximum(right - 1, 0)
+    same_loop = np.where(np.abs(pid["t"][left] - rate["t"]) < np.abs(pid["t"][right] - rate["t"]), left, right)
     pid_sum = (pid["P"] + pid["I"] + pid["D"])[same_loop]
     k = slice(None) if window is None else (rate["t"] >= window[0]) & (rate["t"] <= window[1])
     return AxisData(rate["t"][k], np.radians(rate[des])[k], np.radians(rate[act])[k], pid_sum[k], rate[out][k])

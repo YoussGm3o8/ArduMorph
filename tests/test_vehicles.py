@@ -1,5 +1,6 @@
 """Tests covering all ArduPilot vehicle types, frame layouts, fast rate loops, and fixed-wing / VTOL modes."""
 
+import math
 import tomllib
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 
 from ardumorph import app, calibrate, export, params, physics, predict, spec, tune
-from ardumorph.spec import STANDARD_FRAMES, load_spec, parse_spec
+from ardumorph.spec import STANDARD_FRAMES, SpecError, load_spec, parse_spec
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
@@ -39,6 +40,29 @@ def test_all_standard_frames_analyze_and_mix(key):
     assert v.min.twr > 1.5
     values = export.fixed(v) | export.scheduled(v, v.min, tune.initial_guess(tune.axis_plants(v, v.min), v.dt))
     assert values["FRAME_CLASS"] == cls and values["FRAME_TYPE"] == typ
+
+
+@pytest.mark.parametrize(("frame_type", "rear_yaw_signs"), [(4, (-1.0, 1.0)), (5, (1.0, -1.0))])
+def test_vtail_and_atail_match_ardupilot_motors_matrix(frame_type, rear_yaw_signs):
+    """B-1: Quad V-Tail (1,4) and A-Tail (1,5) must match AP_MotorsMatrix.cpp positions, spins, cant axes, and CW test order."""
+    d = _base_multirotor(1, frame_type, size_m=0.60)
+    v = physics.analyze(parse_spec(d))
+    rotors = v.spec.rotors
+    radius = 0.30
+    # MOT_1 Front-Right (+60 deg), MOT_2 Rear-Left (-160 deg), MOT_3 Front-Left (-60 deg), MOT_4 Rear-Right (+160 deg)
+    assert rotors[0].position[0] > 0 and rotors[0].position[1] > 0
+    assert rotors[1].position[0] == pytest.approx(-0.94 * radius) and rotors[1].position[1] == pytest.approx(-0.34 * radius)
+    assert rotors[2].position[0] > 0 and rotors[2].position[1] < 0
+    assert rotors[3].position[0] == pytest.approx(-0.94 * radius) and rotors[3].position[1] == pytest.approx(0.34 * radius)
+    # Opposing front motor spins for zero net hover reaction torque
+    assert rotors[0].spin == 1 and rotors[2].spin == -1
+    # ArduPilot CW testing order from +X: MOT_1 (A), MOT_4 (B), MOT_2 (C), MOT_3 (D)
+    cw_order = sorted(range(4), key=lambda i: math.atan2(rotors[i].position[1], rotors[i].position[0]) % (2 * math.pi))
+    assert cw_order == [0, 3, 1, 2]
+    # Cant axis yaw torque matches ArduPilot yaw_fac sign for both rear motors
+    b = physics.effectiveness(v.spec, v.prop, v.min.cg, v.derate, v.props)
+    assert b[2, 1] * rear_yaw_signs[0] > 0 and b[2, 3] * rear_yaw_signs[1] > 0
+    assert abs(b[2, 0] + b[2, 2]) < 1e-9  # front motors cancel hover reaction torque
 
 
 def test_heterogeneous_per_motor_overrides():
@@ -74,6 +98,7 @@ def test_fast_rate_and_custom_loop_rate_export():
     fixed_fast = export.fixed(v)
     assert fixed_fast["FSTRATE_ENABLE"] == 1 and fixed_fast["FSTRATE_DIV"] == 2
     assert "SCHED_LOOP_RATE" not in fixed_fast
+    assert fixed_fast["SCR_HEAP_SIZE"] == 81920
 
     d["controller"] = {"loop_hz": 250, "fast_rate": False}
     v_slow = physics.analyze(parse_spec(d))
@@ -81,13 +106,61 @@ def test_fast_rate_and_custom_loop_rate_export():
     assert fixed_slow["SCHED_LOOP_RATE"] == 250
     assert "FSTRATE_ENABLE" not in fixed_slow
 
+    # H1: loop_hz > 400 without fast_rate is rejected; fast_rate on ArduPlane/VTOL is rejected
+    d["controller"] = {"loop_hz": 800, "fast_rate": False}
+    with pytest.raises(SpecError, match="50 to 400"):
+        parse_spec(d)
+    qp_raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    qp_raw["controller"] = {"loop_hz": 800, "fast_rate": True}
+    with pytest.raises(SpecError, match="ArduCopter only"):
+        parse_spec(qp_raw)
+    # H2: assist_speed_ms >= airspeed_min_ms is rejected
+    qp_bad = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    qp_bad["vtol"]["assist_speed_ms"] = 13.5
+    with pytest.raises(SpecError, match="assist_speed_ms"):
+        parse_spec(qp_bad)
+    # without airspeed_min_ms, predict checks assist_speed_ms against the computed AIRSPEED_MIN
+    qp_auto = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    del qp_auto["aero"]["airspeed_min_ms"]
+    qp_auto["vtol"]["assist_speed_ms"] = 18.0
+    with pytest.raises(SpecError, match="assist_speed_ms"):
+        predict.predict(parse_spec(qp_auto), iters=5)
+
+
+def test_a_tailsitter_wing_needs_an_incidence_of_20_deg_or_more():
+    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    raw["vtol"] = {"type": "tailsitter"}
+    with pytest.raises(SpecError, match="incidence"):
+        parse_spec(raw)
+
+
+def test_fixed_wing_airspeed_limits_are_integers():
+    p = predict.predict(load_spec(EXAMPLES / "plane.toml"), iters=5)
+    for name in ("AIRSPEED_MIN", "AIRSPEED_MAX"):
+        assert isinstance(p.values[name], int), (name, p.values[name])
+
 
 def test_tricopter_y6_predict_and_export():
-    tri = predict.predict(load_spec(EXAMPLES / "tricopter.toml"), iters=120)
+    tri_spec = load_spec(EXAMPLES / "tricopter.toml")
+    tri = predict.predict(tri_spec, iters=120)
     assert tri.values["FRAME_CLASS"] == 7
     assert tri.values["MOT_YAW_SV_ANGLE"] == pytest.approx(30.0)
+    # AP_MotorsTri hardcoded factors: equal throttle 1.0 and +-0.5 pitch factors (not pinv 0.25/0.25/-0.5)
+    assert np.allclose(tri.vehicle.factors[:, 1], [0.5, 0.5, -0.5])
+    assert np.allclose(tri.vehicle.factors[:, 3], [1.0, 1.0, 1.0])
     for pm, gm in tri.checks.values():
         assert (pm >= tune.PM_CROSS_LIMIT).all() and (gm >= tune.GM_CROSS_LIMIT).all()
+
+    # Severely unbalanced heterogeneous tricopter on FRAME_CLASS = 7 must be rejected
+    bad_tri = {
+        "name": "bad_tri", "frame": {"class": 7, "type": 0, "size_m": 0.6},
+        "mass": {"min_kg": 1.6, "max_kg": 1.8},
+        "motor": {"kv": 900, "stator_diameter_mm": 22, "stator_height_mm": 12},
+        "prop": {"diameter_in": 8, "pitch_in": 4.0, "blades": 2}, "battery": {"cells": 4},
+        "motors": [{"index": 3, "diameter_in": 15, "pitch_in": 6.0, "kv": 850, "stator_diameter_mm": 35, "stator_height_mm": 14}],
+    }
+    with pytest.raises(spec.SpecError, match="pitch trim"):
+        physics.analyze(parse_spec(bad_tri))
 
     y6 = predict.predict(load_spec(EXAMPLES / "y6.toml"), iters=120)
     assert y6.values["FRAME_CLASS"] == 5 and y6.values["FRAME_TYPE"] == 10
@@ -121,14 +194,37 @@ def test_non_matrix_frames_predict(frame_class, extra):
 def test_traditional_and_tandem_helicopter():
     heli = predict.predict(load_spec(EXAMPLES / "heli500.toml"), iters=120)
     assert heli.values["FRAME_CLASS"] == 6
+    assert heli.values["INS_HNTCH_MODE"] == 0 and heli.values["INS_HNTCH_REF"] == 1.0
     assert "ATC_RAT_RLL_FF" in heli.values and "ATC_RAT_PIT_FF" in heli.values
     assert "MOT_SPIN_MIN" not in heli.values and "MOT_THST_EXPO" not in heli.values
-    assert "Main rotor head speed" in heli.report
+    assert "Main rotor head speed" in heli.report and "arducopter-heli" in heli.report
+    assert "lambda = 0" in heli.report
+    assert "hub_stiffness_nm_rad" in heli.report
+    for ax in ("RLL", "PIT"):
+        assert heli.values[f"ATC_RAT_{ax}_P"] <= 0.35
+        assert heli.values[f"ATC_RAT_{ax}_I"] <= 0.6
+        assert heli.values[f"ATC_RAT_{ax}_D"] <= 0.03
+        assert 0.05 <= heli.values[f"ATC_RAT_{ax}_FF"] <= 0.5
+        assert 5.0 <= heli.values[f"ATC_RAT_{ax}_FLTT"] <= 50.0
+        assert 5.0 <= heli.values[f"ATC_RAT_{ax}_FLTD"] <= 50.0
+        assert 5.0 <= heli.values[f"ATC_RAT_{ax}_FLTE"] <= 50.0
+    assert heli.values["ATC_RAT_YAW_P"] <= 0.60
+    assert heli.values["ATC_RAT_YAW_I"] <= 0.20
+    assert heli.values["ATC_RAT_YAW_FF"] == 0.0
+    assert 0.15 <= heli.vehicle.min.hover <= 0.65
     for name, (pm, gm) in heli.checks.items():
-        lim_pm, lim_gm = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if "gains at" in name else (tune.PM_LIMIT, tune.GM_LIMIT)
+        lim_pm, lim_gm = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if predict.kind(name) == "cross" else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= lim_pm).all() and (gm >= lim_gm).all()
 
-    checked = app.check(tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8")))
+    # FBL rigid head produces significantly higher cyclic authority than teetering head
+    raw_heli = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    raw_teet = {**raw_heli, "heli": {**raw_heli["heli"], "head_type": "teetering"}}
+    v_teet = physics.analyze(parse_spec(raw_teet))
+    assert heli.vehicle.min.ka[0] > 3.0 * v_teet.min.ka[0]
+    raw_rpm = {**raw_heli, "esc": {"telemetry": True}}
+    assert export.notch(physics.analyze(parse_spec(raw_rpm)), True)["INS_HNTCH_MODE"] == 3
+
+    checked = app.check(raw_heli)
     assert checked["motors"] == [] and checked["prop_m"] == pytest.approx(0.97)
 
     # Tandem dual-rotor helicopter
@@ -144,6 +240,7 @@ def test_traditional_and_tandem_helicopter():
     }
     tandem = predict.predict(parse_spec(tandem_d), iters=120)
     assert tandem.values["FRAME_CLASS"] == 11
+    assert tandem.values["INS_HNTCH_MODE"] == 0 and tandem.values["INS_HNTCH_REF"] == 1.0
     assert (tandem.checks["minimum mass"][0] >= tune.PM_LIMIT).all()
 
 
@@ -159,7 +256,9 @@ def test_fixed_wing_predict_and_app(name):
                 "AIRSPEED_MIN", "AIRSPEED_CRUISE", "AIRSPEED_MAX", "SCALING_SPEED", "SCHED_LOOP_RATE"):
         assert key in p.values
     fw = export.firmware_values(p.vehicle, p.values)
-    assert fw["SCHED_LOOP_RATE"] == 400
+    assert fw["SCHED_LOOP_RATE"] == 50
+    assert "SCR_ENABLE" not in fw and "SCR_HEAP_SIZE" not in fw and "FSTRATE_ENABLE" not in fw
+    assert set(export.files(p.vehicle, p.values, p.script, p.report)) == {"ardumorph.param", "report.md"}
     assert "ArduPlane fixed-wing" in p.report
 
     res = app.tune(raw, first_flight=False, iters=120)
@@ -175,7 +274,7 @@ def test_quadplane_tiltrotor_and_surface_tailsitter():
     assert (qp.checks["minimum mass"][0] >= tune.PM_LIMIT).all()
 
     tr = predict.predict(load_spec(EXAMPLES / "tiltrotor.toml"), iters=120)
-    assert tr.values["Q_ENABLE"] == 1 and tr.values["Q_TILT_ENABLE"] == 1 and tr.values["Q_TILT_MASK"] == 3
+    assert tr.values["Q_ENABLE"] == 1 and tr.values["Q_TILT_ENABLE"] == 1 and tr.values["Q_TILT_MASK"] == 5
     assert tr.values["YAW2SRV_DAMP"] > 0
     assert "view = 0," in tr.script
     assert (tr.checks["fixed-wing envelope"][0] >= tune.PM_LIMIT).all()
@@ -188,6 +287,7 @@ def test_quadplane_tiltrotor_and_surface_tailsitter():
     ts = predict.predict(parse_spec(ts_d), iters=120)
     assert ts.values["Q_TAILSIT_ENABLE"] == 1
     assert "view = 0," not in ts.script
+    assert "`Q_TRIM_PITCH = -45`" in ts.report  # the GCS range note, as for a motor-only tailsitter
 
 
 def test_winged_first_flight_and_hover_calibration(monkeypatch):
@@ -195,7 +295,7 @@ def test_winged_first_flight_and_hover_calibration(monkeypatch):
     p_first = predict.predict(parse_spec(wing_raw), iters=120, first_flight=True)
     assert p_first.factor <= 1.0
     for name, (pm, gm) in p_first.checks.items():
-        short_time = "gains at" in name or name.startswith("through")
+        short_time = predict.kind(name) != "own"
         pm_lim, gm_lim = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short_time else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= pm_lim).all() and (gm >= gm_lim).all()
 
@@ -225,7 +325,7 @@ def test_tricopter_tiltrotor_heterogeneous_rear_motor():
     params.check(p.values)
     assert p.values["Q_TILT_ENABLE"] == 1 and p.values["Q_TILT_MASK"] == 3
     for name, (pm, gm) in p.checks.items():
-        if "gains at" not in name:
+        if predict.kind(name) == "own":
             assert (pm >= 45.0).all() and (gm >= 6.0).all(), (name, pm, gm)
 
 
@@ -242,3 +342,303 @@ def test_frame_motor_override_validation():
         spec.parse_spec({**base, "motors": [{"index": 4, "diameter_in": 12}]})
     with pytest.raises(spec.SpecError, match="position_m"):
         spec.parse_spec({**base, "motors": [{"index": 3, "position_m": [-0.3, 0.0, 0.0], "spin": "cw"}]})
+
+
+def test_glauert_tau_f_flying_wing_pitch_authority_and_90deg_tailsitter():
+    from ardumorph import fixedwing
+
+    # B4: Glauert tau_f must increase monotonically with chord fraction and match thin-airfoil theory
+    vals = [fixedwing.glauert_tau_f(e) for e in (0.05, 0.25, 0.50, 1.0)]
+    assert vals == sorted(vals)
+    assert vals[0] == pytest.approx(0.282, abs=0.01)
+    assert vals[1] == pytest.approx(0.609, abs=0.01)
+    assert vals[-1] == pytest.approx(1.0, abs=1e-6)
+
+    # B4: Flying wing pitch authority comes from Cm_delta even at 0 deg incidence
+    fw_raw = tomllib.loads((EXAMPLES / "flying_wing.toml").read_text(encoding="utf8"))
+    fw_raw["wings"][0]["incidence_deg"] = 0.0
+    fw_raw["wings"][0]["sweep_deg"] = 18.0
+    v_fw = physics.analyze(parse_spec(fw_raw))
+    _, cg, inertia = physics.mass_properties(v_fw.spec, 0.0)
+    ka, active, _ = fixedwing._surface_effectiveness(v_fw, cg, inertia, v_fw.spec.cruise)
+    assert active[0] and active[1]
+    assert ka[1] > 50.0, f"expected realistic flying wing pitch authority, got {ka[1]}"
+
+    # B5: 90 deg vertical control-surface tailsitter must rotate into FW frame and tune cleanly
+    ts90 = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))
+    ts90["name"] = "tailsitter_90"
+    ts90["wing"]["incidence_deg"] = 90.0
+    ts90["wing"]["position_m"] = [0.0, 0.0, 0.04]
+    ts90["vtol"] = {"type": "tailsitter"}
+    ts90["surfaces"] = [{"type": "elevon", "wing": 0, "span_fraction": [0.25, 0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}]
+    p90 = predict.predict(parse_spec(ts90), iters=120)
+    assert p90.values["Q_TAILSIT_ENABLE"] == 1
+    assert -5.0 <= p90.values["PTCH_TRIM_DEG"] <= 15.0
+    assert (p90.checks["fixed-wing envelope"][0] >= tune.PM_LIMIT).all()
+    assert (p90.checks["fixed-wing envelope"][1] >= tune.GM_LIMIT).all()
+
+
+def test_tricopter_plusrev_vectored_yaw_coax_bicopter_and_override_mass():
+    # H7.1: Tricopter PLUSREV (7, 6) has 1 front motor (0 deg) and 2 rear motors (+-120 deg)
+    d_rev = _base_multirotor(7, 6)
+    s_rev = parse_spec(d_rev)
+    assert s_rev.rotors[2].position[0] > 0 and abs(s_rev.rotors[2].position[1]) < 1e-6
+    assert s_rev.rotors[0].position[0] < 0 and s_rev.rotors[1].position[0] < 0
+
+    # H7.3: Vectored-yaw tricopter tiltrotor exports Q_TILT_YAW_ANGLE, not Q_M_YAW_SV_ANGLE
+    tri_vt = predict.predict(load_spec(EXAMPLES / "tricopter_tiltrotor.toml"), iters=120)
+    fw_vals = export.firmware_values(tri_vt.vehicle, tri_vt.values)
+    assert fw_vals["Q_TILT_YAW_ANGLE"] == pytest.approx(25.0)
+    assert "Q_M_YAW_SV_ANGLE" not in fw_vals
+    assert (tri_vt.checks["minimum mass"][0] >= tune.PM_LIMIT).all()
+
+    # H7.4: CoaxCopter (9) yaw uses differential motor torque (tau_z > 0), SingleCopter (8) uses vanes
+    base_nm = {
+        "name": "nm", "mass": {"min_kg": 1.1, "max_kg": 1.3},
+        "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 4},
+        "vanes": {"area_m2": 0.028, "arm_m": 0.18, "max_deg": 28, "tau_s": 0.04},
+    }
+    v_single = physics.analyze(parse_spec({**base_nm, "mass": {"min_kg": 0.8, "max_kg": 0.95}, "frame": {"class": 8, "type": 0, "size_m": 0.5}}))
+    v_coax = physics.analyze(parse_spec({**base_nm, "frame": {"class": 9, "type": 0, "size_m": 0.5}}))
+    assert v_single.min.tau_z == 0.0 and v_single.min.tau_axes[2] == pytest.approx(0.04)
+    assert v_coax.min.tau_z > 0.0 and v_coax.min.tau_axes[2] != pytest.approx(0.04)
+
+    # H7.5: Bicopter respects tilt.cg_below_rotors_m and warns when omitted
+    bi_base = {
+        "name": "bi", "frame": {"class": 10, "type": 0, "size_m": 0.5},
+        "mass": {"min_kg": 1.2, "max_kg": 1.4},
+        "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 4},
+        "tilt": {"max_deg": 35, "tau_s": 0.04},
+    }
+    v_bi_default = physics.analyze(parse_spec(bi_base))
+    assert any("cg_below_rotors_m" in w for w in physics.warnings(v_bi_default))
+    v_bi_10 = physics.analyze(parse_spec({**bi_base, "tilt": {**bi_base["tilt"], "cg_below_rotors_m": 0.10}}))
+    v_bi_20 = physics.analyze(parse_spec({**bi_base, "tilt": {**bi_base["tilt"], "cg_below_rotors_m": 0.20}}))
+    assert v_bi_20.min.ka[1] == pytest.approx(2.0 * v_bi_10.min.ka[1], rel=1e-6)
+
+    # L2: Per-motor heavy overrides reduce estimated battery.mass_kg instead of triggering body <= 0
+    d_het = {
+        "name": "compact_het", "frame": {"class": 7, "type": 0, "size_m": 0.6},
+        "mass": {"min_kg": 1.2, "max_kg": 1.3},
+        "motor": {"kv": 900, "stator_diameter_mm": 22, "stator_height_mm": 8},
+        "prop": {"diameter_in": 8, "pitch_in": 4.0, "blades": 2}, "battery": {"cells": 4},
+        "motors": [{"index": 3, "diameter_in": 15, "pitch_in": 6.0, "kv": 380, "stator_diameter_mm": 40, "stator_height_mm": 14, "motor_mass_kg": 0.45}],
+    }
+    v_het = physics.analyze(parse_spec(d_het))
+    assert v_het.spec.battery_mass < 0.3 * 1.2
+
+
+def test_non_matrix_tau_motor_and_heterogeneous_warnings():
+    # H8: motor.tau_s must apply on non-matrix frames without double-scaling shared Propulsion objects
+    tri = _base_multirotor(7, 0)
+    v_nom = physics.analyze(parse_spec(tri))
+    tri_cal = {**tri, "motor": {**tri["motor"], "tau_s": 0.06}}
+    v_cal = physics.analyze(parse_spec(tri_cal))
+    assert v_cal.min.tau_m == pytest.approx(0.06, rel=0.05)
+    assert v_cal.min.tau_m != pytest.approx(v_nom.min.tau_m, rel=0.05)
+
+    # H8: Heterogeneous prop overlap uses (d_i + d_j)/2, tip speed checks override rotors, and notch widens without ESC telem
+    d_het = {
+        "name": "het_warn", "frame": {"class": 7, "type": 0, "size_m": 0.30},
+        "mass": {"min_kg": 1.6, "max_kg": 1.8},
+        "motor": {"kv": 900, "stator_diameter_mm": 28, "stator_height_mm": 12},
+        "prop": {"diameter_in": 9, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 6},
+        "motors": [{"index": 3, "diameter_in": 14, "pitch_in": 5.0, "kv": 1800, "stator_diameter_mm": 42, "stator_height_mm": 16}],
+    }
+    v_warn = physics.analyze(parse_spec(d_het))
+    warns = physics.warnings(v_warn)
+    assert any("touch" in w for w in warns)
+    assert any("tip" in w for w in warns)
+    assert any("Heterogeneous rotors" in w for w in warns)
+    nh = export.notch(v_warn, esc_telemetry=False)
+    hzs = physics.hover_frequencies(v_warn)
+    assert nh["INS_HNTCH_FREQ"] == pytest.approx(float(hzs.min()), rel=0.02)
+    assert nh["INS_HNTCH_BW"] > nh["INS_HNTCH_FREQ"] / 2
+
+
+def test_fixed_wing_mixing_gain_and_static_margin_validation():
+    """H2: elevon/ruddervator applies MIXING_GAIN=0.5, and negative static margin is rejected."""
+    fw = predict.predict(load_spec(EXAMPLES / "flying_wing.toml"), iters=100)
+    assert fw.values["MIXING_GAIN"] == pytest.approx(0.5)
+    assert (fw.checks["fixed-wing envelope"][0] >= tune.PM_LIMIT).all()
+
+    # Negative pitch static margin (wing AC ahead of CG with no tail and no sweep) must raise SpecError
+    bad_pitch = tomllib.loads((EXAMPLES / "flying_wing.toml").read_text(encoding="utf8"))
+    bad_pitch["wings"][0]["sweep_deg"] = 0.0
+    bad_pitch["wings"][0]["position_m"] = [0.15, 0.0, 0.0]
+    with pytest.raises(SpecError, match="negative pitch static margin"):
+        predict.predict(parse_spec(bad_pitch), iters=50)
+
+    # Negative directional stability (vertical fin ahead of CG) must raise SpecError
+    bad_yaw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    bad_yaw["wings"][2]["position_m"] = [0.65, 0.0, -0.10]
+    with pytest.raises(SpecError, match="negative directional stability"):
+        predict.predict(parse_spec(bad_yaw), iters=50)
+
+
+def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
+    """H5/H6/M4: off-diagonal inertia warning, FSTRATE_ENABLE=2 CPU check, takeoff range clamp."""
+    # Off-diagonal inertia coupling > 0.15 emits a Layer 1 warning
+    asym = _base_multirotor(1, 1)
+    asym["mass"] = {
+        "min_kg": 1.2, "max_kg": 3.0,
+        "payload_position_m": [0.22, 0.0, 0.25],
+    }
+    v_asym = physics.analyze(parse_spec(asym))
+    assert any("off-diagonal inertia coupling" in w for w in physics.warnings(v_asym))
+
+    # Fast-rate report includes @SYS/threads.txt CPU saturation warning for FSTRATE_ENABLE = 2
+    fr = _base_multirotor(1, 1)
+    fr["controller"] = {"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 2000}
+    p_fr = predict.predict(parse_spec(fr), iters=80)
+    assert "@SYS/threads.txt" in p_fr.report
+    assert "FSTRATE_ENABLE = 2" in p_fr.report
+
+    # M4.2: _takeoff returns 1.0 if boosting by 1/factor would push a parameter above params.RANGES upper bound
+    d_cal = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    v_base = physics.analyze(parse_spec(d_cal))
+    d_cal["prop"]["thrust_max_n"] = 25.0
+    d_cal["motor"]["tau_s"] = 0.03
+    d_cal["mass"]["inertia_kgm2"] = [round(float(x), 5) for x in v_base.min.inertia]
+    v_cal = physics.analyze(parse_spec(d_cal))
+    plant = tune.Plant.cat([tune.axis_plants(v_cal, v_cal.min), tune.axis_plants(v_cal, v_cal.max)])
+    near_hi = tune.initial_guess(plant)
+    near_hi[0, 0] = 0.48  # * (1/0.7) = 0.686 > 0.50 firmware limit
+    assert predict._takeoff(v_cal, plant, near_hi, np.array([3, 4, 5, 0, 1, 2]), factor=0.7) == 1.0
+
+
+def test_tandem_heli_differential_collective_hub_stiffness_and_tail_inflow_damping():
+    """H-5: Tandem pitch uses differential collective thrust, doubles hub_k, and single-rotor yaw uses tail inflow damping."""
+    single_raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    v_single = physics.analyze(parse_spec(single_raw))
+    # Tail-rotor inflow damping is physically modest (< 3 1/s on 500-class) instead of 0.1 * ka_y
+    assert 0.1 < v_single.min.damping[2] < 0.08 * v_single.min.ka[2]
+
+    # Tandem dual-head with explicit hub_stiffness doubles hub contribution to roll and has realistic pitch authority
+    tandem_raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    tandem_raw["name"] = "tandem500"
+    tandem_raw["frame"] = {"class": 11, "type": 0}
+    tandem_raw["mass"] = {"min_kg": 3.2, "max_kg": 4.0}
+    tandem_raw["heli"]["dual_separation_m"] = 0.85
+    tandem_raw["heli"]["hub_stiffness_nm_rad"] = 25.0
+    v_tandem = physics.analyze(parse_spec(tandem_raw))
+    assert v_tandem.min.ka[1] > 15.0  # differential collective pitch authority (was ~1.9 with buggy formula)
+    # Explicit hub_stiffness doubles across the two heads
+    tandem_zero_k = {**tandem_raw, "heli": {**tandem_raw["heli"], "hub_stiffness_nm_rad": 1e-6}}
+    v_zero_k = physics.analyze(parse_spec(tandem_zero_k))
+    expected_delta_ka_r = (2 * 25.0) * v_tandem.spec.heli.cyclic_max / v_tandem.min.inertia[0]
+    assert v_tandem.min.ka[0] - v_zero_k.min.ka[0] == pytest.approx(expected_delta_ka_r, rel=1e-4)
+
+    # H-6: Helicopter first_flight conservatively scales exported ATC_RAT_*_FF
+    p_full = predict.predict(parse_spec(single_raw), iters=80, first_flight=False)
+    p_ff = predict.predict(parse_spec(single_raw), iters=80, first_flight=True)
+    assert p_ff.factor < 1.0
+    assert p_ff.values["ATC_RAT_RLL_FF"] < p_full.values["ATC_RAT_RLL_FF"]
+    assert p_ff.values["ATC_RAT_PIT_FF"] < p_full.values["ATC_RAT_PIT_FF"]
+
+
+def test_fixed_wing_first_flight_ff_scaling_zero_angle_delay_and_fstrate_div():
+    """H-6 & M-2: Fixed-wing scales FF under first_flight, uses angle_delay_steps=0, and FSTRATE_DIV is validated."""
+    from ardumorph import sim
+
+    plane = load_spec(EXAMPLES / "plane.toml")
+    p_full = predict.predict(plane, iters=100, first_flight=False)
+    p_ff = predict.predict(plane, iters=100, first_flight=True)
+    assert p_ff.factor < 1.0
+    assert p_ff.values["RLL_RATE_FF"] < p_full.values["RLL_RATE_FF"]
+    assert p_ff.values["PTCH_RATE_FF"] < p_full.values["PTCH_RATE_FF"]
+    params.check(p_ff.values)
+
+    # angle_delay_steps=0 removes the 1-step outer-loop lag in sim.controller and sim.rollout
+    v = physics.analyze(load_spec(EXAMPLES / "quad5.toml"))
+    pl = tune.axis_plants(v, v.min)[:1]
+    dt = 1 / 50.0
+    z = np.exp(2j * np.pi * np.array([5.0]) * dt)
+    par = np.array([[0.1, 0.1, 0.002, 10.0, 0.0, 2.0]])
+    _, path_0, _ = sim.controller(pl, par, z, dt, angle_delay_steps=0)
+    _, path_1, _ = sim.controller(pl, par, z, dt, angle_delay_steps=1)
+    assert np.angle(path_0[0, 0] / path_1[0, 0]) == pytest.approx(2 * np.pi * 5.0 * dt, abs=1e-6)
+    ang_s, rate_s, dist = tune.scenarios(pl, dt)
+    res0 = sim.rollout(pl, sim.discretize(pl, dt), par, ang_s[:, :50], rate_s[:, :50], dist[:, :50], np.zeros((1, 50)), dt, angle_delay_steps=0)
+    assert np.all(np.isfinite(res0[0]))
+
+    # M-2: FSTRATE_DIV validation rejects loop_hz > gyro_rate_hz or >5% divider mismatch
+    fr = _base_multirotor(1, 1)
+    with pytest.raises(SpecError, match="cannot exceed"):
+        parse_spec({**fr, "controller": {"loop_hz": 2000, "fast_rate": True, "gyro_rate_hz": 1000}})
+    with pytest.raises(SpecError, match="FSTRATE_DIV"):
+        parse_spec({**fr, "controller": {"loop_hz": 1500, "fast_rate": True, "gyro_rate_hz": 4000}})
+    assert parse_spec({**fr, "controller": {"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 4000}}).controller.loop_hz == 1000.0
+
+
+def test_centered_vtail_ruddervator_preserves_yaw_authority():
+    """N-1: Centered single-panel V-tail ruddervators deflect differentially in yaw and must not cancel across symmetric dihedral."""
+    from ardumorph import fixedwing
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw["name"] = "vtail_plane"
+    raw["wings"] = [
+        raw["wings"][0],
+        {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0, "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08},
+    ]
+    raw["surfaces"] = [
+        {"type": "aileron", "wing": 0, "span_fraction": [0.55, 0.95], "chord_fraction": 0.22, "max_deg": 20.0, "tau_s": 0.04},
+        {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.30, "max_deg": 25.0, "tau_s": 0.04},
+    ]
+    v = physics.analyze(parse_spec(raw))
+    _, cg, inertia = physics.mass_properties(v.spec, 0.0)
+    ka, active, _ = fixedwing._surface_effectiveness(v, cg, inertia, v.spec.cruise)
+    assert active[1] and active[2]
+    assert ka[2] > 5.0
+    p = predict.predict(v.spec, iters=80)
+    assert p.values["YAW2SRV_DAMP"] > 0.0
+    assert p.values["MIXING_GAIN"] == pytest.approx(0.5)
+
+
+
+
+def test_fixed_wing_gains_stay_in_the_documented_arduplane_ranges():
+    """AP_RollController / AP_PitchController 4.7: RATE_P <= 0.35, RATE_I <= 0.6, RATE_D <= 0.03, 2SRV_TCONST 0.4 to 1.0 s.
+    With the multirotor bounds the tuner gave RATE_I 1.5 to 2.0 and TCONST 0.33 s."""
+    for name in ("quadplane", "tiltrotor"):
+        values = predict.predict(parse_spec(tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8")))).values
+        for axis in ("RLL", "PTCH"):
+            assert values[f"{axis}_RATE_P"] <= 0.35 and values[f"{axis}_RATE_I"] <= 0.6 and values[f"{axis}_RATE_D"] <= 0.03, name
+            assert 0.4 <= values[f"{axis}2SRV_TCONST"] <= 1.0, name
+
+
+@pytest.mark.parametrize("name, match", [("heli500", r"\[heli\] cannot be combined"), ("tricopter", "matrix frame")])
+def test_wings_on_a_helicopter_or_a_servo_frame_are_rejected_early(name, match):
+    raw = tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8"))
+    raw["wing"] = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))["wing"]
+    with pytest.raises(SpecError, match=match):
+        parse_spec(raw)
+
+
+def test_rotors_wings_and_surfaces_without_vtol_are_rejected():
+    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    del raw["vtol"]
+    with pytest.raises(SpecError, match=r"need \[vtol\]"):
+        parse_spec(raw)
+
+
+@pytest.mark.parametrize("key, value, match", [
+    ("max_deg", 85.0, "yaw_servo.max_deg must be from 10 to 80"),
+    ("max_deg", 5.0, "yaw_servo.max_deg must be from 10 to 80"),
+    ("motor_index", 3, "yaw_servo.motor_index must be from 0 to 2"),
+    ("motor_index", -1, "yaw_servo.motor_index must be from 0 to 2"),
+])
+def test_a_yaw_servo_outside_the_firmware_range_or_the_motor_list_is_rejected(key, value, match):
+    raw = tomllib.loads((EXAMPLES / "tricopter.toml").read_text(encoding="utf8"))
+    raw.setdefault("yaw_servo", {})[key] = value
+    with pytest.raises(SpecError, match=match):
+        parse_spec(raw)
+
+
+def test_a_cruise_airspeed_above_the_airspeed_cruise_range_is_rejected():
+    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    raw["aero"]["cruise_ms"] = 200.0
+    with pytest.raises(SpecError, match="cruise_ms must be from 1 to 150"):
+        parse_spec(raw)

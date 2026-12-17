@@ -16,6 +16,7 @@ ArduCopter SITL flies the vehicle with the predicted parameters and the Lua scri
     sudo apt install gz-harmonic python3-gz-transport13 python3-gz-msgs10
     ```
 
+- Python SITL dependencies (`pymavlink`): run `uv sync --extra sitl`.
 - The ArduCopter SITL binary. Set `ARDUMORPH_SITL_BIN` to its path.
 - A free GPU. The Gazebo window does not open correctly when another job uses all GPU memory.
 

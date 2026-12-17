@@ -1,5 +1,5 @@
 site_name: ArduMorph
-site_description: Tuning parameters for ArduPilot multirotors and tailsitters, from the hardware data.
+site_description: Zero-shot PID tuning, notch filters, and adaptive Lua scheduling for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs.
 site_url: https://youssgm3o8.github.io/ArduMorph/
 repo_url: https://github.com/YoussGm3o8/ArduMorph
 edit_uri: edit/main/docs/
