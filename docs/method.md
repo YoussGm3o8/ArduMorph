@@ -359,10 +359,9 @@ Each network learns from a bootstrap sample. The output is the mean of the 5 net
 
 ### Out-of-distribution rule and maiden factor
 
-A vehicle is out of distribution if one of these is true:
+A vehicle is out of distribution if a morphology invariant is outside the range of the training data.
 
-- A morphology invariant is outside the range of the training data.
-- The spread of the 5 networks is more than the 99th percentile of the spread on held-out data.
+A large spread of the 5 networks does not make a vehicle out of distribution. It gives a poor start only. The optimizer refines the gains in the physics model, and `predict` also tries the analytic start when a refinement fails. Before this rule, the spread alone gave `y6` and `x8_coax` the maiden factor (64 to 68 deg phase margin in the model).
 
 Then the **maiden factor** applies. It tries the bandwidth factors 0.70, 0.85 and 1.0 in order. It uses the first factor that meets the margin limits (0.70 on most airframes).
 The table shows the factor 0.70:

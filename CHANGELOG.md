@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tuner: only an invariant outside the training range applies the maiden factor. A large spread of the networks alone (`y6`, `x8_coax`, and calibrated specifications near the edge of the training data) no longer cuts the bandwidth to 0.70.
 - App: a selected motor no longer stops the app when the frame changes to a helicopter. A safety value rounds toward the failing side, so a failing 44.7° phase margin shows 44°, not 45°. The step response widens again when the window grows. Without **Gentle first flight**, a tune of an airframe outside the training range reads "reduced tune", not "first-flight tune". A blank required field no longer shows "auto". The flight steps name **Calibrate from log**.
 - Specification: `yaw_servo.max_deg` must be from 10 to 80 and `aero.cruise_ms` from 1 to 150, the firmware ranges of `MOT_YAW_SV_ANGLE` and `AIRSPEED_CRUISE`. `yaw_servo.motor_index` must point to a motor in the list.
 - Report: the yaw damper row of a plane shows its one gain, `YAW2SRV_DAMP`, with no filter or angle values. "Largest change" of a plane compares with the start of the tuner (it showed 1.00). The report of a QuadPlane, tiltrotor or control-surface tailsitter also shows the fixed-wing gains.
