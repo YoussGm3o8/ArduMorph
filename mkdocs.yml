@@ -38,6 +38,7 @@ nav:
   - Vehicles with a wing: wing.md
   - Simulation:
       - Watch a flight in Gazebo: gazebo.md
+      - Export to Gazebo: gazebo-export.md
       - Measured results: results.md
   - Method: method.md
   - Limits: limits.md

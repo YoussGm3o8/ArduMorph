@@ -1,0 +1,92 @@
+# Export to Gazebo
+
+The `ardumorph gazebo-export` command creates a self-contained Gazebo Harmonic model from an airframe specification.
+Gazebo calculates the physics from the airframe model.
+ArduPilot SITL (`arducopter` or `arduplane`) flies the model through `ardupilot_gazebo`.
+
+The export does not include ArduMorph rate or angle gains.
+It writes a frame and servo setup file only.
+You can fly with stock ArduPilot gains first, then load `ardumorph.param` on top to compare.
+
+## Requirements
+
+- Linux or WSL2 with Gazebo Harmonic (`gz sim` 8).
+- The `ardupilot_gazebo` plugin built as `libArduPilotPlugin.so`.
+- The ArduPilot SITL binary (`arducopter` or `arduplane`).
+
+## Export a model
+
+Run the command with a specification file and an output folder:
+
+```sh
+ardumorph gazebo-export examples/quad10.toml out/quad10
+```
+
+Add `--payload KG` to include a payload mass:
+
+```sh
+ardumorph gazebo-export examples/quad10.toml out/quad10_loaded --payload 0.5
+```
+
+The command writes these files:
+
+| File | Content |
+|---|---|
+| `<name>/model.sdf` | Gazebo Harmonic model with matched mass, inertia, rotors, wings, surfaces, and tilt joints. |
+| `<name>/model.config` | Gazebo model metadata. |
+| `<name>_world.sdf` | Runway world with the model and sun light. |
+| `<name>.param` | Frame, motor, servo, and battery setup parameters. Contains no rate or angle gains. |
+| `README.txt` | Exact commands to run Gazebo and SITL. |
+
+## Fly the exported model
+
+1. Open a Linux or WSL2 terminal in the output folder.
+2. Set the Gazebo plugin and resource paths:
+
+    ```sh
+    export GZ_SIM_SYSTEM_PLUGIN_PATH=~/gz_ws/src/ardupilot_gazebo/build:$GZ_SIM_SYSTEM_PLUGIN_PATH
+    export GZ_SIM_RESOURCE_PATH=$(pwd):$GZ_SIM_RESOURCE_PATH
+    ```
+
+3. Start Gazebo Harmonic:
+
+    ```sh
+    gz sim -r quad10_world.sdf
+    ```
+
+    Use `gz sim -s -r quad10_world.sdf` to run without a window.
+
+4. Start ArduCopter SITL in a second terminal:
+
+    ```sh
+    ~/ardumorph-sitl/ardupilot/build/sitl/bin/arducopter \
+      --model JSON --speedup 1 -I0 \
+      --defaults ~/ardumorph-sitl/ardupilot/Tools/autotest/default_params/copter.parm,quad10.param
+    ```
+
+    For a plane, QuadPlane, or tiltrotor, run `arduplane` with `--defaults <name>.param`.
+
+5. To test an ArduMorph tune on the same model, append `ardumorph.param` to `--defaults`:
+
+    ```sh
+    ~/ardumorph-sitl/ardupilot/build/sitl/bin/arducopter \
+      --model JSON --speedup 1 -I0 \
+      --defaults ~/ardumorph-sitl/ardupilot/Tools/autotest/default_params/copter.parm,quad10.param,quad10_ardumorph/ardumorph.param
+    ```
+
+## Physics match
+
+- **Mass and inertia:** Total mass, centre of gravity, and inertia tensor equal `physics.mass_properties` at the selected payload mass.
+- **Rotors:** Each rotor link has `izz` equal to `rotor_inertia` and two `LiftDrag` blades calibrated to static thrust `k_t * omega^2` and reaction torque `k_q * omega^2`. The `ArduPilotPlugin` velocity controller uses the motor resistance, `kv`, battery voltage, and no-load current to match steady speed and rotor lag.
+- **Wings and control surfaces:** Each wing uses a `LiftDrag` system with the Helmbold lift slope, 15 deg stall angle, and drag from `cd0` and Oswald efficiency. Control surfaces use position-controlled joints linked to `LiftDrag`.
+- **Tiltrotors:** Tilted rotors mount on position-controlled tilt joints driven by the ArduPlane tilt servo channels.
+
+## Supported vehicle kinds
+
+| Vehicle kind | Status |
+|---|---|
+| Matrix multirotors (standard and custom `FRAME_CLASS = 17`) | Supported. Custom frames require `ardumorph.lua` for the mixer. |
+| Fixed-wing planes (conventional, flying wing, V-tail) | Supported. |
+| QuadPlanes | Supported. |
+| Tiltrotors (matrix lift frames) | Supported. |
+| Helicopters, non-matrix rotorcraft (classes 7 to 10), tailsitters | Not supported. The command stops with an error. |
