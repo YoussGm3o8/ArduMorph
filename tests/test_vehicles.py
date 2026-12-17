@@ -622,3 +622,23 @@ def test_rotors_wings_and_surfaces_without_vtol_are_rejected():
     del raw["vtol"]
     with pytest.raises(SpecError, match=r"need \[vtol\]"):
         parse_spec(raw)
+
+
+@pytest.mark.parametrize("key, value, match", [
+    ("max_deg", 85.0, "yaw_servo.max_deg must be from 10 to 80"),
+    ("max_deg", 5.0, "yaw_servo.max_deg must be from 10 to 80"),
+    ("motor_index", 3, "yaw_servo.motor_index must be from 0 to 2"),
+    ("motor_index", -1, "yaw_servo.motor_index must be from 0 to 2"),
+])
+def test_a_yaw_servo_outside_the_firmware_range_or_the_motor_list_is_rejected(key, value, match):
+    raw = tomllib.loads((EXAMPLES / "tricopter.toml").read_text(encoding="utf8"))
+    raw.setdefault("yaw_servo", {})[key] = value
+    with pytest.raises(SpecError, match=match):
+        parse_spec(raw)
+
+
+def test_a_cruise_airspeed_above_the_airspeed_cruise_range_is_rejected():
+    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    raw["aero"]["cruise_ms"] = 200.0
+    with pytest.raises(SpecError, match="cruise_ms must be from 1 to 150"):
+        parse_spec(raw)

@@ -225,6 +225,12 @@ def _positive(value, name):
     return float(value)
 
 
+def _between(value, name, lo, hi):
+    if not lo <= value <= hi:
+        raise SpecError(f"{name} must be from {lo} to {hi}, got {value:g}")
+    return float(value)
+
+
 def load_spec(path) -> Spec:
     path = Path(path)
     with open(path, "rb") as f:
@@ -482,7 +488,7 @@ def _wings(d, allow_low_incidence=False):
             raise SpecError(f"{w}.incidence_deg must be from {int(inc_lo)} to 90")
         wings.append(wing)
     aero = {
-        "cruise": _positive(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms"),
+        "cruise": _between(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms", 1, 150),  # AIRSPEED_CRUISE range
         "cd0": _num(a, "cd0", a_where, default=0.03),
         "body_drag_area": _num(a, "body_drag_area_m2", a_where, default=0.02),
         "airspeed_min": _optional(a, "airspeed_min_ms", a_where),
@@ -671,7 +677,7 @@ def _parse_aux_actuators(d: dict):
     if "yaw_servo" in d:
         ys = d["yaw_servo"]
         yaw_servo = YawServoSpec(
-            max_deflection=math.radians(_positive(_num(ys, "max_deg", "yaw_servo", default=30.0), "yaw_servo.max_deg")),
+            max_deflection=math.radians(_between(_num(ys, "max_deg", "yaw_servo", default=30.0), "yaw_servo.max_deg", 10, 80)),
             tau_servo=_positive(_num(ys, "tau_s", "yaw_servo", default=0.04), "yaw_servo.tau_s"),
             motor_index=_num(ys, "motor_index", "yaw_servo", default=2, integer=True),
         )
@@ -807,6 +813,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         frame_type = 0
     vtol = _parse_vtol(d, len(rotors), bool(wings), frame_class=frame_class)
     vanes, yaw_servo, tilt = _parse_aux_actuators(d)
+    if yaw_servo is not None and not 0 <= yaw_servo.motor_index < len(rotors):
+        raise SpecError(f"yaw_servo.motor_index must be from 0 to {len(rotors) - 1} (0 is the first motor), got {yaw_servo.motor_index}")
     controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors)
 
     spec = Spec(
