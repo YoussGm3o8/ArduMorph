@@ -171,6 +171,7 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
     as a fraction of the RMS rate.
     """
     vehicle = prediction.vehicle
+    dt = vehicle.dt  # the loop rate of the firmware (SCHED_LOOP_RATE): the rate of the log and of the controller
     worst_db = worst_deg = worst_step = 0.0
     for case, mass_case in (("max", vehicle.max), ("min", vehicle.min)):
         plant = tune.axis_plants(vehicle, mass_case, delay=SITL_DELAY)
@@ -181,14 +182,14 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
             params = prediction.tuned[case][axis:axis + 1].copy()
             params[:, 5] = 1e-6  # no angle loop: the logged rate target already holds its output
             one = plant[axis:axis + 1]
-            gyro = sim.rollout(one, sim.discretize(one), params, zero, target, zero, zero)[3][0]
+            gyro = sim.rollout(one, sim.discretize(one, dt), params, zero, target, zero, zero, dt=dt)[3][0]
             worst_step = max(worst_step, float(np.sqrt(np.mean((gyro - data.rate) ** 2)) / np.sqrt(np.mean(data.rate**2))))
         for axis, name in enumerate(logs.AXES):
             start, end, f_start, f_stop = flight["marks"][f"chirp_{case}_{name}"]
             freq, measured = logs.open_loop(logs.axis_data(flight["log"], name, (start, end)), (f_start, f_stop))
-            z = np.exp(2j * math.pi * freq * sim.DT)
+            z = np.exp(2j * math.pi * freq * dt)
             one = plant[axis:axis + 1]
-            model = sim.loop_gain(one, prediction.tuned[case][axis:axis + 1], sim.plant_response(sim.discretize(one), z), z)[0]
+            model = sim.loop_gain(one, prediction.tuned[case][axis:axis + 1], sim.plant_response(sim.discretize(one, dt), z), z, dt)[0]
             near = (np.abs(model) > 0.5) & (np.abs(model) < 2)  # within 6 dB of crossover
             worst_db = max(worst_db, float(np.nanmax(np.abs(20 * np.log10(np.abs(measured[near] / model[near]))), initial=0)))
             worst_deg = max(worst_deg, float(np.nanmax(np.abs(np.degrees(np.angle(measured[near] / model[near]))), initial=0)))
