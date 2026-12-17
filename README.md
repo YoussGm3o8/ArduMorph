@@ -108,3 +108,13 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 | [Fixed-Wing & VTOL](docs/wing.md) | Wings, control surfaces, tandem wings, and VTOL transitions |
 | [CLI Commands](docs/commands.md) & [Limits](docs/limits.md) | Full command reference and validated operating envelope |
 | [Results](docs/results.md) & [Method](docs/method.md) | SITL validation tables and physics/control derivation |
+
+## Release
+
+1. Update the version in `pyproject.toml`, `ardumorph/__init__.py`, `app/desktop/ArduMorph.csproj`, and `app/browser/ArduMorph.Browser.csproj`.
+2. Move the entries under `## Unreleased` in `CHANGELOG.md` to a new `## <version>` heading.
+3. Run `pytest` to check that all versions match and that the wheel contains `surrogate.npz` and `ardumorph.lua`.
+4. Commit the changes on `main`.
+5. Create and push a `v<version>` tag (for example, `git tag v0.1.0 && git push origin v0.1.0`).
+6. Wait for the `release` workflow to finish. It builds the Python package, desktop archives, and browser archive. It then creates a draft GitHub release with the changelog notes.
+7. Review and publish the draft release on GitHub.

@@ -58,3 +58,11 @@ Run a visual Gazebo SITL comparison with a mid-flight payload drop (`uv sync --e
 ```sh
 ardumorph view SPEC [--compare BASELINE] [--follow] [--flex] [--stock-frame CLASS,TYPE]
 ```
+
+## `gazebo-export`
+
+Export a physics-matched Gazebo Harmonic model, runway world, and ArduPilot setup `.param` file (without rate or angle gains):
+
+```sh
+ardumorph gazebo-export SPEC OUT_DIR [--payload KG]
+```

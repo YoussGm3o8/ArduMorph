@@ -1,0 +1,218 @@
+"""Tests for Gazebo Harmonic physics-matched model export (no Gazebo runtime required)."""
+
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from ardumorph import cli, gazebo_export, physics
+from ardumorph.frames import motor_channels
+from ardumorph.spec import load_spec
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+def _parse_vec(text: str) -> np.ndarray:
+    return np.array([float(x) for x in text.strip().split()], dtype=float)
+
+
+def _rpy_to_rot(roll: float, pitch: float, yaw: float) -> np.ndarray:
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])
+    ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+    rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+    return rz @ ry @ rx
+
+
+def _sdf_total_mass_properties(model_root: ET.Element) -> tuple[float, np.ndarray, np.ndarray]:
+    """Sum mass, CG, and inertia tensor (in FLU model frame, about total CG) across all links."""
+    parts = []
+    for link in model_root.findall("./model/link"):
+        pose_el = link.find("pose")
+        l_pose = _parse_vec(pose_el.text) if pose_el is not None else np.zeros(6)
+        l_pos, l_rot = l_pose[:3], _rpy_to_rot(*l_pose[3:])
+
+        inert = link.find("inertial")
+        assert inert is not None
+        mass = float(inert.find("mass").text)
+        ip_el = inert.find("pose")
+        i_pose = _parse_vec(ip_el.text) if ip_el is not None else np.zeros(6)
+        cg_world = l_pos + l_rot @ i_pose[:3]
+
+        ie = inert.find("inertia")
+        i_local = np.array([
+            [float(ie.find("ixx").text), float(ie.find("ixy").text), float(ie.find("ixz").text)],
+            [float(ie.find("ixy").text), float(ie.find("iyy").text), float(ie.find("iyz").text)],
+            [float(ie.find("ixz").text), float(ie.find("iyz").text), float(ie.find("izz").text)],
+        ])
+        parts.append((mass, cg_world, l_rot @ i_local @ l_rot.T))
+
+    total_mass = sum(p[0] for p in parts)
+    total_cg = sum(p[0] * p[1] for p in parts) / total_mass
+    total_i = sum(
+        p[2] + p[0] * (float((p[1] - total_cg) @ (p[1] - total_cg)) * np.eye(3) - np.outer(p[1] - total_cg, p[1] - total_cg))
+        for p in parts
+    )
+    return total_mass, total_cg, total_i
+
+
+def _parse_param_file(path: Path) -> dict[str, float]:
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        key, val = line.split(",", 1)
+        out[key.strip()] = float(val.strip())
+    return out
+
+
+@pytest.mark.parametrize("example,payload", [
+    ("quad10.toml", 0.0),
+    ("quad10.toml", 0.5),
+    ("x8_coax.toml", 0.0),
+    ("plane.toml", 0.0),
+    ("flying_wing.toml", 0.0),
+    ("quadplane.toml", 0.0),
+    ("tiltrotor.toml", 0.0),
+])
+def test_sdf_parses_and_mass_inertia_match(tmp_path, example, payload):
+    spec = load_spec(EXAMPLES / example)
+    paths = gazebo_export.export(spec, tmp_path, payload=payload)
+
+    for key in ("model", "config", "world", "param", "readme"):
+        assert paths[key].is_file()
+
+    model_root = ET.parse(paths["model"]).getroot()
+    world_root = ET.parse(paths["world"]).getroot()
+    config_root = ET.parse(paths["config"]).getroot()
+    assert model_root.tag == "sdf"
+    assert world_root.tag == "sdf"
+    assert config_root.tag == "model"
+
+    exp_mass, exp_cg_frd, exp_i_frd = physics.mass_properties(spec, payload)
+    exp_cg_flu = gazebo_export._flu(exp_cg_frd)
+    exp_i_flu = gazebo_export._inertia_flu(exp_i_frd)
+
+    got_mass, got_cg, got_i = _sdf_total_mass_properties(model_root)
+    assert math.isclose(got_mass, exp_mass, rel_tol=1e-6)
+    assert np.allclose(got_cg, exp_cg_flu, atol=1e-6)
+    assert np.allclose(got_i, exp_i_flu, rtol=1e-5, atol=1e-7)
+
+
+def test_quad10_motor_physics_and_channels(tmp_path):
+    spec = load_spec(EXAMPLES / "quad10.toml")
+    vehicle = physics.analyze(spec)
+    paths = gazebo_export.export(spec, tmp_path)
+    root = ET.parse(paths["model"]).getroot()
+
+    # Check one control channel per motor in firmware motor order.
+    ap_plugin = root.find("./model/plugin[@name='ArduPilotPlugin']")
+    assert ap_plugin is not None
+    controls = ap_plugin.findall("control")
+    expected_channels = motor_channels(spec.frame_class, len(spec.rotors))
+    assert len(controls) == len(spec.rotors)
+    assert [int(c.attrib["channel"]) for c in controls] == expected_channels
+
+    # Check blade LiftDrag constants match k_t and k_q, and motor VELOCITY PID matches BLDC model.
+    lift_drags = [p for p in root.findall("./model/plugin") if p.attrib.get("name") == "gz::sim::systems::LiftDrag"]
+    assert len(lift_drags) == 2 * len(spec.rotors)
+
+    prop = vehicle.prop
+    for i, (rotor, ctrl) in enumerate(zip(spec.rotors, controls)):
+        link_name = f"rotor_{i}"
+        blade_plugins = [p for p in lift_drags if p.findtext("link_name") == link_name]
+        assert len(blade_plugins) == 2
+        bp = blade_plugins[0]
+        a0 = float(bp.findtext("a0"))
+        cla = float(bp.findtext("cla"))
+        cda = float(bp.findtext("cda"))
+        area = float(bp.findtext("area"))
+        rho = float(bp.findtext("air_density"))
+        r_cp = abs(float(_parse_vec(bp.findtext("cp"))[0]))
+
+        k_t_eff = rho * area * r_cp**2 * cla * a0
+        k_q_eff = rho * area * r_cp**3 * cda * a0
+        assert math.isclose(k_t_eff, vehicle.derate[i] * prop.k_t, rel_tol=1e-5)
+        assert math.isclose(k_q_eff, prop.k_q, rel_tol=1e-5)
+
+        # Rotor link izz == rotor_inertia.
+        rlink = root.find(f"./model/link[@name='{link_name}']")
+        assert math.isclose(float(rlink.find("inertial/inertia/izz").text), prop.rotor_inertia, rel_tol=1e-5)
+
+        # Motor control parameters match BLDC equilibrium omega(duty).
+        p_gain = float(ctrl.findtext("p_gain"))
+        mult = float(ctrl.findtext("multiplier"))
+        s_min = float(ctrl.findtext("servo_min"))
+        s_max = float(ctrl.findtext("servo_max"))
+        assert math.isclose(p_gain, 1.0 / (prop.kv**2 * prop.resistance), rel_tol=1e-5)
+        assert (mult > 0) == (rotor.spin > 0)
+
+        # Verify steady-state rotor speed at 50% duty matches prop.omega(0.5).
+        pwm = 1500.0
+        raw = max(0.0, min(1.0, (pwm - s_min) / (s_max - s_min)))
+        omega_cmd = abs(mult) * raw
+        # Solve k_q * w^2 + p_gain * w - p_gain * omega_cmd = 0
+        w_sim = (-p_gain + math.sqrt(p_gain**2 + 4 * k_q_eff * p_gain * omega_cmd)) / (2 * k_q_eff)
+        assert math.isclose(w_sim, float(prop.omega(0.5)), rel_tol=1e-5)
+
+
+def test_param_file_has_no_rate_or_angle_gains(tmp_path):
+    forbidden_prefixes = (
+        "ATC_RAT_", "ATC_ANG_", "Q_A_RAT_", "Q_A_ANG_",
+        "RLL_RATE_", "PTCH_RATE_", "RLL2SRV_", "PTCH2SRV_", "YAW2SRV_",
+    )
+    for example in ("quad10.toml", "plane.toml", "quadplane.toml", "tiltrotor.toml"):
+        spec = load_spec(EXAMPLES / example)
+        paths = gazebo_export.export(spec, tmp_path / spec.name)
+        params = _parse_param_file(paths["param"])
+        for name in params:
+            assert not name.startswith(forbidden_prefixes), f"unexpected gain {name} in {example}"
+
+    q10_params = _parse_param_file(tmp_path / "quad10" / "quad10.param")
+    assert q10_params["FRAME_CLASS"] == 1
+    assert q10_params["FRAME_TYPE"] == 1
+    assert q10_params["SERVO1_FUNCTION"] == 33
+    assert q10_params["SERVO4_FUNCTION"] == 36
+
+
+def test_winged_and_tiltrotor_elements(tmp_path):
+    plane_spec = load_spec(EXAMPLES / "plane.toml")
+    plane_paths = gazebo_export.export(plane_spec, tmp_path / "plane")
+    plane_root = ET.parse(plane_paths["model"]).getroot()
+    wing_ld = [
+        p for p in plane_root.findall("./model/plugin")
+        if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"
+    ]
+    assert len(wing_ld) >= len(plane_spec.wings)
+    ctrl_joints = [p.findtext("control_joint_name") for p in wing_ld if p.find("control_joint_name") is not None]
+    assert len(ctrl_joints) >= 4  # left/right aileron + elevator + rudder
+
+    tilt_spec = load_spec(EXAMPLES / "tiltrotor.toml")
+    tilt_paths = gazebo_export.export(tilt_spec, tmp_path / "tiltrotor")
+    tilt_root = ET.parse(tilt_paths["model"]).getroot()
+    tilt_joints = [j for j in tilt_root.findall("./model/joint") if j.attrib["name"].startswith("tilt_")]
+    assert len(tilt_joints) == 2  # tilt_mask = 5 -> 2 front rotors
+    ap_plugin = tilt_root.find("./model/plugin[@name='ArduPilotPlugin']")
+    tilt_ctrls = [c for c in ap_plugin.findall("control") if c.findtext("jointName", "").startswith("tilt_")]
+    assert len(tilt_ctrls) == 2
+    assert all(c.findtext("type") == "POSITION" for c in tilt_ctrls)
+
+
+@pytest.mark.parametrize("example", ["heli500.toml", "tricopter.toml", "wing45.toml"])
+def test_unsupported_vehicle_kinds_raise(tmp_path, example):
+    spec = load_spec(EXAMPLES / example)
+    with pytest.raises(ValueError, match="not supported"):
+        gazebo_export.export(spec, tmp_path)
+
+
+def test_cli_gazebo_export(tmp_path):
+    cli.main(["gazebo-export", str(EXAMPLES / "quad10.toml"), str(tmp_path), "--payload", "0.25"])
+    assert (tmp_path / "quad10" / "model.sdf").is_file()
+    assert (tmp_path / "quad10_world.sdf").is_file()
+    assert (tmp_path / "quad10.param").is_file()
+    assert (tmp_path / "README.txt").is_file()

@@ -135,26 +135,3 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-
-  release:
-    # A tag v* makes a draft release with the Python package and the desktop apps.
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [lint, test, package, desktop, site]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: Zip the desktop apps
-        run: |
-          cd artifacts
-          for d in ardumorph-desktop-*; do (cd "$d" && zip -qr "../$d.zip" .); done
-      - uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          prerelease: ${{ contains(github.ref_name, 'b') || contains(github.ref_name, 'rc') }}
-          files: |
-            artifacts/python-package/*
-            artifacts/ardumorph-desktop-*.zip

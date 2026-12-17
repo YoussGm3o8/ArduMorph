@@ -1,10 +1,12 @@
-"""Command line: ardumorph predict | calibrate | train | analyze | sitl | view."""
+"""Command line: ardumorph predict | calibrate | train | analyze | sitl | view | gazebo-export."""
 
 import argparse
 import sys
 from pathlib import Path
 
 import numpy as np
+
+from . import __version__
 
 
 def _predict(args):
@@ -106,8 +108,18 @@ def _view(args):
         gazebo.demo(args.spec, args.follow)
 
 
+def _gazebo_export(args):
+    from . import gazebo_export
+    from .spec import load_spec
+
+    spec = load_spec(args.spec)
+    written = gazebo_export.export(spec, args.out_dir, payload=args.payload)
+    print("Wrote " + ", ".join(str(p) for p in written.values()))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("predict", help="make the parameter file and the Lua script for an airframe")
@@ -149,6 +161,12 @@ def main(argv=None):
     p.add_argument("--flex", action="store_true", help="with --compare: the two airframes have an arm bending mode")
     p.add_argument("--stock-frame", metavar="CLASS,TYPE", help="with --compare amc: the baseline uses this standard ArduPilot mixer")
     p.set_defaults(run=_view)
+
+    p = sub.add_parser("gazebo-export", help="export a physics-matched Gazebo Harmonic model and SITL setup files")
+    p.add_argument("spec", help="airframe specification (TOML)")
+    p.add_argument("out_dir", help="output directory")
+    p.add_argument("--payload", type=float, default=0.0, help="payload mass in kg (default: 0)")
+    p.set_defaults(run=_gazebo_export)
 
     args = parser.parse_args(argv)
     from . import upset
