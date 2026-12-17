@@ -86,3 +86,11 @@ def test_the_first_flight_report_offers_calibration_only_where_it_works():
     quad = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "quad10.toml")), False, 0.7, 1.0))
     assert "not available for this frame" in heli and "ardumorph calibrate" not in heli
     assert "`ardumorph calibrate`" in quad and "hover loop" not in quad
+
+
+def test_the_report_gives_the_lean_limit_that_holds_altitude():
+    v = analyze(load_spec(EXAMPLES / "quad10.toml"))
+    text = "\n".join(export._report_model(v))
+    lean = math.degrees(math.acos(v.max.hover / 0.8))
+    assert f"| Lean limit that holds altitude (deg) | {math.degrees(math.acos(v.min.hover / 0.8)):.0f} | {lean:.0f} |" in text
+    assert f"{9.80665 * math.tan(math.radians(lean)):.1f} |" in text and "ATC_ANGLE_MAX" in text

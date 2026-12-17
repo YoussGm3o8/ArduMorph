@@ -208,6 +208,14 @@ def mass_properties(spec: Spec, payload: float):
         cd, sd = math.cos(wing.dihedral), math.sin(wing.dihedral)
         c, s = math.cos(wing.incidence), math.sin(wing.incidence)
         normal_0 = np.array([-s, 0.0, -c])
+        if wing.dihedral and abs(wing.position[1]) < 1e-3 and abs(wing.dihedral) < math.radians(85):
+            # a centered wing with dihedral is two mirrored halves from the root, as in aero.py: both tips go up
+            half = wing.mass / 12 * 0.5 * np.diag([(0.5 * wing.span) ** 2, chord**2, (0.5 * wing.span) ** 2 + chord**2])
+            for side in (1.0, -1.0):
+                span_dir = cd * np.array([0.0, side, 0.0]) + sd * normal_0
+                axes = np.column_stack([along, span_dir, np.cross(along, span_dir)])
+                parts.append((0.5 * wing.mass, wing.position + 0.25 * wing.span * span_dir, axes @ half @ axes.T))
+            continue
         span_dir = cd * np.array([0.0, 1.0, 0.0]) + sd * normal_0 if wing.dihedral else np.array([0.0, 1.0, 0.0])
         axes = np.column_stack([along, span_dir, normal])
         plate = wing.mass / 12 * np.diag([wing.span**2, chord**2, wing.span**2 + chord**2])

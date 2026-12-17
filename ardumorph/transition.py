@@ -58,8 +58,7 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
     else:
         aoa_deg = trim_aoa_deg
 
-    s_lift = max(sum(w.area * abs(math.cos(w.dihedral)) for w in spec.wings), 1e-4)
-    v_stall = math.sqrt(2.0 * vehicle.max.mass * G / (RHO * s_lift * 1.15))
+    v_stall = aero.stall_speed(spec, vehicle.max.mass)
     v_assist = round(min(max(1.05 * v_stall, v_min - 2.0), 0.90 * v_min), 1)
     if is_tailsit:
         a_fwd = max(G * math.sqrt(max(twr**2 - 1.0, 0.25)) * 0.45, 2.5)

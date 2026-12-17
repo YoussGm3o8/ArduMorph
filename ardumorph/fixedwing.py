@@ -171,8 +171,7 @@ def _aero_stiffness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airsp
 def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     spec = vehicle.spec
     cruise = spec.cruise
-    total_area = sum(w.area for w in spec.wings if abs(math.cos(w.dihedral)) > 0.3) or spec.wings[0].area
-    v_stall = math.sqrt(2 * vehicle.max.mass * G / (RHO * total_area * 1.2))
+    v_stall = aero.stall_speed(spec, vehicle.max.mass)
     v_min = spec.airspeed_min if spec.airspeed_min is not None else min(max(1.2 * v_stall, 0.5 * cruise), 0.85 * cruise)
     v_max = spec.airspeed_max if spec.airspeed_max is not None else max(1.35 * cruise, cruise + 4.0)
     return float(v_min), float(cruise), float(v_max)
