@@ -148,8 +148,11 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
     v_qp = physics.analyze(load_spec(EXAMPLES / "quadplane.toml"))
     assert aero.max_level_speed(v_qp) is None
 
+    # Planes without [motor], [prop] and [battery] have placeholder propulsion: no top speed
+    for name in ("plane", "flying_wing"):
+        assert aero.max_level_speed(physics.analyze(load_spec(EXAMPLES / f"{name}.toml"))) is None
     # Winged examples with forward motors have finite Vmax; wing45 and tandem exceed cruise
-    for name in ("plane", "flying_wing", "tiltrotor", "tricopter_tiltrotor", "wing45", "tandem"):
+    for name in ("tiltrotor", "tricopter_tiltrotor", "wing45", "tandem"):
         v = physics.analyze(load_spec(EXAMPLES / f"{name}.toml"))
         v_max = aero.max_level_speed(v)
         assert v_max is not None and math.isfinite(v_max) and v_max > 0.0, (name, v_max)
@@ -192,11 +195,15 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
     assert aero.max_level_speed(v_tr_fwd) > v_tr_fwd.spec.cruise
 
     # Unreachable cruise emits a warning in physics.warnings and in the report rather than raising
-    v_plane_def = physics.analyze(load_spec(EXAMPLES / "plane.toml"))
-    assert any("Low top speed" in w for w in physics.warnings(v_plane_def))
-    p_def = predict.predict(v_plane_def.spec, iters=5)
+    weak = {**plane_raw, "motor": {**plane_raw["motor"], "kv": 600}, "prop": {**plane_raw["prop"], "pitch_in": 5.0}}
+    v_weak = physics.analyze(parse_spec(weak))
+    assert aero.max_level_speed(v_weak) < v_weak.spec.cruise
+    assert any("Low top speed" in w for w in physics.warnings(v_weak))
+    p_def = predict.predict(v_weak.spec, iters=5)
     assert "Low top speed" in p_def.report
     assert p_def.values["AIRSPEED_MIN"] < p_def.values["AIRSPEED_CRUISE"] < p_def.values["AIRSPEED_MAX"]
+    # no warning for placeholder propulsion
+    assert not any("Low top speed" in w for w in physics.warnings(physics.analyze(load_spec(EXAMPLES / "plane.toml"))))
 
 
 def test_tricopter_y6_predict_and_export():
@@ -730,7 +737,11 @@ def test_a_50_hz_plane_keeps_rate_p_above_its_lower_bound():
 def test_rotor_speeds_up_with_inflow_and_the_top_speed_uses_it():
     from ardumorph import aero
 
-    v = physics.analyze(load_spec(EXAMPLES / "plane.toml"))
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw["motor"] = {"kv": 1350, "resistance_ohm": 0.05, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28}
+    raw["prop"] = {"diameter_in": 10, "pitch_in": 8.0, "blades": 2, "mass_kg": 0.02}
+    raw["battery"] = {"cells": 4, "mass_kg": 0.35}
+    v = physics.analyze(parse_spec(raw))
     pr = v.prop
     pitch = pr.pitch if pr.pitch > 0 else v.spec.prop_pitch
     w0 = float(pr.omega(1.0))
@@ -742,8 +753,14 @@ def test_rotor_speeds_up_with_inflow_and_the_top_speed_uses_it():
     j = 0.6 * v0 / (aero.ZERO_THRUST_ADVANCE * pitch * w / (2 * math.pi))
     motor = ((pr.volts - pr.resistance * pr.no_load_current) - w / pr.kv) / (pr.resistance * pr.kv)
     assert math.isclose(motor, pr.k_q * w * w * (1 - aero.TORQUE_DROP * j), rel_tol=1e-9)
-    # the plane example (cruise 18 m/s) was 15.5 m/s with the static rotor speed: the faster rotor reaches more
-    assert aero.max_level_speed(v) > 16.5
+    # the faster rotor reaches a higher speed than the static rotor speed (the thrust curve of the old model)
+    static = aero.max_level_speed(v)
+    old_tdr = aero.TORQUE_DROP
+    try:
+        aero.TORQUE_DROP = 0.0  # no torque drop: the rotor keeps about its static speed
+        assert aero.max_level_speed(v) < 0.97 * static
+    finally:
+        aero.TORQUE_DROP = old_tdr
 
 
 def test_sitl_cruise_motor_speeds_up_with_airspeed_as_the_top_speed_model():
@@ -760,3 +777,4 @@ def test_sitl_cruise_motor_speeds_up_with_airspeed_as_the_top_speed_model():
         af._step_cruise_motor(pwm, 1 / 1000, np.array([12.0, 0.0, 0.0]))
     assert math.isclose(af.cruise_rotor, aero.full_throttle_omega(cp, pitch, 12.0), rel_tol=1e-3)
     assert af.cruise_rotor > 1.03 * float(cp.omega(1.0))
+

@@ -177,6 +177,7 @@ class Spec:
     cd0: float = 0.03
     body_drag_area: float = 0.02
     body_drag_area_given: bool = False
+    propulsion_given: bool = True  # False: a plane without [motor], [prop] and [battery] (placeholder values, no thrust data)
     battery_resistance: float | None = None  # ohm, whole pack; None: an estimate from the cell mass (physics.battery_resistance)
     airspeed_min: float | None = None
     airspeed_max: float | None = None
@@ -824,6 +825,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     for section in ("frame", "mass", "battery", "motor", "prop", "esc", "wing", "aero",
                     "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"):
         _check_keys(d.get(section, {}), section)
+    is_plane = ("wing" in d or "wings" in d) and bool(d.get("surfaces")) and not {"motors", "frame", "vtol"} & d.keys()
+    propulsion_given = not is_plane or all(k in d for k in ("motor", "prop", "battery"))  # complete() fills placeholders for a plane
     d, estimated = complete(d)
     prop, motor, batt, mass, motors = (d[k] for k in ("prop", "motor", "battery", "mass", "motors"))
     telemetry = d.get("esc", {}).get("telemetry", False)
@@ -886,6 +889,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         inertia=_vec(mass, "inertia_kgm2", "mass") if "inertia_kgm2" in mass else None,
         wings=wings, **aero, surfaces=surfaces, vtol=vtol, heli=heli,
         vanes=vanes, yaw_servo=yaw_servo, tilt=tilt, controller=controller, estimated=tuple(estimated),
+        propulsion_given=propulsion_given,
     )
     _validate_spec(spec, frame)
     return spec

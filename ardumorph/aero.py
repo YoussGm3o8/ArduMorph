@@ -93,8 +93,8 @@ def _forward_motors(vehicle) -> list[tuple]:
     spec = vehicle.spec
     if not spec.wings:
         return []
-    if not spec.rotors:
-        return [(vehicle.prop, 1.0, 1.0, None)]
+    if not spec.rotors:  # a plane: its motor, if the spec gives one (else the propulsion is a placeholder with no thrust data)
+        return [(vehicle.prop, 1.0, 1.0, None)] if spec.propulsion_given else []
     if spec.vtol is not None and spec.vtol.kind == "quadplane":
         if spec.vtol.cruise_motor_thrust is None:
             return []
