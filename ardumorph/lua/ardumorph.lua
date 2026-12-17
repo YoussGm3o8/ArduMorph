@@ -288,7 +288,8 @@ local function update_guard(flying)
             local limit = math.max(OSC:get(), OSC_RATIO * base)
             if value > 5 * limit and severe_body and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
-            elseif value > limit and osc_flying > OSC_DELAY then
+            elseif value > limit and osc_flying > OSC_DELAY and osc_body_fast > OSC_QUIET * OSC_QUIET then
+                -- the vehicle must move: the firmware slew-rate estimate holds its peak 0.3 s and decays in 1 s after one sharp gust
                 osc_time[axis] = osc_time[axis] + DT
             else
                 -- leaky decay catches beating / amplitude-modulated oscillations

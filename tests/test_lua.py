@@ -351,6 +351,34 @@ def test_lua_guard_fast_trips_on_severe_oscillation():
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_ignores_the_slew_rate_tail_of_one_sharp_gust():
+    """One sharp gust: the firmware slew-rate estimate stays above the limit for about 1.5 s after the vehicle is calm again
+    (SITL tandem, 4 m/s updraft that stops in one step). The calm vehicle must not trip the guard; a moving one still does."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 5 do update() end
+    state.srate = {0.2, 8.0, 0.2}  -- above AMRF_OSC = 5 for 2 s, body rate 2 deg/s
+    state.gyro_len = 0.035
+    for _ = 1, 50 do update() end
+    local gp_calm = state.logs[#state.logs].vals[4]
+    state.srate = {0.2, 12.0, 0.2}  -- the calm tail raised the learned level a little: a clear oscillation with the vehicle moving (29 deg/s)
+    state.gyro_len = 0.5
+    for _ = 1, 50 do update() end
+    local gp_moving = state.logs[#state.logs].vals[4]
+    print(string.format('{"calm":%.3f,"moving":%.3f}', gp_calm, gp_moving))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["calm"] == pytest.approx(1.0)
+    assert out["moving"] <= 0.71
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_cg_trim_bounds_throttle_factors_below_one_and_keeps_mass_unbiased():
     """H-1: CG trim throttle saturation must not bias hover throttle or lambda upward."""
     p = predict.predict(spec.load_spec(EXAMPLES / "tquad.toml"), iters=60)
