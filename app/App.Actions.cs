@@ -20,6 +20,37 @@ public partial class MainView
 
     static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
+    async Task LoadCatalog()
+    {
+        if (catalog != null) return;
+        var (r, _) = await Call("motors", []);
+        catalog = r as JsonArray ?? [];
+        loading = true;
+        motorCatalog.ItemsSource = catalog.Select(m => (string)m!["name"]!).ToArray();
+        loading = false;
+    }
+
+    // The motor values replace the motor table; the propeller and the battery stay. A calibration of the old motor is cleared.
+    void ApplyMotor(JsonObject m)
+    {
+        var (d, error) = Read();
+        if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
+        var motor = new JsonObject();
+        foreach (var key in new[] { "kv", "stator_diameter_mm", "stator_height_mm", "resistance_ohm", "no_load_current_a", "mass_kg" })
+            if (m[key] is JsonNode v) motor[key] = v.DeepClone();
+        d["motor"] = motor;
+        var name = (string?)m["name"];
+        Load(d);
+        motorCatalog.SelectedItem = name;
+        var cells = AsDouble(Get(d, "battery.cells"));
+        var lo = AsDouble(m["cells_min"]);
+        var hi = AsDouble(m["cells_max"]);
+        var range = lo != null && hi != null && cells != null && (cells < lo || cells > hi)
+            ? $"\nWarning: the maker gives {lo:0} to {hi:0} cells for this motor; the battery has {cells:0}." : "";
+        outputDrawer.IsVisible = true;
+        result.Text = $"Motor: {name}. Values from {(string?)m["source"]}." + (m["notes"] is JsonNode n ? $"\nNote: {(string?)n}" : "") + range;
+    }
+
     void ShowBanner(string? text, bool isError)
     {
         factsIsError = isError;

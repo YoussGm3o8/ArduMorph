@@ -705,6 +705,8 @@ public partial class MainView
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
+    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(); motorCatalog.SelectedIndex = i; }
+    internal string[] CatalogNamesForTest => (motorCatalog.ItemsSource as string[]) ?? [];
     internal void ApplyCalibrationForTest(JsonNode r) => ApplyCalibration(r);
     internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];

@@ -139,6 +139,9 @@ public partial class MainView : UserControl
     CancellationTokenSource stopping = new();
     CancellationTokenSource? checkCts;
 
+    // the motor catalog (ardumorph/data/motors.json): read from the tuner when the list first opens
+    readonly ComboBox motorCatalog = new() { PlaceholderText = "Motor from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
+    JsonArray? catalog;
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
@@ -393,6 +396,7 @@ public partial class MainView : UserControl
         propSection.Children.AddRange([
             Divider(),
             UiTheme.SectionLabel("Propulsion and battery"),
+            motorCatalog,
             BuildForm("prop"),
             UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
         ]);
@@ -734,6 +738,14 @@ public partial class MainView : UserControl
             Changed();
         };
         heliHead.SelectionChanged += (_, _) => Changed();
+        Avalonia.Automation.AutomationProperties.SetName(motorCatalog, "Motor from the catalog");
+        ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
+        motorCatalog.DropDownOpened += async (_, _) => await LoadCatalog();
+        motorCatalog.SelectionChanged += (_, _) =>
+        {
+            if (!loading && catalog != null && motorCatalog.SelectedIndex >= 0)
+                ApplyMotor(catalog[motorCatalog.SelectedIndex]!.AsObject());
+        };
         firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
         sport.IsCheckedChanged += (_, _) =>
         {

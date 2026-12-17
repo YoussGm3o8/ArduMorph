@@ -714,6 +714,36 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task AMotorFromTheCatalogFillsTheMotorAndShowsItsSource()
+    {
+        var prevTuner = App.Tuner;
+        JsonObject? checkedSpec = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "motors")
+                return Task.FromResult("""{"result":[{"name":"Maker M2212 920KV","kv":920,"stator_diameter_mm":22,"stator_height_mm":12,"resistance_ohm":0.1,"no_load_current_a":0.4,"mass_kg":0.056,"cells_min":3,"cells_max":3,"source":"https://example.com/m2212","notes":"mass with wires"}]}""");
+            if (name == "check") checkedSpec = JsonNode.Parse(args)!.AsArray()[0]!.AsObject();
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            await view.PickMotorForTest(0);
+            Assert.Equal(["Maker M2212 920KV"], view.CatalogNamesForTest);
+            Assert.Contains("Values from https://example.com/m2212", view.ResultTextForTest);
+            Assert.Contains("the maker gives 3 to 3 cells for this motor; the battery has 4", view.ResultTextForTest);  // the quad10 preset has 4S
+            await view.InvokeCheckForTest();
+            Assert.Equal(920, (double)checkedSpec!["motor"]!["kv"]!);
+            Assert.Equal(0.1, (double)checkedSpec["motor"]!["resistance_ohm"]!);
+            Assert.Equal(12, (double)checkedSpec["motor"]!["stator_height_mm"]!);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task UploadSendsTheFilesAndTheDeviceAndShowsTheResult()
     {
         var prevTuner = App.Tuner;

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Motor catalog: `ardumorph/data/motors.json` has 45 motors (T-Motor, SunnySky, EMAX, iFlight, Scorpion, BrotherHobby) with KV, stator size, resistance, no-load current and mass from the data sheet of the maker; each motor has its source URL. In the app, **Motor from the catalog** fills the motor fields and shows the source, and warns when the battery cells are outside the range of the maker.
 - Multirotor level speed (fix): the full thrust is the thrust to weight of the model times the weight. Before, it was the weight over the hover throttle, which misses the thrust at `MOT_SPIN_MIN`: 10 to 44 % too much thrust on the examples, so the top speed and the wind limit were too high (`quad5`: 12.3 to 8.5 m/s with no lean limit).
 - Wing trim (fix): the level angle of attack balances the weight with the vertical force (the body is pitched by the angle of attack). Before, the body normal force held the weight, so the drag held part of it.
 - Motor tailsitter `AIRSPEED_MIN` (fix): it comes from the trim where the wing reaches the stall angle at maximum mass, not at minimum mass. Before, `wing45` got 10 m/s and its heavy wing stalls at 10.9 m/s; now 11 m/s (`tandem`: 9 to 10 m/s). `Q_ASSIST_SPEED` follows. In SITL (`wing45`), the forward transition loses 3.2 m (2.8 m before) and the back transition climbs 1.7 m (1.6 m), with no guard trip.

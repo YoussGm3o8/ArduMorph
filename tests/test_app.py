@@ -251,3 +251,15 @@ def test_the_app_upload_writes_the_files_and_reports_a_firmware_error(monkeypatc
     assert call("upload", files, "COM3") == {"result": {"set": 1, "script": "/APM/scripts/ardumorph.lua"}}
     assert seen == {"files": ["ardumorph.lua", "ardumorph.param", "report.md"], "param": "ATC_RAT_RLL_P,0.1\n"}
     assert call("upload", files, "bad") == {"error": "The vehicle is armed: disarm before the upload"}
+
+
+def test_the_motor_catalog_gives_usable_sourced_motors():
+    """Each catalog motor has a manufacturer source and enough data for the model: resistance, no-load current and mass,
+    or the stator size to estimate them. With quad10 propellers each one gives a valid specification."""
+    motors = call("motors")["result"]
+    assert len(motors) >= 40
+    for m in motors:
+        assert m["source"].startswith("https://") and m["kv"] > 0
+        d = json.loads(json.dumps(SHORT))
+        d["motor"] = {k: m[k] for k in ("kv", "stator_diameter_mm", "stator_height_mm", "resistance_ohm", "no_load_current_a", "mass_kg") if k in m}
+        spec.parse_spec(d)  # no missing field

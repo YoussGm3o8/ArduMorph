@@ -200,6 +200,17 @@ def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
     return {"path": path, "vehicles": int(model["vehicles"]), "dropped": int(len(data["ok"]) - model["vehicles"])}
 
 
+def motors() -> list[dict]:
+    """The motor catalog (data/motors.json, each value from the manufacturer page in "source"): the motors the model can
+    use. Sorted by name."""
+    from pathlib import Path
+
+    data = json.loads((Path(__file__).parent / "data" / "motors.json").read_text(encoding="utf-8"))
+    # the model needs the stator diameter; the height only to estimate resistance, no-load current or mass
+    usable = lambda m: "stator_diameter_mm" in m and (all(k in m for k in ("resistance_ohm", "no_load_current_a", "mass_kg")) or "stator_height_mm" in m)
+    return sorted((m for m in data if "kv" in m and usable(m)), key=lambda m: m["name"])
+
+
 def ports() -> list[str]:
     """The serial ports of this computer (flight controllers on USB), or [] without pyserial."""
     try:
@@ -228,7 +239,7 @@ def upload(files: dict, device: str) -> dict:
 
 
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "train": train, "read": tomllib.loads, "write": spec.to_toml,
-             "ports": ports, "upload": upload}
+             "ports": ports, "upload": upload, "motors": motors}
 
 
 def call(name: str, arguments: str, progress=None) -> str:
