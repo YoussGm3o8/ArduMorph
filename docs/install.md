@@ -51,7 +51,7 @@ Publish the WebAssembly build (Pyodide runs ArduMorph inside the browser):
 dotnet publish app/browser -c Release
 ```
 
-Serve `app/browser/bin/Release/net10.0/browser-wasm/AppBundle/wwwroot` over HTTP or HTTPS.
+Serve `app/browser/bin/Release/net10.0-browser/publish/wwwroot` over HTTP or HTTPS.
 
 ## Documentation site
 
