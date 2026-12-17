@@ -1,0 +1,147 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0b1); defaults to v<pyproject version> when empty"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build
+      - name: Smoke test wheel in a clean venv
+        run: |
+          uv venv /tmp/smoke-venv
+          VIRTUAL_ENV=/tmp/smoke-venv uv pip install dist/*.whl
+          cd /tmp
+          /tmp/smoke-venv/bin/ardumorph --version
+          /tmp/smoke-venv/bin/ardumorph predict "$GITHUB_WORKSPACE/examples/quad5.toml" -o out
+          test -s out/ardumorph.param
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package
+          path: dist/
+
+  desktop:
+    name: desktop (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-latest
+            rid: osx-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish self-contained single-file desktop app
+        shell: bash
+        run: |
+          dotnet publish app/desktop -c Release -r ${{ matrix.rid }} --self-contained -warnaserror -o publish \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
+          rm -f publish/*.pdb
+      - name: Zip desktop app (Unix)
+        if: runner.os != 'Windows'
+        run: (cd publish && zip -qr "../ardumorph-desktop-${{ matrix.rid }}.zip" .)
+      - name: Zip desktop app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path publish\* -DestinationPath "ardumorph-desktop-${{ matrix.rid }}.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.rid }}
+          path: ardumorph-desktop-${{ matrix.rid }}.zip
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet workload install wasm-tools
+      - run: dotnet publish app/browser -c Release -warnaserror
+      - name: Zip browser app
+        run: (cd app/browser/bin/Release/net10.0-browser/publish/wwwroot && zip -qr "$GITHUB_WORKSPACE/ardumorph-browser.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-app
+          path: ardumorph-browser.zip
+
+  release:
+    needs: [python, desktop, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - id: meta
+        name: Extract release tag and CHANGELOG notes
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os, re, tomllib
+          from pathlib import Path
+
+          ref = os.environ["GITHUB_REF"]
+          if ref.startswith("refs/tags/"):
+              tag = os.environ["GITHUB_REF_NAME"]
+          elif os.environ.get("INPUT_TAG", "").strip():
+              tag = os.environ["INPUT_TAG"].strip()
+          else:
+              ver = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+              tag = f"v{ver}"
+
+          version = tag.removeprefix("v")
+          prerelease = bool(re.search(r"(?:^|[.-])?(?:a|b|rc|dev)\d+", version))
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          sections = re.split(r"(?m)^## ", changelog)
+          body = ""
+          for section in sections[1:]:
+              header, _, rest = section.partition("\n")
+              if header.strip().startswith(version):
+                  body = rest.strip()
+                  break
+          if not body:
+              for section in sections[1:]:
+                  header, _, rest = section.partition("\n")
+                  if header.strip().lower() == "unreleased":
+                      body = rest.strip()
+                      break
+
+          Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"prerelease={'true' if prerelease else 'false'}\n")
+          PY
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.tag }}
+          body_path: release-notes.md
+          draft: true
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          files: artifacts/*

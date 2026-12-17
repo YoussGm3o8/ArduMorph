@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Release: added a GitHub Actions release workflow (`.github/workflows/release.yml`) that builds the Python sdist and wheel, single-file desktop apps (`win-x64`, `linux-x64`, `osx-arm64`), and the browser app, then opens a draft GitHub release with the matching changelog section; added `ardumorph --version` and version consistency tests.
 - Tuner: a sixth robust case, control authority times 1.2 with the extra output delay. In the perturbed SITL plant (same 10 seeds) all 9 airframes that fly now meet 45 deg and 6 dB (before: 6 of 9). Worst phase margin 43.4 to 45.6 deg, worst gain margin 5.2 to 6.6 dB, disturbance-rejection bandwidth about 3 % lower.
 - Takeoff factor: the full-bandwidth check of a calibrated maiden tune uses the tuner result. Before, it divided the reduced gains by the factor, which gave a wrong angle P when the reduced value was at its lower bound.
 - Oscillation guard: the normal 1.5 s path counts only while the vehicle moves (0.2 s RMS body rate above 6 deg/s). The firmware slew-rate signal stays high for about 1.5 s after one sharp gust. In SITL this tripped the guard on `tandem` in a 4 m/s FBWB updraft; the same flight now has no guard event, and the QHOVER stop pitch error falls from 4.4 to 2.1 deg RMS. With 20 dB of extra loop gain the guard still trips on four multirotors.

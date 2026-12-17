@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import __version__
+
 
 def _predict(args):
     from . import export
@@ -108,6 +110,7 @@ def _view(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("predict", help="make the parameter file and the Lua script for an airframe")
