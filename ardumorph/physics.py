@@ -662,19 +662,19 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         # Semi-rigid FBL head stiffness: K_beta = (N_b / 2) * (nu_beta^2 - 1) * I_b * Omega^2 (~15-50 N*m/rad per head on 500-class)
         hub_k = n_heads * 0.05 * h.blades * i_blade * omega**2
     moment_per_rad = thrust * h.rotor_height + hub_k
+    # ArduPilot gives the full cyclic at a roll or pitch output of H_CYC_MAX / 4500 (AP_MotorsHeli_Single and _Dual)
+    per_output = h.cyclic_max * 4500.0 / h.cyc_max
     if h.dual_separation:
-        ka_r = moment_per_rad * h.cyclic_max / j[0]
+        ka_r = moment_per_rad * per_output / j[0]
         # Differential collective shifts front/rear rotor thrusts by +/- d_t bounded by per-rotor hover headroom and positive thrust.
         d_t = min(0.5 * (t_max - thrust), 0.5 * thrust)
         ka_p = d_t * h.dual_separation / j[1]
-        ka_y = thrust * (h.dual_separation / 2) * h.cyclic_max / j[2]
+        ka_y = thrust * (h.dual_separation / 2) * per_output / j[2]  # differential cyclic tilts the two thrust vectors
         damp_r = moment_per_rad * tau_flap / j[0]
         v_i_tandem = math.sqrt(thrust / (4 * RHO * area_disk))
         damp_p = (moment_per_rad * tau_flap + (thrust / max(2.0 * v_i_tandem, 1.0)) * (h.dual_separation / 2) ** 2) / j[1]
         damp_y = 0.3 * moment_per_rad * tau_flap / j[2]
     else:
-        # ArduPilot gives the full cyclic at a roll or pitch output of H_CYC_MAX / 4500 (AP_MotorsHeli_Single::move_actuators)
-        per_output = h.cyclic_max * 4500.0 / h.cyc_max
         ka_r = moment_per_rad * per_output / j[0]
         ka_p = moment_per_rad * per_output / j[1]
         tail_arm = h.tail_arm or 1.2 * r_tip

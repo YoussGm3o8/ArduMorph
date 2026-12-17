@@ -595,7 +595,7 @@ def test_tandem_heli_differential_collective_hub_stiffness_and_tail_inflow_dampi
     # Explicit hub_stiffness doubles across the two heads
     tandem_zero_k = {**tandem_raw, "heli": {**tandem_raw["heli"], "hub_stiffness_nm_rad": 1e-6}}
     v_zero_k = physics.analyze(parse_spec(tandem_zero_k))
-    expected_delta_ka_r = (2 * 25.0) * v_tandem.spec.heli.cyclic_max / v_tandem.min.inertia[0]
+    expected_delta_ka_r = (2 * 25.0) * v_tandem.spec.heli.cyclic_max * 4500 / v_tandem.spec.heli.cyc_max / v_tandem.min.inertia[0]  # firmware cyclic scale
     assert v_tandem.min.ka[0] - v_zero_k.min.ka[0] == pytest.approx(expected_delta_ka_r, rel=1e-4)
 
     # H-6: Helicopter first_flight conservatively scales exported ATC_RAT_*_FF
@@ -791,6 +791,19 @@ def test_heli_cyclic_authority_follows_the_firmware_cyclic_scale():
     assert default.min.ka[2] == full.min.ka[2]
     with pytest.raises(SpecError, match="h_cyc_max"):
         parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 5000}})
+
+
+def test_tandem_heli_roll_and_yaw_follow_the_firmware_cyclic_scale():
+    """AP_MotorsHeli_Dual uses the same swashplate: roll (lateral cyclic) and yaw (differential cyclic) reach the full
+    cyclic at an output of H_CYC_MAX / 4500. Pitch is differential collective and does not change. Before, the tandem
+    model had one unit of output as the full cyclic: 5.1 dB low on roll and yaw with the default 2500."""
+    raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    raw = raw | {"frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.0, "max_kg": 5.0},
+                 "heli": raw["heli"] | {"dual_separation_m": 1.0}}
+    default = physics.analyze(parse_spec(raw))
+    full = physics.analyze(parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 4500}}))
+    np.testing.assert_allclose(default.min.ka[[0, 2]], 4500 / default.spec.heli.cyc_max * full.min.ka[[0, 2]], rtol=1e-12)
+    assert default.min.ka[1] == full.min.ka[1]
 
 
 def test_vane_authority_has_the_throttle_division_of_the_firmware_mixer():
