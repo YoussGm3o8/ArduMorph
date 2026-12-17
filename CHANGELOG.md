@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tailsitter tune (fix): the coupled three-axis cost scales the gyro noise and the command slew with the loop rate, as the single-axis cost does. Before, a motor tailsitter at a loop rate other than 400 Hz had too much noise and slew cost (2 times and 4 times at 200 Hz), so the gains were low.
 - Stall speed (fix): the horizontal tail (a wing with an elevator or a ruddervator, less than half the main wing area) gives no lift at the stall. Before, its largest lift was added, and the stall speed of `plane.toml` was 7 % low (8.8 against 9.5 m/s at 2.4 kg). `AIRSPEED_MIN` and `Q_ASSIST_SPEED` from the stall speed increase by the same amount on tailed planes, QuadPlanes and tiltrotors.
 - App (fix): after a log calibration of a helicopter, SingleCopter, CoaxCopter or Bicopter, the tune button reads **Final tune**. Before, the app looked for `motor.tau_s` only, which these calibrations do not write. An edit of the airframe clears the calibration. The calibration summary shows the motor lag only when it was measured.
 - Tandem helicopter (fix): roll and yaw use the firmware cyclic scale `H_CYC_MAX` / 4500, as the single rotor does (`AP_MotorsHeli_Dual` uses the same swashplate). Before, the model had 5.1 dB too little roll and yaw authority with the default 2500. The tandem helicopter is still model-only.

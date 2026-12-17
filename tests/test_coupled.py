@@ -157,3 +157,23 @@ def test_coupled_propagates_custom_dt():
     fw = export.firmware_values(v, export.fixed(v) | export.scheduled(v, v.min, result.params[:3]))
     assert fw["SCHED_LOOP_RATE"] == 200
 
+
+
+def test_the_coupled_cost_has_the_loop_rate_scale_of_the_single_axis_cost():
+    """tune.py scales the gyro noise by DT / dt and the command slew by (DT / dt)^2, so the cost does not depend on the loop
+    rate. Before, Coupling._step did not: at 200 Hz the coupled loss was not the loss of tune._loss."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    d["controller"] = {"loop_hz": 200}
+    v = analyze(parse_spec(d))
+    points = [(case, flight.trim(v, speed, payload)) for case, payload in ((v.min, 0.0), (v.max, v.spec.mass_max - v.spec.mass_min))
+              for speed in (0.0, 14.0)]
+    coupling = coupled.Coupling(v, points, pair=[2, 3, 0, 1])
+    q = coupling.problem()
+    _, hi = tune.bounds(coupling.plant.yaw)
+    params = tune.initial_guess(coupling.plant)
+    _, loss, _ = q.step(params, hi)
+    assert loss == pytest.approx(tune._loss(q, params), rel=1e-10)
