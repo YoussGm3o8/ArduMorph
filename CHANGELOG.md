@@ -4,6 +4,7 @@
 
 - App: a selected motor no longer stops the app when the frame changes to a helicopter. A safety value rounds toward the failing side, so a failing 44.7° phase margin shows 44°, not 45°. The step response widens again when the window grows. Without **Gentle first flight**, a tune of an airframe outside the training range reads "reduced tune", not "first-flight tune". A blank required field no longer shows "auto". The flight steps name **Calibrate from log**.
 - Specification: `yaw_servo.max_deg` must be from 10 to 80 and `aero.cruise_ms` from 1 to 150, the firmware ranges of `MOT_YAW_SV_ANGLE` and `AIRSPEED_CRUISE`. `yaw_servo.motor_index` must point to a motor in the list.
+- Report: the yaw damper row of a plane shows its one gain, `YAW2SRV_DAMP`, with no filter or angle values. "Largest change" of a plane compares with the start of the tuner (it showed 1.00). The report of a QuadPlane, tiltrotor or control-surface tailsitter also shows the fixed-wing gains.
 - Browser app: the worker keeps one proxy of the Python module and deletes the flight log after each call.
 - CI: installs `lua5.3`, so the Lua runtime tests run, and runs the app tests on Linux.
 - App: figures use the interface font with tabular digits, not a monospaced font (the report view stays monospaced). After a tune, the tune button reads **Tune again** in the plain button style; an edit brings back **First-flight tune** or **Final tune** as the primary button.

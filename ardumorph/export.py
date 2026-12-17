@@ -243,16 +243,23 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     return lines
 
 
+def _fixed_wing_gains(rows, yaw_damp: float) -> list[str]:
+    """The roll and pitch rows of the fixed-wing tuner, and the yaw damper, which has one gain."""
+    lines = ["## Tuned gains (ArduPlane fixed-wing)", "", "| Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P (1/TCONST) |", "|---|---|---|---|---|---|---|"]
+    for axis, row in zip(("roll", "pitch"), np.asarray(rows).tolist()):
+        lines.append(f"| {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
+    return [*lines, f"| yaw damper (YAW2SRV_DAMP) | {yaw_damp:.4g} | | | | | |"]
+
+
 def _report_gains(spec, tuned: dict) -> list[str]:
     if not spec.rotors and spec.wings:
-        lines = ["## Tuned gains (ArduPlane fixed-wing)", "", "| Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P (1/TCONST) |", "|---|---|---|---|---|---|---|"]
-        for axis, row in zip(("roll", "pitch", "yaw damper"), tuned["min"].tolist()):
-            lines.append(f"| {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
-        return lines
+        return _fixed_wing_gains(tuned["min"][:2], float(tuned["min"][2, 0]))
     lines = ["## Tuned gains", "", "| Case | Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P |", "|---|---|---|---|---|---|---|---|"]
     for case, label in (("min", "Minimum mass"), ("max", "Maximum mass")):
         for axis, row in zip(("roll", "pitch", "yaw"), tuned[case].tolist()):
             lines.append(f"| {label} | {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
+    if "fixed_wing" in tuned:  # a QuadPlane, tiltrotor or control-surface tailsitter: the VTOL gains, then the fixed-wing gains
+        lines += ["", *_fixed_wing_gains(*tuned["fixed_wing"])]
     return lines
 
 

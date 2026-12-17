@@ -45,7 +45,7 @@ def kind(name: str) -> str:
 @dataclass
 class Prediction:
     vehicle: Vehicle
-    tuned: dict  # "min" / "max" -> [3, 6] array: rate P, I, D, FLTD, FLTE, angle P for roll, pitch, yaw
+    tuned: dict  # "min" / "max" -> [3, 6] array: rate P, I, D, FLTD, FLTE, angle P for roll, pitch, yaw; "fixed_wing" -> (roll and pitch rows, yaw damper) of a VTOL plane
     checks: dict  # case name -> (phase margin deg [3], gain margin dB [3])
     maiden: bool
     values: dict  # parameter file content (minimum-mass set), ArduCopter names

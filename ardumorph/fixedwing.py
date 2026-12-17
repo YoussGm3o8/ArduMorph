@@ -303,7 +303,7 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
         fw_params["MIXING_GAIN"] = MIXING_GAIN
     fw_checks = {"fixed-wing envelope": (np.array([float(checked.pm[0]), float(checked.pm[1]), yaw_pm]),
                                          np.array([float(checked.gm[0]), float(checked.gm[1]), yaw_gm]))}
-    return {k: export._round(v) for k, v in fw_params.items()}, fw_checks, params, result, factor
+    return {k: export._round(v) for k, v in fw_params.items()}, fw_checks, params, result, factor, init
 
 
 def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
@@ -334,13 +334,13 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
     return setup
 
 
-def _predict_pure_plane(vehicle: Vehicle, fw_values: dict, fw_checks: dict, fw_params, fw_result, factor: float):
+def _predict_pure_plane(vehicle: Vehicle, fw_values: dict, fw_checks: dict, fw_params, fw_result, factor: float, fw_start):
     from . import predict as pred_mod
     spec = vehicle.spec
     values = {"INS_GYRO_FILTER": int(vehicle.gyro_filter_hz), "SCHED_LOOP_RATE": int(round(spec.controller.loop_hz))} | fw_values
     tuned_arr = np.vstack([fw_params, np.array([[fw_values["YAW2SRV_DAMP"], 0.0, 0.0, 5.0, 5.0, 3.0]])])
     tuned = {"min": tuned_arr, "max": tuned_arr}
-    report = export.report(vehicle, tuned, fw_checks, False, fw_params, fw_result, factor=factor)
+    report = export.report(vehicle, tuned, fw_checks, False, fw_start, fw_result, factor=factor)
     return pred_mod.Prediction(vehicle, tuned, fw_checks, False, values, {}, {}, "", report, factor=factor)
 
 
@@ -349,9 +349,9 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
     from . import predict as pred_mod
     spec = vehicle.spec
     half = (lambda k: lambda f: progress(0.5 * (k + f))) if progress and spec.rotors else (lambda k: progress)  # one bar for both tunes
-    fw_values, fw_checks, fw_params, fw_result, factor = _tune_fixed_wing(vehicle, iters, first_flight, half(0))
+    fw_values, fw_checks, fw_params, fw_result, factor, fw_start = _tune_fixed_wing(vehicle, iters, first_flight, half(0))
     if not spec.rotors:
-        return _predict_pure_plane(vehicle, fw_values, fw_checks, fw_params, fw_result, factor)
+        return _predict_pure_plane(vehicle, fw_values, fw_checks, fw_params, fw_result, factor, fw_start)
 
     plant = surrogate.plants_of([vehicle])
     pair = surrogate.pairs(1)
@@ -382,6 +382,6 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
     values = export.fixed(vehicle) | low | fw_values | _vtol_setup(vehicle, fw_values)
     checks = vtol_checks | fw_checks
     script = lua.render(vehicle, low, high, pred_mod.GENTLE, plane=True)
-    tuned = {"min": v_params[:3], "max": v_params[3:]}
+    tuned = {"min": v_params[:3], "max": v_params[3:], "fixed_wing": (fw_params, fw_values["YAW2SRV_DAMP"])}
     report = export.report(vehicle, tuned, checks, maiden, start, vtol_res, factor=min(factor, v_factor))
     return pred_mod.Prediction(vehicle, tuned, checks, maiden, values, low, high, script, report, factor=min(factor, v_factor))

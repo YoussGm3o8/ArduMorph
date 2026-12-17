@@ -149,3 +149,13 @@ def test_a_first_flight_tailsitter_scales_the_hover_gains_only():
     for a, b in zip(full.speed[1:], first.speed[1:]):
         assert b.low["ATC_RAT_PIT_P"] == pytest.approx(a.low["ATC_RAT_PIT_P"], rel=1e-9)
         assert b.high["ATC_RAT_RLL_P"] == pytest.approx(a.high["ATC_RAT_RLL_P"], rel=1e-9)
+
+
+def test_the_plane_report_shows_the_exported_gains_and_a_change_from_the_tuner_start():
+    plane = predict(load_spec(EXAMPLES / "plane.toml"), iters=20)
+    damp = plane.values["YAW2SRV_DAMP"]
+    assert f"| yaw damper (YAW2SRV_DAMP) | {damp:.4g} | | | | | |" in plane.report  # one gain, no invented filters
+    assert "from the start of the tuner to the refined value: 1.00 times" not in plane.report
+    qp = predict(load_spec(EXAMPLES / "quadplane.toml"), iters=20)
+    assert "## Tuned gains (ArduPlane fixed-wing)" in qp.report and "| Minimum mass | roll |" in qp.report
+    assert f"{qp.values['RLL_RATE_P']:.4g}" in qp.report.split("## Tuned gains (ArduPlane fixed-wing)")[1]
