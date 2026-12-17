@@ -773,6 +773,15 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append(f"FRAME_CLASS = {spec.frame_class} requires the separate arducopter-heli 4.7 firmware build (model-verified only; hover cautiously and verify collective/head-speed governor).")
         if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
             out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
+    if spec.wings and spec.cruise is not None and spec.surfaces:
+        from . import fixedwing
+
+        v_min = fixedwing._airspeed_bounds(vehicle)[0]
+        trim = fixedwing.pitch_trim(vehicle, spec.mass_max - spec.mass_min, v_min, fixedwing.BANK_LOAD)
+        if trim > fixedwing.TRIM_LIMIT:
+            out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at maximum mass, the trim needs {100 * trim:.0f} % of the "
+                       "pitch control travel, and little is left for control. Move the CG aft (a smaller static margin), give the wing reflex "
+                       "or a larger elevator, or set aero.airspeed_min_ms higher.")
     if spec.wings and spec.cruise is not None:
         from . import aero
         v_level = aero.max_level_speed(vehicle)

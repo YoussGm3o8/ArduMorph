@@ -13,6 +13,8 @@ from .spec import SpecError, TuneError
 # ArduPlane AP_FW_Controller scales AC_PID by (degrees(1) / 45) * (SCALING_SPEED / V)^2.
 FW_SCALE = math.degrees(1.0) / 45.0  # 4 / pi
 MIXING_GAIN = 0.5  # ArduPlane default elevon / V-tail ruddervator mixing scale
+TRIM_LIMIT = 0.6  # largest share of the pitch travel that the trim may use: the rest is for control
+BANK_LOAD = 1 / math.cos(math.radians(45.0))  # load factor in a level turn at ROLL_LIMIT_DEG (ArduPlane default 45 deg)
 # Upper limits of rate P, I, D and angle P (1 / TCONST): the documented ranges of ArduPlane 4.7 AP_RollController and
 # AP_PitchController (RATE_P <= 0.35, RATE_I <= 0.6, RATE_D <= 0.03, 2SRV_TCONST 0.4 to 1.0 s). With the multirotor bounds the
 # tuner took RATE_I to 2.0 and TCONST to 0.33 s: an integrator corner near the crossover and an angle loop outside the
@@ -168,11 +170,31 @@ def _aero_stiffness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airsp
     return stiff
 
 
+def pitch_trim(vehicle: Vehicle, payload: float, airspeed: float, load: float = 1.0) -> float:
+    """Share of the pitch control travel (0 to 1 and above) that holds the pitch moment of the wings in level flight
+    (load 1) or in a level turn (load > 1). nan without a pitch control surface."""
+    spec = vehicle.spec
+    mass, cg, inertia = mass_properties(spec, payload)
+    r_fw = _fw_frame(spec)
+    ka = _surface_effectiveness(vehicle, cg, inertia, airspeed)[0]
+    if ka[1] <= 0:
+        return float("nan")
+    alpha = _level_aoa(vehicle, cg, mass * load, airspeed)
+    v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
+    moment = sum(aero.wing_loads(w, cg, v_spec, np.zeros(3), spec.cd0)[1] for w in spec.wings)
+    return abs(float((r_fw @ moment)[1])) / (ka[1] * float(np.diag(r_fw @ inertia @ r_fw.T)[1]))
+
+
 def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     spec = vehicle.spec
     cruise = spec.cruise
     v_stall = aero.stall_speed(spec, vehicle.max.mass)
     v_min = spec.airspeed_min if spec.airspeed_min is not None else min(max(1.2 * v_stall, 0.5 * cruise), 0.85 * cruise)
+    if spec.airspeed_min is None and spec.surfaces:
+        # a large pitch trim at low airspeed (a nose-heavy flying wing) leaves no travel for control in a turn: fly faster
+        payload = spec.mass_max - spec.mass_min
+        while v_min < 0.85 * cruise and pitch_trim(vehicle, payload, v_min, BANK_LOAD) > TRIM_LIMIT:
+            v_min = min(v_min + 0.5, 0.85 * cruise)
     if spec.airspeed_max is not None:
         v_max = spec.airspeed_max
     else:

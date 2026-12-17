@@ -116,3 +116,170 @@ def test_airframe_rough_perturbations_and_small_frame_flex():
         gusty.step([1500] * 4, 0.0025)
     assert float((gusty.omega**2).sum()) > 1e-6
 
+
+def test_servo_actuator_dynamics_and_limits():
+    import math
+
+    max_ang = math.radians(30.0)
+    rate_dps = 200.0
+    act = sitl._ServoActuator(channel=0, lo=-max_ang, hi=max_ang, tau=0.02, rate_max=math.radians(rate_dps))
+    # First-order + rate-limited step to +max_ang
+    dt = 0.001
+    prev = 0.0
+    for _ in range(20):
+        ang = act.step([2000], dt)
+        assert (ang - prev) / dt <= math.radians(rate_dps) + 1e-9
+        prev = ang
+    assert 0.0 < act.angle < max_ang
+    # Converges to +max_ang and clamps even when PWM > 2000
+    for _ in range(400):
+        act.step([2500], dt)
+    assert act.angle == pytest.approx(max_ang, abs=1e-4)
+    # Clamps at -max_ang
+    for _ in range(800):
+        act.step([500], dt)
+    assert act.angle == pytest.approx(-max_ang, abs=1e-4)
+
+
+def test_tricopter_yaw_servo_moment_and_channel_map():
+    from ardumorph import export, physics
+
+    v = physics.analyze(load_spec(ROOT / "examples" / "tricopter.toml"))
+    fns = export.servo_functions(v.spec)
+    assert fns["SERVO1_FUNCTION"] == 33 and fns["SERVO2_FUNCTION"] == 34 and fns["SERVO4_FUNCTION"] == 36
+    assert fns["SERVO7_FUNCTION"] == 39
+
+    af = sitl.Airframe(v, payload=0.0, servo_map=fns)
+    af.pos[2] = -10.0
+    # Spin all 3 rotors to hover speed, then deflect yaw servo right (PWM 1800 on SERVO7 -> index 6)
+    pwm = [1500] * 16
+    pwm[0] = pwm[1] = pwm[3] = 1600  # MOT_1, MOT_2, MOT_4
+    pwm[6] = 1500  # neutral yaw servo
+    for _ in range(400):
+        af.step(pwm, 0.001)
+    af.omega[:] = 0.0
+    pwm[6] = 1800  # positive yaw command -> yaw right (+M_z)
+    for _ in range(100):
+        af.step(pwm, 0.001)
+    assert af.omega[2] > 0.1  # positive yaw rate
+
+    # Channel map respects remapped SERVOx_FUNCTION (move tail servo from SERVO7 to SERVO10)
+    custom = {k: v_fn for k, v_fn in fns.items() if k != "SERVO7_FUNCTION"} | {"SERVO10_FUNCTION": 39}
+    af2 = sitl.Airframe(v, payload=0.0, servo_map=custom)
+    assert af2.servo_functions[39] == 9
+    af2.pos[2] = -10.0
+    pwm2 = [1500] * 16
+    pwm2[0] = pwm2[1] = pwm2[3] = 1600
+    for _ in range(400):
+        af2.step(pwm2, 0.001)
+    af2.omega[:] = 0.0
+    pwm2[9] = 1800
+    for _ in range(100):
+        af2.step(pwm2, 0.001)
+    assert af2.omega[2] > 0.1
+
+
+def test_tiltrotor_tilt_servo_rotates_thrust_and_vectored_yaw():
+    from ardumorph import export, physics
+
+    v = physics.analyze(load_spec(ROOT / "examples" / "tiltrotor.toml"))
+    fns = export.servo_functions(v.spec)
+    af = sitl.Airframe(v, payload=0.0, servo_map=fns)
+    ch_l, ch_r = af.servo_functions[75], af.servo_functions[76]
+    # Command full forward tilt (PWM 2000 on both tilt servos)
+    pwm = [1500] * 16
+    for ch in af._motor_ch:
+        pwm[ch] = 1600
+    pwm[ch_l] = pwm[ch_r] = 2000
+    for _ in range(600):
+        af.step(pwm, 0.001)
+    # Tilted front rotors (indices 0 and 2) should point forward (+X)
+    assert af.rotor_axes[0, 0] > 0.99 and abs(af.rotor_axes[0, 2]) < 0.05
+    assert af.rotor_axes[2, 0] > 0.99 and abs(af.rotor_axes[2, 2]) < 0.05
+    # Untilt rear rotors (indices 1 and 3) stay vertical (-Z)
+    assert af.rotor_axes[1, 2] < -0.99 and af.rotor_axes[3, 2] < -0.99
+
+    # Vectored yaw in hover: left tilts forward (higher PWM), right tilts aft (lower PWM) -> +M_z (yaw right)
+    af_y = sitl.Airframe(v, payload=0.0, servo_map=fns)
+    af_y.pos[2] = -20.0
+    pwm_y = [1500] * 16
+    for ch in af_y._motor_ch:
+        pwm_y[ch] = 1600
+    hover_u = 30.0 / 120.0
+    pwm_y[ch_l] = pwm_y[ch_r] = int(1000 + 1000 * hover_u)
+    for _ in range(400):
+        af_y.step(pwm_y, 0.001)
+    af_y.omega[:] = 0.0
+    pwm_y[ch_l] = int(1000 + 1000 * (hover_u + 0.15))
+    pwm_y[ch_r] = int(1000 + 1000 * (hover_u - 0.15))
+    for _ in range(100):
+        af_y.step(pwm_y, 0.001)
+    assert af_y.omega[2] > 0.1
+
+
+def test_fixed_wing_control_surface_moment_signs():
+    from ardumorph import export, physics
+
+    v = physics.analyze(load_spec(ROOT / "examples" / "plane.toml"))
+    fns = export.servo_functions(v.spec)
+    ch_ail, ch_elv, ch_rud = fns["SERVO1_FUNCTION"], fns["SERVO2_FUNCTION"], fns["SERVO4_FUNCTION"]
+    assert (ch_ail, ch_elv, ch_rud) == (4, 19, 21)
+
+    def run_deflection(ch_idx, pwm_val):
+        af = sitl.Airframe(v, payload=0.0, servo_map=fns)
+        af.pos[2] = -50.0
+        af.vel = np.array([18.0, 0.0, 0.0])
+        pwm = [1500] * 16
+        pwm[2] = 1000  # throttle off
+        pwm[ch_idx] = pwm_val
+        for _ in range(100):
+            af.step(pwm, 0.001)
+        return af.omega.copy()
+
+    # Elevator up (PWM 1800 on ch 1) -> nose-up pitch rate (+omega_y)
+    w_elv_up = run_deflection(1, 1800)
+    w_elv_dn = run_deflection(1, 1200)
+    assert w_elv_up[1] > w_elv_dn[1] + 0.2
+
+    # Aileron right (PWM 1800 on ch 0) -> roll-right rate (+omega_x)
+    w_ail = run_deflection(0, 1800)
+    assert w_ail[0] > 0.2
+
+    # Rudder right (PWM 1800 on ch 3) -> yaw-right rate (+omega_z)
+    w_rud = run_deflection(3, 1800)
+    assert w_rud[2] > 0.1
+
+
+def test_vanes_and_bicopter_and_heli_guard():
+    from ardumorph import physics
+    from ardumorph.spec import parse_spec
+
+    # SingleCopter vanes produce roll moment in prop wash
+    sc_raw = {
+        "name": "single",
+        "frame": {"class": 8, "type": 0, "size_m": 0.4},
+        "mass": {"min_kg": 1.0, "max_kg": 1.0},
+        "motor": {"kv": 900, "stator_diameter_mm": 28, "stator_height_mm": 10},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+        "battery": {"cells": 4},
+        "vanes": {"area_m2": 0.03, "arm_m": 0.2, "max_deg": 30, "tau_s": 0.03},
+    }
+    v_sc = physics.analyze(parse_spec(sc_raw, "single"))
+    af_sc = sitl.Airframe(v_sc, payload=0.0)
+    af_sc.pos[2] = -10.0
+    pwm = [1500] * 16
+    pwm[4] = 1650  # MOT_5 main rotor
+    pwm[0], pwm[2] = 1800, 1200  # roll right vane deflection
+    for _ in range(300):
+        af_sc.step(pwm, 0.001)
+    assert af_sc.omega[0] > 0.1
+
+    # Helicopter still raises NotImplementedError in Sitl.__init__
+    v_heli = physics.analyze(load_spec(ROOT / "examples" / "heli500.toml"))
+    with pytest.raises(NotImplementedError, match="helicopter"):
+        sitl.Sitl(v_heli, ROOT / "local/sitl/pytest_heli", {})
+
+    # Matrix multirotor keeps _has_actuators False (fast path unchanged)
+    v_quad = physics.analyze(load_spec(ROOT / "examples" / "quad10.toml"))
+    assert sitl.Airframe(v_quad, payload=0.0)._has_actuators is False
+

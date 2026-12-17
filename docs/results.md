@@ -115,9 +115,11 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 
 The ArduMorph column uses the current export: `Q_TAILSIT_RAT_FW` of 10 to 20 deg/s, `Q_TAILSIT_ANGLE` up to the wing angle, and `Q_TAILSIT_THR_VT` for a quarter of hover thrust (`ardumorph sitl`, 2026-12-16). The back transition of `tandem` still climbs 8.25 m: its quarter-hover throttle does not stop the climb as on `wing45`. See `CHANGELOG.md`.
 
-### Other ArduPilot 4.7 vehicle classes (model-space verification)
+### Other ArduPilot 4.7 vehicle classes
 
-Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helicopters, conventional/flying-wing/V-tail fixed-wing planes, lift+cruise QuadPlanes, tiltrotors, and heterogeneous per-motor frames (`examples/tricopter_tiltrotor.toml`) are verified across 31 deterministic randomized airframes in `tests/test_random_all_types.py` and `tests/test_vehicles.py` (all meeting `>= 45 deg` PM, `>= 6 dB` GM, and ArduPilot 4.7 parameter bounds).
+Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helicopters, conventional/flying-wing/V-tail fixed-wing planes, lift+cruise QuadPlanes, tiltrotors, and heterogeneous per-motor frames (`examples/tricopter_tiltrotor.toml`) pass the model-space checks across 31 deterministic randomized airframes in `tests/test_random_all_types.py` and `tests/test_vehicles.py` (all meeting `>= 45 deg` PM, `>= 6 dB` GM, and ArduPilot 4.7 parameter bounds).
+
+The extended SITL JSON plant flies `tricopter` (full `validate.run`: 58.1–63.4 deg PM, 12.6–18.2 dB GM, 0.31–0.34 deg doublet RMS), `plane` (40.1 m cruise at 19.7 m/s, 0.87 deg pitch RMS), `quadplane` (hover + forward/back transition + cruise, no crash), `tiltrotor` (vectored yaw + V-tail hover, transition, and cruise, no crash), and `tricopter_tiltrotor` (heterogeneous tricopter vectored tiltrotor hover, transition, and 18.1 m/s cruise, no crash) against ArduCopter/ArduPlane 4.7 SITL.
 
 ## 3. Payload drop and oscillation guard
 
@@ -134,4 +136,4 @@ Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helico
 - Hardware flight tests (see [flight-test.md](flight-test.md) for the flight-test procedure).
 - Real-airframe wing aerodynamics and axial thrust drop (`ZERO_THRUST_ADVANCE` in `aero.py`).
 - Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
-- SITL flights for non-matrix rotorcraft (Tricopter, SingleCopter, CoaxCopter, Bicopter), helicopters, pure fixed-wing planes, lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters (currently verified in the physics/control model suite only).
+- SITL flights for helicopters (`arducopter-heli`), SingleCopter, CoaxCopter, Bicopter, and control-surface tailsitters (verified in the model and unit-test suite). On `examples/flying_wing.toml`, `MIXING_GAIN = 0.5` with zero airfoil reflex camber (`C_m0 = 0`) saturates elevons in pitch during steep banked turns.
