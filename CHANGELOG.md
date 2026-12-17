@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calibration (fix): a log with more than one flight uses the longest flight. Before, a short hop with a payload set the hover estimate, and the calibration hover was refused as "too short".
 - Log analysis (fix): the controller output is P + I + D + FF (and DFF). Before, the FF was part of the measured SYSID input, so the margins of a helicopter tune (FF not zero) were wrong. `heli500` in SITL: 51.4 to 62.0 deg and 12.1 to 16.3 dB. Multirotor tunes have FF = 0 and do not change.
 - App: **Upload to flight controller** in the arrow menu of **Export tune…**: USB ports, network telemetry or SITL. It uses `ardumorph upload`.
 - App: a frame change to a helicopter, SingleCopter, CoaxCopter, Bicopter or plane loads the example of that class. Before, the quad values stayed and the helicopter fields were empty ("KeyError: 'rotor_diameter_m'"). An empty `[heli]` table now gives "Enter the main rotor diameter".

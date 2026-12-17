@@ -485,3 +485,39 @@ def test_helicopter_calibration_finds_the_inertia_error(tmp_path):
     assert m.ka == pytest.approx(err, rel=0.06)
     v0, v1 = analyze(parse_spec(d)), analyze(parse_spec(out))
     assert v1.min.inertia == pytest.approx(v0.min.inertia / err, rel=0.06)
+
+
+
+def test_calibration_uses_the_longest_flight_of_a_log_with_two_flights(tmp_path):
+    """A short hop with a payload (the authority is 0.6 of the hover flight), 20 s on the ground, then the calibration hover.
+    The calibration must use the calibration hover only, not the time from the first takeoff to the last landing."""
+    d = tomllib.loads(SPEC.read_text())
+    vehicle = analyze(parse_spec(d))
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    params = predict(parse_spec(d), iters=20).tuned["min"]
+
+    def fly(ka, seconds, seed):
+        true = plant.replace(ka=plant.ka * ka, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+        n = int(seconds / sim.DT)
+        spectrum = np.fft.rfft(np.random.default_rng(seed).normal(size=(3, n)))
+        f = np.fft.rfftfreq(n, sim.DT)
+        stick = np.fft.irfft(spectrum * ((f > 0.5) & (f < 8)), n)
+        stick *= 0.5 / stick.std(axis=1, keepdims=True)
+        _, error, command, gyro = sim.rollout(true, sim.discretize(true), params, np.cumsum(stick, 1) * sim.DT, stick, np.zeros((3, n)), np.zeros((3, n)))
+        return error, command, gyro, n
+
+    hop, cal = fly(KA * 0.6, 20.0, 2), fly(KA, 40.0, 1)
+    ground = int(20.0 / sim.DT)
+    n = hop[3] + ground + cal[3]
+    t = np.arange(n) * sim.DT + 1.0
+    join = lambda a, b: np.concatenate([a, np.zeros(ground), b])
+    throttle = join(np.full(hop[3], vehicle.max.hover), np.full(cal[3], vehicle.min.hover))
+    columns = {"TimeUS": t * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        columns |= {des: np.degrees(join(hop[0][axis] + hop[2][axis], cal[0][axis] + cal[2][axis])),
+                    rate: np.degrees(join(hop[2][axis], cal[2][axis])), out: join(hop[1][axis], cal[1][axis])}
+    columns |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    write_log(tmp_path / "two.bin", {k: columns[k] for k in RATE.split(",")})
+    _, m = calibrate.calibrate(d, tmp_path / "two.bin")
+    assert m.hover == pytest.approx(vehicle.min.hover, abs=0.01)
+    assert m.ka == pytest.approx(KA, rel=0.05)
