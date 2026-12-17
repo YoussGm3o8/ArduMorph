@@ -2,7 +2,7 @@
 
 The pilot hovers without payload and moves the roll, pitch and yaw sticks quickly from side to side.
 The log gives the hover throttle and the response of the body rate to the mixer command on each axis.
-These become the calibration fields of the specification: prop.thrust_max_n, motor.tau_s and mass.inertia_kgm2.
+These become the calibration fields of the specification: prop.thrust_max_n, prop.torque_scale, motor.tau_s and mass.inertia_kgm2.
 """
 
 import copy
@@ -221,7 +221,30 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
         if "tau_s" in mot:
             mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
     case = analyze(parse_spec(out)).min
-    # the authority errors that remain go into the inertia
-    out["mass"]["inertia_kgm2"] = [float(f"{x:.4g}") for x in case.inertia * case.ka / (m.ka * vehicle.min.ka)]
+    # roll and pitch authority errors go into Ixx and Iyy; Izz takes their geometric mean and the remaining yaw error goes into prop.torque_scale
+    target_ka = m.ka * vehicle.min.ka
+    s_xy = case.ka[:2] / target_ka[:2]
+    s_z = math.sqrt(float(s_xy[0] * s_xy[1]))
+    torque_scale = spec.torque_scale * float(target_ka[2] / case.ka[2]) * s_z
+    if not LIMIT[0] <= torque_scale <= LIMIT[1]:
+        raise LogError(f"the propeller torque in the log does not agree with the specification ({torque_scale:.2f} times the model). "
+                       "Check the weight, the motor and the propeller, and use a log of a flight without payload")
+    out["prop"]["torque_scale"] = float(f"{torque_scale:.4g}")
+    ixx, iyy = (float(f"{x:.4g}") for x in case.inertia[:2] * s_xy)
+    izz = float(f"{case.inertia[2] * s_z:.4g}")
+    out["mass"]["inertia_kgm2"] = [ixx, iyy, izz]
+    # changing k_q also shifts motor RPM and k_t: refine torque_scale once when k_q drives yaw, then correct Izz once
+    ka2_before = float(case.ka[2] * case.inertia[2] / izz)
+    case2 = analyze(parse_spec(out)).min
+    if torque_scale != spec.torque_scale and math.log(case2.ka[2] / ka2_before) * math.log(torque_scale / spec.torque_scale) > 0:
+        ts2 = torque_scale * float(target_ka[2] / case2.ka[2])
+        if LIMIT[0] <= ts2 <= LIMIT[1]:
+            out["prop"]["torque_scale"] = float(f"{ts2:.4g}")
+            case2 = analyze(parse_spec(out)).min
+    izz2 = float(case2.inertia[2] * case2.ka[2] / target_ka[2])
+    izz_final = float(f"{min(izz2, ixx + iyy):.4g}")
+    if izz_final > ixx + iyy:
+        izz_final = round(ixx + iyy, 12)
+    out["mass"]["inertia_kgm2"] = [ixx, iyy, izz_final]
     analyze(parse_spec(out))  # the errors of the calibration fields
     return out, m

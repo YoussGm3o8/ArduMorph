@@ -170,6 +170,7 @@ class Spec:
     frame_class: int | None = None
     frame_type: int | None = None
     inertia: np.ndarray | None = None
+    torque_scale: float = 1.0
     wings: list[Wing] = field(default_factory=list)
     cruise: float | None = None
     cd0: float = 0.03
@@ -247,7 +248,7 @@ KEYS = {
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
-    "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n"},
+    "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n", "torque_scale"},
     "esc": {"telemetry"},
     "motors": {"index", "position_m", "spin", "axis", "kv", "resistance_ohm", "no_load_current_a",
                "mass_kg", "motor_mass_kg", "prop_mass_kg", "stator_diameter_mm", "stator_height_mm",
@@ -824,6 +825,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         prop_blades=_num(prop, "blades", "prop", integer=True),
         prop_mass=_positive(_num(prop, "mass_kg", "prop"), "prop.mass_kg"),
         thrust_max=_optional(prop, "thrust_max_n", "prop"),
+        torque_scale=_between(_num(prop, "torque_scale", "prop", default=1.0), "prop.torque_scale", 0.5, 2.0),
         kv=_positive(_num(motor, "kv", "motor"), "motor.kv"),
         resistance=_positive(_num(motor, "resistance_ohm", "motor"), "motor.resistance_ohm"),
         no_load_current=_num(motor, "no_load_current_a", "motor"),

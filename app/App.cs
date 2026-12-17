@@ -55,6 +55,7 @@ public partial class MainView : UserControl
         ("more", "One motor mass", "g", "motor.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one motor without propeller (g). From datasheet or scale; blank uses stator estimate."),
         ("more", "Battery mass", "g", "battery.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of the flight battery (g). Weigh on a scale or leave blank to estimate."),
         ("more", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1, NumericKind.UnsignedFloat, "Static thrust of one motor+prop at 100% throttle and full battery (g). From thrust-stand data or flight log calibration."),
+        ("more", "Propeller torque scale", "×", "prop.torque_scale", 1, 1, NumericKind.UnsignedFloat, "Measured over modelled propeller torque, from flight log calibration; blank is 1."),
         ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),
         ("more", "CAD inertia (Ixx, Iyy, Izz)", "kg·m²", "mass.inertia_kgm2", 1, 3, NumericKind.UnsignedFloat, "Principal moments of inertia about CG with battery and no payload (kg·m²; 1 kg·m² = 10⁶ kg·mm²)."),
         ("wing", "Cruise airspeed", "m/s", "aero.cruise_ms", 1, 1, NumericKind.UnsignedFloat, "Target fixed-wing level cruise airspeed (m/s). Sets AIRSPEED_CRUISE and airspeed gain schedule."),
@@ -107,7 +108,7 @@ public partial class MainView : UserControl
         [("Motors-only tailsitter", null), ("QuadPlane (lift + cruise)", "quadplane"), ("Tiltrotor", "tiltrotor"), ("Surface tailsitter", "tailsitter")];
     static readonly string[] SurfaceTypes = ["aileron", "elevator", "rudder", "elevon", "ruddervator"];
     static readonly string[] HeliHeads = ["fbl", "teetering"];
-    static readonly string[] Measured = ["motor.tau_s", "mass.inertia_kgm2", "prop.thrust_max_n"];
+    static readonly string[] Measured = ["motor.tau_s", "mass.inertia_kgm2", "prop.thrust_max_n", "prop.torque_scale"];
     static readonly string[] MotorGeometryPaths = ["motor.kv", "motor.stator_diameter_mm", "motor.stator_height_mm"];
     static readonly int Prop = Array.FindIndex(Fields, f => f.Path == "prop.diameter_in");
     static readonly bool Desktop = !OperatingSystem.IsBrowser();

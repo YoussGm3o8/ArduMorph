@@ -26,11 +26,11 @@ def write_log(path, columns: dict, name="RATE", number=50):
     path.write_bytes(head + b"".join(b"\xa3\x95" + bytes([number]) + row.pack(int(r[0]), *r[1:]) for r in rows))
 
 
-def hover_log(path, d, seconds=40.0):
+def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU):
     """Hover with random stick movement on all axes, flown by the model of the true vehicle."""
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
-    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    true = plant.replace(ka=plant.ka * ka, tau_m=plant.tau_m * tau, tau_z=plant.tau_z * tau)
     n = int(seconds / sim.DT)
     spectrum = np.fft.rfft(np.random.default_rng(1).normal(size=(3, n)))
     f = np.fft.rfftfreq(n, sim.DT)
@@ -384,3 +384,29 @@ def test_calibration_scales_per_motor_time_constants(monkeypatch):
     # every rotor time constant scales by 1.5, also the rotors without their own tau_s
     v1 = analyze(parse_spec(out))
     assert v1.min.tau_m == pytest.approx(1.5 * v0.min.tau_m, rel=0.02)
+
+
+def test_yaw_torque_error_calibrates_torque_scale_not_izz(tmp_path):
+    from ardumorph import surrogate
+
+    d = tomllib.loads(SPEC.read_text())
+    ka = np.array([1.0, 1.0, 0.72])
+    hover_log(tmp_path / "yaw_err.bin", d, ka=ka, tau=1.0)
+    out, _ = calibrate.calibrate(d, tmp_path / "yaw_err.bin")
+    ixx, iyy, izz = out["mass"]["inertia_kgm2"]
+    assert izz <= ixx + iyy
+    assert out["prop"]["torque_scale"] != pytest.approx(1.0, abs=0.05)
+    v = analyze(parse_spec(out))
+    assert v.min.ka == pytest.approx(analyze(parse_spec(d)).min.ka * ka, rel=0.05)
+    model = surrogate.load()
+    _, outside = surrogate.encode(np.array([v.min.invariants, v.max.invariants]), model["lo"], model["hi"])
+    assert not outside.any()
+
+
+def test_calibration_rejects_torque_scale_outside_limit(monkeypatch):
+    d = tomllib.loads(SPEC.read_text())
+    v0 = analyze(parse_spec(d))
+    # roll/pitch at 1.6x (inertia scale 0.625), yaw at 0.6x -> torque_scale ~ 0.375 < 0.5
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.array([1.6, 1.6, 0.6]), tau=1.0))
+    with pytest.raises(calibrate.LogError, match="propeller torque"):
+        calibrate.calibrate(d, "unused.bin")
