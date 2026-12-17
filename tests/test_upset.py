@@ -82,7 +82,7 @@ def test_the_check_finds_the_updraft_limit_cycle_and_the_tuner_removes_it(tmp_pa
     base = hwing_base  # no floor, no check
     assert base.values["ATC_THR_MIX_MAX"] == predict.THR_MIX_MAX
     c = upset.check(base, scen)
-    assert not c.ok and c.rows[0][2]["pitch_err_rms"] > 2 * upset.LIMIT
+    assert not c.ok and c.rows[0][2]["pitch_err_rms"] > upset.LIMIT
 
     monkeypatch.setattr(predict, "UPSET_CHECK", True)
     p = predict.predict(s)

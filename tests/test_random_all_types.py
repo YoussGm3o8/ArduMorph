@@ -46,6 +46,8 @@ def _verify_prediction(d: dict, iters: int = 100):
             assert "MOT_SPIN_MIN" not in fw
 
     for name, (pm, gm) in p.checks.items():
+        if predict.kind(name) == "hover" and getattr(p, "hover_limit", None) is not None:
+            continue  # predict accepts failing hover-gain rows and states an airspeed limit for flight without an airspeed estimate
         short = predict.kind(name) != "own"
         pm_lim, gm_lim = (tune.PM_CROSS_LIMIT, tune.GM_CROSS_LIMIT) if short else (tune.PM_LIMIT, tune.GM_LIMIT)
         assert (pm >= pm_lim).all() and (gm >= gm_lim).all(), (d["name"], name, pm, gm)

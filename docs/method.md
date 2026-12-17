@@ -242,6 +242,7 @@ ArduMorph checks each axis with four plant variants:
 | Soft arm mode | Bending mode at `15 / arm length` Hz. |
 | Stiff arm mode | Bending mode at two times the soft frequency. |
 | More delay | Extra output delay of `max(dt, 5 ms)` (5 ms at 400 Hz and above; one loop below 200 Hz). |
+| Slow motor | Motor time constant times 1.35: an error in the rotor inertia, battery sag, or a slow ESC. |
 
 Arm length is in metres. The bending mode has a damping ratio of 0.03.
 Its peak is 3 times the rigid response, out of phase.
