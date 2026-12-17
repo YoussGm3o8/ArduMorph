@@ -645,6 +645,12 @@ public class SpecRoundTripTests
             Assert.Contains("Tune fails a safety check", view.TuneTextsForTest);
             Assert.DoesNotContain(view.TuneTextsForTest, t => t.Contains("ready", StringComparison.Ordinal));
             Assert.False(view.ExportIsPrimaryForTest);
+
+            // a failing value just under the limit rounds down, never up to the limit
+            phase = "[44.7,51,50]";
+            await view.InvokeTuneForTest();
+            Assert.Contains("Phase margin: 44° (min 45°)", view.SafetyTextForTest);
+            Assert.Contains("1 safety check fails", view.TuneTextsForTest);
         }
         finally
         {
@@ -725,15 +731,15 @@ public class SpecRoundTripTests
             Assert.Contains("Flash ArduCopter-Heli 4.7", view.ResultTextForTest);
             Assert.Contains("swashplate", view.ResultTextForTest);
             Assert.DoesNotContain("Motor Test", view.ResultTextForTest);
-            Assert.DoesNotContain("click Calibrate .bin", view.ResultTextForTest);
+            Assert.DoesNotContain("click Calibrate from log", view.ResultTextForTest);
 
-            // Fixed-Wing Plane disables Calibrate .bin, disables fast_rate, and locks hasWing checked.
+            // Fixed-Wing Plane disables Calibrate from log, disables fast_rate, and locks hasWing checked.
             view.SetFrameByClassForTest(-2);
             Assert.False(view.CalibrateEnabledForTest);
             Assert.False(view.FastRateEnabledForTest);
             Assert.False(view.HasWingEnabledForTest);
 
-            // SingleCopter / CoaxCopter / Bicopter disable Calibrate .bin; Tricopter & Quad X enable it.
+            // SingleCopter / CoaxCopter / Bicopter disable Calibrate from log; Tricopter & Quad X enable it.
             foreach (var cls in new[] { 8, 9, 10 })
             {
                 view.SetFrameByClassForTest(cls);

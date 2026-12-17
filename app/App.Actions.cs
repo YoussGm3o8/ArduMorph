@@ -75,6 +75,7 @@ public partial class MainView
             {
                 ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane")] : [("Hover throttle", "—"), ("Thrust to weight", "—")]);
                 ShowBanner(problem, isError: true);
+                foreach (var b in boxes) if (b[0].PlaceholderText == "auto") b[0].PlaceholderText = null;  // a blank required field must not read "auto"
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
                 return;
             }
@@ -144,10 +145,11 @@ public partial class MainView
 
         var outFiles = r["files"]!.AsObject();
         var hasLua = outFiles.ContainsKey("ardumorph.lua");
+        var gentle = first ? "first-flight tune" : "reduced tune";  // without Gentle first flight, a factor below 1 comes from an airframe outside the training range
         var headline = marginWarn ? (wing ? "ArduPlane 4.7 tune fails the large-disturbance check" : "Tune fails the large-disturbance check") : Capitalize(isHeli
-            ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"first-flight tune at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
+            ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"{gentle} at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
-                ? (wing && VtolKind() == null ? $"first-flight tune at {factor:0%} hover bandwidth." : $"first-flight tune at {factor:0%} bandwidth.")
+                ? (wing && VtolKind() == null ? $"{gentle} at {factor:0%} hover bandwidth." : $"{gentle} at {factor:0%} bandwidth.")
                 : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
@@ -188,7 +190,7 @@ public partial class MainView
                     : $"{step3} Run Motor Test (Setup → Optional Hardware) and check each motor letter and spin direction.{benchExtra}",
                 isPlane ? null :
                     wing ? $"{step4} Hover first, then fly the first transition with height to spare." :
-                    first && canCalibrate ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate .bin." :
+                    first && canCalibrate ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
                     !canCalibrate ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
                     $"{step4} Fly with care.",
             ];

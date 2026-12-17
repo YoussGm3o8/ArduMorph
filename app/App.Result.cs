@@ -51,7 +51,9 @@ public partial class MainView
     // Called once with the scroll viewer of the Tune tab: the tab switches between one column and the side-by-side layout.
     void WatchTuneWidth(Control viewport) => viewport.SizeChanged += (_, e) =>
     {
-        var wide = Math.Min(e.NewSize.Width - tunePanel.Margin.Left - tunePanel.Margin.Right, Column) >= PairWidth;
+        var width = Math.Min(e.NewSize.Width - tunePanel.Margin.Left - tunePanel.Margin.Right, Column);
+        tunePanel.Width = Math.Max(width, 0);  // a set width: the chart follows the pane when it grows, not only when it shrinks
+        var wide = width >= PairWidth;
         if (wide != wideTune) { wideTune = wide; renderTune?.Invoke(); }
     };
 
@@ -226,10 +228,22 @@ public partial class MainView
             g.Children.Add(child);
             return g;
         }
-        void AtLeast(string label, double value, string unit, double limit, string fmt, string tip) =>
-            Row(label, F(value, fmt), unit.Trim(), value / limit, value >= limit, $"min {F(limit, fmt)}{unit}", Spare(value - limit, fmt, unit), tip);
-        void AtMost(string label, double value, string unit, double limit, string fmt, string tip) =>
-            Row(label, F(value, fmt), unit.Trim(), value > 0 ? limit / value : 1 / Tick, value <= limit, $"max {F(limit, fmt)}{unit}", Spare(limit - value, fmt, unit), tip);
+        // the shown value rounds toward the limit side that fails, so a failing 44.7° never reads as 45°
+        void AtLeast(string label, double value, string unit, double limit, string fmt, string tip)
+        {
+            var shown = Toward(value, fmt, Math.Floor);
+            Row(label, F(shown, fmt), unit.Trim(), value / limit, value >= limit, $"min {F(limit, fmt)}{unit}", Spare(shown - limit, fmt, unit), tip);
+        }
+        void AtMost(string label, double value, string unit, double limit, string fmt, string tip)
+        {
+            var shown = Toward(value, fmt, Math.Ceiling);
+            Row(label, F(shown, fmt), unit.Trim(), value > 0 ? limit / value : 1 / Tick, value <= limit, $"max {F(limit, fmt)}{unit}", Spare(limit - shown, fmt, unit), tip);
+        }
+        static double Toward(double x, string fmt, Func<double, double> round)
+        {
+            var scale = Math.Pow(10, fmt.Contains('.') ? fmt.Length - fmt.IndexOf('.') - 1 : 0);
+            return round(Math.Round(x * scale, 6)) / scale;  // the inner round drops float noise such as 44.99999999
+        }
         // the distance to the limit, signed: negative is a failure
         static string Spare(double x, string fmt, string unit) => (x >= 0 ? "+" : "−") + F(Math.Abs(x), fmt) + unit;
         const string pmTip = "Phase margin: how far the loop is from oscillation. More margin gives a calmer response and tolerates errors in the airframe values. The value is the worst axis.";
@@ -274,13 +288,13 @@ public partial class MainView
         double[] Values(string key) => [.. axes[names[chartAxis]]![key]!.AsArray().Select(x => (double)x!)];
         double[] time = [.. t.Select(x => (double)x!)], target = Values("target"), angle = Values("angle");
         redrawChart = () => DrawChart(time, target, angle);
-        redrawChart();
         if (chartBox.Child == null)
         {
             chartBox.Child = chart;
             chartBox.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - chart.Width) > 1) { chart.Width = e.NewSize.Width; redrawChart?.Invoke(); } };
         }
         else if (chartBox.Bounds.Width > 0) chart.Width = chartBox.Bounds.Width;
+        redrawChart();
         if (chartBox.Parent is Panel old) old.Children.Remove(chartBox);
         host.Children.Add(chartBox);
     }

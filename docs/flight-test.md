@@ -59,7 +59,7 @@ ardumorph calibrate my-drone.toml 00000001.BIN
 ardumorph predict my-drone_calibrated.toml
 ```
 
-In the app, click **Calibrate .bin…**, then **Final tune**.
+In the app, click **Calibrate from log…**, then **Final tune**.
 The log must have the RATE messages at the loop rate. The `LOG_BITMASK` value of section 3 gives them.
 The calibration stops with a message if the log is too short or has too little stick movement.
 It also stops if the log does not agree with the specification.
