@@ -5,10 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import params as table
+from . import aero, params as table, tune
 from .frames import motor_channels
-from . import tune
-from .physics import G, HOVER_MAX, HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, RHO, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
@@ -214,11 +213,34 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
 
 LEAN_THROTTLE = 0.8  # ArduCopter AC_ATTITUDE_CONTROL_ANGLE_LIMIT_THROTTLE_MAX: the throttle share the altitude-holding lean may use
 ANGLE_MAX_DEFAULT = 30.0  # deg, ArduCopter 4.7 ATC_ANGLE_MAX default
+WP_SPD_DEFAULT = 10.0  # m/s, ArduCopter 4.7 WP_SPD default (libraries/AC_WPNav/AC_WPNav.cpp)
 
 
 def lean_limit(case: MassCase) -> float:
     """deg, the largest lean that holds altitude in Alt Hold, Loiter and Auto: acos(hover throttle / 0.8), as the firmware sets it."""
     return math.degrees(math.acos(min(case.hover / LEAN_THROTTLE, 1.0)))
+
+
+def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
+    """m/s, the highest steady level speed (or steady wind held) with a lean of at most lean_deg.
+
+    Body drag 0.5 * RHO * CdA * V^2; the rotors give at most 0.8 of the full thrust (the firmware lean limit), and the full thrust
+    falls with the axial inflow V sin(lean) as in aero.py (zero at ZERO_THRUST_ADVANCE * pitch * rotation frequency)."""
+    weight = case.mass * G
+    thrust_full = weight / max(case.hover, 1e-6)
+    v_zero = aero.ZERO_THRUST_ADVANCE * vehicle.prop.pitch * float(vehicle.prop.omega(1.0)) / (2 * math.pi)
+    lean_max = math.radians(lean_deg)
+
+    def holds(v):
+        drag = 0.5 * RHO * vehicle.spec.body_drag_area * v * v
+        lean = math.atan2(drag, weight)
+        return lean <= lean_max and math.hypot(weight, drag) <= LEAN_THROTTLE * thrust_full * max(1 - v * math.sin(lean) / v_zero, 0.0)
+
+    lo, hi = 0.0, 300.0
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if holds(mid) else (lo, mid)
+    return lo
 
 
 def _report_model(vehicle: Vehicle) -> list[str]:
@@ -237,6 +259,13 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             ("Lean limit that holds altitude (deg)", lambda c: f"{lean_limit(c):.0f}"),
             ("Level acceleration at that lean (m/s^2)", lambda c: f"{G * math.tan(math.radians(lean_limit(c))):.1f}"),
         ]
+    if spec.rotors and spec.heli is None and not spec.wings:
+        rows += [
+            ("Max level speed / steady wind at default lean (m/s)",
+             lambda c: f"{level_speed(vehicle, c, min(ANGLE_MAX_DEFAULT, lean_limit(c))):.1f}"),
+            ("Max level speed at any lean (m/s)",
+             lambda c: f"{level_speed(vehicle, c, 89.0):.1f}"),
+        ]
     rows += [
         ("Inertia Ixx, Iyy, Izz (kg m^2)", lambda c: ", ".join(f"{x:.4g}" for x in c.inertia)),
         ("Authority roll, pitch, yaw (rad/s^2 per unit command)", lambda c: ", ".join(f"{x:.4g}" for x in c.ka)),
@@ -252,11 +281,38 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     else:
         wings = "; ".join(f"{w.area:.3g} m^2, span {w.span:.3g} m" for w in spec.wings)
         lines += ["", f"Fixed-wing configuration ({wings}). Gyro filter: {vehicle.gyro_filter_hz:.0f} Hz.", ""]
+    if spec.wings:
+        v_stall = aero.stall_speed(spec, vehicle.max.mass)
+        v_level = aero.max_level_speed(vehicle)
+        lines += [f"Stall speed at maximum mass is {v_stall:.1f} m/s."]
+        if v_level is not None:
+            lines += [f"Max level speed at maximum mass is {v_level:.1f} m/s.", ""]
+        else:
+            lines += ["Max level speed is not available without forward thrust data.", ""]
     if spec.rotors and spec.heli is None and not spec.wings:
         lean_floor = math.degrees(math.acos(HOVER_MAX / LEAN_THROTTLE))
         lines += [f"Lean limit: in Alt Hold, Loiter and Auto the firmware limits the lean to acos(hover throttle / {LEAN_THROTTLE}), "
                   f"and to `ATC_ANGLE_MAX` ({ANGLE_MAX_DEFAULT:.0f} deg by default). This limit also sets the strongest wind that the vehicle can hold. "
                   f"The hover throttle limit of {HOVER_MAX} keeps it above {lean_floor:.0f} deg.", ""]
+        drag_src = "given in `[aero] body_drag_area_m2`" if spec.body_drag_area_given else "estimated from body, battery, motors and arms"
+        lines += [
+            f"Level speed and wind: body drag (`CdA = {spec.body_drag_area:.3g} m^2`, {drag_src}) against 0.8 of the full thrust, "
+            "which falls with the inflow through the tilted rotors. The model has no rotor drag (H-force), so the true speeds are lower. "
+            "The speed at the default lean is also the strongest steady wind that the vehicle can hold. "
+            "The speed at any lean is what a higher `ATC_ANGLE_MAX` allows.",
+            "",
+        ]
+        v_def_worst = min(
+            level_speed(vehicle, vehicle.min, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.min))),
+            level_speed(vehicle, vehicle.max, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.max))),
+        )
+        if v_def_worst < WP_SPD_DEFAULT:
+            safe_wp = max(0.5, round(0.8 * v_def_worst, 1))
+            lines += [
+                f"**High drag for default waypoint speed:** max level speed at default lean ({v_def_worst:.1f} m/s) is below the ArduCopter 4.7 "
+                f"`WP_SPD` default ({WP_SPD_DEFAULT:.0f} m/s). Lower `WP_SPD` to {safe_wp:.1f} m/s or less, or raise `ATC_ANGLE_MAX`.",
+                "",
+            ]
     if (spec.rotors or spec.heli is not None) and vehicle.min.hover < HOVER_MIN:
         lines += [f"Hover throttle is below the firmware minimum of MOT_THST_HOVER. The file has {HOVER_MIN}; the firmware applies the same limit.", ""]
     return lines

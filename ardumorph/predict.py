@@ -338,11 +338,17 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     faster = lambda payload: math.sqrt((spec.mass_min + payload) / spec.mass_min)
     index, trims, stall, points = _wing_schedule(vehicle, cases)
     n = len(index)
-    from . import transition
+    from . import aero, transition
     v_cruise = max(2, int(round(float(spec.cruise))))
     v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(trims["minimum mass"][index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
     v_min = max(1, min(int(round(v_min_raw)), v_cruise - 1))
-    v_max_raw = float(spec.airspeed_max) if spec.airspeed_max is not None else max(1.35 * spec.cruise, spec.cruise + 4.0)
+    if spec.airspeed_max is not None:
+        v_max_raw = float(spec.airspeed_max)
+    else:
+        v_max_raw = max(1.35 * spec.cruise, spec.cruise + 4.0)
+        v_level = aero.max_level_speed(vehicle)
+        if v_level is not None:
+            v_max_raw = max(spec.cruise + 1.0, min(v_max_raw, 0.95 * v_level))
     v_max = max(v_cruise + 1, int(round(v_max_raw)))
     trans = transition.transition_params(vehicle, float(v_min), float(v_cruise))
     pos_p, vel_p = float(trans["Q_P_D_POS_P"]), float(trans["Q_P_D_VEL_P"])

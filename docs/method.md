@@ -112,6 +112,31 @@ saturation  sat_axis = min_i  min(x_i, 1 - x_i) / |factor[i, axis]|      (maximu
 `w_h` is the rotor speed in hover. `motor.tau_s` replaces `tau_m` if you give it.
 `sat` is the mixer command that is available in hover before a motor saturates.
 
+### Level speed and wind (multirotors)
+
+ArduMorph calculates the maximum steady level speed of a multirotor. Two forces set the speed:
+
+- Body drag: `D = 0.5 * rho * CdA * V^2`. The lean that balances it is `theta = atan(D / (m * g))`.
+- Rotor thrust: the rotors give at most 0.8 of the full thrust, as in the firmware lean limit. The full thrust falls with the inflow `V * sin(theta)` through the tilted rotors. It is zero at `1.1 * pitch * rotation frequency`, as in `aero.py`.
+
+The speed is the highest `V` where `sqrt((m * g)^2 + D^2)` is not more than the available thrust and `theta` is not more than the lean limit.
+This speed is also the strongest steady wind that the vehicle can hold.
+The report gives two values for each mass case:
+
+- **Default lean:** a lean of at most `min(30 deg, acos(hover throttle / 0.8))`. This is the firmware limit with the default `ATC_ANGLE_MAX` (30 deg).
+- **Any lean:** only the thrust limits the speed. A higher `ATC_ANGLE_MAX` allows this speed.
+
+If you give `[aero] body_drag_area_m2`, ArduMorph uses that value as `CdA`.
+Otherwise, ArduMorph estimates `CdA` with `Cd = 1`:
+
+```
+CdA = body_y * body_z + battery_y * battery_z + sum_motors(0.5 * d_stator^2) + sum_arms(|y_arm| * 0.05 * d_prop)
+```
+
+The arm term is the arm length seen from the front times an arm depth of 0.05 times the propeller diameter.
+The model has no rotor drag (H-force). The true speeds are lower, mostly at low airspeed.
+If the default-lean speed is below the ArduCopter 4.7 `WP_SPD` default (10 m/s), the report adds a warning with a safe `WP_SPD` value.
+
 ### Filter seeds
 
 | Parameter | Value |
@@ -419,6 +444,7 @@ For a tailsitter, the axes turn by the wing incidence into the fixed-wing body f
 1. **Trim points.** Six points: minimum and maximum mass at `AIRSPEED_MIN`, cruise and `AIRSPEED_MAX`.
    At each point a bisection finds the angle of attack where the wing lift (`aero.wing_loads`) holds the weight.
    Without `airspeed_min_ms`, `AIRSPEED_MIN` is 1.2 times the stall speed at maximum mass, between 0.5 and 0.85 times cruise. The stall speed comes from the wing model: each wing gives its largest lift coefficient from `aero.coefficients` (about 1.0), and a wing with dihedral gives the vertical part of its area. `Q_ASSIST_SPEED` uses the same stall speed.
+   Without `airspeed_max_ms`, `AIRSPEED_MAX` uses the lower of `max(1.35 * cruise, cruise + 4)` and 0.95 times the model max level speed (`aero.max_level_speed`), at least `cruise + 1`. `aero.max_level_speed` solves for the upper speed where full-throttle forward thrust equals total drag at maximum mass. Thrust drops linearly to zero at `ZERO_THRUST_ADVANCE * pitch * n_max`. If the max level speed is at or below `1.02 * cruise`, the report shows a warning.
 2. **Surface authority.** For each surface strip: lift change `q * S_strip * cl_alpha * tau_f * delta_max` and the quarter-chord moment `q * S_strip * c * Cm_delta * delta_max`.
    `tau_f` and `Cm_delta` are the thin-airfoil Glauert flap terms of the surface chord fraction. `cl_alpha` is the finite-span lift slope.
    Elevons and ruddervators use `MIXING_GAIN`. The servo lag of an axis is the authority-weighted mean of its surfaces.

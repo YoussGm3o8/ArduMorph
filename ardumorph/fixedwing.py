@@ -173,7 +173,13 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     cruise = spec.cruise
     v_stall = aero.stall_speed(spec, vehicle.max.mass)
     v_min = spec.airspeed_min if spec.airspeed_min is not None else min(max(1.2 * v_stall, 0.5 * cruise), 0.85 * cruise)
-    v_max = spec.airspeed_max if spec.airspeed_max is not None else max(1.35 * cruise, cruise + 4.0)
+    if spec.airspeed_max is not None:
+        v_max = spec.airspeed_max
+    else:
+        v_max = max(1.35 * cruise, cruise + 4.0)
+        v_level = aero.max_level_speed(vehicle)
+        if v_level is not None:
+            v_max = max(cruise + 1.0, min(v_max, 0.95 * v_level))
     return float(v_min), float(cruise), float(v_max)
 
 

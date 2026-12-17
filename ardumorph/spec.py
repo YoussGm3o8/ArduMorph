@@ -175,6 +175,7 @@ class Spec:
     cruise: float | None = None
     cd0: float = 0.03
     body_drag_area: float = 0.02
+    body_drag_area_given: bool = False
     airspeed_min: float | None = None
     airspeed_max: float | None = None
     surfaces: list[Surface] = field(default_factory=list)
@@ -464,7 +465,16 @@ def _wings(d, allow_low_incidence=False):
         for t, w in zip(tables, where):
             _check_keys(t, w)
     elif "aero" in d:
-        raise SpecError("[aero] needs [[wings]]")
+        a = d["aero"]
+        other = sorted(set(a) - {"body_drag_area_m2"})
+        if other:
+            raise SpecError(f"[aero] {', '.join(other)} needs [[wings]] (without wings, [aero] accepts body_drag_area_m2 only)")
+        if "body_drag_area_m2" not in a:
+            raise SpecError("[aero] needs [[wings]] or body_drag_area_m2")
+        return [], {
+            "body_drag_area": _positive(_num(a, "body_drag_area_m2", "aero"), "aero.body_drag_area_m2"),
+            "body_drag_area_given": True,
+        }
     else:
         return [], {}
     wings = []
@@ -492,6 +502,7 @@ def _wings(d, allow_low_incidence=False):
         "cruise": _between(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms", 1, 150),  # AIRSPEED_CRUISE range
         "cd0": _num(a, "cd0", a_where, default=0.03),
         "body_drag_area": _num(a, "body_drag_area_m2", a_where, default=0.02),
+        "body_drag_area_given": "body_drag_area_m2" in a,
         "airspeed_min": _optional(a, "airspeed_min_ms", a_where),
         "airspeed_max": _optional(a, "airspeed_max_ms", a_where),
     }
@@ -725,6 +736,19 @@ def _parse_controller(d: dict, has_wings: bool = False, is_pure_plane: bool = Fa
     return ctrl
 
 
+ARM_DEPTH = 0.05  # frontal depth of an arm for the drag estimate, as a fraction of the propeller diameter (6 mm for 5 in, 19 mm for 15 in)
+
+
+def _estimate_body_drag_area(body_size: np.ndarray, battery_size: np.ndarray, rotors: list[Rotor], stator_diameter: float, prop_diameter: float) -> float:
+    """Estimated frontal drag area Cd*A (m^2) for a multirotor (Cd = 1): body box, battery box, motors and arms."""
+    body = float(body_size[1] * body_size[2])
+    batt = float(battery_size[1] * battery_size[2])
+    motors = sum(0.5 * (r.stator_diameter or stator_diameter) ** 2 for r in rotors)
+    arms = {(round(float(r.position[0]), 2), round(float(r.position[1]), 2)) for r in rotors}
+    arm_area = sum(abs(y) * ARM_DEPTH * prop_diameter for _, y in arms)  # an arm seen from the front: its lateral length times its depth
+    return body + batt + motors + arm_area
+
+
 def _validate_spec(spec: Spec, frame: dict):
     for name, value in (("motor.no_load_current_a", spec.no_load_current), ("mass.arm_kg", spec.arm_mass)):
         if value < 0:
@@ -818,6 +842,12 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         raise SpecError(f"yaw_servo.motor_index must be from 0 to {len(rotors) - 1} (0 is the first motor), got {yaw_servo.motor_index}")
     controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors)
 
+    body_size = _vec(mass, "body_size_m", "mass")
+    battery_size = _vec(batt, "size_m", "battery")
+    stator_diameter = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm") * 1e-3
+    if not wings and rotors and heli is None and "body_drag_area" not in aero:
+        aero["body_drag_area"] = _estimate_body_drag_area(body_size, battery_size, rotors, stator_diameter, _positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in") * inch)
+
     spec = Spec(
         name=d.get("name", default_name), rotors=rotors,
         prop_diameter=_positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in") * inch,
@@ -830,7 +860,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         resistance=_positive(_num(motor, "resistance_ohm", "motor"), "motor.resistance_ohm"),
         no_load_current=_num(motor, "no_load_current_a", "motor"),
         motor_mass=_positive(_num(motor, "mass_kg", "motor"), "motor.mass_kg"),
-        stator_diameter=_positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm") * 1e-3,
+        stator_diameter=stator_diameter,
         tau_motor=_optional(motor, "tau_s", "motor"),
         esc_telemetry=telemetry,
         cells=_num(batt, "cells", "battery", integer=True),
@@ -838,11 +868,11 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         cell_v_min=_num(batt, "cell_v_min", "battery", default=3.3),
         battery_mass=_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"),
         battery_position=_vec(batt, "position_m", "battery"),
-        battery_size=_vec(batt, "size_m", "battery"),
+        battery_size=battery_size,
         mass_min=_positive(_num(mass, "min_kg", "mass"), "mass.min_kg"),
         mass_max=_positive(_num(mass, "max_kg", "mass"), "mass.max_kg"),
         arm_mass=_num(mass, "arm_kg", "mass"),
-        body_size=_vec(mass, "body_size_m", "mass"),
+        body_size=body_size,
         payload_position=_vec(mass, "payload_position_m", "mass"),
         payload_size=_vec(mass, "payload_size_m", "mass"),
         frame_class=frame_class, frame_type=frame_type,

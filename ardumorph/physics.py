@@ -707,6 +707,15 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append(f"FRAME_CLASS = {spec.frame_class} requires the separate arducopter-heli 4.7 firmware build (model-verified only; hover cautiously and verify collective/head-speed governor).")
         if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
             out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
+    if spec.wings and spec.cruise is not None:
+        from . import aero
+        v_level = aero.max_level_speed(vehicle)
+        if v_level is not None and v_level <= spec.cruise * 1.02:
+            out.append(
+                f"Low top speed: the model max level speed is {v_level:.1f} m/s at maximum mass, "
+                f"below the {spec.cruise:.1f} m/s cruise airspeed. The model keeps the static rotor speed, so the true top speed is higher, "
+                "but the propeller pitch can be too low for the cruise airspeed. Check the propeller pitch, the drag and the cruise airspeed."
+            )
     max_coup = 0.0
     for payload in (0.0, spec.mass_max - spec.mass_min):
         _, _, inert = mass_properties(spec, payload)
