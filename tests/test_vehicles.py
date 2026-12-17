@@ -846,3 +846,10 @@ def test_a_calibrated_motor_tau_leaves_a_motor_with_its_own_tau_alone():
     after = physics.analyze(parse_spec(raw | {"motor": raw["motor"] | {"tau_s": 0.08}}))
     assert after.props[0].rotor_inertia == before.props[0].rotor_inertia  # its own tau_s
     assert after.props[1].rotor_inertia != before.props[1].rotor_inertia  # scaled by the calibration
+
+
+def test_the_heli_tail_rotor_has_one_maximum_thrust_at_both_masses():
+    """Without heli.tail_thrust_max, the tail is sized at 3 times the tail thrust of the hover at maximum mass, as in the SITL
+    rotor. Before, the model sized it at each mass: 1.44 times (3.1 dB) less yaw authority at minimum mass than SITL."""
+    v = physics.analyze(load_spec(EXAMPLES / "heli500.toml"))
+    assert v.min.ka[2] * v.min.inertia[2] == pytest.approx(v.max.ka[2] * v.max.inertia[2], rel=1e-9)

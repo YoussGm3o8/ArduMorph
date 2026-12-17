@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Helicopter yaw (fix): without `heli.tail_thrust_max`, the model sizes one tail rotor at the maximum mass (3 times the hover tail thrust), as the SITL rotor does. Before, it sized the tail at each mass, so at minimum mass the model had 1.44 times (3.1 dB) less yaw authority than the plant.
 - Wing trim (fix): the level angle of attack is on the attached side of the lift peak. Before, the bisection could step past the peak into the stall: with more weight than the peak lift it returned a stalled 20 deg, and the pitch-trim check used it.
 - Centered V-tail (fix): on one V-tail wing at the centerline, the SITL plant and the Gazebo export move the left half with VTAIL_LEFT (79) and the right half with VTAIL_RIGHT (80), as the firmware mixes them. Before, the whole tail was on one channel, so it gave no yaw. A centered V-tail has not flown in SITL yet.
 - Gazebo export: SingleCopters, CoaxCopters and tandem helicopters are refused with a message. The Gazebo `LiftDrag` system has no rotor downwash, so the vanes gave no force in hover, and the helicopter export has one rotor head. Before, the export wrote models that could not fly. Use the SITL plant (`ardumorph sitl`) for these frames.

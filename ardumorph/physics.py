@@ -681,7 +681,9 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         v_induced = math.sqrt(thrust / (2 * RHO * area_disk))
         q_main = thrust * v_induced / (omega * FIGURE_OF_MERIT)
         t_tail_hover = q_main / tail_arm
-        t_tail = h.tail_thrust_max or (3.0 * t_tail_hover)
+        # one tail rotor for both masses: 3 times the tail thrust of the hover at maximum mass (as sitl._HeliRotor)
+        w_max = spec.mass_max * G
+        t_tail = h.tail_thrust_max or 3.0 * w_max * math.sqrt(w_max / (2 * RHO * area_disk)) / (omega * FIGURE_OF_MERIT) / tail_arm
         ka_y = t_tail * tail_arm / j[2]
         damp_r = moment_per_rad * tau_flap / j[0]
         damp_p = moment_per_rad * tau_flap / j[1]
