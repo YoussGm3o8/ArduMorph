@@ -129,3 +129,23 @@ def test_airspeed_min_keeps_twenty_percent_above_the_model_stall():
         v_stall = math.sqrt(2 * v.max.mass * physics.G / (physics.RHO * lift))
         v_min, cruise, _ = fixedwing._airspeed_bounds(v)
         assert v_min >= min(1.2 * v_stall, 0.85 * cruise) - 1e-9, (name, v_min, v_stall)
+
+
+def test_a_nose_heavy_flying_wing_gets_a_trim_warning_and_a_faster_airspeed_min():
+    import dataclasses
+
+    import numpy as np
+
+    from ardumorph import fixedwing
+
+    wing = spec.load_spec(EXAMPLES / "flying_wing.toml")
+    payload = wing.mass_max - wing.mass_min
+    good = physics.analyze(wing)
+    assert fixedwing.pitch_trim(good, payload, wing.airspeed_min, fixedwing.BANK_LOAD) < fixedwing.TRIM_LIMIT
+    assert not any(w.startswith("Pitch trim") for w in physics.warnings(good))
+    # CG 45 % MAC ahead of the neutral point: the trim in a 45 deg turn needs more than the full elevon travel
+    heavy = dataclasses.replace(wing, wings=[dataclasses.replace(wing.wings[0], position=np.array([0.04, 0.0, 0.0]))])
+    assert fixedwing.pitch_trim(physics.analyze(heavy), payload, 13.0, fixedwing.BANK_LOAD) > 1.0
+    assert any(w.startswith("Pitch trim") for w in physics.warnings(physics.analyze(heavy)))
+    auto = physics.analyze(dataclasses.replace(heavy, airspeed_min=None))
+    assert fixedwing._airspeed_bounds(auto)[0] > 13.0

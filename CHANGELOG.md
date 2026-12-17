@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed-wing pitch trim: ArduMorph finds the share of the pitch control travel that the trim uses at `AIRSPEED_MIN`, at maximum mass, in a 45 deg turn. Above 60 %, it increases `AIRSPEED_MIN` (when the spec does not set it) and gives a report warning. The `flying_wing` example had its CG 45 % MAC ahead of the neutral point, and the trim needed 154 % of the elevon travel. In SITL it crashed in a banked doublet. The example wing now gives a static margin of about 8 % MAC, and the trim needs 47 %.
 - Battery: `battery.resistance_mohm` (optional; default from the cell mass). The report gives the thrust to weight with battery sag and the hover ESC duty at the full and the empty pack, and the lean limit at the empty pack. It warns if the vehicle cannot hover at the end of the pack, or holds less than 30 deg of lean there, and says that battery compensation needs `BATT_MONITOR`. Example: `x8_coax` at maximum mass has a thrust to weight of 0.99 at 3.3 V per cell.
 - Tuner: the motor-noise and command-slew costs are now per second, not per loop step. At 50 Hz they were 8 and 64 times too large, and the `plane` example tune had `RLL_RATE_P` at its lower bound (0.002). In Gazebo the fixed tune halves the roll error of the stock gains. Tunes at 400 Hz do not change.
 - Gazebo export: the tilt servo range of `Q_TILT_TYPE = 2` and the left elevon sign were wrong.
