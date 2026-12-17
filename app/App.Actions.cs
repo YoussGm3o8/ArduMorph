@@ -152,7 +152,7 @@ public partial class MainView
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"{gentle} at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
                 ? (wing && VtolKind() == null ? $"{gentle} at {factor:0%} hover bandwidth." : $"{gentle} at {factor:0%} bandwidth.")
-                : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
+                : Get(d, "motor.tau_s") != null || calibratedFromLog ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
             ? " Also check the control-surface directions and throws and the tilt-servo directions on the bench."
@@ -251,14 +251,25 @@ public partial class MainView
         var (r, problem) = reply;
         if (mine != edits) problem = "Airframe changed during calibration. Open the log again.";
         if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
+        ApplyCalibration(r);
+    }
+
+    // A helicopter, SingleCopter, CoaxCopter or Bicopter calibration writes the inertia only (no motor.tau_s): the flag marks
+    // the specification as calibrated until the next edit.
+    void ApplyCalibration(JsonNode r)
+    {
         Load(r["spec"]!.DeepClone().AsObject());
+        calibratedFromLog = true;
+        firstFlight.IsChecked = false;
+        UpdateTuneButtonLabel();
         outputDrawer.IsVisible = true;
         static string Change(double x, string more, string less) => Math.Abs(x - 1) < 0.03 ? "as expected" : $"{Math.Abs(x - 1):0%} {(x > 1 ? more : less)}";
         var ka = r["response"]!.AsArray().Select(x => (double)x!).ToArray();
         var warnLines = (r["warnings"] as JsonArray)?.Select(w => $"Warning: {w}").ToArray() ?? [];
         var summary = $"Calibration: hover throttle {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}).\n"
                       + $"Response: roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")}.\n"
-                      + $"Motor lag: {Change((double)r["motor_lag"]!, "slower", "faster")}.\nClick Final tune.";
+                      + (Get(r["spec"]!.AsObject(), "motor.tau_s") != null ? $"Motor lag: {Change((double)r["motor_lag"]!, "slower", "faster")}.\n" : "")  // not measured on helicopters and vane or tilt frames
+                      + "Click Final tune.";
         result.Text = warnLines.Length > 0 ? summary + "\n" + string.Join("\n", warnLines) : summary;
     }
 

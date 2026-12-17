@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- App (fix): after a log calibration of a helicopter, SingleCopter, CoaxCopter or Bicopter, the tune button reads **Final tune**. Before, the app looked for `motor.tau_s` only, which these calibrations do not write. An edit of the airframe clears the calibration. The calibration summary shows the motor lag only when it was measured.
 - Tandem helicopter (fix): roll and yaw use the firmware cyclic scale `H_CYC_MAX` / 4500, as the single rotor does (`AP_MotorsHeli_Dual` uses the same swashplate). Before, the model had 5.1 dB too little roll and yaw authority with the default 2500. The tandem helicopter is still model-only.
 - Calibration (fix): a log with more than one flight uses the longest flight. Before, a short hop with a payload set the hover estimate, and the calibration hover was refused as "too short".
 - Log analysis (fix): the controller output is P + I + D + FF (and DFF). Before, the FF was part of the measured SYSID input, so the margins of a helicopter tune (FF not zero) were wrong. `heli500` in SITL: 51.4 to 62.0 deg and 12.1 to 16.3 dB. Multirotor tunes have FF = 0 and do not change.

@@ -375,6 +375,7 @@ public partial class MainView
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
         hasWing.IsChecked = d["wings"] != null;
         UpdateFrameVisibility();
+        calibratedFromLog = false;
         firstFlight.IsChecked = Get(d, "motor.tau_s") == null;
         UpdateTuneButtonLabel();
         result.Text = "";
@@ -413,7 +414,7 @@ public partial class MainView
         showingReport = false;
         outputDrawer.IsVisible = false;
         ClearTune();
-        var hasCalibration = Get(spec, "motor.tau_s") != null
+        var hasCalibration = Get(spec, "motor.tau_s") != null || calibratedFromLog
             || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null || e["thrust_max_n"] != null);
         if (clearsCalibration && hasCalibration)
         {
@@ -423,6 +424,7 @@ public partial class MainView
             foreach (var b in Fields.Select((f, i) => (f.Path, i)).Where(f => Measured.Contains(f.Path)).SelectMany(f => boxes[f.i]).Where(b => b != source))
                 b.Text = "";
             firstFlight.IsChecked = true;
+            calibratedFromLog = false;
             loading = false;
             outputDrawer.IsVisible = true;
             result.Text = "Airframe changed; flight-log calibration values were cleared.";
@@ -703,6 +705,7 @@ public partial class MainView
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
+    internal void ApplyCalibrationForTest(JsonNode r) => ApplyCalibration(r);
     internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];
 

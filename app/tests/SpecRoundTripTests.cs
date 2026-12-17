@@ -696,6 +696,24 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void AHelicopterCalibrationGivesTheFinalTuneAndAnEditClearsIt()
+    {
+        // calibrate.py writes the inertia only for a helicopter (no motor.tau_s). Before, the app kept "First-flight tune".
+        var view = new MainView(autoCheck: false);
+        view.SetFrameByClassForTest(6);
+        var spec = JsonNode.Parse("""
+            {"name": "heli500", "frame": {"class": 6, "type": 0}, "mass": {"min_kg": 2.2, "max_kg": 2.8, "inertia_kgm2": [0.05, 0.12, 0.1]},
+             "heli": {"rotor_diameter_m": 0.97, "blades": 2, "blade_chord_m": 0.042, "blade_mass_kg": 0.065, "head_rpm": 2200,
+                      "cyclic_max_deg": 9, "collective_max_deg": 12, "servo_tau_s": 0.03, "rotor_height_m": 0.14, "tail_arm_m": 0.62}}
+            """)!;
+        view.ApplyCalibrationForTest(JsonNode.Parse($$"""{"spec": {{spec.ToJsonString()}}, "hover": [0.4, 0.41], "response": [1.1, 0.9, 1.0], "motor_lag": 1.0, "warnings": []}""")!);
+        Assert.False(view.FirstFlightCheckedForTest);
+        Assert.Equal("Final tune", view.TuneButtonTextForTest);
+        view.SetFieldForTest("mass.min_kg", "2.3");
+        Assert.True(view.FirstFlightCheckedForTest);  // the measured inertia is for the old airframe
+    }
+
+    [AvaloniaFact]
     public async Task UploadSendsTheFilesAndTheDeviceAndShowsTheResult()
     {
         var prevTuner = App.Tuner;

@@ -133,7 +133,7 @@ public partial class MainView : UserControl
 
     JsonObject spec = new();
     string? model, lastReport, lastSummary;
-    bool loading, darkMode, explicitMotors, showingReport;
+    bool loading, darkMode, explicitMotors, showingReport, calibratedFromLog;
     readonly bool autoCheck;
     int round, edits, selected = -1;
     CancellationTokenSource stopping = new();
