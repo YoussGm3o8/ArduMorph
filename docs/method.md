@@ -419,6 +419,7 @@ For a tailsitter, the axes turn by the wing incidence into the fixed-wing body f
 1. **Trim points.** Six points: minimum and maximum mass at `AIRSPEED_MIN`, cruise and `AIRSPEED_MAX`.
    At each point a bisection finds the angle of attack where the wing lift (`aero.wing_loads`) holds the weight.
    Without `airspeed_min_ms`, `AIRSPEED_MIN` is 1.2 times the stall speed at maximum mass, between 0.5 and 0.85 times cruise. The stall speed comes from the wing model: each wing gives its largest lift coefficient from `aero.coefficients` (about 1.0), and a wing with dihedral gives the vertical part of its area. `Q_ASSIST_SPEED` uses the same stall speed.
+   Without `airspeed_max_ms`, `AIRSPEED_MAX` uses the lower of `max(1.35 * cruise, cruise + 4)` and 0.95 times the model max level speed (`aero.max_level_speed`), at least `cruise + 1`. `aero.max_level_speed` solves for the upper speed where full-throttle forward thrust equals total drag at maximum mass. Thrust drops linearly to zero at `ZERO_THRUST_ADVANCE * pitch * n_max`. If the max level speed is at or below `1.02 * cruise`, the report shows a warning.
 2. **Surface authority.** For each surface strip: lift change `q * S_strip * cl_alpha * tau_f * delta_max` and the quarter-chord moment `q * S_strip * c * Cm_delta * delta_max`.
    `tau_f` and `Cm_delta` are the thin-airfoil Glauert flap terms of the surface chord fraction. `cl_alpha` is the finite-span lift slope.
    Elevons and ruddervators use `MIXING_GAIN`. The servo lag of an axis is the authority-weighted mean of its surfaces.
