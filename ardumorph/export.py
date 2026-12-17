@@ -492,7 +492,7 @@ def _report_forward_flight(vehicle: Vehicle, speed, hover_limit) -> list[str]:
 def _report_margins(spec, checks: dict, speed) -> list[str]:
     lines = ["", "## Stability margins", "",
              "Worst case over six plant variants: nominal, soft arm mode, stiff arm mode, extra output delay, slow motor, high authority with extra delay.",
-             f"Limits: phase margin {tune.PM_LIMIT:.0f} deg, gain margin {tune.GM_LIMIT:.0f} dB.",
+             f"Limits: phase margin {tune.PM_LIMIT:g} deg, gain margin {tune.GM_LIMIT:g} dB.",
              f"Cross-case limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.", "",
              "| Case | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) |", "|---|---|---|"]
     for name, (pm, gm) in checks.items():

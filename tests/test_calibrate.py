@@ -26,12 +26,14 @@ def write_log(path, columns: dict, name="RATE", number=50):
     path.write_bytes(head + b"".join(b"\xa3\x95" + bytes([number]) + row.pack(int(r[0]), *r[1:]) for r in rows))
 
 
-def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU):
+def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False):
     """Hover with random stick movement on all axes, flown by the model of the true vehicle. A helicopter has its rate
-    damping through the rotor: an inertia error scales the damping with the authority."""
+    damping through the rotor: an inertia error scales the damping with the authority. servo_yaw: the yaw is a servo,
+    so the motor lag error tau does not change the yaw lag."""
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
-    true = plant.replace(ka=plant.ka * ka, tau_m=plant.tau_m * tau, tau_z=plant.tau_z * tau)
+    lag = np.array([tau, tau, 1.0 if servo_yaw else tau])
+    true = plant.replace(ka=plant.ka * ka, tau_m=plant.tau_m * lag, tau_z=plant.tau_z * tau)
     if vehicle.spec.heli is not None:
         true = true.replace(damping=plant.damping * ka)
     n = int(seconds / sim.DT)
@@ -397,14 +399,15 @@ def test_tricopter_calibration_puts_yaw_error_in_izz(tmp_path):
     d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter.toml").read_text(encoding="utf8"))
     ka_err = np.array([1.15, 0.9, 1.25])
     log_path = tmp_path / "tri.bin"
-    hover_log(log_path, d, ka=ka_err, tau=1.3)
+    hover_log(log_path, d, ka=ka_err, tau=1.6, servo_yaw=True)
     out, m = calibrate.calibrate(d, log_path)
-    assert m.tau == pytest.approx(1.3, rel=0.12)
+    assert m.tau == pytest.approx(1.6, rel=0.12)
     assert "tau_s" in out["motor"]
     assert "torque_scale" not in out["prop"]
     v0 = analyze(parse_spec(d))
     v1 = analyze(parse_spec(out))
     assert v1.min.ka == pytest.approx(v0.min.ka * ka_err, rel=0.06)
+    assert m.ka[2] == pytest.approx(ka_err[2], rel=0.03)  # the yaw servo lag stays: the motor lag error is not in the yaw fit
 
 
 def test_helicopter_calibration_fits_inertia_and_skips_thrust(tmp_path):

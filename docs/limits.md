@@ -2,7 +2,7 @@
 
 ## Stability and margin criteria
 
-Every exported tune satisfies these frequency-domain margins over nominal, soft flexible arm, stiff flexible arm, and +5 ms extra delay (or +1 loop below 200 Hz) variants:
+Every exported tune satisfies these frequency-domain margins over six plant variants: nominal, soft flexible mode, stiff flexible mode, +5 ms extra delay (or +1 loop below 200 Hz), slow motor or servo, and high authority with extra delay.
 
 - Minimum phase margin: `45 deg` (`25 deg` for cross-mass or cross-airspeed transition checks).
 - Minimum gain margin: `6 dB` (`3 dB` for cross-mass or cross-airspeed transition checks).

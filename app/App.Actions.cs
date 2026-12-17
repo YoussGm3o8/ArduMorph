@@ -41,7 +41,9 @@ public partial class MainView
         d["motor"] = motor;
         var name = (string?)m["name"];
         Load(d);
+        loading = true;  // show the name without a second ApplyMotor
         motorCatalog.SelectedItem = name;
+        loading = false;
         var cells = AsDouble(Get(d, "battery.cells"));
         var lo = AsDouble(m["cells_min"]);
         var hi = AsDouble(m["cells_max"]);

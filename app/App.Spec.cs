@@ -56,8 +56,11 @@ public partial class MainView
         ("Bicopter", """
             {"name": "bicopter", "frame": {"class": 10, "type": 0, "size_m": 0.5}, "mass": {"min_kg": 1.2, "max_kg": 1.4}, "battery": {"cells": 4}, "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "tilt": {"max_deg": 35, "tau_s": 0.04, "cg_below_rotors_m": 0.12}}
             """),
+        ("Tandem helicopter", """
+            {"name": "tandem_heli", "frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.5, "max_kg": 6.0}, "heli": {"rotor_diameter_m": 1.1, "blades": 2, "blade_chord_m": 0.048, "blade_mass_kg": 0.09, "head_rpm": 1400, "cyclic_max_deg": 10, "collective_max_deg": 12, "servo_tau_s": 0.04, "rotor_height_m": 0.16, "tail_arm_m": 0.7, "dual_separation_m": 1.25}}
+            """),
         ("Fixed-wing plane", """
-            {"name": "plane", "mass": {"min_kg": 1.8, "max_kg": 2.4}, "aero": {"cruise_ms": 18.0, "airspeed_min_ms": 12.0, "airspeed_max_ms": 28.0, "cd0": 0.03}, "wings": [{"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2.0, "position_m": [0.02, 0.0, 0.0], "mass_kg": 0.45}, {"span_m": 0.56, "area_m2": 0.08, "incidence_deg": 0.0, "position_m": [-0.68, 0.0, 0.0], "mass_kg": 0.08}, {"span_m": 0.26, "area_m2": 0.04, "incidence_deg": 0.0, "dihedral_deg": 90.0, "position_m": [-0.7, 0.0, -0.1], "mass_kg": 0.05}], "surfaces": [{"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}, {"type": "elevator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04}, {"type": "rudder", "wing": 2, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 25.0, "tau_s": 0.04}]}
+            {"name": "plane", "mass": {"min_kg": 1.8, "max_kg": 2.4}, "aero": {"cruise_ms": 18.0, "airspeed_min_ms": 12.0, "airspeed_max_ms": 28.0, "cd0": 0.03}, "wings": [{"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2.0, "position_m": [-0.03, 0.0, 0.0], "mass_kg": 0.45}, {"span_m": 0.56, "area_m2": 0.08, "incidence_deg": 0.0, "position_m": [-0.68, 0.0, 0.0], "mass_kg": 0.08}, {"span_m": 0.26, "area_m2": 0.04, "incidence_deg": 0.0, "dihedral_deg": 90.0, "position_m": [-0.7, 0.0, -0.1], "mass_kg": 0.05}], "surfaces": [{"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}, {"type": "elevator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04}, {"type": "rudder", "wing": 2, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 25.0, "tau_s": 0.04}]}
             """),
     ];
     static readonly string[] PresetNames = [.. Presets.Select(p => p.Name)];
@@ -119,7 +122,7 @@ public partial class MainView
         }
         else
             d.Remove("heli");
-        if (isHeli || isPlane) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }
+        if (isHeli) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }  // a plane keeps its propulsion: it gives the level speed
         foreach (var k in new[] { "yaw_servo", "tilt", "vanes", "heli" })
             if (d[k] is JsonObject { Count: 0 }) d.Remove(k);
         d.Remove("wing");
@@ -315,6 +318,7 @@ public partial class MainView
         }
         edits++;
         loading = true;
+        motorCatalog.SelectedIndex = -1;  // a new specification: the motor of the catalog shows again only when it is picked
         if (d["wing"] is JsonObject one)
         {
             var aero = d["aero"] as JsonObject ?? new JsonObject();
@@ -390,7 +394,7 @@ public partial class MainView
     }
 
     static readonly string[] CalibrationPreservingPaths =
-        ["payload", "mass.payload_position_m", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s"];
+        ["payload", "mass.payload_position_m", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
 
     void OnFieldChanged(string path, TextBox source)
     {
@@ -401,6 +405,7 @@ public partial class MainView
             mot.Remove("no_load_current_a");
             ShowBanner("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.", isError: false);
         }
+        if (path.StartsWith("motor.") && motorCatalog.SelectedIndex >= 0) { loading = true; motorCatalog.SelectedIndex = -1; loading = false; }  // no longer the catalog motor
         Changed(source, clearsCalibration: !CalibrationPreservingPaths.Contains(path));
     }
 
@@ -706,6 +711,7 @@ public partial class MainView
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
     internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(); motorCatalog.SelectedIndex = i; }
+    internal int CatalogSelectedForTest => motorCatalog.SelectedIndex;
     internal string[] CatalogNamesForTest => (motorCatalog.ItemsSource as string[]) ?? [];
     internal void ApplyCalibrationForTest(JsonNode r) => ApplyCalibration(r);
     internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);

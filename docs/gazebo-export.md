@@ -79,7 +79,7 @@ The command writes these files:
 - **Mass and inertia:** Total mass, centre of gravity, and inertia tensor equal `physics.mass_properties` at the selected payload mass.
 - **Rotors:** Each rotor link has `izz` equal to `rotor_inertia` and two `LiftDrag` blades calibrated to static thrust `k_t * omega^2` and reaction torque `k_q * omega^2`. The `ArduPilotPlugin` velocity controller uses the motor resistance, `kv`, battery voltage, and no-load current to match steady speed and rotor lag.
 - **Wings and control surfaces:** Each wing uses a `LiftDrag` system with the Helmbold lift slope, 15 deg stall angle, and drag from `cd0` and Oswald efficiency. Control surfaces use position-controlled joints linked to `LiftDrag`. Planes use 3-point tricycle landing gear with a 5 deg nose-up static pitch attitude.
-- **Tiltrotors and non-matrix rotorcraft:** Tilted rotors and tricopter tail yaw servos mount on position-controlled revolute joints. SingleCopters and CoaxCopters use four position-controlled vane flaps linked to `LiftDrag`.
+- **Tiltrotors and non-matrix rotorcraft:** Tilted rotors and tricopter tail yaw servos mount on position-controlled revolute joints.
 - **Helicopters:** The export uses H1 non-CCPM swashplate mixing (`H_SW_TYPE = 1`) with an effective-height two-axis cyclic gimbal, a variable-pitch collective main rotor, and a variable-pitch tail rotor. This is a physics approximation of blade flapping and hub stiffness.
 - **Tailsitters:** The model spawns in hover attitude with its rotors vertical. The IMU and `modelXYZToAirplaneXForwardZDown` rotate by the wing incidence so ArduPlane sees the fixed-wing frame.
 

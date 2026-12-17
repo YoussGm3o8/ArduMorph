@@ -230,3 +230,12 @@ def test_sport_profile_needs_a_calibrated_specification_and_gives_more_bandwidth
     # the calibration does not measure the motor lag of vane and tilt frames: "calibrate" would send the user in a loop
     with pytest.raises(ValueError, match="matrix multirotors and Tricopters"):
         predict(load_spec(EXAMPLES / "single.toml"), iters=30, profile="sport")
+
+
+def test_the_report_gives_the_sport_gain_margin_limit_exactly():
+    """The sport floor is 4.5 dB. Before, the report rounded it to "4 dB"."""
+    from ardumorph import export, tune
+
+    with tune.profile("sport"):
+        lines = export._report_margins(load_spec(EXAMPLES / "quad10.toml"), {}, None)
+    assert "Limits: phase margin 35 deg, gain margin 4.5 dB." in lines

@@ -34,7 +34,7 @@ def _cruise_trim_pitch(vehicle: Vehicle, v_cruise: float) -> float:
     def lift_up(pitch_rad):
         r = _rot_pitch(pitch_rad)
         v_body = v_cruise * r[0]
-        f_body = sum((aero.wing_loads(w, vehicle.max.cg, v_body, np.zeros(3), spec.cd0)[0] for w in spec.wings), np.zeros(3))
+        f_body = aero.wings_loads(spec, vehicle.max.cg, v_body, np.zeros(3))[0]  # with the downwash, as the plant
         return -float(r[2] @ f_body)
 
     for _ in range(36):
@@ -143,7 +143,7 @@ def _aero_loads(vehicle: Vehicle, r: np.ndarray, u: float, vz: float) -> tuple[f
     spec = vehicle.spec
     v_body = u * r[0] + vz * r[2]
     speed = float(np.linalg.norm(v_body))
-    f_body = sum((aero.wing_loads(w, vehicle.min.cg, v_body, np.zeros(3), spec.cd0)[0] for w in spec.wings), np.zeros(3))
+    f_body = aero.wings_loads(spec, vehicle.min.cg, v_body, np.zeros(3))[0]
     if speed > 0.2:
         f_body = f_body - 0.5 * RHO * speed * spec.body_drag_area * v_body
     return -float(r[2] @ f_body), float(r[0] @ f_body)

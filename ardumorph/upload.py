@@ -58,6 +58,22 @@ def _set(m, name, value, tries=3):
     return None
 
 
+def _param_names(m, timeout=60.0, quiet=3.0):
+    """The names of the parameters that the firmware has now (PARAM_REQUEST_LIST), or None when the list is not complete."""
+    m.param_fetch_all()
+    names, count, end, last = set(), None, time.time() + timeout, time.time()
+    while time.time() < end and time.time() - last < quiet:
+        msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
+        if msg is None:
+            continue
+        last = time.time()
+        names.add(msg.param_id)
+        count = msg.param_count
+        if len(names) >= count:
+            return names
+    return None
+
+
 def _reboot(m, device, baud):
     from pymavlink import mavutil
 
@@ -102,7 +118,9 @@ def upload(out_dir, device, baud=115200, log=print) -> dict:
             raise RuntimeError("the vehicle is armed: disarm before the upload")
         missing, wrong = list(values), {}
         for attempt in range(REBOOTS + 1):
-            answers = {name: _set(m, name, values[name]) for name in missing}
+            # a name that the firmware does not have yet gets no answer: the list skips the 3 waits for each before the reboot
+            names = _param_names(m) if hasattr(m, "param_fetch_all") else None
+            answers = {name: _set(m, name, values[name]) if names is None or name in names else None for name in missing}
             missing = [name for name, a in answers.items() if a is None]
             wrong |= {name: a for name, a in answers.items() if a is not None and abs(a - values[name]) > 1e-5 * max(1.0, abs(values[name]))}
             log(f"set {len(values) - len(missing)} of {len(values)} parameters")

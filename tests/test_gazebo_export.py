@@ -329,3 +329,49 @@ def test_a_vectored_tiltrotor_with_a_tilting_rear_motor_has_the_firmware_tilt_fu
     got = {int(v) for k, v in values.items() if k.startswith("SERVO") and k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
     want = {int(v) for k, v in export.servo_functions(s).items() if k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
     assert want == {45, 75, 76} and got == want
+
+
+@pytest.mark.parametrize("main_wing_surfaces", [True, False])
+def test_a_centered_wing_with_dihedral_has_inward_lift_normals(tmp_path, main_wing_surfaces):
+    """Positive dihedral raises both tips, so each half-wing normal leans in toward the centre line, as in aero.py. Before,
+    the aileron panels leaned out (anhedral roll coupling) and a wing without surfaces was one plate leaned to one side."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw["wings"][0]["dihedral_deg"] = 8.0
+    if not main_wing_surfaces:
+        raw["surfaces"] = [s for s in raw["surfaces"] if s["wing"] != 0]
+        raw["surfaces"].append({"type": "elevon", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04})
+        raw["surfaces"] = [s for s in raw["surfaces"] if s["type"] != "elevator"]
+    root = ET.parse(gazebo_export.export(parse_spec(raw), tmp_path / "m")["model"]).getroot()
+    main_z = -float(raw["wings"][0]["position_m"][2])
+    sloped = []
+    for p in root.findall("./model/plugin"):
+        if p.attrib.get("name") != "gz::sim::systems::LiftDrag" or p.findtext("link_name") != "base_link":
+            continue
+        cp, up = _parse_vec(p.findtext("cp")), _parse_vec(p.findtext("upward"))
+        if abs(cp[0] - raw["wings"][0]["position_m"][0]) < 1e-6 and abs(up[1]) > 1e-6:
+            sloped.append((cp, up))
+    assert len(sloped) >= 2 and len(sloped) % 2 == 0  # mirrored halves
+    for cp, up in sloped:
+        assert cp[1] * up[1] < 0  # the normal leans toward the centre line
+        assert up[1] == pytest.approx(-np.sign(cp[1]) * math.sin(math.radians(8.0)), rel=1e-6)
+        assert cp[2] > main_z  # the half-wing centre is above the root
+
+
+def test_the_gazebo_heli_cyclic_has_the_sitl_authority(tmp_path):
+    """The firmware gives PWM = 1500 + 450 x output on H1, and the full blade cyclic at the output H_CYC_MAX / 4500 (sitl.py).
+    Before, the gimbal gave 0.9 x cyclic_max per unit output and H_CYC_MAX was not in the file: half the cyclic of the tune's
+    model for heli500 (H_CYC_MAX 2500)."""
+    spec = load_spec(EXAMPLES / "heli500.toml")
+    paths = gazebo_export.export(spec, tmp_path / "heli")
+    params = _parse_param_file(paths["param"])
+    assert params["H_CYC_MAX"] == round(spec.heli.cyc_max)
+    ap = ET.parse(paths["model"]).getroot().find("./model/plugin[@name='ArduPilotPlugin']")
+    for c in ap.findall("control"):
+        if c.findtext("jointName") in ("cyclic_roll_joint", "cyclic_pitch_joint"):
+            # angle = multiplier x ((PWM - 1000) / 1000 + offset) = multiplier x 0.45 x output
+            per_output = abs(float(c.findtext("multiplier"))) * 0.45
+            assert per_output == pytest.approx(spec.heli.cyclic_max * 4500 / spec.heli.cyc_max, rel=1e-4)
