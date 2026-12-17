@@ -173,3 +173,35 @@ def test_a_large_network_spread_alone_keeps_the_full_bandwidth():
     assert not outside.any()
     p = predict(load_spec(EXAMPLES / "x8_coax.toml"), iters=ITERS)
     assert not p.maiden and p.factor == 1.0 and inside_limits(p.checks)
+
+
+def test_takeoff_check_uses_the_gains_that_the_script_flies(prediction, monkeypatch):
+    """ardumorph.lua multiplies the exported (reduced, clamped at the lower bound) roll and pitch gains by the takeoff factor:
+    rate P and angle P by s, rate I by s squared. The takeoff check must check these gains, also when a reduced gain is clamped."""
+    import ardumorph.predict as pr
+
+    _everything_outside(monkeypatch)
+    monkeypatch.setattr(pr, "FIRST_FLIGHT_FACTORS", (0.4,))  # a strong reduction: some reduced gains sit at the lower bound
+    calls = []
+    checks = pr._checks
+    monkeypatch.setattr(pr, "_checks", lambda vehicle, plant, params, pair, **kw: calls.append(np.array(params)) or checks(vehicle, plant, params, pair, **kw))
+    d = tomllib.loads(SPEC.read_text())
+    v = prediction.vehicle
+    d["motor"]["tau_s"] = float(v.min.tau_m)
+    d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
+    calls.clear()
+    maiden = predict(parse_spec(d), iters=ITERS)
+    exported, checked = calls[-2], calls[-1]  # the passing factor check, then the takeoff check
+    lo, _ = tune.bounds(np.array([False, False, True]))
+    assert (exported[[0, 1, 3, 4]] <= lo[[0, 1, 0, 1]] + 1e-12).any(), "no clamped gain: the case does not test the bug"
+    s = 1 / 0.4
+    # rate P and I: the exported gains times the factor
+    np.testing.assert_allclose(checked[[0, 1, 3, 4], :2], exported[[0, 1, 3, 4], :2] * np.array([s, s * s]), rtol=1e-12)
+    # angle P: the script value (DATA.low and DATA.high) times the factor, floored at the lower bound as ardumorph.lua does
+    import re
+
+    data = {part: dict(re.findall(r"(\w+) = ([-\d.e]+)", re.search(part + r" = \{([^}]*)\}", maiden.script).group(1))) for part in ("low", "high")}
+    for row, (part, axis) in zip((0, 1, 3, 4), (("low", "RLL"), ("low", "PIT"), ("high", "RLL"), ("high", "PIT"))):
+        flown = max(float(data[part][f"ATC_ANG_{axis}_P"]) * s, lo[0, 5])
+        assert checked[row, 5] == pytest.approx(flown, rel=1e-3), (row, checked[row, 5], flown)  # the script rounds to 4 digits
+    assert maiden.takeoff in (1.0, pytest.approx(s))

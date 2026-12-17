@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Takeoff factor (fix): the check of a calibrated maiden tune now checks the gains that `ardumorph.lua` flies. Before, it checked the tuner result, but the script multiplied the reduced gains, which can sit at their lower bound, by the factor. On `quad10` with a calibrated specification, the angle P at maximum mass flew at 4.29 against a checked 3.79, and that set did not meet the pitch margin limit. The script now gets the reduced angle P below its lower bound and floors it itself, so the factor gives back the tuned value.
+
 - CI: a test exports every example and checks each parameter name against the ArduPilot 4.7.3 SITL parameter lists (`tests/data/ardupilot_params.json`: ArduCopter, ArduCopter heli, ArduPlane). A name that the firmware does not know fails the build. The helicopter example is now checked with the `arducopter-heli` firmware.
 
 - Wing pitching moment: a wing can give `cm0`, the zero-lift pitching moment coefficient about the quarter chord (positive nose up, -0.2 to 0.2). The wing model and the SITL plant use it, and it goes away when the flow separates. A flying wing with reflex now needs less elevon trim.

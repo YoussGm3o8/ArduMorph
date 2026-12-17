@@ -128,19 +128,25 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
         raise TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. "
                         f"A smaller payload range (mass.max_kg) makes the two mass cases closer. Margins: {_margin_table(checks)}")
 
-    takeoff = 1.0 if (first_flight or not use_surrogate) else _takeoff(vehicle, plant, params, pair, factor, q=q, mid_plant=mid_plant, mid_q=mid_q, tuned=np.maximum(result.params, lo))
+    # The script floors the angle P at its lower bound (DATA.floor) after the takeoff factor. It gets the reduced angle P below
+    # that bound, so the factor gives back the tuned value; the parameter file keeps the value at the bound.
+    script_params = params.copy()
+    script_params[[0, 1, 3, 4], 5] = (result.params * scale)[[0, 1, 3, 4], 5]
+    takeoff = 1.0 if (first_flight or not use_surrogate) else _takeoff(vehicle, plant, params, pair, factor, q=q, mid_plant=mid_plant, mid_q=mid_q,
+                                                                         script_params=script_params, lo=lo)
     case_min = replace(vehicle.min, ff=vehicle.min.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.min.ff is not None) else vehicle.min
     case_max = replace(vehicle.max, ff=vehicle.max.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.max.ff is not None) else vehicle.max
     low = export.scheduled(vehicle, case_min, params[:3])
     high = export.scheduled(vehicle, case_max, params[3:])
     values = export.fixed(vehicle) | low
-    script = lua.render(vehicle, low, high, GENTLE, takeoff=takeoff)
+    script_low, script_high = (low, high) if takeoff == 1 else (export.scheduled(vehicle, case_min, script_params[:3]), export.scheduled(vehicle, case_max, script_params[3:]))
+    script = lua.render(vehicle, script_low, script_high, GENTLE, takeoff=takeoff)
     tuned = {"min": params[:3], "max": params[3:]}
     report = export.report(vehicle, tuned, checks, maiden, start, result, factor=factor, takeoff=takeoff)
     return Prediction(vehicle, tuned, checks, maiden, values, low, high, script, report, factor=factor, takeoff=takeoff)
 
 
-def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_plant=None, mid_q=None, tuned=None) -> float:
+def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_plant=None, mid_q=None, script_params=None, lo=None) -> float:
     """Factor on the roll and pitch bandwidth in the first seconds of a flight (ardumorph.lua, TAKEOFF_TIME).
 
     At lift-off the rate integrators are zero: with the bandwidth factor, an off-centre payload tilted one SITL vehicle 34 deg.
@@ -151,11 +157,12 @@ def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_p
     if factor >= 1 or spec.thrust_max is None or spec.tau_motor is None or spec.inertia is None:
         return 1.0
     s = 1.0 / factor
-    full = params.copy()
-    if tuned is None:
-        full[[0, 1, 3, 4]] *= np.array([s, s * s, 1.0, 1.0, 1.0, s])  # roll and pitch at both masses: rate P, rate I, angle P
-    else:  # the tuner result: a factor on a value at its lower bound does not give back the tuned value
-        full[[0, 1, 3, 4]] = tuned[[0, 1, 3, 4]]
+    # the gains that ardumorph.lua flies: the script gains times the factor on roll and pitch at both masses (rate P, rate I,
+    # angle P), then the angle P floored at its lower bound. A reduced rate gain at its lower bound stays above the tuned value.
+    full = (params if script_params is None else script_params).copy()
+    full[[0, 1, 3, 4]] *= np.array([s, s * s, 1.0, 1.0, 1.0, s])
+    if lo is not None:
+        full[[0, 1, 3, 4], 5] = np.maximum(full[[0, 1, 3, 4], 5], lo[[0, 1, 0, 1], 5])
     try:
         param_table.check(export.scheduled(vehicle, vehicle.min, full[:3]))
         param_table.check(export.scheduled(vehicle, vehicle.max, full[3:]))
