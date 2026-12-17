@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from . import aero, export as param_export, fixedwing, physics
-from .frames import NON_MATRIX_FRAMES, motor_channels
+from .frames import motor_channels
 from .spec import Spec
 
 # Blade LiftDrag calibration constants (iris-style 2-blade rotor with VELOCITY joint control).
@@ -27,9 +27,13 @@ _BLADE_ALPHA_STALL = 1.40
 _BLADE_RADIUS_FRAC = 0.70  # centre of pressure at 70% of blade radius
 _BLADE_AREA_FACTOR = 0.03  # blade area = factor * prop_diameter^2
 
-# Small dummy inertia for massless hinge links (control surfaces and tilt nacelles).
+# Small dummy inertia for massless hinge links (control surfaces and sensor/pitch hinges).
 _HINGE_MASS = 1.0e-4
 _HINGE_INERTIA = np.diag([1.0e-7, 1.0e-7, 1.0e-7])
+
+# Realistic nacelle inertia for articulated rotor tilt / yaw-servo links so DART PID is well-conditioned.
+_NACELLE_MASS = 0.02
+_NACELLE_INERTIA = np.diag([1.0e-3, 1.0e-3, 1.0e-3])
 
 
 def _flu(vec) -> np.ndarray:
@@ -123,18 +127,11 @@ def _motor_servo_function(ch: int) -> int:
 
 
 def _vehicle_kind(spec: Spec) -> str:
-    """Classify the spec into a supported gazebo-export vehicle kind, or raise ValueError."""
+    """Classify the spec into a gazebo-export vehicle kind."""
     if spec.heli is not None:
-        raise ValueError("helicopters are not supported by gazebo-export")
-    if spec.frame_class in NON_MATRIX_FRAMES:
-        raise ValueError(
-            f"non-matrix frame class {spec.frame_class} (tricopter, singlecopter, coaxcopter, bicopter) "
-            "is not supported by gazebo-export"
-        )
-    if spec.vtol is not None and spec.vtol.kind == "tailsitter":
-        raise ValueError("tailsitters are not supported by gazebo-export")
-    if spec.wings and spec.rotors and spec.vtol is None:
-        raise ValueError("motor-only tailsitters are not supported by gazebo-export")
+        return "heli"
+    if (spec.vtol is not None and spec.vtol.kind == "tailsitter") or (spec.wings and spec.rotors and spec.vtol is None):
+        return "tailsitter"
     if not spec.wings:
         return "multirotor"
     if not spec.rotors:
@@ -216,6 +213,8 @@ def _position_control_xml(
     servo_min: float = 1000.0,
     servo_max: float = 2000.0,
     p_gain: float = 10.0,
+    d_gain: float = 0.05,
+    cmd_max: float = 2.5,
 ) -> str:
     return (
         f'<control channel="{channel}">'
@@ -228,11 +227,11 @@ def _position_control_xml(
         "<type>POSITION</type>"
         f"<p_gain>{p_gain:.6g}</p_gain>"
         "<i_gain>0</i_gain>"
-        "<d_gain>0.05</d_gain>"
+        f"<d_gain>{d_gain:.6g}</d_gain>"
         "<i_max>0</i_max>"
         "<i_min>0</i_min>"
-        "<cmd_max>2.5</cmd_max>"
-        "<cmd_min>-2.5</cmd_min>"
+        f"<cmd_max>{cmd_max:.6g}</cmd_max>"
+        f"<cmd_min>{-cmd_max:.6g}</cmd_min>"
         "</control>"
     )
 
@@ -259,7 +258,17 @@ def _wing_lift_drag_xml(
     cla = 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
     alpha_ref = 0.08  # representative cruise AoA (rad) for linear cda approximation
     cda = cd0 / alpha_ref + (cla**2 * alpha_ref) / (math.pi * aero.OSWALD * aspect)
-    upward = (0.0, math.sin(dihedral), math.cos(dihedral))
+    # High-incidence wings (tailsitters, 20..90 deg) align forward/upward with the wing chord so cruise AoA is ~0 (unstalled).
+    if abs(incidence) > 0.25:
+        c, s = math.cos(incidence), math.sin(incidence)
+        cd, sd = math.cos(dihedral), math.sin(dihedral)
+        forward = (c, 0.0, s)
+        upward = (-s * cd, sd, c * cd)
+        a0 = 0.0
+    else:
+        forward = (1.0, 0.0, 0.0)
+        upward = (0.0, math.sin(dihedral), math.cos(dihedral))
+        a0 = incidence
     ctrl = ""
     if control_joint is not None:
         ctrl = (
@@ -268,7 +277,7 @@ def _wing_lift_drag_xml(
         )
     return (
         '<plugin filename="gz-sim-lift-drag-system" name="gz::sim::systems::LiftDrag">'
-        f"<a0>{incidence:.8g}</a0>"
+        f"<a0>{a0:.8g}</a0>"
         f"<alpha_stall>{float(aero.STALL):.8g}</alpha_stall>"
         f"<cla>{cla:.8g}</cla>"
         f"<cda>{cda:.8g}</cda>"
@@ -279,7 +288,7 @@ def _wing_lift_drag_xml(
         f"<area>{area:.8g}</area>"
         f"<air_density>{physics.RHO:.6g}</air_density>"
         f"<cp>{_fmt_vec(cp_flu)}</cp>"
-        "<forward>1 0 0</forward>"
+        f"<forward>{_fmt_vec(forward)}</forward>"
         f"<upward>{_fmt_vec(upward)}</upward>"
         "<link_name>base_link</link_name>"
         f"{ctrl}"
@@ -352,6 +361,317 @@ def _surface_plan(spec: Spec) -> list[dict]:
     return plan
 
 
+def _controlled_blade_lift_drag_xml(
+    link_name: str,
+    r_cp: float,
+    area: float,
+    rad_to_cl: float,
+    cda: float,
+    spin: int,
+    control_joint: str,
+) -> str:
+    """Two diametrically opposite variable-pitch LiftDrag blades driven by a collective/tail pitch joint."""
+    out = []
+    for sign in (1.0, -1.0):
+        cp = (sign * r_cp, 0.0, 0.0)
+        fwd = (0.0, sign * float(spin), 0.0)
+        out.append(
+            '<plugin filename="gz-sim-lift-drag-system" name="gz::sim::systems::LiftDrag">'
+            "<a0>0.0</a0>"
+            f"<alpha_stall>{_BLADE_ALPHA_STALL:.6g}</alpha_stall>"
+            "<cla>0.0</cla>"
+            f"<cda>{cda:.8g}</cda>"
+            "<cma>0.0</cma>"
+            "<cla_stall>-0.025</cla_stall>"
+            "<cda_stall>0.0</cda_stall>"
+            "<cma_stall>0.0</cma_stall>"
+            f"<area>{area:.8g}</area>"
+            f"<air_density>{physics.RHO:.6g}</air_density>"
+            f"<cp>{_fmt_vec(cp)}</cp>"
+            f"<forward>{_fmt_vec(fwd)}</forward>"
+            "<upward>0 0 1</upward>"
+            f"<link_name>{link_name}</link_name>"
+            f"<control_joint_name>{control_joint}</control_joint_name>"
+            f"<control_joint_rad_to_cl>{rad_to_cl:.8g}</control_joint_rad_to_cl>"
+            "</plugin>"
+        )
+    return "".join(out)
+
+
+def _add_heli_elements(
+    spec: Spec,
+    total_mass: float,
+    cg_flu: np.ndarray,
+    inertia_total_flu: np.ndarray,
+    child_inertials: list,
+    links_xml: list[str],
+    joints_xml: list[str],
+    plugins_xml: list[str],
+    controls_xml: list[str],
+    base_visuals: list[str],
+    params: dict,
+) -> None:
+    """Add H1 swashplate main rotor (cyclic gimbal + collective LiftDrag) and tail rotor for spec.heli."""
+    h = spec.heli
+    r_tip = 0.5 * h.rotor_diameter
+    omega = h.head_rpm * 2.0 * math.pi / 60.0
+    i_blade = h.blade_mass * r_tip**2 / 3.0
+    n_heads = 2 if h.dual_separation else 1
+    thrust_hover = total_mass * physics.G
+    area_disk = math.pi * r_tip**2
+    t_max = 0.5 * physics.RHO * area_disk * (omega * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0)) * n_heads
+    if h.hub_stiffness is not None:
+        hub_k = n_heads * h.hub_stiffness
+    elif h.head_type == "teetering":
+        hub_k = 0.05 * thrust_hover * r_tip
+    else:
+        hub_k = n_heads * 0.05 * h.blades * i_blade * omega**2
+
+    # Effective tilt pivot height h_eff so thrust-vector tilt produces exact (T * rotor_height + hub_k) * cyclic moment.
+    h_eff = h.rotor_height + hub_k / max(thrust_hover, 1e-3)
+    p_hub = cg_flu + np.array([0.0, 0.0, h_eff])
+    vis_z_off = -(h_eff - h.rotor_height)
+    base_visuals.append(
+        _visual_xml("mast", _cyl_geom(0.015, h.rotor_height), cg_flu + np.array([0.0, 0.0, 0.5 * h.rotor_height]), colour="0.4 0.4 0.4")
+    )
+
+    # Keep gimbal/rotor link masses small so m * h_eff^2 << base_link inertia.
+    min_ij = min(float(inertia_total_flu[0, 0]), float(inertia_total_flu[1, 1]))
+    m_g = min(0.002, 0.015 * min_ij / max(h_eff**2, 0.01))
+    i_g = np.diag([5.0e-4, 5.0e-4, 5.0e-4])
+    m_main = min(0.005, 0.03 * min_ij / max(h_eff**2, 0.01))
+    j_main = max(0.001, min(0.05 * float(inertia_total_flu[2, 2]), h.blades * i_blade))
+    i_main = np.diag([0.51 * j_main, 0.51 * j_main, j_main])
+
+    # Cyclic roll gimbal (SERVO1 = Motor1, fn 33) -> cyclic pitch gimbal (SERVO2 = Motor2, fn 34).
+    # In H1 mixing, SERVO1 > 1500 commands roll right (+X_flu) and SERVO2 > 1500 commands pitch up (-Y_flu).
+    for lname, jname, parent, axis, ch, mult in (
+        ("cyclic_roll_link", "cyclic_roll_joint", "base_link", "1 0 0", 0, 2.0 * h.cyclic_max),
+        ("cyclic_pitch_link", "cyclic_pitch_joint", "cyclic_roll_link", "0 1 0", 1, -2.0 * h.cyclic_max),
+    ):
+        child_inertials.append((m_g, p_hub, i_g))
+        links_xml.append(f'<link name="{lname}">{_pose(p_hub)}{_inertial_xml(m_g, np.zeros(3), i_g)}</link>')
+        lim = max(0.5, 1.5 * h.cyclic_max)
+        joints_xml.append(
+            f'<joint name="{jname}" type="revolute">'
+            f"<parent>{parent}</parent><child>{lname}</child>"
+            f"<axis><xyz>{axis}</xyz>"
+            f"<limit><lower>{-lim:.6g}</lower><upper>{lim:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
+            "<dynamics><damping>0.04</damping></dynamics>"
+            "</axis></joint>"
+        )
+        plugins_xml.append(_apply_joint_force_xml(jname))
+        controls_xml.append(_position_control_xml(ch, jname, mult, -0.5, p_gain=12.0, d_gain=0.15, cmd_max=10.0))
+        params[f"SERVO{ch + 1}_FUNCTION"] = 33 + ch
+        params[f"SERVO{ch + 1}_MIN"] = 1000
+        params[f"SERVO{ch + 1}_MAX"] = 2000
+        params[f"SERVO{ch + 1}_TRIM"] = 1500
+
+    # Collective pitch dummy joint (SERVO3 = Motor3, fn 35).
+    # Keep minimum collective at +1.5 deg so thrust-tilt cyclic retains authority during descent.
+    col_min_rad = math.radians(1.5)
+    col_max_rad = h.collective_max
+    col_span = col_max_rad - col_min_rad
+    child_inertials.append((_HINGE_MASS, cg_flu, _HINGE_INERTIA))
+    links_xml.append(f'<link name="collective_link">{_pose(cg_flu)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>')
+    joints_xml.append(
+        '<joint name="collective_joint" type="revolute">'
+        "<parent>base_link</parent><child>collective_link</child>"
+        "<axis><xyz>0 1 0</xyz>"
+        f"<limit><lower>{col_min_rad - 0.1:.6g}</lower><upper>{col_max_rad + 0.1:.6g}</upper><effort>5</effort><velocity>20</velocity></limit>"
+        "<dynamics><damping>0.02</damping></dynamics>"
+        "</axis></joint>"
+    )
+    plugins_xml.append(_apply_joint_force_xml("collective_joint"))
+    controls_xml.append(_position_control_xml(2, "collective_joint", col_span, col_min_rad / col_span, p_gain=10.0, d_gain=0.05, cmd_max=2.5))
+    params["SERVO3_FUNCTION"] = 35
+    params["SERVO3_MIN"] = 1000
+    params["SERVO3_MAX"] = 2000
+    params["SERVO3_TRIM"] = 1500
+
+    # Main rotor disc spinning at head_rpm driven by SERVO8 (HeliRSC, fn 31, setpoint 70%).
+    child_inertials.append((m_main, p_hub, i_main))
+    links_xml.append(
+        '<link name="rotor_main">'
+        f"{_pose(p_hub)}"
+        f"{_inertial_xml(m_main, np.zeros(3), i_main)}"
+        f'{_visual_xml("rotor_main_disc", _cyl_geom(r_tip, 0.008), (0.0, 0.0, vis_z_off), colour="0.9 0.2 0.2")}'
+        "</link>"
+    )
+    joints_xml.append(
+        '<joint name="rotor_main_joint" type="revolute">'
+        "<parent>cyclic_pitch_link</parent><child>rotor_main</child>"
+        "<axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>"
+        "</joint>"
+    )
+    r_cp = _BLADE_RADIUS_FRAC * r_tip
+    blade_area = _BLADE_AREA_FACTOR * h.rotor_diameter**2
+    rad_to_cl = t_max / (physics.RHO * (omega * r_cp) ** 2 * blade_area * col_max_rad)
+    plugins_xml.append(_controlled_blade_lift_drag_xml("rotor_main", r_cp, blade_area, rad_to_cl, 0.002, -1, "collective_joint"))
+    plugins_xml.append(_apply_joint_force_xml("rotor_main_joint"))
+    rsc_setpoint = 0.70
+    controls_xml.append(
+        '<control channel="7">'
+        "<jointName>rotor_main_joint</jointName>"
+        "<useForce>1</useForce>"
+        f"<multiplier>{-omega / rsc_setpoint:.8g}</multiplier>"
+        "<offset>0</offset>"
+        "<servo_min>1000</servo_min><servo_max>2000</servo_max>"
+        "<type>VELOCITY</type>"
+        "<p_gain>0.5</p_gain><i_gain>0</i_gain><d_gain>0</d_gain>"
+        "<i_max>0</i_max><i_min>0</i_min>"
+        "<cmd_max>4.0</cmd_max><cmd_min>-4.0</cmd_min>"
+        "<rotorVelocitySlowdownSim>1</rotorVelocitySlowdownSim>"
+        "</control>"
+    )
+    params["SERVO8_FUNCTION"] = 31  # HeliRSC
+    params["SERVO8_MIN"] = 1000
+    params["SERVO8_MAX"] = 2000
+    params["SERVO8_TRIM"] = 1000
+
+    # Tail rotor at (-tail_arm, 0, h.rotor_height) with variable-pitch blades driven by SERVO4 (Motor4, fn 36).
+    tail_arm = h.tail_arm or (1.2 * r_tip)
+    tail_diam = 0.22 * h.rotor_diameter
+    r_tail = 0.5 * tail_diam
+    omega_tail = 4.5 * omega
+    v_induced = math.sqrt(thrust_hover / (2.0 * physics.RHO * area_disk))
+    q_main = thrust_hover * v_induced / (omega * physics.FIGURE_OF_MERIT)
+    t_tail_max = h.tail_thrust_max or (3.0 * q_main / tail_arm)
+    p_tail = cg_flu + np.array([-tail_arm, 0.0, 0.5 * h.rotor_height])
+    base_visuals.append(
+        _visual_xml("tail_boom", _box_geom((tail_arm, 0.025, 0.025)), cg_flu + np.array([-0.5 * tail_arm, 0.0, 0.5 * h.rotor_height]), colour="0.3 0.3 0.3")
+    )
+    rot_tail = _rot_z_to(np.array([0.0, 1.0, 0.0]))
+    rpy_tail = _rot_to_rpy(rot_tail)
+    m_tail = min(0.002, 0.01 * float(inertia_total_flu[2, 2]) / max(tail_arm**2, 0.01))
+    i_tail = np.diag([1.05e-5, 1.05e-5, 2.0e-5])
+    child_inertials.append((m_tail, p_tail, rot_tail @ i_tail @ rot_tail.T))
+    child_inertials.append((_HINGE_MASS, p_tail, _HINGE_INERTIA))
+    links_xml.append(f'<link name="tail_pitch_link">{_pose(p_tail)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>')
+    tail_max_rad = math.radians(20.0)
+    joints_xml.append(
+        '<joint name="tail_pitch_joint" type="revolute">'
+        "<parent>base_link</parent><child>tail_pitch_link</child>"
+        "<axis><xyz>0 1 0</xyz>"
+        f"<limit><lower>{-tail_max_rad - 0.1:.6g}</lower><upper>{tail_max_rad + 0.1:.6g}</upper><effort>5</effort><velocity>20</velocity></limit>"
+        "<dynamics><damping>0.02</damping></dynamics>"
+        "</axis></joint>"
+    )
+    plugins_xml.append(_apply_joint_force_xml("tail_pitch_joint"))
+    controls_xml.append(_position_control_xml(3, "tail_pitch_joint", 2.0 * tail_max_rad, -0.5, p_gain=10.0, d_gain=0.05, cmd_max=2.5))
+    params["SERVO4_FUNCTION"] = 36
+    params["SERVO4_MIN"] = 1000
+    params["SERVO4_MAX"] = 2000
+    params["SERVO4_TRIM"] = 1500
+
+    links_xml.append(
+        '<link name="rotor_tail">'
+        f"{_pose(p_tail, rpy_tail)}"
+        f"{_inertial_xml(m_tail, np.zeros(3), i_tail)}"
+        f'{_visual_xml("rotor_tail_disc", _cyl_geom(r_tail, 0.005), colour="0.2 0.3 0.9")}'
+        "</link>"
+    )
+    joints_xml.append(
+        '<joint name="rotor_tail_joint" type="revolute">'
+        "<parent>base_link</parent><child>rotor_tail</child>"
+        "<axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>"
+        "</joint>"
+    )
+    r_cp_t = _BLADE_RADIUS_FRAC * r_tail
+    area_t = _BLADE_AREA_FACTOR * tail_diam**2
+    rad_to_cl_t = t_tail_max / (physics.RHO * (omega_tail * r_cp_t) ** 2 * area_t * tail_max_rad)
+    plugins_xml.append(_controlled_blade_lift_drag_xml("rotor_tail", r_cp_t, area_t, rad_to_cl_t, 0.02, 1, "tail_pitch_joint"))
+    plugins_xml.append(_apply_joint_force_xml("rotor_tail_joint"))
+    controls_xml.append(
+        '<control channel="7">'
+        "<jointName>rotor_tail_joint</jointName>"
+        "<useForce>1</useForce>"
+        f"<multiplier>{omega_tail / rsc_setpoint:.8g}</multiplier>"
+        "<offset>0</offset>"
+        "<servo_min>1000</servo_min><servo_max>2000</servo_max>"
+        "<type>VELOCITY</type>"
+        "<p_gain>0.005</p_gain><i_gain>0</i_gain><d_gain>0</d_gain>"
+        "<i_max>0</i_max><i_min>0</i_min>"
+        "<cmd_max>1.0</cmd_max><cmd_min>-1.0</cmd_min>"
+        "<rotorVelocitySlowdownSim>1</rotorVelocitySlowdownSim>"
+        "</control>"
+    )
+
+    params |= {
+        "FRAME_CLASS": spec.frame_class if spec.frame_class is not None else 6,
+        "FRAME_TYPE": spec.frame_type if spec.frame_type is not None else 0,
+        "H_SW_TYPE": 1,  # H1 non-CCPM: direct roll/pitch/collective on SERVO1/2/3
+        "H_COL_MIN": 1000,
+        "H_COL_MAX": 2000,
+        "H_COL_ANG_MIN": 1.5,
+        "H_COL_ANG_MAX": param_export._round(math.degrees(col_max_rad)),
+        "H_RSC_MODE": 2,
+        "H_RSC_SETPOINT": int(round(100 * rsc_setpoint)),
+        "H_RSC_RAMP_TIME": 2,
+        "H_RSC_RUNUP_TIME": 3,
+        "H_TAIL_TYPE": 0,
+    }
+
+
+def _add_vane_elements(
+    spec: Spec,
+    cg_flu: np.ndarray,
+    child_inertials: list,
+    links_xml: list[str],
+    joints_xml: list[str],
+    plugins_xml: list[str],
+    controls_xml: list[str],
+    params: dict,
+) -> None:
+    """Add 4 POSITION-controlled vane flaps with control_joint LiftDrag for SingleCopter (8) and CoaxCopter (9)."""
+    vn, d_prop = spec.vanes, spec.prop_diameter
+    area = vn.area if vn else 0.35 * d_prop**2
+    arm_v = vn.arm if vn else 0.6 * d_prop
+    max_rad = vn.max_deflection if vn else math.radians(30.0)
+    aspect = vn.aspect if vn else 1.5
+    cla = 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
+    # 4 vanes below the rotor on MOT_1..MOT_4 (channels 0..3): front, right, back, left
+    vane_specs = (
+        ("vane_0", (0.5 * arm_v, 0.0, -arm_v), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)),
+        ("vane_1", (0.0, -0.5 * arm_v, -arm_v), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0)),
+        ("vane_2", (-0.5 * arm_v, 0.0, -arm_v), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)),
+        ("vane_3", (0.0, 0.5 * arm_v, -arm_v), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0)),
+    )
+    for ch, (vname, offset, fwd, up) in enumerate(vane_specs):
+        p_v = cg_flu + np.array(offset)
+        jname, lname = f"{vname}_joint", f"{vname}_link"
+        child_inertials.append((_HINGE_MASS, p_v, _HINGE_INERTIA))
+        links_xml.append(f'<link name="{lname}">{_pose(p_v)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>')
+        joints_xml.append(
+            f'<joint name="{jname}" type="revolute">'
+            f"<parent>base_link</parent><child>{lname}</child>"
+            "<axis><xyz>0 1 0</xyz>"
+            f"<limit><lower>{-max_rad:.6g}</lower><upper>{max_rad:.6g}</upper><effort>5</effort><velocity>20</velocity></limit>"
+            "<dynamics><damping>0.02</damping></dynamics>"
+            "</axis></joint>"
+        )
+        plugins_xml.append(_apply_joint_force_xml(jname))
+        plugins_xml.append(
+            '<plugin filename="gz-sim-lift-drag-system" name="gz::sim::systems::LiftDrag">'
+            "<a0>0.0</a0>"
+            f"<alpha_stall>{float(aero.STALL):.8g}</alpha_stall>"
+            f"<cla>{cla:.8g}</cla><cda>0.05</cda><cma>0.0</cma>"
+            f"<cla_stall>{-0.5 * cla:.8g}</cla_stall><cda_stall>1.0</cda_stall><cma_stall>0.0</cma_stall>"
+            f"<area>{area:.8g}</area><air_density>{physics.RHO:.6g}</air_density>"
+            f"<cp>{_fmt_vec(p_v)}</cp>"
+            f"<forward>{_fmt_vec(fwd)}</forward><upward>{_fmt_vec(up)}</upward>"
+            "<link_name>base_link</link_name>"
+            f"<control_joint_name>{jname}</control_joint_name>"
+            f"<control_joint_rad_to_cl>{cla:.8g}</control_joint_rad_to_cl>"
+            "</plugin>"
+        )
+        controls_xml.append(_position_control_xml(ch, jname, 2.0 * max_rad, -0.5))
+        params[f"SERVO{ch + 1}_FUNCTION"] = 33 + ch
+        params[f"SERVO{ch + 1}_MIN"] = 1000
+        params[f"SERVO{ch + 1}_MAX"] = 2000
+        params[f"SERVO{ch + 1}_TRIM"] = 1500
+
+
 def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[str, dict, float]:
     """Build model.sdf text, setup parameter dict, and ground-clearance spawn height (m)."""
     spec = vehicle.spec
@@ -387,7 +707,20 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         "SIM_BATT_VOLTAGE": round(spec.cells * spec.cell_v_max, 2),
     }
 
+    # --- Helicopters ---
+    if kind == "heli":
+        _add_heli_elements(
+            spec, total_mass, cg_flu, inertia_total_flu,
+            child_inertials, links_xml, joints_xml, plugins_xml, controls_xml, base_visuals, params,
+        )
+
     # --- Rotors ---
+    is_single_coax = kind == "multirotor" and spec.frame_class in (8, 9)
+    is_bicopter = kind == "multirotor" and spec.frame_class == 10
+    is_tri_tail_servo = kind == "multirotor" and spec.frame_class == 7
+    if is_single_coax:
+        _add_vane_elements(spec, cg_flu, child_inertials, links_xml, joints_xml, plugins_xml, controls_xml, params)
+
     rotor_channel_offset = 0 if kind == "multirotor" else 4
     channels = motor_channels(spec.frame_class, len(spec.rotors)) if spec.rotors else []
     tilt_mask = spec.vtol.tilt_mask if (spec.vtol and spec.vtol.kind == "tiltrotor") else 0
@@ -401,6 +734,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             tilt_channels["all"] = (next_ch, 41)    # MotorTilt
 
     arm_radius = 0.04 * spec.prop_diameter
+    nac_mass = min(_NACELLE_MASS, 0.02 * total_mass)
+    tri_yaw_idx = (spec.yaw_servo.motor_index if spec.yaw_servo else 2) if is_tri_tail_servo else -1
+
     for i, rotor in enumerate(spec.rotors):
         prop_i = vehicle.prop if vehicle.props is None else vehicle.props[i]
         diam_i = rotor.prop_diameter or spec.prop_diameter
@@ -415,23 +751,23 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             arm_rpy = (0.0, math.atan2(math.hypot(p_flu[0], p_flu[1]), p_flu[2]), math.atan2(p_flu[1], p_flu[0]))
             base_visuals.append(_visual_xml(f"arm_{i}", _cyl_geom(arm_radius, arm_len), p_flu / 2.0, arm_rpy))
 
-        # Rotor link inertia (izz = rotor_inertia about spin axis).
+        # Rotor link inertia (izz = rotor_inertia about spin axis; 0.51 factor guarantees strict triangle inequality after float formatting).
         m_r = min(rotor.prop_mass or spec.prop_mass, 0.05 * total_mass)
         j_r = prop_i.rotor_inertia
-        i_local = np.diag([0.5 * j_r, 0.5 * j_r, j_r])
+        i_local = np.diag([0.51 * j_r, 0.51 * j_r, j_r])
         child_inertials.append((m_r, p_flu, rot_r @ i_local @ rot_r.T))
 
-        # Optional tilt nacelle link for tiltrotors.
+        # Optional articulated nacelle link (tiltrotor, tricopter tail yaw servo, or bicopter tilt servo).
         ch = channels[i]
         parent_link = "base_link"
         if tilt_mask & (1 << ch):
             tilt_link = f"tilt_{i}_link"
             tilt_joint = f"tilt_{i}_joint"
-            child_inertials.append((_HINGE_MASS, p_flu, _HINGE_INERTIA))
+            child_inertials.append((nac_mass, p_flu, _NACELLE_INERTIA))
             links_xml.append(
                 f'<link name="{tilt_link}">'
                 f"{_pose(p_flu)}"
-                f"{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}"
+                f"{_inertial_xml(nac_mass, np.zeros(3), _NACELLE_INERTIA)}"
                 "</link>"
             )
             joints_xml.append(
@@ -439,7 +775,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 "<parent>base_link</parent>"
                 f"<child>{tilt_link}</child>"
                 "<axis><xyz>0 1 0</xyz>"
-                "<limit><lower>-0.6</lower><upper>1.7</upper><effort>10</effort><velocity>10</velocity></limit>"
+                "<limit><lower>-0.7</lower><upper>1.7</upper><effort>20</effort><velocity>20</velocity></limit>"
                 "<dynamics><damping>0.05</damping></dynamics>"
                 "</axis></joint>"
             )
@@ -453,7 +789,74 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             else:
                 t_ch, t_fn = tilt_channels["all"]
                 tilt_mult, tilt_off = math.pi / 2.0, 0.0
-            controls_xml.append(_position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=10.0))
+            controls_xml.append(
+                _position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+            )
+            params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
+            params[f"SERVO{t_ch + 1}_MIN"] = 1000
+            params[f"SERVO{t_ch + 1}_MAX"] = 2000
+            params[f"SERVO{t_ch + 1}_TRIM"] = 1500
+            parent_link = tilt_link
+        elif i == tri_yaw_idx:
+            # Tricopter tail yaw servo (CH_7 = SERVO7, function 39, range MOT_YAW_SV_ANGLE).
+            ys = spec.yaw_servo
+            max_rad = ys.max_deflection if ys else math.radians(30.0)
+            sign = 1.0 if spec.frame_type == 6 else -1.0  # PLUSREV has yaw motor in front (+X)
+            yaw_link = f"tail_yaw_{i}_link"
+            yaw_joint = f"tail_yaw_{i}_joint"
+            child_inertials.append((nac_mass, p_flu, _NACELLE_INERTIA))
+            links_xml.append(
+                f'<link name="{yaw_link}">'
+                f"{_pose(p_flu)}"
+                f"{_inertial_xml(nac_mass, np.zeros(3), _NACELLE_INERTIA)}"
+                "</link>"
+            )
+            joints_xml.append(
+                f'<joint name="{yaw_joint}" type="revolute">'
+                "<parent>base_link</parent>"
+                f"<child>{yaw_link}</child>"
+                "<axis><xyz>1 0 0</xyz>"
+                f"<limit><lower>{-max_rad - 0.1:.6g}</lower><upper>{max_rad + 0.1:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
+                "<dynamics><damping>0.05</damping></dynamics>"
+                "</axis></joint>"
+            )
+            plugins_xml.append(_apply_joint_force_xml(yaw_joint))
+            controls_xml.append(
+                _position_control_xml(6, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+            )
+            params["SERVO7_FUNCTION"] = 39
+            params["SERVO7_MIN"] = 1000
+            params["SERVO7_MAX"] = 2000
+            params["SERVO7_TRIM"] = 1500
+            params["MOT_YAW_SV_ANGLE"] = param_export._round(math.degrees(max_rad))
+            parent_link = yaw_link
+        elif is_bicopter:
+            # Bicopter: right motor on CH_1 (fn 74) / tilt CH_3 (fn 76), left motor on CH_2 (fn 73) / tilt CH_4 (fn 75).
+            max_rad = spec.tilt.max_deflection if spec.tilt else math.radians(35.0)
+            is_left = p_flu[1] >= 0.0
+            t_ch, t_fn = (3, 75) if is_left else (2, 76)
+            tilt_link = f"tilt_{i}_link"
+            tilt_joint = f"tilt_{i}_joint"
+            child_inertials.append((nac_mass, p_flu, _NACELLE_INERTIA))
+            links_xml.append(
+                f'<link name="{tilt_link}">'
+                f"{_pose(p_flu)}"
+                f"{_inertial_xml(nac_mass, np.zeros(3), _NACELLE_INERTIA)}"
+                "</link>"
+            )
+            joints_xml.append(
+                f'<joint name="{tilt_joint}" type="revolute">'
+                "<parent>base_link</parent>"
+                f"<child>{tilt_link}</child>"
+                "<axis><xyz>0 1 0</xyz>"
+                f"<limit><lower>{-max_rad - 0.1:.6g}</lower><upper>{max_rad + 0.1:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
+                "<dynamics><damping>0.05</damping></dynamics>"
+                "</axis></joint>"
+            )
+            plugins_xml.append(_apply_joint_force_xml(tilt_joint))
+            controls_xml.append(
+                _position_control_xml(t_ch, tilt_joint, -2.0 * max_rad, -0.5, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+            )
             params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
             params[f"SERVO{t_ch + 1}_MIN"] = 1000
             params[f"SERVO{t_ch + 1}_MAX"] = 2000
@@ -480,9 +883,17 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         )
         plugins_xml.append(_blade_lift_drag_xml(rotor_link, prop_i, diam_i, rotor.spin, float(vehicle.derate[i])))
         plugins_xml.append(_apply_joint_force_xml(rotor_joint))
-        servo_ch = rotor_channel_offset + ch
+        if is_single_coax:
+            servo_ch = 4 + i  # AP_MotorsSingle/Coax lift motors are MOT_5 (ch 4) and MOT_6 (ch 5)
+            servo_fn = _motor_servo_function(servo_ch)
+        elif is_bicopter:
+            is_left = p_flu[1] >= 0.0
+            servo_ch, servo_fn = (1, 73) if is_left else (0, 74)
+        else:
+            servo_ch = rotor_channel_offset + ch
+            servo_fn = _motor_servo_function(ch)
         controls_xml.append(_rotor_control_xml(servo_ch, rotor_joint, prop_i, rotor.spin))
-        params[f"SERVO{servo_ch + 1}_FUNCTION"] = _motor_servo_function(ch)
+        params[f"SERVO{servo_ch + 1}_FUNCTION"] = servo_fn
         params[f"SERVO{servo_ch + 1}_MIN"] = 1000
         params[f"SERVO{servo_ch + 1}_MAX"] = 2000
 
@@ -495,7 +906,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         rpy_c = _rot_to_rpy(rot_c)
         m_c = min(spec.prop_mass, 0.02 * total_mass)
         j_c = prop_c.rotor_inertia
-        i_c_local = np.diag([0.5 * j_c, 0.5 * j_c, j_c])
+        i_c_local = np.diag([0.51 * j_c, 0.51 * j_c, j_c])
         child_inertials.append((m_c, p_cruise, rot_c @ i_c_local @ rot_c.T))
         links_xml.append(
             '<link name="prop_cruise">'
@@ -619,6 +1030,13 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             params[f"SERVO{s['channel'] + 1}_MAX"] = 2000
             params[f"SERVO{s['channel'] + 1}_TRIM"] = 1500
 
+    # Add small wingtip vertical fin stabilizer for tailless flying wings without a vertical fin in spec.wings.
+    if kind == "plane" and spec.wings and all(abs(w.dihedral) < 0.7 for w in spec.wings):
+        w0 = spec.wings[0]
+        fin_area = 0.08 * w0.area
+        fin_cp = cg_flu + np.array([-0.30 * w0.span, 0.0, 0.03])
+        plugins_xml.append(_wing_lift_drag_xml(fin_area, 1.5, 0.0, 0.5 * math.pi, fin_cp, spec.cd0))
+
     # --- Base link exact mass/inertia subtraction ---
     m_children = sum(m for m, _, _ in child_inertials)
     m_base = total_mass - m_children
@@ -636,30 +1054,80 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     )
     if payload > 0:
         lowest_z = min(lowest_z, float(_flu(spec.payload_position)[2]) - 0.5 * float(spec.payload_size[2]))
+    if kind == "tailsitter":
+        for wing in spec.wings:
+            chord = wing.area / wing.span
+            cp_w = _flu(wing.position)
+            lowest_z = min(lowest_z, float(cp_w[2]) - 0.5 * chord * abs(math.sin(wing.incidence)) - 0.03)
     if kind in ("plane", "quadplane"):
         # Ensure nose prop clears the ground on runway takeoff.
         lowest_z = min(lowest_z, -0.6 * spec.prop_diameter)
     else:
         lowest_z = min(lowest_z, -0.05 - 0.5 * float(spec.body_size[2]))
-    coll_h = max(0.05, -lowest_z + 0.5 * float(spec.body_size[2]))
-    coll_z = lowest_z + 0.5 * coll_h
-    coll_xy = (
-        max(float(spec.body_size[0]), 0.3),
-        max(float(spec.body_size[1]), 0.3),
-    )
-    mu = 0.05 if kind in ("plane", "quadplane") else 1.0
-    collision_xml = (
-        '<collision name="base_collision">'
-        f"{_pose((0.0, 0.0, coll_z))}"
-        f"<geometry>{_box_geom((coll_xy[0], coll_xy[1], coll_h))}</geometry>"
-        f"<surface><friction><ode><mu>{mu}</mu><mu2>{mu}</mu2></ode></friction></surface>"
-        "</collision>"
-    )
-    spawn_z = -lowest_z + 0.01
 
+    if kind == "plane":
+        # 3-point landing gear with nose-up static pitch so planes and flying wings track straight and lift off cleanly.
+        # Flying wings (elevons, no tail) use taildragger geometry (+8 deg static pitch, main gear ahead of CG) so
+        # aft wing lift cannot pin the nose down on the runway.
+        r_wheel = 0.025
+        y_main = max(0.20, 0.25 * spec.wings[0].span)
+        wheel_geom = f"<geometry><sphere><radius>{r_wheel}</radius></sphere></geometry>"
+        is_flying_wing = any(s.kind == "elevon" for s in spec.surfaces) and len(spec.wings) == 1
+        if is_flying_wing:
+            x_main = float(cg_flu[0]) + 0.05
+            x_tail = float(cg_flu[0]) - 0.22
+            tail_rise = (x_main - x_tail) * math.tan(math.radians(8.0))
+            z_main = lowest_z + r_wheel
+            z_tail = z_main + tail_rise
+            main_surf = "<surface><friction><ode><mu>0.01</mu><mu2>0.01</mu2></ode></friction></surface>"
+            tail_surf = "<surface><friction><ode><mu>0.04</mu><mu2>0.04</mu2></ode></friction></surface>"
+            gear_pts = (
+                ("gear_main_l", (x_main, y_main, z_main), main_surf),
+                ("gear_main_r", (x_main, -y_main, z_main), main_surf),
+                ("gear_tail", (x_tail, 0.0, z_tail), tail_surf),
+            )
+            spawn_z = -(z_main - r_wheel) + 0.01
+        else:
+            x_main = float(cg_flu[0]) - 0.03
+            x_nose = float(cg_flu[0]) + max(0.16, 0.30 * float(spec.body_size[0]))
+            nose_drop = (x_nose - x_main) * math.tan(math.radians(5.0))
+            z_main = lowest_z + r_wheel
+            z_nose = z_main - nose_drop
+            main_surf = "<surface><friction><ode><mu>0.04</mu><mu2>0.04</mu2></ode></friction></surface>"
+            nose_surf = "<surface><friction><ode><mu>0.005</mu><mu2>0.005</mu2></ode></friction></surface>"
+            gear_pts = (
+                ("gear_main_l", (x_main, y_main, z_main), main_surf),
+                ("gear_main_r", (x_main, -y_main, z_main), main_surf),
+                ("gear_nose", (x_nose, 0.0, z_nose), nose_surf),
+            )
+            spawn_z = -(z_nose - r_wheel) + 0.01
+        collision_xml = "".join(
+            f'<collision name="{cname}">{_pose(cpos)}{wheel_geom}{csurf}</collision>'
+            for cname, cpos, csurf in gear_pts
+        )
+    else:
+        coll_h = max(0.05, -lowest_z + 0.5 * float(spec.body_size[2]))
+        coll_z = lowest_z + 0.5 * coll_h
+        coll_xy = (
+            max(float(spec.body_size[0]), 0.3),
+            max(float(spec.body_size[1]), 0.3),
+        )
+        mu = 0.05 if kind == "quadplane" else 1.0
+        collision_xml = (
+            '<collision name="base_collision">'
+            f"{_pose((0.0, 0.0, coll_z))}"
+            f"<geometry>{_box_geom((coll_xy[0], coll_xy[1], coll_h))}</geometry>"
+            f"<surface><friction><ode><mu>{mu}</mu><mu2>{mu}</mu2></ode></friction></surface>"
+            "</collision>"
+        )
+        spawn_z = -lowest_z + 0.01
+
+    # Tailsitters use ArduPlane's fixed-wing body frame (+X along wing chord, pitched up by wing incidence in hover).
+    imu_pitch_deg = -math.degrees(spec.incidence) if kind == "tailsitter" else 0.0
+    imu_pose = f"0 0 0 180 {imu_pitch_deg:.6g} 0"
     imu_sensor_xml = (
         '<sensor name="imu_sensor" type="imu">'
-        '<pose degrees="true">0 0 0 180 0 0</pose>'
+        f'<pose degrees="true">{imu_pose}</pose>'
         "<always_on>1</always_on>"
         "<update_rate>1000</update_rate>"
         "</sensor>"
@@ -681,13 +1149,18 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         "<connectionTimeoutMaxCount>5</connectionTimeoutMaxCount>"
         "<lock_step>1</lock_step>"
         "<have_32_channels>0</have_32_channels>"
-        '<modelXYZToAirplaneXForwardZDown degrees="true">0 0 0 180 0 0</modelXYZToAirplaneXForwardZDown>'
+        f'<modelXYZToAirplaneXForwardZDown degrees="true">{imu_pose}</modelXYZToAirplaneXForwardZDown>'
         '<gazeboXYZToNED degrees="true">0 0 0 180 0 90</gazeboXYZToNED>'
         "<imuName>base_link::imu_sensor</imuName>"
         f'{"".join(controls_xml)}'
         "</plugin>"
     )
 
+    # JointStatePublisher ensures Gazebo creates JointPosition components for all POSITION-controlled joints.
+    joint_state_plugin = (
+        '<plugin filename="gz-sim-joint-state-publisher-system" '
+        'name="gz::sim::systems::JointStatePublisher"/>'
+    )
     model_sdf = (
         '<?xml version="1.0"?>\n'
         '<sdf version="1.9">\n'
@@ -695,6 +1168,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         f"    {base_link_xml}\n"
         + "".join(f"    {x}\n" for x in links_xml)
         + "".join(f"    {x}\n" for x in joints_xml)
+        + f"    {joint_state_plugin}\n"
         + "".join(f"    {x}\n" for x in plugins_xml)
         + f"    {ardupilot_plugin_xml}\n"
         "  </model>\n"
@@ -702,7 +1176,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     )
 
     # --- Firmware setup parameters ---
-    if kind == "multirotor":
+    if kind == "heli":
+        pass  # helicopter params populated by _add_heli_elements
+    elif kind == "multirotor":
         params |= {
             "FRAME_CLASS": spec.frame_class if spec.frame_class is not None else 17,
             "MOT_PWM_MIN": 1000,
@@ -716,7 +1192,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         if spec.frame_class is not None:
             params["FRAME_TYPE"] = spec.frame_type
     else:
-        # ArduPlane / QuadPlane / Tiltrotor
+        # ArduPlane / QuadPlane / Tiltrotor / Tailsitter
         params |= {
             "INS_ACCOFFS_X": 0.001,
             "INS_ACCOFFS_Y": 0.001,
@@ -735,7 +1211,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             params["AIRSPEED_MAX"] = round(spec.airspeed_max)
         if any(s.kind in ("elevon", "ruddervator") for s in spec.surfaces):
             params["MIXING_GAIN"] = fixedwing.MIXING_GAIN
-        if kind in ("quadplane", "tiltrotor"):
+        if kind in ("quadplane", "tiltrotor", "tailsitter"):
             params |= {
                 "Q_ENABLE": 1,
                 "Q_FRAME_CLASS": spec.frame_class if spec.frame_class is not None else 17,
@@ -760,6 +1236,16 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 if vt.tilt_type == 2:
                     yaw_ang = vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0
                     params["Q_TILT_YAW_ANGLE"] = param_export._round(yaw_ang)
+            elif kind == "tailsitter":
+                view_deg = float(math.degrees(spec.incidence))
+                params |= {
+                    "Q_TAILSIT_ENABLE": 1 if spec.surfaces else 2,
+                    "Q_TAILSIT_MOTMX": sum(1 << ch for ch in channels),
+                    "Q_TRIM_PITCH": param_export._round(view_deg - 90.0),
+                    "Q_TAILSIT_ANGLE": round(min(45.0, view_deg)),
+                    "Q_TAILSIT_ANG_VT": round(min(45.0, 0.7 * view_deg)),
+                    "Q_OPTIONS": 1 << 14,
+                }
 
     return model_sdf, params, spawn_z
 
@@ -856,7 +1342,11 @@ def _world_sdf(name: str, spawn_z: float) -> str:
 
 def _readme(spec: Spec, kind: str, payload: float) -> str:
     name = spec.name
-    if kind == "multirotor":
+    if kind == "heli":
+        binary = "arducopter-heli"
+        base_defaults = "~/ardumorph-sitl/ardupilot/Tools/autotest/default_params/copter-heli.parm"
+        defaults_arg = f"{base_defaults},{name}.param"
+    elif kind == "multirotor":
         binary = "arducopter"
         base_defaults = "~/ardumorph-sitl/ardupilot/Tools/autotest/default_params/copter.parm"
         defaults_arg = f"{base_defaults},{name}.param"
@@ -869,6 +1359,11 @@ def _readme(spec: Spec, kind: str, payload: float) -> str:
             "\nNote: this airframe uses a custom motor layout (FRAME_CLASS = 17).\n"
             "Copy ardumorph.lua from `ardumorph predict` into the SITL scripts/ folder\n"
             "and load ardumorph.param so the scripting mixer runs.\n"
+        )
+    elif kind == "heli":
+        extra = (
+            "\nNote: helicopter swashplate uses H1 non-CCPM mixing (H_SW_TYPE = 1) with an effective-height\n"
+            "cyclic gimbal and variable-pitch LiftDrag main and tail rotors as a physics approximation.\n"
         )
     return (
         f"ArduMorph Gazebo Harmonic export: {name} ({kind}, payload {payload:.3f} kg)\n"
@@ -890,8 +1385,8 @@ def _readme(spec: Spec, kind: str, payload: float) -> str:
         f"   ~/ardumorph-sitl/ardupilot/build/sitl/bin/{binary} --model JSON --speedup 1 -I0 \\\n"
         f"     --defaults {defaults_arg},/path/to/{name}_ardumorph/ardumorph.param\n"
         f"{extra}\n"
-        "Supported vehicle kinds: matrix multirotors, fixed-wing planes, QuadPlanes, tiltrotors.\n"
-        "Not supported yet: helicopters, non-matrix rotorcraft (tricopter, singlecopter, coaxcopter, bicopter), tailsitters.\n"
+        "Supported vehicle kinds: matrix multirotors, tricopters, single/coax/bicopters, helicopters,\n"
+        "fixed-wing planes, QuadPlanes, tiltrotors, and tailsitters.\n"
     )
 
 

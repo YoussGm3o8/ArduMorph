@@ -75,6 +75,11 @@ def _parse_param_file(path: Path) -> dict[str, float]:
     ("quad10.toml", 0.0),
     ("quad10.toml", 0.5),
     ("x8_coax.toml", 0.0),
+    ("tricopter.toml", 0.0),
+    ("tricopter_tiltrotor.toml", 0.0),
+    ("heli500.toml", 0.0),
+    ("wing45.toml", 0.0),
+    ("tandem.toml", 0.0),
     ("plane.toml", 0.0),
     ("flying_wing.toml", 0.0),
     ("quadplane.toml", 0.0),
@@ -213,11 +218,58 @@ def test_winged_and_tiltrotor_elements(tmp_path):
     assert all(float(c.findtext("multiplier")) < 0 for c in elevon_ctrls)
 
 
-@pytest.mark.parametrize("example", ["heli500.toml", "tricopter.toml", "wing45.toml"])
-def test_unsupported_vehicle_kinds_raise(tmp_path, example):
-    spec = load_spec(EXAMPLES / example)
-    with pytest.raises(ValueError, match="not supported"):
-        gazebo_export.export(spec, tmp_path)
+def test_tricopter_heli_tailsitter_and_non_matrix_elements(tmp_path):
+    from ardumorph.spec import parse_spec
+
+    # Tricopter: 3 motors on MOT_1/2/4 + tail yaw servo on SERVO7 (fn 39).
+    tri_paths = gazebo_export.export(load_spec(EXAMPLES / "tricopter.toml"), tmp_path / "tri")
+    tri_root = ET.parse(tri_paths["model"]).getroot()
+    tri_params = _parse_param_file(tri_paths["param"])
+    assert tri_params["FRAME_CLASS"] == 7
+    assert tri_params["SERVO7_FUNCTION"] == 39
+    assert tri_params["MOT_YAW_SV_ANGLE"] == pytest.approx(30.0)
+    assert any(j.attrib["name"].startswith("tail_yaw_") for j in tri_root.findall("./model/joint"))
+
+    # Tricopter tiltrotor: Q_FRAME_CLASS = 7, Q_TILT_MASK = 3, two front tilt joints.
+    tt_paths = gazebo_export.export(load_spec(EXAMPLES / "tricopter_tiltrotor.toml"), tmp_path / "tt")
+    tt_root = ET.parse(tt_paths["model"]).getroot()
+    tt_params = _parse_param_file(tt_paths["param"])
+    assert tt_params["Q_FRAME_CLASS"] == 7 and tt_params["Q_TILT_MASK"] == 3
+    assert len([j for j in tt_root.findall("./model/joint") if j.attrib["name"].startswith("tilt_")]) == 2
+
+    # Helicopter: H1 swashplate, cyclic roll/pitch gimbal, collective, tail rotor, HeliRSC on SERVO8.
+    heli_paths = gazebo_export.export(load_spec(EXAMPLES / "heli500.toml"), tmp_path / "heli")
+    heli_root = ET.parse(heli_paths["model"]).getroot()
+    heli_params = _parse_param_file(heli_paths["param"])
+    assert heli_params["FRAME_CLASS"] == 6 and heli_params["H_SW_TYPE"] == 1 and heli_params["SERVO8_FUNCTION"] == 31
+    joint_names = {j.attrib["name"] for j in heli_root.findall("./model/joint")}
+    assert {"cyclic_roll_joint", "cyclic_pitch_joint", "collective_joint", "rotor_main_joint", "tail_pitch_joint", "rotor_tail_joint"} <= joint_names
+
+    # Tailsitter (motor-only wing45): Q_TAILSIT_ENABLE = 2, Q_TRIM_PITCH = -45, pitched IMU frame.
+    w45_paths = gazebo_export.export(load_spec(EXAMPLES / "wing45.toml"), tmp_path / "wing45")
+    w45_root = ET.parse(w45_paths["model"]).getroot()
+    w45_params = _parse_param_file(w45_paths["param"])
+    assert w45_params["Q_TAILSIT_ENABLE"] == 2 and w45_params["Q_TRIM_PITCH"] == pytest.approx(-45.0)
+    imu_pose = w45_root.findtext("./model/plugin[@name='ArduPilotPlugin']/modelXYZToAirplaneXForwardZDown")
+    assert "-45" in imu_pose
+
+    # SingleCopter (8), CoaxCopter (9), Bicopter (10) all export with matched mass/inertia.
+    base = {
+        "mass": {"min_kg": 1.1, "max_kg": 1.3},
+        "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
+        "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+        "battery": {"cells": 4},
+    }
+    for cls in (8, 9, 10):
+        mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
+        spec = parse_spec({**base, "name": f"cls{cls}", "mass": mass, "frame": {"class": cls, "type": 0, "size_m": 0.5}})
+        paths = gazebo_export.export(spec, tmp_path / f"cls{cls}")
+        root = ET.parse(paths["model"]).getroot()
+        exp_m, exp_cg, exp_i = physics.mass_properties(spec, 0.0)
+        got_m, got_cg, got_i = _sdf_total_mass_properties(root)
+        assert math.isclose(got_m, exp_m, rel_tol=1e-6)
+        assert np.allclose(got_cg, gazebo_export._flu(exp_cg), atol=1e-6)
+        assert np.allclose(got_i, gazebo_export._inertia_flu(exp_i), rtol=1e-5, atol=1e-7)
 
 
 def test_cli_gazebo_export(tmp_path):
