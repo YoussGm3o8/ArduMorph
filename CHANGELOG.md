@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- AutoTune after ArduMorph (fix): `ardumorph.lua` wrote its scheduled gains during `AUTOTUNE`. After a restart, it also wrote them over the saved AutoTune gains. Now the script saves `AMRF_ENABLE = 0` and sends a message when the vehicle is armed in `AUTOTUNE` (Copter) or `QAUTOTUNE` (Plane). To use the ArduMorph schedule again, set `AMRF_ENABLE` to 1.
+
 - SITL plant: single-rotor helicopters fly on `arducopter-heli` (H1 swashplate, tail servo, governed head speed, blade flapping, hub stiffness, tail rotor). `heli500` flies the full test flight. The parameter audit of `heli500` now uses the heli firmware: no unknown names.
 - Helicopter tune (fix): ArduPilot gives the full cyclic at a roll or pitch output of `H_CYC_MAX` / 4500 (0.56 with the default 2500), not at 1. The model now uses `cyclic_max_deg * 4500 / H_CYC_MAX` for one unit of output. The new spec field `heli.h_cyc_max` gives the `H_CYC_MAX` of the swashplate setup. Before, the roll and pitch authority of the model was 5.1 dB low. In SITL, `heli500` still has about 6 dB more loop gain than the model near the crossover: the model lumps servo and blade flapping into one lag with instant rate damping (open item).
 
