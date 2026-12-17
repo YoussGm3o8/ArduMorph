@@ -126,7 +126,7 @@ Full test flight (chirps at both masses, doublets, payload drop) in the SITL pla
 
 | Example | Firmware | Measured PM | Measured GM | Model against SITL near crossover |
 |---|---|---:|---:|---:|
-| `heli500` | ArduCopter-Heli 4.7.3 | 51.4 to 62.0 deg | 12.1 to 16.3 dB | model conservative (4.4 dB) |
+| `heli500` | ArduCopter-Heli 4.7.3 | 51.4 to 62.1 deg | 12.2 to 16.0 dB | model conservative (4.4 dB) |
 | `single` (SingleCopter) | ArduCopter 4.7.3 | 61.4 to 61.8 deg | 13.4 to 13.6 dB | 0.2 dB |
 | `coax` (CoaxCopter) | ArduCopter 4.7.3 | 61.2 to 62.1 deg | 13.3 to 25.3 dB | 0.1 dB |
 | `bicopter` | ArduCopter 4.7.3 | 60.9 to 63.6 deg | 12.6 to 12.9 dB | 0.7 dB |
