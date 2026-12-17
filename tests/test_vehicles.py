@@ -717,3 +717,11 @@ def test_prop_torque_scale_scales_propulsion_k_q():
     d["prop"]["torque_scale"] = 1.4
     v2 = physics.analyze(parse_spec(d))
     assert v2.prop.k_q == pytest.approx(1.4 * v1.prop.k_q)
+
+
+def test_a_50_hz_plane_keeps_rate_p_above_its_lower_bound():
+    """The motor-noise and command-slew costs are per second, not per loop step. At 50 Hz they were 8 and 64 times too large:
+    the plane tune had RLL_RATE_P 0.002 (the lower bound) and flew on its integrator (Gazebo: 20 deg pitch overshoot)."""
+    p = predict.predict(load_spec(EXAMPLES / "plane.toml"))
+    assert p.vehicle.spec.controller.loop_hz == 50
+    assert p.values["RLL_RATE_P"] > 0.02 and p.values["PTCH_RATE_P"] > 0.02

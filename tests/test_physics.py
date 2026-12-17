@@ -189,3 +189,19 @@ def test_a_centered_wing_with_dihedral_is_symmetric_in_the_inertia():
     _, _, j = mass_properties(parse_spec(d), 0.0)
     assert abs(j[0, 1]) < 1e-9 and abs(j[1, 2]) < 1e-9
     assert abs(j[0, 2] - flat[0, 2]) < 0.05 * abs(j).max()
+
+
+def test_battery_sag_and_the_empty_pack_lower_the_thrust():
+    """Full-throttle thrust falls with the internal resistance; at the empty pack (cell_v_min under the hover load) it falls
+    about with the square of the voltage. The hover duty rises."""
+    from ardumorph.physics import battery_resistance, pack_ends
+
+    d = tomllib.loads((Path(__file__).parent.parent / "examples/quad10.toml").read_text())
+    v = analyze(parse_spec(copy.deepcopy(d)))
+    e = pack_ends(v, v.min)
+    assert e.twr_empty < e.twr_full < v.min.twr and e.hover_duty_empty > e.hover_duty_full
+    ratio = d["battery"].get("cell_v_min", 3.3) / d["battery"].get("cell_v_max", 4.2)
+    assert e.twr_empty / e.twr_full == pytest.approx(ratio**2, rel=0.2)
+    d["battery"]["resistance_mohm"] = 4 * 1e3 * battery_resistance(v.spec)
+    stiff = pack_ends(analyze(parse_spec(d)), v.min)
+    assert stiff.twr_full < e.twr_full

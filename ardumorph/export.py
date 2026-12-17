@@ -7,7 +7,7 @@ import numpy as np
 
 from . import aero, params as table, tune
 from .frames import motor_channels
-from .physics import G, HOVER_MAX, HOVER_MIN, RHO, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, RHO, battery_resistance, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
@@ -255,9 +255,13 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             ("Response time constant (ms)", lambda c: f"{1e3 * c.tau_m:.1f}"),
         ]
     if spec.rotors and spec.heli is None:
+        ends = {id(c): pack_ends(vehicle, c) for c in (vehicle.min, vehicle.max)}
         rows += [
             ("Lean limit that holds altitude (deg)", lambda c: f"{lean_limit(c):.0f}"),
             ("Level acceleration at that lean (m/s^2)", lambda c: f"{G * math.tan(math.radians(lean_limit(c))):.1f}"),
+            ("Thrust to weight with battery sag, full / empty pack", lambda c: f"{ends[id(c)].twr_full:.2f} / {ends[id(c)].twr_empty:.2f}"),
+            ("Hover ESC duty, full / empty pack", lambda c: f"{ends[id(c)].hover_duty_full:.2f} / {ends[id(c)].hover_duty_empty:.2f}"),
+            ("Lean limit that holds altitude, empty pack (deg)", lambda c: f"{ends[id(c)].lean_empty:.0f}"),
         ]
     if spec.rotors and spec.heli is None and not spec.wings:
         rows += [
@@ -289,6 +293,22 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             lines += [f"Max level speed at maximum mass is {v_level:.1f} m/s.", ""]
         else:
             lines += ["Max level speed is not available without forward thrust data.", ""]
+    if spec.rotors and spec.heli is None:
+        given = "`battery.resistance_mohm`" if spec.battery_resistance is not None else "an estimate from the cell mass; give `battery.resistance_mohm` for your pack"
+        lines += [f"Battery: {spec.cells} cells, internal resistance {1e3 * battery_resistance(spec):.1f} mohm ({given}). "
+                  f"The full pack is {spec.cell_v_max:.2f} V per cell at rest. The empty pack is {spec.cell_v_min:.2f} V per cell under the load of hover "
+                  "(`MOT_BAT_VOLT_MIN`). The thrust at full throttle includes the sag of the internal resistance. "
+                  "The firmware keeps the loop gain constant as the pack drains (`MOT_BAT_VOLT_MAX`, `MOT_BAT_VOLT_MIN`) "
+                  "only if it measures the battery voltage: set `BATT_MONITOR` for your power module.", ""]
+        empty = pack_ends(vehicle, vehicle.max)
+        if empty.twr_empty <= 1.05:
+            lines += [f"**Cannot hover at the end of the pack:** at maximum mass the thrust to weight at full throttle is {empty.twr_empty:.2f} "
+                      f"at {spec.cell_v_min:.2f} V per cell. Land at a higher voltage (raise `battery.cell_v_min` and `BATT_LOW_VOLT`), "
+                      "carry less payload, or use a larger battery or propeller.", ""]
+        elif empty.lean_empty < ANGLE_MAX_DEFAULT:
+            lines += [f"**Low thrust margin at the end of the pack:** at maximum mass the vehicle holds altitude only up to {empty.lean_empty:.0f} deg "
+                      f"of lean at {spec.cell_v_min:.2f} V per cell (thrust to weight {empty.twr_empty:.2f}). "
+                      "Wind and fast manoeuvres can make it sink. Land at a higher voltage or carry less payload.", ""]
     if spec.rotors and spec.heli is None and not spec.wings:
         lean_floor = math.degrees(math.acos(HOVER_MAX / LEAN_THROTTLE))
         lines += [f"Lean limit: in Alt Hold, Loiter and Auto the firmware limits the lean to acos(hover throttle / {LEAN_THROTTLE}), "

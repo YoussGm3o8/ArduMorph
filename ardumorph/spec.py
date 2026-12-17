@@ -176,6 +176,7 @@ class Spec:
     cd0: float = 0.03
     body_drag_area: float = 0.02
     body_drag_area_given: bool = False
+    battery_resistance: float | None = None  # ohm, whole pack; None: an estimate from the cell mass (physics.battery_resistance)
     airspeed_min: float | None = None
     airspeed_max: float | None = None
     surfaces: list[Surface] = field(default_factory=list)
@@ -247,7 +248,7 @@ KEYS = {
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
-    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m"},
+    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n", "torque_scale"},
     "esc": {"telemetry"},
@@ -867,6 +868,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         cell_v_max=_num(batt, "cell_v_max", "battery", default=4.2),
         cell_v_min=_num(batt, "cell_v_min", "battery", default=3.3),
         battery_mass=_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"),
+        battery_resistance=None if "resistance_mohm" not in batt else _positive(_num(batt, "resistance_mohm", "battery"), "battery.resistance_mohm") * 1e-3,
         battery_position=_vec(batt, "position_m", "battery"),
         battery_size=battery_size,
         mass_min=_positive(_num(mass, "min_kg", "mass"), "mass.min_kg"),
