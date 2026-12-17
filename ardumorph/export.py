@@ -116,6 +116,83 @@ def fixed(vehicle: Vehicle) -> dict:
     return {k: _round(v) for k, v in out.items()}
 
 
+def _motor_servo_function(ch: int) -> int:
+    """ArduPilot SERVOx_FUNCTION number for a 0-based motor channel index (MOT_1=33..MOT_8=40, MOT_9=82..12=85, MOT_13=160..)."""
+    if ch < 8:
+        return 33 + ch
+    if ch < 12:
+        return 82 + ch - 8
+    return 160 + ch - 12
+
+
+def servo_functions(spec) -> dict[str, int]:
+    """Canonical SERVOx_FUNCTION mapping for SITL and firmware setup, derived from spec frame, VTOL, and surfaces."""
+    if spec.wings and (not spec.rotors or spec.surfaces or spec.vtol is not None):
+        out = {f"SERVO{i}_FUNCTION": 0 for i in (1, 2, 3, 4)}
+        is_plane_or_qp = (not spec.rotors) or (spec.vtol is not None and spec.vtol.kind == "quadplane")
+        if is_plane_or_qp:
+            out["SERVO3_FUNCTION"] = 70  # Throttle
+        for s in spec.surfaces:
+            if s.kind == "aileron":
+                out["SERVO1_FUNCTION"] = 4
+            elif s.kind == "elevator":
+                out["SERVO2_FUNCTION"] = 19
+            elif s.kind == "rudder":
+                out["SERVO4_FUNCTION"] = 21
+            elif s.kind == "elevon":
+                out["SERVO1_FUNCTION"] = 77
+                out["SERVO2_FUNCTION"] = 78
+            elif s.kind == "ruddervator":
+                out["SERVO2_FUNCTION"] = 79
+                out["SERVO4_FUNCTION"] = 80
+        if spec.rotors:
+            if spec.frame_class == 10:
+                out["SERVO5_FUNCTION"] = 73  # ThrottleLeft
+                out["SERVO6_FUNCTION"] = 74  # ThrottleRight
+                next_ch = 7
+                channels = [0, 1]
+            else:
+                channels = motor_channels(spec.frame_class, len(spec.rotors))
+                for ch in channels:
+                    out[f"SERVO{5 + ch}_FUNCTION"] = _motor_servo_function(ch)
+                next_ch = 5 + max(channels) + 1
+            if spec.vtol is not None and spec.vtol.kind == "tiltrotor":
+                if spec.vtol.tilt_type == 2:
+                    tilted = [spec.rotors[i] for i, ch in enumerate(channels) if spec.vtol.tilt_mask & (1 << ch)]
+                    has_front_lr = any(r.position[0] >= 0 and abs(r.position[1]) > 1e-3 for r in tilted)
+                    has_rear_lr = any(r.position[0] < 0 and abs(r.position[1]) > 1e-3 for r in tilted)
+                    fns = []
+                    if any(r.position[1] < -1e-3 and (not (has_front_lr and has_rear_lr) or r.position[0] >= 0) for r in tilted):
+                        fns.append(75)  # TiltMotorLeft
+                    if any(r.position[1] > 1e-3 and (not (has_front_lr and has_rear_lr) or r.position[0] >= 0) for r in tilted):
+                        fns.append(76)  # TiltMotorRight
+                    if any(abs(r.position[1]) <= 1e-3 for r in tilted):
+                        fns.append(45)  # TiltMotorRear
+                    if has_front_lr and has_rear_lr:
+                        if any(r.position[1] < -1e-3 and r.position[0] < 0 for r in tilted):
+                            fns.append(46)  # TiltMotorRearLeft
+                        if any(r.position[1] > 1e-3 and r.position[0] < 0 for r in tilted):
+                            fns.append(47)  # TiltMotorRearRight
+                    for fn in fns:
+                        out[f"SERVO{next_ch}_FUNCTION"] = fn
+                        next_ch += 1
+                else:
+                    out[f"SERVO{next_ch}_FUNCTION"] = 41  # MotorTilt
+                    next_ch += 1
+            if spec.frame_class == 7 and not (spec.vtol and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2):
+                out[f"SERVO{next_ch}_FUNCTION"] = 39  # Motor7 tail yaw servo
+        return out
+    if spec.frame_class == 7:
+        return {"SERVO1_FUNCTION": 33, "SERVO2_FUNCTION": 34, "SERVO3_FUNCTION": 0, "SERVO4_FUNCTION": 36, "SERVO7_FUNCTION": 39}
+    if spec.frame_class == 8:
+        return {"SERVO1_FUNCTION": 33, "SERVO2_FUNCTION": 34, "SERVO3_FUNCTION": 35, "SERVO4_FUNCTION": 36, "SERVO5_FUNCTION": 37}
+    if spec.frame_class == 9:
+        return {"SERVO1_FUNCTION": 33, "SERVO2_FUNCTION": 34, "SERVO3_FUNCTION": 35, "SERVO4_FUNCTION": 36, "SERVO5_FUNCTION": 37, "SERVO6_FUNCTION": 38}
+    if spec.frame_class == 10:
+        return {"SERVO1_FUNCTION": 73, "SERVO2_FUNCTION": 74, "SERVO3_FUNCTION": 76, "SERVO4_FUNCTION": 75}
+    return {f"SERVO{i + 1}_FUNCTION": _motor_servo_function(i) for i in range(len(spec.rotors))}
+
+
 def plane_setup(motors: int, view_deg: float, loop_hz: float = 400.0, frame_class: int | None = None) -> dict:
     """ArduPlane parameters of a motor-only QuadPlane tailsitter. view_deg: pitch of the hover frame from the fixed-wing frame."""
     return {

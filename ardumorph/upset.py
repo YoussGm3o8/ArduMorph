@@ -169,7 +169,7 @@ def fly(vehicle: physics.Vehicle, values: dict, gains: Schedule, scenario: str, 
 
 
 def _clone(air):
-    """Copy of an Airframe state: its arrays are copied, the vehicle is shared."""
+    """Copy of an Airframe state: its arrays and actuator states are copied, the vehicle is shared."""
     out = copy.copy(air)
     for k, v in vars(air).items():
         if isinstance(v, np.ndarray):
@@ -178,6 +178,10 @@ def _clone(air):
             setattr(out, k, deque(x.copy() for x in v))
         elif isinstance(v, np.random.Generator):
             setattr(out, k, copy.deepcopy(v))
+    if getattr(air, "_has_actuators", False):
+        for attr in ("_yaw_servo", "_bicopter_servos", "_tilt_servos", "_vane_servos", "_surface_items"):
+            if hasattr(air, attr):
+                setattr(out, attr, copy.deepcopy(getattr(air, attr)))
     return out
 
 
