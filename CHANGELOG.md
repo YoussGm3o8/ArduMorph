@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- SITL plant: single-rotor helicopters fly on `arducopter-heli` (H1 swashplate, tail servo, governed head speed, blade flapping, hub stiffness, tail rotor). `heli500` flies the full test flight. The parameter audit of `heli500` now uses the heli firmware: no unknown names.
+- Helicopter tune (fix): ArduPilot gives the full cyclic at a roll or pitch output of `H_CYC_MAX` / 4500 (0.56 with the default 2500), not at 1. The model now uses `cyclic_max_deg * 4500 / H_CYC_MAX` for one unit of output. The new spec field `heli.h_cyc_max` gives the `H_CYC_MAX` of the swashplate setup. Before, the roll and pitch authority of the model was 5.1 dB low. In SITL, `heli500` still has about 6 dB more loop gain than the model near the crossover: the model lumps servo and blade flapping into one lag with instant rate damping (open item).
+
 - Takeoff factor (fix): the check of a calibrated maiden tune now checks the gains that `ardumorph.lua` flies. Before, it checked the tuner result, but the script multiplied the reduced gains, which can sit at their lower bound, by the factor. On `quad10` with a calibrated specification, the angle P at maximum mass flew at 4.29 against a checked 3.79, and that set did not meet the pitch margin limit. The script now gets the reduced angle P below its lower bound and floors it itself, so the factor gives back the tuned value.
 
 - CI: a test exports every example and checks each parameter name against the ArduPilot 4.7.3 SITL parameter lists (`tests/data/ardupilot_params.json`: ArduCopter, ArduCopter heli, ArduPlane). A name that the firmware does not know fails the build. The helicopter example is now checked with the `arducopter-heli` firmware.

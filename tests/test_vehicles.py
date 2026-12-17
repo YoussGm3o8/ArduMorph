@@ -778,3 +778,15 @@ def test_sitl_cruise_motor_speeds_up_with_airspeed_as_the_top_speed_model():
     assert math.isclose(af.cruise_rotor, aero.full_throttle_omega(cp, pitch, 12.0), rel_tol=1e-3)
     assert af.cruise_rotor > 1.03 * float(cp.omega(1.0))
 
+
+def test_heli_cyclic_authority_follows_the_firmware_cyclic_scale():
+    """ArduPilot gives the full cyclic (cyclic_max_deg, set up with H_CYC_MAX) at a roll or pitch output of H_CYC_MAX / 4500.
+    One unit of output is cyclic_max * 4500 / H_CYC_MAX of blade pitch (H_CYC_MAX 2500 by default)."""
+    raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    default = physics.analyze(parse_spec(raw))
+    assert default.spec.heli.cyc_max == 2500
+    full = physics.analyze(parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 4500}}))
+    np.testing.assert_allclose(default.min.ka[:2], 1.8 * full.min.ka[:2], rtol=1e-12)
+    assert default.min.ka[2] == full.min.ka[2]
+    with pytest.raises(SpecError, match="h_cyc_max"):
+        parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 5000}})

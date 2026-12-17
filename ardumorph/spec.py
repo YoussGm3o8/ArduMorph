@@ -82,6 +82,7 @@ class HeliSpec:
     hub_stiffness: float | None = None
     dual_separation: float | None = None
     head_type: str = "fbl"  # "fbl" (flybarless semi-rigid) or "teetering"
+    cyc_max: float = 2500.0  # H_CYC_MAX of the flight controller: the full cyclic (cyclic_max) comes at a roll or pitch output of cyc_max / 4500
 
 
 @dataclass
@@ -260,7 +261,7 @@ KEYS = {
     "surfaces": {"type", "wing", "span_fraction", "chord_fraction", "max_deg", "tau_s"},
     "vtol": {"type", "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "assist_speed_ms", "cruise_motor_thrust_n", "tilt_yaw_angle_deg"},
     "heli": {"rotor_diameter_m", "blades", "blade_chord_m", "blade_mass_kg", "head_rpm", "cyclic_max_deg", "collective_max_deg",
-             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type"},
+             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type", "h_cyc_max"},
     "vanes": {"area_m2", "arm_m", "max_deg", "tau_s", "aspect", "count"},
     "yaw_servo": {"max_deg", "tau_s", "motor_index"},
     "tilt": {"max_deg", "tau_s", "mask", "cg_below_rotors_m"},
@@ -677,6 +678,7 @@ def _parse_heli(d: dict) -> HeliSpec | None:
         hub_stiffness=_optional(h, "hub_stiffness_nm_rad", "heli"),
         dual_separation=_optional(h, "dual_separation_m", "heli"),
         head_type=head_type,
+        cyc_max=_between(_num(h, "h_cyc_max", "heli", default=2500.0), "heli.h_cyc_max", 1000, 4500),
     )
 
 

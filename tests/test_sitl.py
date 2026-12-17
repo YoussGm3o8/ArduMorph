@@ -1,5 +1,7 @@
 """Short flights in ArduCopter and ArduPlane SITL. Run with: pytest -m sitl (needs ARDUMORPH_SITL_BIN)."""
 
+import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -274,12 +276,61 @@ def test_vanes_and_bicopter_and_heli_guard():
         af_sc.step(pwm, 0.001)
     assert af_sc.omega[0] > 0.1
 
-    # Helicopter still raises NotImplementedError in Sitl.__init__
-    v_heli = physics.analyze(load_spec(ROOT / "examples" / "heli500.toml"))
-    with pytest.raises(NotImplementedError, match="helicopter"):
-        sitl.Sitl(v_heli, ROOT / "local/sitl/pytest_heli", {})
+    # A tandem helicopter still raises NotImplementedError in Sitl.__init__
+    heli = load_spec(ROOT / "examples" / "heli500.toml")
+    tandem = replace(heli, frame_class=11, heli=replace(heli.heli, dual_separation=0.8))
+    with pytest.raises(NotImplementedError, match="tandem"):
+        sitl.Sitl(physics.analyze(tandem), ROOT / "local/sitl/pytest_heli", {})
 
     # Matrix multirotor keeps _has_actuators False (fast path unchanged)
     v_quad = physics.analyze(load_spec(ROOT / "examples" / "quad10.toml"))
     assert sitl.Airframe(v_quad, payload=0.0)._has_actuators is False
 
+
+
+def _heli_pwm(af, roll=0.0, pitch=0.0, col=None, tail=None):
+    """H1 swashplate PWM: SERVO1 roll, SERVO2 pitch, SERVO3 collective, SERVO4 tail, SERVO8 RSC at its set point."""
+    h = af.heli
+    pwm = [1500.0] * 16
+    pwm[0], pwm[1] = 1500 + 450 * roll, 1500 + 450 * pitch  # H1 swashplate of ArduPilot: 1500 + 450 x firmware output
+    pwm[2] = 1000 + 1000 * (h.col_hover(af.mass) if col is None else col)
+    pwm[3] = 1500 + 500 * (h.tail_trim(af.mass) if tail is None else tail)
+    pwm[7] = 1000 + 10 * sitl.HELI_PARAMS["H_RSC_SETPOINT"]
+    return pwm
+
+
+def test_heli_plant_hovers_at_the_model_collective_and_tail_trim():
+    from ardumorph import physics
+
+    v = physics.analyze(load_spec(ROOT / "examples" / "heli500.toml"))
+    af = sitl.Airframe(v, payload=0.0)
+    af.heli.rotor = af.heli.omega0  # rotor at head speed
+    af.pos[2] = -20.0
+    pwm = _heli_pwm(af)
+    for _ in range(2000):  # 2 s
+        af.step(pwm, 0.001)
+    assert abs(af.vel[2]) < 0.05 and np.all(np.abs(af.omega) < 0.02), (af.vel, af.omega)
+    # the hover collective of the plant is the hover throttle of the model
+    h = v.spec.heli
+    theta = math.degrees(h.collective_max) * v.min.hover
+    lo, hi = sitl.HELI_PARAMS["H_COL_ANG_MIN"], sitl.HELI_PARAMS["H_COL_ANG_MAX"]
+    assert math.isclose(af.heli.col_hover(af.mass), (theta - lo) / (hi - lo), rel_tol=1e-6)
+
+
+def test_heli_plant_roll_and_pitch_authority_and_damping_follow_the_firmware_cyclic_scale():
+    """ArduPilot gives the full cyclic (H_CYC_MAX, set up to the measured cyclic_max_deg) at a firmware output of
+    H_CYC_MAX / 4500, so one unit of output is cyclic_max * 4500 / H_CYC_MAX of blade pitch."""
+    from ardumorph import physics
+
+    v = physics.analyze(load_spec(ROOT / "examples" / "heli500.toml"))
+    per_unit = 1.0  # the model has the firmware cyclic scale (heli.h_cyc_max)
+    for axis in (0, 1):
+        af = sitl.Airframe(v, payload=0.0)
+        af.heli.rotor = af.heli.omega0
+        af.pos[2] = -20.0
+        u = 0.05  # firmware output
+        pwm = _heli_pwm(af, roll=u if axis == 0 else 0.0, pitch=u if axis == 1 else 0.0)
+        for _ in range(1200):  # 0.6 s: the rate settles where the flapping damping holds the cyclic moment
+            af.step(pwm, 0.0005)
+        ka, damp = v.min.ka[axis], v.min.damping[axis]
+        assert math.isclose(af.omega[axis], ka * u * per_unit / damp, rel_tol=0.03), (axis, af.omega)  # positive: right roll, nose up
