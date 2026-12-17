@@ -116,6 +116,18 @@ def fixed(vehicle: Vehicle) -> dict:
     return {k: _round(v) for k, v in out.items()}
 
 
+def tilt_function(rotor, tilted) -> int:
+    """SERVOx_FUNCTION of the tilt servo of a vectored (tilt_type 2) rotor: the rules of servo_functions. tilted: all
+    tilting rotors (FRD positions)."""
+    has_front_lr = any(r.position[0] >= 0 and abs(r.position[1]) > 1e-3 for r in tilted)
+    has_rear_lr = any(r.position[0] < 0 and abs(r.position[1]) > 1e-3 for r in tilted)
+    if abs(rotor.position[1]) <= 1e-3:
+        return 45  # TiltMotorRear
+    if has_front_lr and has_rear_lr and rotor.position[0] < 0:
+        return 46 if rotor.position[1] < 0 else 47  # TiltMotorRearLeft, TiltMotorRearRight
+    return 75 if rotor.position[1] < 0 else 76  # TiltMotorLeft, TiltMotorRight
+
+
 def _motor_servo_function(ch: int) -> int:
     """ArduPilot SERVOx_FUNCTION number for a 0-based motor channel index (MOT_1=33..MOT_8=40, MOT_9=82..12=85, MOT_13=160..)."""
     if ch < 8:

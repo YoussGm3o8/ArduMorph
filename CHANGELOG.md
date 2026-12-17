@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gazebo export (fix): a vectored tiltrotor (`tilt_type = 2`) uses the tilt functions of the parameter file: 75 and 76 front, 45 for a centered rear motor, 46 and 47 rear left and right. Before, every tilt joint was on 75 or 76, so a tilting rear motor followed the front left servo.
 - Helicopter yaw (fix): without `heli.tail_thrust_max`, the model sizes one tail rotor at the maximum mass (3 times the hover tail thrust), as the SITL rotor does. Before, it sized the tail at each mass, so at minimum mass the model had 1.44 times (3.1 dB) less yaw authority than the plant.
 - Wing trim (fix): the level angle of attack is on the attached side of the lift peak. Before, the bisection could step past the peak into the stall: with more weight than the peak lift it returned a stalled 20 deg, and the pitch-trim check used it.
 - Centered V-tail (fix): on one V-tail wing at the centerline, the SITL plant and the Gazebo export move the left half with VTAIL_LEFT (79) and the right half with VTAIL_RIGHT (80), as the firmware mixes them. Before, the whole tail was on one channel, so it gave no yaw. A centered V-tail has not flown in SITL yet.

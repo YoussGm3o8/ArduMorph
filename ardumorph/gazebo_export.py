@@ -736,9 +736,11 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     tilt_channels: dict[str, tuple[int, int]] = {}  # key -> (0-based channel, SERVOx_FUNCTION)
     if kind == "tiltrotor":
         next_ch = rotor_channel_offset + (max(channels) + 1 if channels else 0)
-        if spec.vtol.tilt_type == 2:
-            tilt_channels["left"] = (next_ch, 75)   # TiltMotorsFrontLeft
-            tilt_channels["right"] = (next_ch + 1, 76)  # TiltMotorsFrontRight
+        if spec.vtol.tilt_type == 2:  # the channels of export.servo_functions: 75/76 front, 45 rear, 46/47 rear left and right
+            for key, val in param_export.servo_functions(spec).items():
+                if key.startswith("SERVO") and key.endswith("_FUNCTION") and int(val) in (45, 46, 47, 75, 76):
+                    tilt_channels[str(int(val))] = (int(key[5:-9]) - 1, int(val))
+            tilted_rotors = [spec.rotors[i] for i, ch in enumerate(channels) if tilt_mask & (1 << ch)]
         else:
             tilt_channels["all"] = (next_ch, 41)    # MotorTilt
 
@@ -790,8 +792,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             )
             plugins_xml.append(_apply_joint_force_xml(tilt_joint))
             if spec.vtol.tilt_type == 2:
-                side_key = "left" if p_flu[1] >= 0.0 else "right"
-                t_ch, t_fn = tilt_channels[side_key]
+                t_ch, t_fn = tilt_channels[str(param_export.tilt_function(rotor, tilted_rotors))]
                 yaw_ang = spec.vtol.tilt_yaw_angle_deg if spec.vtol.tilt_yaw_angle_deg is not None else 30.0
                 total_ang = 90.0 + yaw_ang
                 tilt_mult, tilt_off = math.radians(total_ang), -yaw_ang / total_ang

@@ -310,3 +310,22 @@ def test_a_centered_vtail_has_a_left_and_a_right_joint():
                        {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.30, "max_deg": 25.0, "tau_s": 0.04}]
     plan = [p for p in gazebo_export._surface_plan(parse_spec(raw)) if p["name"].startswith("ruddervator")]
     assert sorted((p["function"], p["side"]) for p in plan) == [(79, 1.0), (80, -1.0)]
+
+
+def test_a_vectored_tiltrotor_with_a_tilting_rear_motor_has_the_firmware_tilt_functions(tmp_path):
+    """tilt_type 2 with all three tricopter motors tilting: front left 75, front right 76, rear (centered) 45, as
+    export.servo_functions. Before, Gazebo put every tilt joint on 75 or 76, so the rear joint followed the front left."""
+    import tomllib
+
+    from ardumorph import export
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text())
+    d["vtol"]["tilt_mask"] = 11
+    s = parse_spec(d)
+    from ardumorph.upload import read_param_file
+
+    values = read_param_file(gazebo_export.export(s, tmp_path)["param"])
+    got = {int(v) for k, v in values.items() if k.startswith("SERVO") and k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
+    want = {int(v) for k, v in export.servo_functions(s).items() if k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
+    assert want == {45, 75, 76} and got == want
