@@ -287,7 +287,8 @@ def performance(q: Problem, params):
     has_ff = (params.shape[1] > 6) or (p.ff is not None and bool(np.any(p.ff != 0)))
     power = lambda x: x.real**2 + x.imag**2
     transient = 1 / (steps * ref_steps)  # mean square over the reference time
-    steady = 2 * GYRO_NOISE**2 / steps  # white noise in both scenarios
+    steady = 2 * GYRO_NOISE**2 * (DT / q.dt) / steps  # constant continuous-time gyro noise PSD across loop rates
+    jitter_scale = (DT / q.dt) ** 2  # command slew rate (du/dt) weight invariant to loop rate
 
     if not has_ff:
         ratio = 1 / (1 + pid * (r.u_gyro + path * ang_p * r.u_angle))  # rate error over the rate error of the open loop
@@ -296,14 +297,14 @@ def performance(q: Problem, params):
         gust = (path * ang_p * r.d_angle + r.d_gyro) * q_gust
         angle_error = transient * (power(q_angle - angle * step) + power(r.d_angle * q_gust - angle * gust)) + steady * power(angle * r.n_gyro)
         rate_error = power(ratio) * (transient * (power(step) + power(gust)) + steady * power(r.n_gyro))
-        command_step = rate_error * power(pid) * power(1 - 1 / z)
+        command_step = rate_error * power(pid) * power(1 - 1 / z) * jitter_scale
     else:
         one, terms = _ff_terms(pid, ang_p, ff, r, path, q_angle, q_rate, q_gust)
         parts = [0.0, 0.0, 0.0]  # angle, rate and command error
         for group, noise, num, _, _ in terms:
             parts[group] = parts[group] + (steady if noise else transient) * power(num)
         angle_error, rate_error = parts[0] / power(one), parts[1] / power(one)
-        command_step = parts[2] / power(one) * power(1 - 1 / z)
+        command_step = parts[2] / power(one) * power(1 - 1 / z) * jitter_scale
     cost = W_ANGLE / ANGLE_STEP**2 * angle_error + W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2 * rate_error + W_JITTER * command_step
     return (w * cost).sum(1)
 
@@ -443,8 +444,8 @@ def _fold(q: Problem):
     r = q.nominal
     path = sim.controller(q.plant, np.zeros((len(q.plant), 6)), z_fft, q.dt, angle_delay_steps=q.angle_delay_steps)[1]
     ga = path * r.u_angle
-    transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 / steps
-    w_angle, w_rate, w_jitter = W_ANGLE / ANGLE_STEP**2, W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2, W_JITTER * power(1 - 1 / z_fft)
+    transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 * (DT / q.dt) / steps
+    w_angle, w_rate, w_jitter = W_ANGLE / ANGLE_STEP**2, W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2, W_JITTER * (DT / q.dt) ** 2 * power(1 - 1 / z_fft)
     # rate error times |1 + C H|^2: step = k a1 + a0 and gust = k b1 + b0 (performance), and the noise
     a1, a0, b1, b0 = path * q.angle, path * q.rate, path * r.d_angle * q.gust, r.d_gyro * q.gust
     rate = (transient * (power(a0) + power(b0)) + steady * power(r.n_gyro), 2 * transient * (a1 * a0.conj() + b1 * b0.conj()).real,
@@ -553,8 +554,8 @@ def _cost_grad_ff(q: Problem, params, c, k):
     one, terms = _ff_terms(c, k, ff, r, path, q.angle, q.rate, q.gust)
     inv_den = 1.0 / power(one)
     d_dk = (c + ff) * ga
-    transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 / steps
-    weight = (w * (W_ANGLE / ANGLE_STEP**2), w * (W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2), w * (W_JITTER * power(1 - 1 / z_fft)))
+    transient, steady = 1 / (steps * ref_steps), 2 * GYRO_NOISE**2 * (DT / q.dt) / steps
+    weight = (w * (W_ANGLE / ANGLE_STEP**2), w * (W_RATE * (sim.INPUT_TC / ANGLE_STEP) ** 2), w * (W_JITTER * (DT / q.dt) ** 2 * power(1 - 1 / z_fft)))
     cost = np.zeros(len(p))
     g_c = np.zeros_like(c)
     g_k = np.zeros(len(p))

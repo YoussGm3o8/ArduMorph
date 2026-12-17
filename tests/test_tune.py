@@ -250,6 +250,6 @@ def test_fast_rate_outer_angle_delay_and_delay_robustness(plants, monkeypatch):
         ae, re, u, _ = sim.rollout(p, d, res.params, sa, sr, dist, zero, dt=dt_fast)
         total = total + (tune.W_ANGLE * (ae / tune.ANGLE_STEP) ** 2
                          + tune.W_RATE * (re * sim.INPUT_TC / tune.ANGLE_STEP) ** 2).sum(1) / ref_steps
-        total = total + tune.W_JITTER * (np.diff(u, axis=1, prepend=0.0) ** 2).sum(1) / ref_steps
+        total = total + tune.W_JITTER * (tune.DT / dt_fast) ** 2 * (np.diff(u, axis=1, prepend=0.0) ** 2).sum(1) / ref_steps
     assert total == pytest.approx(tune.performance(qf, res.params), rel=0.02)
 

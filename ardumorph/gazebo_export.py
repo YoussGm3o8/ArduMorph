@@ -315,7 +315,7 @@ def _surface_plan(spec: Spec) -> list[dict]:
             plan.append({
                 "name": f"elevon_{si}_left", "wing": surf.wing, "side": 1.0,
                 "channel": 0, "function": 77, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": 2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
             plan.append({
@@ -447,9 +447,13 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             if spec.vtol.tilt_type == 2:
                 side_key = "left" if p_flu[1] >= 0.0 else "right"
                 t_ch, t_fn = tilt_channels[side_key]
+                yaw_ang = spec.vtol.tilt_yaw_angle_deg if spec.vtol.tilt_yaw_angle_deg is not None else 30.0
+                total_ang = 90.0 + yaw_ang
+                tilt_mult, tilt_off = math.radians(total_ang), -yaw_ang / total_ang
             else:
                 t_ch, t_fn = tilt_channels["all"]
-            controls_xml.append(_position_control_xml(t_ch, tilt_joint, math.pi / 2.0, 0.0, p_gain=10.0))
+                tilt_mult, tilt_off = math.pi / 2.0, 0.0
+            controls_xml.append(_position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=10.0))
             params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
             params[f"SERVO{t_ch + 1}_MIN"] = 1000
             params[f"SERVO{t_ch + 1}_MAX"] = 2000
