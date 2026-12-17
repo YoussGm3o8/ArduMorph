@@ -51,7 +51,8 @@ def quicktune(vehicle, start_values: dict, run_dir, instance=0, payload=None, ro
     if not applet.is_file():
         raise RuntimeError(f"missing {applet}")
 
-    values = start_values | {"RC7_OPTION": 300}
+    # the applet and the ArduMorph mixer script share the Lua heap: the 100 kB of an ArduMorph export is too small for both
+    values = start_values | {"RC7_OPTION": 300, "SCR_HEAP_SIZE": max(int(start_values.get("SCR_HEAP_SIZE", 0)), 204800)}
     s = sitl.Sitl(vehicle, run_dir, values, applet.read_text(encoding="utf-8"), payload=payload, speedup=8.0, instance=instance, rough=rough)
     mixer = Path(run_dir) / "scripts/mixer.lua"
     if vehicle.spec.frame_class is None:

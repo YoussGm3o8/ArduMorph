@@ -577,11 +577,12 @@ public class SpecRoundTripTests
         var prevTuner = App.Tuner;
         var disturbance = "";
         var phase = "[52,51,50]";
+        var factor = "1.0";
         App.Tuner = (name, _, _, _, _) => Task.FromResult(name switch
         {
             // a rotorless plane: physics.py returns placeholder hover values that the HUD must not show
             "check" => """{"result":{"hover":[0.35,0.35],"thrust_to_weight":[2.0,2.0],"warnings":[],"estimated":{},"prop_m":0.0,"lua_mixer":false,"motors":[]}}""",
-            "tune" => "{\"result\":{\"phase_margin\":" + phase + ",\"gain_margin\":[8.5,8.2,7.9],\"factor\":1.0,\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
+            "tune" => "{\"result\":{\"phase_margin\":" + phase + ",\"gain_margin\":[8.5,8.2,7.9],\"factor\":" + factor + ",\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
                       + "\"files\":{\"ardumorph.param\":\"Q_ENABLE,1\\n\",\"ardumorph.lua\":\"--\",\"report.md\":\"# Report\"},"
                       + "\"cross_phase_margin\":[30,31,32],\"cross_gain_margin\":[6,6,7],\"stall_phase_margin\":[35,40,45],\"stall_gain_margin\":[9,9,9],"
                       + "\"gains\":[{\"label\":\"Hover\",\"axes\":[{\"axis\":\"Roll\",\"P\":0.1,\"I\":0.1,\"D\":0.004,\"FF\":0,\"angle_P\":6}]},{\"label\":\"14 m/s\",\"axes\":[]}],"
@@ -651,6 +652,15 @@ public class SpecRoundTripTests
             await view.InvokeTuneForTest();
             Assert.Contains("Phase margin: 44° (min 45°)", view.SafetyTextForTest);
             Assert.Contains("1 safety check fails", view.TuneTextsForTest);
+
+            // a factor below 1 without Gentle first flight: the airframe is outside the training range, not a first-flight tune
+            (phase, factor) = ("[52,51,50]", "0.85");
+            view.SetFirstFlightForTest(false);
+            await view.InvokeTuneForTest();
+            Assert.Contains("ArduPlane 4.7 reduced tune at 85% hover bandwidth", view.TuneTextsForTest);
+            view.SetFirstFlightForTest(true);
+            await view.InvokeTuneForTest();
+            Assert.Contains("ArduPlane 4.7 first-flight tune at 85% hover bandwidth", view.TuneTextsForTest);
         }
         finally
         {
