@@ -148,8 +148,11 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
     v_qp = physics.analyze(load_spec(EXAMPLES / "quadplane.toml"))
     assert aero.max_level_speed(v_qp) is None
 
+    # Planes without [motor], [prop] and [battery] have placeholder propulsion: no top speed
+    for name in ("plane", "flying_wing"):
+        assert aero.max_level_speed(physics.analyze(load_spec(EXAMPLES / f"{name}.toml"))) is None
     # Winged examples with forward motors have finite Vmax; wing45 and tandem exceed cruise
-    for name in ("plane", "flying_wing", "tiltrotor", "tricopter_tiltrotor", "wing45", "tandem"):
+    for name in ("tiltrotor", "tricopter_tiltrotor", "wing45", "tandem"):
         v = physics.analyze(load_spec(EXAMPLES / f"{name}.toml"))
         v_max = aero.max_level_speed(v)
         assert v_max is not None and math.isfinite(v_max) and v_max > 0.0, (name, v_max)
@@ -192,11 +195,15 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
     assert aero.max_level_speed(v_tr_fwd) > v_tr_fwd.spec.cruise
 
     # Unreachable cruise emits a warning in physics.warnings and in the report rather than raising
-    v_plane_def = physics.analyze(load_spec(EXAMPLES / "plane.toml"))
-    assert any("Low top speed" in w for w in physics.warnings(v_plane_def))
-    p_def = predict.predict(v_plane_def.spec, iters=5)
+    weak = {**plane_raw, "motor": {**plane_raw["motor"], "kv": 600}, "prop": {**plane_raw["prop"], "pitch_in": 5.0}}
+    v_weak = physics.analyze(parse_spec(weak))
+    assert aero.max_level_speed(v_weak) < v_weak.spec.cruise
+    assert any("Low top speed" in w for w in physics.warnings(v_weak))
+    p_def = predict.predict(v_weak.spec, iters=5)
     assert "Low top speed" in p_def.report
     assert p_def.values["AIRSPEED_MIN"] < p_def.values["AIRSPEED_CRUISE"] < p_def.values["AIRSPEED_MAX"]
+    # no warning for placeholder propulsion
+    assert not any("Low top speed" in w for w in physics.warnings(physics.analyze(load_spec(EXAMPLES / "plane.toml"))))
 
 
 def test_tricopter_y6_predict_and_export():
@@ -725,3 +732,61 @@ def test_a_50_hz_plane_keeps_rate_p_above_its_lower_bound():
     p = predict.predict(load_spec(EXAMPLES / "plane.toml"))
     assert p.vehicle.spec.controller.loop_hz == 50
     assert p.values["RLL_RATE_P"] > 0.02 and p.values["PTCH_RATE_P"] > 0.02
+
+
+def test_rotor_speeds_up_with_inflow_and_the_top_speed_uses_it():
+    from ardumorph import aero
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw["motor"] = {"kv": 1350, "resistance_ohm": 0.05, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28}
+    raw["prop"] = {"diameter_in": 10, "pitch_in": 8.0, "blades": 2, "mass_kg": 0.02}
+    raw["battery"] = {"cells": 4, "mass_kg": 0.35}
+    v = physics.analyze(parse_spec(raw))
+    pr = v.prop
+    pitch = pr.pitch if pr.pitch > 0 else v.spec.prop_pitch
+    w0 = float(pr.omega(1.0))
+    assert math.isclose(aero.full_throttle_omega(pr, pitch, 0.0), w0, rel_tol=1e-12)
+    v0 = aero.ZERO_THRUST_ADVANCE * pitch * w0 / (2 * math.pi)
+    w = aero.full_throttle_omega(pr, pitch, 0.6 * v0)
+    assert w > 1.05 * w0
+    # torque balance at that speed: motor torque (V - w/kv)/(R kv) - I0/kv = propeller torque with the inflow
+    j = 0.6 * v0 / (aero.ZERO_THRUST_ADVANCE * pitch * w / (2 * math.pi))
+    motor = ((pr.volts - pr.resistance * pr.no_load_current) - w / pr.kv) / (pr.resistance * pr.kv)
+    assert math.isclose(motor, pr.k_q * w * w * (1 - aero.TORQUE_DROP * j), rel_tol=1e-9)
+    # the faster rotor reaches a higher speed than the static rotor speed (the thrust curve of the old model)
+    static = aero.max_level_speed(v)
+    old_tdr = aero.TORQUE_DROP
+    try:
+        aero.TORQUE_DROP = 0.0  # no torque drop: the rotor keeps about its static speed
+        assert aero.max_level_speed(v) < 0.97 * static
+    finally:
+        aero.TORQUE_DROP = old_tdr
+
+
+def test_sitl_cruise_motor_speeds_up_with_airspeed_as_the_top_speed_model():
+    import numpy as np
+
+    from ardumorph import aero, sitl
+
+    v = physics.analyze(load_spec(EXAMPLES / "plane.toml"))
+    af = sitl.Airframe(v, payload=0.0)
+    cp = af._cruise_prop
+    pitch = cp.pitch if cp.pitch > 0 else v.spec.prop_pitch
+    pwm = [2000.0] * 16
+    for _ in range(4000):
+        af._step_cruise_motor(pwm, 1 / 1000, np.array([12.0, 0.0, 0.0]))
+    assert math.isclose(af.cruise_rotor, aero.full_throttle_omega(cp, pitch, 12.0), rel_tol=1e-3)
+    assert af.cruise_rotor > 1.03 * float(cp.omega(1.0))
+
+
+def test_heli_cyclic_authority_follows_the_firmware_cyclic_scale():
+    """ArduPilot gives the full cyclic (cyclic_max_deg, set up with H_CYC_MAX) at a roll or pitch output of H_CYC_MAX / 4500.
+    One unit of output is cyclic_max * 4500 / H_CYC_MAX of blade pitch (H_CYC_MAX 2500 by default)."""
+    raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    default = physics.analyze(parse_spec(raw))
+    assert default.spec.heli.cyc_max == 2500
+    full = physics.analyze(parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 4500}}))
+    np.testing.assert_allclose(default.min.ka[:2], 1.8 * full.min.ka[:2], rtol=1e-12)
+    assert default.min.ka[2] == full.min.ka[2]
+    with pytest.raises(SpecError, match="h_cyc_max"):
+        parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 5000}})

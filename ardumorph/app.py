@@ -29,7 +29,7 @@ _PLAIN = {
     "prop.thrust_max_n": "the thrust of one motor", "prop.torque_scale": "the propeller torque scale", "prop.blades": "the propeller blades",
     "prop pitch/diameter": "propeller pitch divided by diameter", "esc.telemetry": "ESC telemetry",
     "wing.span_m": "the wing span", "wing.area_m2": "the wing area", "wing.incidence_deg": "the wing angle",
-    "wing.dihedral_deg": "the wing dihedral", "wing.sweep_deg": "the wing sweep",
+    "wing.dihedral_deg": "the wing dihedral", "wing.sweep_deg": "the wing sweep", "wing.cm0": "the wing pitching moment",
     "wing.position_m": "the wing centre", "wing.mass_kg": "the wing weight", "wing.cruise_ms": "the cruise airspeed",
     "aero.cruise_ms": "the cruise airspeed", "aero.airspeed_min_ms": "the minimum airspeed",
     "aero.airspeed_max_ms": "the maximum airspeed", "aero.cd0": "the zero-lift drag",

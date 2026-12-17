@@ -4,7 +4,7 @@ The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same
 
 # ponytail: the rotors do not blow on the wing, and the wing does not change the rotor inflow. Add a slipstream term if a tailsitter with rotors ahead of the wing needs it.
 # ponytail: a rotor in an airflow across its disc keeps its axial thrust and has no side force or flapping moment.
-# ponytail: the wing has no pitching moment about its quarter-chord point and no twist.
+# ponytail: the wing has no twist, and its pitching moment about the quarter-chord point is the constant cm0 of the spec.
 # ponytail: downwash of a wing on the wings behind it: the lifting-line angle 2 CL / (pi AR), the same at all strips, at once
 #   (no wake delay), with no decrease for a vertical gap or a lateral offset, faded out when the front wing stalls. No upwash ahead of a wing.
 #   With 3 or more wings in a row, the downwash of a middle wing does not include the downwash that it gets.
@@ -29,6 +29,24 @@ PLATE_90 = None  # normal force coefficient of the separated flow at 90 deg for 
 PLATEAU = None  # lift coefficient that the wing keeps after the stall, up to 45 deg. None: the lift decreases at the stall
 SEPARATED_CP = 0.25  # centre of pressure of the separated flow, as a fraction of the chord from the leading edge
 ZERO_THRUST_ADVANCE = 1.1  # the rotor thrust is zero at this axial speed / (pitch * rotation frequency)
+# ponytail: the propeller torque falls linearly with the advance ratio, to 1 - TORQUE_DROP of the static torque where the thrust is zero
+#   (about 0.3 to 0.4 for usual propellers in published propeller data).
+TORQUE_DROP = 0.65
+
+
+def inflow_torque(k_q, rotor, axial, pitch):
+    """N m, the propeller torque k_q w^2 (1 - TORQUE_DROP J) with the axial inflow (m/s). J: inflow / zero-thrust speed, at most 1."""
+    drop = TORQUE_DROP * k_q * rotor * np.maximum(axial, 0.0) * 2 * np.pi / (ZERO_THRUST_ADVANCE * pitch)
+    return k_q * rotor**2 - np.minimum(drop, TORQUE_DROP * k_q * rotor**2)
+
+
+def full_throttle_omega(pr, pitch: float, v_axial: float) -> float:
+    """rad/s, the steady rotor speed at full ESC duty with an axial inflow v_axial (m/s). The propeller torque
+    k_q w^2 (1 - TORQUE_DROP J) falls with the inflow (J = v_axial / zero-thrust speed), so the motor speeds up."""
+    a = pr.resistance * pr.kv * pr.k_q
+    b = 1 / pr.kv - a * TORQUE_DROP * 2 * math.pi * max(v_axial, 0.0) / (ZERO_THRUST_ADVANCE * pitch)
+    c = max(pr.volts - pr.resistance * pr.no_load_current, 0.0)
+    return (-b + math.sqrt(b * b + 4 * a * c)) / (2 * a)
 
 
 def cross(a, b):
@@ -75,8 +93,8 @@ def _forward_motors(vehicle) -> list[tuple]:
     spec = vehicle.spec
     if not spec.wings:
         return []
-    if not spec.rotors:
-        return [(vehicle.prop, 1.0, 1.0, None)]
+    if not spec.rotors:  # a plane: its motor, if the spec gives one (else the propulsion is a placeholder with no thrust data)
+        return [(vehicle.prop, 1.0, 1.0, None)] if spec.propulsion_given else []
     if spec.vtol is not None and spec.vtol.kind == "quadplane":
         if spec.vtol.cruise_motor_thrust is None:
             return []
@@ -108,7 +126,9 @@ def max_level_speed(vehicle) -> float | None:
         return None
     weight = vehicle.max.mass * G
 
-    # Precompute motor thrust parameters: T(V) = sum max(0, T0 * (1 - V * sin_inc / V0)) * sin_inc
+    # Motor thrust of a plane: T(V) = der k_t w(V)^2 max(0, 1 - V / V0(w)), with w(V) the rotor speed at full duty in the inflow.
+    # ponytail: the rotors of the hover frame (tailsitter, tiltrotor) and a given cruise thrust keep the static rotor speed,
+    #   T0 (1 - V sin_inc / V0) sin_inc, as in the trim and the SITL plant of these vehicles. Their top speed is low by about 15 %.
     curves = []
     for pr, der, si, t0_ov in motors:
         if si <= 1e-6:
@@ -118,12 +138,28 @@ def max_level_speed(vehicle) -> float | None:
         v0 = ZERO_THRUST_ADVANCE * pitch * omega_max / (2.0 * math.pi)
         t0 = t0_ov if t0_ov is not None else der * pr.k_t * omega_max**2
         if v0 > 0 and t0 > 0:
-            curves.append((t0, v0, si))
+            curves.append((t0, v0, si, (pr, der, pitch) if t0_ov is None and not spec.rotors else None))
     if not curves:
         return None
 
+    def motor_thrust(v: float, t0, v0, si, motor) -> float:
+        if motor is None:
+            return max(0.0, t0 * (1.0 - v * si / v0)) * si
+        pr, der, pitch = motor
+        w = full_throttle_omega(pr, pitch, v * si)
+        return max(0.0, der * pr.k_t * w * w * (1.0 - v * si * 2.0 * math.pi / (ZERO_THRUST_ADVANCE * pitch * w))) * si
+
+    def zero_speed(t0, v0, si, motor) -> float:
+        if motor is None:
+            return v0 / si
+        lo, hi = v0 / si, 4.0 * v0 / si  # the faster rotor moves the zero-thrust speed up; the torque never falls below 0.35 of static
+        for _ in range(60):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if motor_thrust(mid, t0, v0, si, motor) > 0.0 else (lo, mid)
+        return lo
+
     v_stall = stall_speed(spec, vehicle.max.mass)
-    v_zero = max(v0 / si for _, v0, si in curves)
+    v_zero = max(zero_speed(*c) for c in curves)
     if v_zero <= v_stall:
         return 0.0
 
@@ -135,10 +171,10 @@ def max_level_speed(vehicle) -> float | None:
             ar = w.span**2 / w.area
             cl_w = cl * abs(math.cos(w.dihedral))
             drag += q * w.area * (spec.cd0 + cl_w**2 / (math.pi * OSWALD * ar))
-        thrust = sum(max(0.0, t0 * (1.0 - v * si / v0)) * si for t0, v0, si in curves)
+        thrust = sum(motor_thrust(v, *c) for c in curves)
         return thrust - drag
 
-    # T(V) - D(V) is strictly concave on [v_stall, v_zero]; golden-section search finds its peak, then bisection finds the upper root.
+    # T(V) - D(V) has one peak on [v_stall, v_zero]; golden-section search finds its peak, then bisection finds the upper root.
     phi = 0.5 * (math.sqrt(5.0) - 1.0)
     a, b = v_stall, v_zero
     c, d = b - phi * (b - a), a + phi * (b - a)
@@ -251,9 +287,12 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     force = q_area[..., None] * (cl[..., None] * lift + cd[..., None] * drag)
     arm = r - (plate * (SEPARATED_CP - 0.25) * wing.area / wing.span)[..., None] * chord  # the chord vector points to the leading edge
     moment = cross(arm, force).sum(-2)
+    cm = getattr(wing, "cm0", 0.0) * (1.0 - plate)  # the zero-lift moment goes away when the flow separates
     if strip_delta is not None and np.any(d_cm):
+        cm = cm + eff * d_cm
+    if np.any(cm):
         chord_len = wing.area / wing.span
-        moment = moment + ((q_area * speed * chord_len * eff * d_cm)[..., None] * span_s).sum(-2)
+        moment = moment + ((q_area * speed * chord_len * cm)[..., None] * span_s).sum(-2)
     wake = 2 * cl.mean(-1) / (np.pi * aspect) * (1 - plate.mean(-1))
     return force.sum(-2), moment, wake
 

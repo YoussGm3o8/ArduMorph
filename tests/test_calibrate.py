@@ -309,13 +309,12 @@ def test_vtol_log_bitmask_sitl_guard_and_app_plain_errors():
     v_qp = analyze(parse_spec(tomllib.loads((examples / "quadplane.toml").read_text(encoding="utf8"))))
     assert export.fixed(v_qp)["LOG_BITMASK"] == (65535 | (1 << 20))
 
-    # QuadPlane and Tricopter are now supported by Airframe; helicopters still raise NotImplementedError in Sitl.
+    # QuadPlane, Tricopter and single-rotor helicopters are supported by Airframe (tandem helicopters: see test_sitl.py).
     assert sitl.Airframe(v_qp, payload=0.0)._has_actuators
     v_tri = analyze(parse_spec(tomllib.loads((examples / "tricopter.toml").read_text(encoding="utf8"))))
     assert sitl.Airframe(v_tri, payload=0.0)._has_actuators
     v_heli = analyze(parse_spec(tomllib.loads((examples / "heli500.toml").read_text(encoding="utf8"))))
-    with pytest.raises(NotImplementedError):
-        sitl.Sitl(v_heli, ".", {})
+    assert sitl.Airframe(v_heli, payload=0.0).heli is not None
 
     # L4: Plain-English error translation for vtol/controller fields and cross_phase_margin in app.tune()
     bad = tomllib.loads((examples / "tiltrotor.toml").read_text(encoding="utf8"))

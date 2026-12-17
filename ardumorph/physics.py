@@ -643,8 +643,10 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         damp_p = (moment_per_rad * tau_flap + (thrust / max(2.0 * v_i_tandem, 1.0)) * (h.dual_separation / 2) ** 2) / j[1]
         damp_y = 0.3 * moment_per_rad * tau_flap / j[2]
     else:
-        ka_r = moment_per_rad * h.cyclic_max / j[0]
-        ka_p = moment_per_rad * h.cyclic_max / j[1]
+        # ArduPilot gives the full cyclic at a roll or pitch output of H_CYC_MAX / 4500 (AP_MotorsHeli_Single::move_actuators)
+        per_output = h.cyclic_max * 4500.0 / h.cyc_max
+        ka_r = moment_per_rad * per_output / j[0]
+        ka_p = moment_per_rad * per_output / j[1]
         tail_arm = h.tail_arm or 1.2 * r_tip
         v_induced = math.sqrt(thrust / (2 * RHO * area_disk))
         q_main = thrust * v_induced / (omega * FIGURE_OF_MERIT)

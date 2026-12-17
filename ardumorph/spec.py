@@ -51,6 +51,7 @@ class Wing:
     mass: float  # kg
     dihedral: float = 0.0  # rad, roll angle of the wing panel about chord (90 deg = vertical fin)
     sweep: float = 0.0  # rad, quarter-chord sweepback angle (positive sweeps tips aft)
+    cm0: float = 0.0  # zero-lift pitching moment coefficient about the quarter chord (positive nose up: reflex)
 
 
 @dataclass
@@ -81,6 +82,7 @@ class HeliSpec:
     hub_stiffness: float | None = None
     dual_separation: float | None = None
     head_type: str = "fbl"  # "fbl" (flybarless semi-rigid) or "teetering"
+    cyc_max: float = 2500.0  # H_CYC_MAX of the flight controller: the full cyclic (cyclic_max) comes at a roll or pitch output of cyc_max / 4500
 
 
 @dataclass
@@ -176,6 +178,7 @@ class Spec:
     cd0: float = 0.03
     body_drag_area: float = 0.02
     body_drag_area_given: bool = False
+    propulsion_given: bool = True  # False: a plane without [motor], [prop] and [battery] (placeholder values, no thrust data)
     battery_resistance: float | None = None  # ohm, whole pack; None: an estimate from the cell mass (physics.battery_resistance)
     airspeed_min: float | None = None
     airspeed_max: float | None = None
@@ -243,8 +246,8 @@ def load_spec(path) -> Spec:
 KEYS = {
     "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero",
              "surfaces", "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"},
-    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
-    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "position_m", "mass_kg"},
+    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
+    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg"},
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
@@ -258,7 +261,7 @@ KEYS = {
     "surfaces": {"type", "wing", "span_fraction", "chord_fraction", "max_deg", "tau_s"},
     "vtol": {"type", "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "assist_speed_ms", "cruise_motor_thrust_n", "tilt_yaw_angle_deg"},
     "heli": {"rotor_diameter_m", "blades", "blade_chord_m", "blade_mass_kg", "head_rpm", "cyclic_max_deg", "collective_max_deg",
-             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type"},
+             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type", "h_cyc_max"},
     "vanes": {"area_m2", "arm_m", "max_deg", "tau_s", "aspect", "count"},
     "yaw_servo": {"max_deg", "tau_s", "motor_index"},
     "tilt": {"max_deg", "tau_s", "mask", "cg_below_rotors_m"},
@@ -487,6 +490,9 @@ def _wings(d, allow_low_incidence=False):
         sweep_deg = _num(t, "sweep_deg", w, default=0.0)
         if not -60.0 <= sweep_deg <= 60.0:
             raise SpecError(f"{w}.sweep_deg must be from -60 to 60")
+        cm0 = _num(t, "cm0", w, default=0.0)
+        if not -0.2 <= cm0 <= 0.2:
+            raise SpecError(f"{w}.cm0 must be from -0.2 to 0.2")
         wing = Wing(
             span=_positive(_num(t, "span_m", w), f"{w}.span_m"),
             area=_positive(_num(t, "area_m2", w), f"{w}.area_m2"),
@@ -495,6 +501,7 @@ def _wings(d, allow_low_incidence=False):
             mass=_positive(_num(t, "mass_kg", w), f"{w}.mass_kg"),
             dihedral=math.radians(dihedral_deg),
             sweep=math.radians(sweep_deg),
+            cm0=cm0,
         )
         if not math.radians(inc_lo) <= wing.incidence <= math.radians(90):
             raise SpecError(f"{w}.incidence_deg must be from {int(inc_lo)} to 90")
@@ -671,6 +678,7 @@ def _parse_heli(d: dict) -> HeliSpec | None:
         hub_stiffness=_optional(h, "hub_stiffness_nm_rad", "heli"),
         dual_separation=_optional(h, "dual_separation_m", "heli"),
         head_type=head_type,
+        cyc_max=_between(_num(h, "h_cyc_max", "heli", default=2500.0), "heli.h_cyc_max", 1000, 4500),
     )
 
 
@@ -819,6 +827,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     for section in ("frame", "mass", "battery", "motor", "prop", "esc", "wing", "aero",
                     "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"):
         _check_keys(d.get(section, {}), section)
+    is_plane = ("wing" in d or "wings" in d) and bool(d.get("surfaces")) and not {"motors", "frame", "vtol"} & d.keys()
+    propulsion_given = not is_plane or all(k in d for k in ("motor", "prop", "battery"))  # complete() fills placeholders for a plane
     d, estimated = complete(d)
     prop, motor, batt, mass, motors = (d[k] for k in ("prop", "motor", "battery", "mass", "motors"))
     telemetry = d.get("esc", {}).get("telemetry", False)
@@ -881,6 +891,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         inertia=_vec(mass, "inertia_kgm2", "mass") if "inertia_kgm2" in mass else None,
         wings=wings, **aero, surfaces=surfaces, vtol=vtol, heli=heli,
         vanes=vanes, yaw_servo=yaw_servo, tilt=tilt, controller=controller, estimated=tuple(estimated),
+        propulsion_given=propulsion_given,
     )
     _validate_spec(spec, frame)
     return spec
