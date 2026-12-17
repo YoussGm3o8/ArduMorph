@@ -449,6 +449,72 @@ def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop
     return hover, max_lift / (mass * G)
 
 
+CELL_RESISTANCE_KG = 2.7e-4  # ohm kg: internal resistance of one LiPo cell times its mass (6 mohm for a 45 g, 1300 mAh cell)
+LEAN_THROTTLE = 0.8  # ArduCopter AC_ATTITUDE_CONTROL_ANGLE_LIMIT_THROTTLE_MAX
+
+
+def battery_resistance(spec: Spec) -> float:
+    """Ohm, internal resistance of the whole pack: battery.resistance_mohm, or an estimate from the cell mass."""
+    if spec.battery_resistance is not None:
+        return spec.battery_resistance
+    return spec.cells * CELL_RESISTANCE_KG / max(spec.battery_mass / spec.cells, 1e-3)
+
+
+@dataclass
+class PackEnd:
+    """Thrust at the two ends of the battery, with the sag of the internal resistance."""
+
+    twr_full: float  # thrust to weight at full throttle, full pack
+    twr_empty: float  # thrust to weight at full throttle, empty pack: the hover voltage under load is battery.cell_v_min
+    hover_duty_full: float  # ESC duty in hover, full pack
+    hover_duty_empty: float  # ESC duty in hover, empty pack
+    lean_empty: float  # deg, the largest lean that holds altitude at the end of the pack (0.8 of the full thrust)
+
+
+def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
+    """Hover and full-throttle thrust of a multirotor at the full and the empty battery, with the internal resistance."""
+    spec = vehicle.spec
+    plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
+    up = effectiveness(spec, vehicle.prop, case.cg, vehicle.derate, vehicle.props)[3]
+    resistance, nominal = battery_resistance(spec), spec.cells * spec.cell_v_max
+    weight = case.mass * G
+
+    def at(volts, demand):
+        """Lift (N) and battery current (A) at a bus voltage and a thrust demand of the throttle."""
+        props = [replace(pr, volts=pr.volts * volts / nominal) for pr in plist]
+        duty = np.array([pr.duty(x) for pr, x in zip(props, demand * vehicle.factors[:, 3])])
+        omega = np.array([float(pr.omega(d)) for pr, d in zip(props, duty)])
+        current = sum(d * max((d * pr.volts - w / pr.kv) / pr.resistance, 0.0) for pr, d, w in zip(props, duty, omega))
+        lift = float(up @ np.array([pr.k_t * w * w for pr, w in zip(props, omega)]))
+        return lift, current, duty
+
+    def loaded(v_open, demand):
+        """Bus voltage under the load of a thrust demand: v = v_open - R * I(v)."""
+        v = v_open
+        for _ in range(30):
+            v = 0.5 * v + 0.5 * max(v_open - resistance * at(v, demand)[1], 0.3 * v_open)
+        return v
+
+    def hover(volts_fn):
+        lo, hi = 0.0, 1.0
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if at(volts_fn(mid), mid)[0] < weight else (lo, mid)
+        return 0.5 * (lo + hi)
+
+    v_full = nominal
+    x_full = hover(lambda x: loaded(v_full, x))
+    lift_full = at(loaded(v_full, 1.0), 1.0)[0]
+    v_hover_empty = spec.cells * spec.cell_v_min  # the loaded voltage in hover at the end of the flight
+    x_empty = hover(lambda x: v_hover_empty)
+    v_open_empty = v_hover_empty + resistance * at(v_hover_empty, x_empty)[1]
+    lift_empty = at(loaded(v_open_empty, 1.0), 1.0)[0]
+    twr_empty = lift_empty / weight
+    lean = math.degrees(math.acos(min(1.0 / (LEAN_THROTTLE * twr_empty), 1.0)))
+    return PackEnd(lift_full / weight, twr_empty, float(at(loaded(v_full, x_full), x_full)[2].max()),
+                   float(at(v_hover_empty, x_empty)[2].max()), lean)
+
+
 def _invariants(ka, tau_axes, j, twr, tau_m, gyro_filter_hz, dt):
     tau_filt = np.sqrt(2) / (2 * np.pi * gyro_filter_hz)
     tau_loop = 1.5 * dt

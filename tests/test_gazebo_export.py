@@ -201,6 +201,16 @@ def test_winged_and_tiltrotor_elements(tmp_path):
     tilt_ctrls = [c for c in ap_plugin.findall("control") if c.findtext("jointName", "").startswith("tilt_")]
     assert len(tilt_ctrls) == 2
     assert all(c.findtext("type") == "POSITION" for c in tilt_ctrls)
+    for c in tilt_ctrls:
+        assert float(c.findtext("offset")) == pytest.approx(-0.25, rel=1e-4)
+        assert float(c.findtext("multiplier")) == pytest.approx(math.radians(120.0), rel=1e-4)
+
+    fw_spec = load_spec(EXAMPLES / "flying_wing.toml")
+    fw_paths = gazebo_export.export(fw_spec, tmp_path / "flying_wing")
+    fw_ap = ET.parse(fw_paths["model"]).getroot().find("./model/plugin[@name='ArduPilotPlugin']")
+    elevon_ctrls = [c for c in fw_ap.findall("control") if "elevon" in c.findtext("jointName", "")]
+    assert len(elevon_ctrls) == 2
+    assert all(float(c.findtext("multiplier")) < 0 for c in elevon_ctrls)
 
 
 @pytest.mark.parametrize("example", ["heli500.toml", "tricopter.toml", "wing45.toml"])

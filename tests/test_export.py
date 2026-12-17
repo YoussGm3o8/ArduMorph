@@ -136,3 +136,12 @@ def test_report_warns_when_high_drag_speed_is_below_wp_spd_default():
     assert "WP_SPD" not in normal
     high_drag = "\n".join(export._report_model(analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.25}}))))
     assert "**High drag for default waypoint speed:**" in high_drag and "`WP_SPD`" in high_drag
+
+
+def test_the_report_warns_when_the_empty_pack_cannot_hover():
+    raw = tomllib.loads((EXAMPLES / "x8_coax.toml").read_text(encoding="utf-8"))
+    text = "\n".join(export._report_model(analyze(parse_spec(raw))))
+    assert "| Thrust to weight with battery sag, full / empty pack |" in text and "BATT_MONITOR" in text
+    assert "**Cannot hover at the end of the pack:**" in text
+    raw["battery"]["cell_v_min"] = 3.7  # land earlier
+    assert "Cannot hover at the end of the pack" not in "\n".join(export._report_model(analyze(parse_spec(raw))))

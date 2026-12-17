@@ -112,6 +112,20 @@ saturation  sat_axis = min_i  min(x_i, 1 - x_i) / |factor[i, axis]|      (maximu
 `w_h` is the rotor speed in hover. `motor.tau_s` replaces `tau_m` if you give it.
 `sat` is the mixer command that is available in hover before a motor saturates.
 
+### Battery: full and empty pack
+
+The tune uses the full pack (`cell_v_max` per cell). The firmware keeps the loop gain about constant as the pack drains: it scales the motor output with the measured voltage (`MOT_BAT_VOLT_MAX`, `MOT_BAT_VOLT_MIN`). This needs a battery voltage monitor (`BATT_MONITOR`).
+
+The thrust margin does not stay constant. The report gives, for each mass case:
+
+- **Thrust to weight with battery sag, full and empty pack.** Full throttle draws a large current. The internal resistance of the pack lowers the bus voltage: `V = V_open - R * I`. The empty pack is `cell_v_min` per cell under the load of hover, the voltage at which you land.
+- **Hover ESC duty, full and empty pack.**
+- **Lean limit that holds altitude, empty pack:** `acos(1 / (0.8 * thrust to weight))`.
+
+`battery.resistance_mohm` gives the internal resistance of the whole pack. Without it, ArduMorph estimates it from the cell mass: `R_cell = 0.27 mohm kg / m_cell` (6 mohm for a 45 g cell of 1300 mAh).
+The report warns if the vehicle cannot hover at the end of the pack at maximum mass, or if it holds less than 30 deg of lean there.
+The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is the sum of `duty * I` over the motors.
+
 ### Level speed and wind (multirotors)
 
 ArduMorph calculates the maximum steady level speed of a multirotor. Two forces set the speed:
