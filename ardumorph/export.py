@@ -8,7 +8,7 @@ import numpy as np
 from . import params as table
 from .frames import motor_channels
 from . import tune
-from .physics import HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
@@ -212,6 +212,15 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
     return lines
 
 
+LEAN_THROTTLE = 0.8  # ArduCopter AC_ATTITUDE_CONTROL_ANGLE_LIMIT_THROTTLE_MAX: the throttle share the altitude-holding lean may use
+ANGLE_MAX_DEFAULT = 30.0  # deg, ArduCopter 4.7 ATC_ANGLE_MAX default
+
+
+def lean_limit(case: MassCase) -> float:
+    """deg, the largest lean that holds altitude in Alt Hold, Loiter and Auto: acos(hover throttle / 0.8), as the firmware sets it."""
+    return math.degrees(math.acos(min(case.hover / LEAN_THROTTLE, 1.0)))
+
+
 def _report_model(vehicle: Vehicle) -> list[str]:
     spec = vehicle.spec
     lines = ["## Airframe model", "", "| | Minimum mass | Maximum mass |", "|---|---|---|"]
@@ -222,6 +231,11 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             ("Thrust to weight", lambda c: f"{c.twr:.2f}"),
             ("Hover rotor frequency (Hz)", lambda c: f"{c.hover_hz:.1f}"),
             ("Response time constant (ms)", lambda c: f"{1e3 * c.tau_m:.1f}"),
+        ]
+    if spec.rotors and spec.heli is None:
+        rows += [
+            ("Lean limit that holds altitude (deg)", lambda c: f"{lean_limit(c):.0f}"),
+            ("Level acceleration at that lean (m/s^2)", lambda c: f"{G * math.tan(math.radians(lean_limit(c))):.1f}"),
         ]
     rows += [
         ("Inertia Ixx, Iyy, Izz (kg m^2)", lambda c: ", ".join(f"{x:.4g}" for x in c.inertia)),
@@ -238,6 +252,11 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     else:
         wings = "; ".join(f"{w.area:.3g} m^2, span {w.span:.3g} m" for w in spec.wings)
         lines += ["", f"Fixed-wing configuration ({wings}). Gyro filter: {vehicle.gyro_filter_hz:.0f} Hz.", ""]
+    if spec.rotors and spec.heli is None and not spec.wings:
+        lean_floor = math.degrees(math.acos(HOVER_MAX / LEAN_THROTTLE))
+        lines += [f"Lean limit: in Alt Hold, Loiter and Auto the firmware limits the lean to acos(hover throttle / {LEAN_THROTTLE}), "
+                  f"and to `ATC_ANGLE_MAX` ({ANGLE_MAX_DEFAULT:.0f} deg by default). This limit also sets the strongest wind that the vehicle can hold. "
+                  f"The hover throttle limit of {HOVER_MAX} keeps it above {lean_floor:.0f} deg.", ""]
     if (spec.rotors or spec.heli is not None) and vehicle.min.hover < HOVER_MIN:
         lines += [f"Hover throttle is below the firmware minimum of MOT_THST_HOVER. The file has {HOVER_MIN}; the firmware applies the same limit.", ""]
     return lines
@@ -299,7 +318,7 @@ def _report_forward_flight(vehicle: Vehicle, speed, hover_limit) -> list[str]:
 
 def _report_margins(spec, checks: dict, speed) -> list[str]:
     lines = ["", "## Stability margins", "",
-             "Worst case over four plant variants: nominal, soft arm mode, stiff arm mode, extra output delay.",
+             "Worst case over five plant variants: nominal, soft arm mode, stiff arm mode, extra output delay, slow motor.",
              f"Limits: phase margin {tune.PM_LIMIT:.0f} deg, gain margin {tune.GM_LIMIT:.0f} dB.",
              f"Cross-case limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.", "",
              "| Case | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) |", "|---|---|---|"]

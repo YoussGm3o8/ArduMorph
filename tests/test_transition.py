@@ -112,3 +112,20 @@ def test_motor_only_tailsitter_gives_attitude_priority_in_manual_throttle_modes_
     p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=20)
     assert p.values["ATC_THR_MIX_MAN"] == p.values["ATC_THR_MIX_MAX"] == predict.THR_MIX_MAX
     assert params.plane(p.values)["Q_A_THR_MIX_MAN"] == predict.THR_MIX_MAX
+
+
+def test_airspeed_min_keeps_twenty_percent_above_the_model_stall():
+    """AIRSPEED_MIN is 1.2 times the stall speed of the wing model, not of an assumed lift coefficient of 1.2."""
+    import math
+
+    import numpy as np
+
+    from ardumorph import aero, fixedwing
+
+    for name in ("wing45", "tandem"):
+        v = physics.analyze(spec.load_spec(EXAMPLES / f"{name}.toml"))
+        alpha = np.radians(np.linspace(0.0, 30.0, 301))
+        lift = sum(w.area * abs(math.cos(w.dihedral)) * aero.coefficients(alpha, w.span**2 / w.area, v.spec.cd0)[0].max() for w in v.spec.wings)
+        v_stall = math.sqrt(2 * v.max.mass * physics.G / (physics.RHO * lift))
+        v_min, cruise, _ = fixedwing._airspeed_bounds(v)
+        assert v_min >= min(1.2 * v_stall, 0.85 * cruise) - 1e-9, (name, v_min, v_stall)

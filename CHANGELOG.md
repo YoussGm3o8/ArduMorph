@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stall speed: `AIRSPEED_MIN` and `Q_ASSIST_SPEED` now use the stall speed of the wing model (largest lift coefficient about 1.0), not an assumed lift coefficient of 1.2 or 1.15. Before, `AIRSPEED_MIN` of `wing45` and `tandem` was only 6 % above the model stall speed; it is now 20 % above.
+- Report: the airframe model of a multirotor gives the largest lean that holds altitude, acos(hover throttle / 0.8) as ArduCopter sets it in Alt Hold, Loiter and Auto, and the level acceleration at that lean. The margin section names all five plant variants.
+- Physics: a centered wing with dihedral is two mirrored halves in the inertia, as in the aerodynamic model. Before, it was one tilted plate, which gave a false roll-pitch product of inertia.
 - Calibration: scale `Izz` by the geometric mean of the roll and pitch inertia scales, put the remaining yaw response error into `prop.torque_scale` (0.5 to 2), and limit `Izz` to `Ixx + Iyy`. Calibrated airframes now keep physical inertia ratios and stay inside the surrogate training range.
 - Tuner: a fifth robust case, a motor 35 % slower than the model (rotor inertia error, battery sag, ESC). In the model it keeps 45 deg on `hexa15` with a rotor inertia 40 % high, and the disturbance-rejection bandwidth rises on `quad10` (6 %) and `hexa15` (26 %), unchanged on `quad5` and `deadcat7`. The tuner is about 25 % slower.
 - SITL perturbed plant: the missing active braking of an ESC (`spindown_factor`) now weakens the negative motor torque only. Before, it also cut the propeller drag and slowed every small slow-down in hover, which cost the tunes about 10 deg of measured phase margin on `hexa15`.

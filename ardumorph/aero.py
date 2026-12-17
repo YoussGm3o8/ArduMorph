@@ -15,7 +15,7 @@ import math
 
 import numpy as np
 
-from .physics import RHO
+from .physics import G, RHO
 from .spec import wing_axes as wing_axes
 
 STRIPS = 12  # wing strips along the span: they give the roll and yaw damping
@@ -61,6 +61,13 @@ def coefficients(alpha, aspect, cd0, plate=None):
         keep = np.where(np.abs(alpha) < np.pi / 4, np.minimum(np.abs(cl_attached), PLATEAU), 0.0)
         cl = np.where(keep > np.abs(cl), np.sign(alpha) * keep, cl)
     return cl, cd
+
+
+def stall_speed(spec, mass: float) -> float:
+    """m/s, the lowest level-flight airspeed of the model: the wings at their largest lift coefficient carry the weight."""
+    alpha = np.radians(np.linspace(0.0, 30.0, 301))
+    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0)[0].max()) for w in spec.wings)
+    return math.sqrt(2.0 * mass * G / (RHO * max(lift, 1e-6)))
 
 
 @functools.lru_cache(maxsize=64)

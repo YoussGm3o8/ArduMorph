@@ -179,3 +179,13 @@ def test_short_spec_and_extreme_rpm_bounds():
         v = analyze(parse_spec(d))
         params.check(export.fixed(v))
         assert 20 <= v.gyro_filter_hz <= 256
+
+
+def test_a_centered_wing_with_dihedral_is_symmetric_in_the_inertia():
+    """Both tips of a centered wing with dihedral go up (two mirrored halves): no roll-yaw or roll-pitch product of inertia."""
+    d = tomllib.loads((Path(__file__).parent.parent / "examples/plane.toml").read_text())
+    flat = mass_properties(parse_spec(copy.deepcopy(d)), 0.0)[2]
+    d["wings"][0]["dihedral_deg"] = 8.0
+    _, _, j = mass_properties(parse_spec(d), 0.0)
+    assert abs(j[0, 1]) < 1e-9 and abs(j[1, 2]) < 1e-9
+    assert abs(j[0, 2] - flat[0, 2]) < 0.05 * abs(j).max()
