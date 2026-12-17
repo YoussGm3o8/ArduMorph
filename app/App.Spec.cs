@@ -267,7 +267,7 @@ public partial class MainView
                     var cant = Number(cantTxt);
                     if (cant is null || Math.Abs(cant.Value) > 85) return (null, $"Motor override #{(int)idx.Value}: cant angle must be between -85° and 85°.");
                     var rad = cant.Value * Math.PI / 180.0;
-                    m["axis"] = new JsonArray(0.0, Math.Round(Math.Sin(rad), 5), Math.Round(-Math.Cos(rad), 5));
+                    m["axis"] = new JsonArray(0.0, Math.Round(OutSign((int)idx.Value) * Math.Sin(rad), 5), Math.Round(-Math.Cos(rad), 5));
                 }
                 else m.Remove("axis");
             }
@@ -442,12 +442,19 @@ public partial class MainView
         table.Children.Add(row.Row);
     }
 
+    // A positive cant tilts a motor outward: to the right on the right side, to the left on the left side.
+    double OutSign(int number)
+    {
+        var i = Array.FindIndex(shown, g => (g.Number > 0 ? g.Number : Array.IndexOf(shown, g) + 1) == number);
+        return i >= 0 && shown[i].Y < -1e-6 ? -1.0 : 1.0;
+    }
+
     void AddOverrideRow(JsonObject? m = null)
     {
         string Str(string k) => AsDouble(m?[k]) is double d ? Show(d) : "";
         var cantInit = "";
         if (m?["axis"] is JsonArray { Count: 3 } ax && AsDouble(ax[1]) is double ay && AsDouble(ax[2]) is double az)
-            cantInit = Show(Math.Round(Math.Atan2(ay, -az) * 180.0 / Math.PI, 1));
+            cantInit = Show(Math.Round(Math.Atan2(OutSign((int)(AsDouble(m["index"]) ?? 0)) * ay, -az) * 180.0 / Math.PI, 1));
         var extra = m?.DeepClone().AsObject() ?? new JsonObject();
         var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
         var propIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("diameter_in"), "in");
@@ -466,7 +473,7 @@ public partial class MainView
         var i1 = LabeledInput("Motor #", idx, "1-based spec motor index (on Tricopter, index 3 is the rear motor; ArduPilot AP_MotorsTri maps it to MOT_4 / SERVOx_FUNCTION = 36).");
         var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
         var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
-        var i4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt angle from vertical (deg, e.g. ±40° on a V-Tail). Positive tilts right/outward; untouched 3D axes are preserved.");
+        var i4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt from vertical (deg). Positive tilts outward (e.g. +40° on V-Tail motors 2 and 4), negative tilts inward. Untouched 3D axes are preserved.");
         Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(i4, 6);
         r1.Children.AddRange([i1, i2, i3, i4]);
 
