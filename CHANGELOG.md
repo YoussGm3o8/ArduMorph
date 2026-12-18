@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Gazebo margins: the same tune and chirps fly in Gazebo Harmonic and in the SITL plant on 8 multirotor examples (`docs/results.md` section 4). Every margin is above 45 deg and 6 dB in both.
+- Gazebo export (fix): the tail servo of a tricopter is a first-order lag (`yaw_servo.tau_s`) on a light link. Before, a 1e-3 kg m^2 servo link on a stiff joint gave a 20 to 23 Hz roll mode: roll gain margin 2.2 dB in Gazebo, now 14.1 dB (SITL plant 13.4 dB).
 - Propulsion model check against data that it was not fitted to: 102 MAD thrust-stand tables (66 motors, 1,664 rows). Median error: rotor speed 3.8 %, thrust at the throttle 11 %, battery current for a thrust (hover current) 6.3 %, about 4 % low. `tests/test_bench.py` checks these numbers; the tables are in `tests/data/mad_bench.json` with their brochure pages.
 - Motor heat in hover (fix): the no-load loss is the no-load current times the back-EMF. Before, it used the terminal voltage, so I0 x I x R counted twice: `quad10` showed 11.3 W in place of 10.5 W.
 - Fixed-wing tune: the two bending-mode variants stay below the Nyquist frequency of the loop (20 and 22.5 Hz at 50 Hz). Before, they were at 50 and 100 Hz, which a 50 Hz loop does not see. `plane` roll P 0.098 to 0.082; in SITL, the cruise pitch error RMS is 1.13 deg (1.11 before).

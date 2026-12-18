@@ -177,11 +177,11 @@ The SITL plant of section 2 shares its equations with the tuner. Gazebo Harmonic
 | `deadcat7` | 59.4, 60.5, 63.3 | 61.8, 61.1, 62.0 | 14.1 | 14.2 |
 | `x8_coax` | 57.0, 56.8, 55.6 | 63.6, 63.3, 55.3 | 12.0 | 11.5 |
 | `y6` | 58.0, 58.0, 62.7 | 61.4, 61.6, 61.9 | 11.3 | 12.5 |
-| `tricopter` | 63.1, 63.6, 58.0 | 69.5, 70.4, 83.3 | 13.4 | 2.2 |
+| `tricopter` | 63.1, 63.6, 58.0 | 69.5, 71.6, 56.7 | 13.4 | 13.6 |
 | `tquad` | 74.8, 74.4, 71.9 | 79.9, 80.7, 71.8 | 15.3 | none |
 
-- On 7 of 8 vehicles, the two plants agree within 8 deg of phase margin and 1.3 dB of gain margin, and every margin is above 45 deg and 6 dB. "none": no phase crossover in the chirp band.
-- `tricopter` in Gazebo has a 20 to 23 Hz roll oscillation, also in hover (0.19 deg/s RMS against 0.05 deg/s in the SITL plant). The roll gain margin is 2.2 dB at this frequency. More damping on the tail servo joint does not change it. The cause is not known yet; the SITL plant does not have this mode.
+- On all 8 vehicles, every margin is above 45 deg and 6 dB in both plants. The two plants agree within 8 deg of phase margin and 1.3 dB of gain margin, except the `tricopter` roll and pitch (6 to 8 deg more in Gazebo). "none": no phase crossover in the chirp band.
+- The first `tricopter` export had a 20 to 23 Hz roll mode in Gazebo (roll gain margin 2.2 dB). The tail servo turns about the roll axis, and a heavy servo link on a stiff joint put its reaction torque into roll. The export now makes the joint the first-order servo lag of the specification, on a light link: 14.1 dB, as in the table.
 - Both plants use the same mass, inertia, motor and propeller numbers. Gazebo shows that the result does not depend on the equations of the SITL plant. It does not show errors in these numbers: section 2 (the rough plant) and section 3 (calibration) are for that.
 
 ## 5. Not yet validated
@@ -239,7 +239,7 @@ Evidence for each tool:
 
 Axes where ArduMorph is below 10, largest gap first:
 
-1. **Trust (4).** No flight on real hardware. The SITL plant shares the physics of the tuner; Gazebo, a second physics engine, gives the same margins on 7 of 8 vehicles (section 4), but both use the same airframe numbers. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
+1. **Trust (4).** No flight on real hardware. The SITL plant shares the physics of the tuner; Gazebo, a second physics engine, gives margins above the limits on 8 of 8 vehicles (section 4), but both use the same airframe numbers. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
 2. **Ease of use (7).** The motor catalog has 173 motors (128 MAD Components), but no propellers or batteries. The upload is tested in SITL only.
 3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The sport profile closes part of the gap (section 6).
 4. **Pre-build insight (8).** No ESC or motor temperature. Against 102 MAD thrust-stand tables, the hover current has a 6.3 % median error (section 4). The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.

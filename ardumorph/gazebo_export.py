@@ -818,11 +818,16 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             sign = 1.0 if spec.frame_type == 6 else -1.0  # PLUSREV has yaw motor in front (+X)
             yaw_link = f"tail_yaw_{i}_link"
             yaw_joint = f"tail_yaw_{i}_joint"
-            child_inertials.append((nac_mass, p_flu, _NACELLE_INERTIA))
+            # the servo turns about the roll axis, so its reaction torque goes into roll: a light link, and a joint that is
+            # the first-order servo lag of the specification (damping p x tau_s, no derivative term). A heavy nacelle and a
+            # stiff joint gave a 20 to 23 Hz roll mode (roll gain margin 2.2 dB)
+            tau_s = ys.tau_servo if ys else 0.04
+            kp, yaw_inertia = 2.0, np.diag([2.0e-5, 2.0e-5, 2.0e-5])
+            child_inertials.append((nac_mass, p_flu, yaw_inertia))
             links_xml.append(
                 f'<link name="{yaw_link}">'
                 f"{_pose(p_flu)}"
-                f"{_inertial_xml(nac_mass, np.zeros(3), _NACELLE_INERTIA)}"
+                f"{_inertial_xml(nac_mass, np.zeros(3), yaw_inertia)}"
                 "</link>"
             )
             joints_xml.append(
@@ -831,12 +836,12 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 f"<child>{yaw_link}</child>"
                 "<axis><xyz>1 0 0</xyz>"
                 f"<limit><lower>{-max_rad - 0.1:.6g}</lower><upper>{max_rad + 0.1:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.05</damping></dynamics>"
+                f"<dynamics><damping>{kp * tau_s:.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(yaw_joint))
             controls_xml.append(
-                _position_control_xml(6, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+                _position_control_xml(6, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=kp, d_gain=0.0, cmd_max=10.0)
             )
             params["SERVO7_FUNCTION"] = 39
             params["SERVO7_MIN"] = 1000
