@@ -57,6 +57,7 @@ tilt_max_deg = 45               # Q_TILT_MAX (10..80 deg)
 tilt_rate_dps = 60              # Q_TILT_RATE_DN / Q_TILT_RATE_UP
 tilt_tau_s = 0.05               # Optional tilt servo time constant (s)
 tilt_yaw_angle_deg = 20         # Optional Q_TILT_YAW_ANGLE (0..30 deg, used with tilt_type = 2)
+cruise_motor_thrust_n = 25.0     # Optional QuadPlane pusher static thrust at full throttle (N). The pusher propeller is taken as sized for cruise: zero thrust at 2 x cruise or more
 assist_speed_ms = 11.0          # Q_ASSIST_SPEED (must be < airspeed_min_ms; defaults to ~2 m/s below airspeed_min_ms)
 ```
 

@@ -340,3 +340,19 @@ def test_side_by_side_v_tail_panels_do_not_take_each_other_s_downwash():
     # a smooth load changes by equal and opposite amounts for +beta and -beta; a jump does not
     assert abs(fp[1] + fm[1] - 2 * f0[1]) < 1e-3 and abs(mp[2] + mm[2] - 2 * m0[2]) < 1e-3
     assert abs(mp[0] + mm[0] - 2 * m0[0]) < 1e-3 and abs(fp[1] - f0[1]) < 0.1
+
+
+def test_a_quadplane_cruise_motor_with_a_given_thrust_reaches_cruise():
+    """vtol.cruise_motor_thrust_n gives the static thrust of the pusher, not its propeller. Before, the model and the SITL plant
+    used the pitch of the low-pitch hover propeller: `quadplane` with 25 N had a top speed below its cruise speed (19 m/s).
+    The pusher is sized for cruise, as on a plane: its zero-thrust speed is at least 2 times cruise."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d["vtol"]["cruise_motor_thrust_n"] = 25.0
+    v = analyze(parse_spec(d))
+    assert aero.max_level_speed(v) > v.spec.cruise  # 13.9 m/s before
+    a = sitl.Airframe(v, 0.0)
+    assert a._cruise_prop.pitch == pytest.approx(aero.cruise_prop(v.spec, v.prop).pitch)

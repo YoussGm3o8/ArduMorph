@@ -317,11 +317,9 @@ class Airframe:
                 t_now = cp.k_t * w_max**2
                 if t_now > 0:
                     cp = replace(cp, k_t=cp.k_t * (spec.vtol.cruise_motor_thrust / t_now))
-            pitch_now = cp.pitch if cp.pitch > 0 else spec.prop_pitch
+            pitch_now = aero.cruise_prop(spec, cp).pitch  # also for a pusher with only its static thrust: it is sized for cruise
             if spec.cruise is not None and (not spec.rotors or (spec.vtol is not None and spec.vtol.cruise_motor_thrust is None)):
                 w_max = float(cp.omega(1.0))
-                need_pitch = 2.0 * spec.cruise / max(aero.ZERO_THRUST_ADVANCE * w_max / (2.0 * math.pi), 1e-6)
-                pitch_now = max(pitch_now, need_pitch)
                 if not spec.rotors and spec.thrust_max is None:
                     t_now = cp.k_t * w_max**2
                     if t_now > 0:

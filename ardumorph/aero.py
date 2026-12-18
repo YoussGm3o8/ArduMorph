@@ -13,6 +13,7 @@ The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same
 
 import functools
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -94,6 +95,16 @@ def stall_speed(spec, mass: float) -> float:
     return math.sqrt(2.0 * mass * G / (RHO * max(lift, 1e-6)))
 
 
+def cruise_prop(spec, prop):
+    """The propeller of a forward motor that is sized for cruise: its zero-thrust speed is at least 2 times cruise. The pitch
+    of a plane propeller, or of a QuadPlane pusher that gives only its static thrust (vtol.cruise_motor_thrust_n)."""
+    pitch = prop.pitch if prop.pitch > 0 else spec.prop_pitch
+    if spec.cruise is not None:
+        w_max = float(prop.omega(1.0))
+        pitch = max(pitch, 2.0 * spec.cruise / max(ZERO_THRUST_ADVANCE * w_max / (2.0 * math.pi), 1e-6))
+    return replace(prop, pitch=pitch)
+
+
 def _forward_motors(vehicle) -> list[tuple]:
     """(Propulsion, derate, sin_incidence, t0_override) for each motor pushing forward in cruise."""
     spec = vehicle.spec
@@ -104,7 +115,7 @@ def _forward_motors(vehicle) -> list[tuple]:
     if spec.vtol is not None and spec.vtol.kind == "quadplane":
         if spec.vtol.cruise_motor_thrust is None:
             return []
-        return [(vehicle.prop, 1.0, 1.0, float(spec.vtol.cruise_motor_thrust))]
+        return [(cruise_prop(spec, vehicle.prop), 1.0, 1.0, float(spec.vtol.cruise_motor_thrust))]
     plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
     if spec.vtol is not None and spec.vtol.kind == "tiltrotor":
         channels = motor_channels(spec.frame_class, len(spec.rotors))
