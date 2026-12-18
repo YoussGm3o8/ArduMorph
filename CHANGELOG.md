@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- QuadPlane cruise motor (fix): with `vtol.cruise_motor_thrust_n`, the pusher propeller is sized for cruise (zero thrust at 2 times cruise or more), as the propeller of a plane. Before, the model and the SITL plant used the pitch of the hover propeller: `quadplane` with 25 N had a top speed of 13.9 m/s, below its 19 m/s cruise (now 21.1 m/s).
 - SITL plant (fix): a wing gets the downwash only of wings within 60 deg upstream of it. Before, the two panels of a V-tail are side by side, and a sideslip of 0.001 rad put the wake of one on the other: the side force of `tiltrotor` jumped by 0.61 N at zero sideslip.
 - Upload (fix): the answer to a parameter set is the first PARAM_VALUE from the flight controller with the new value. A PARAM_VALUE with the old value (still in the buffer), or one from another system, is skipped. Before, the upload could say that the vehicle refused a value that it took. Only a heartbeat with autopilot 3 (ArduPilot) is the target; before, a gimbal (autopilot 0) could be.
 - Motor lag (fix): a `[[motors]]` table with `tau_s` gives that motor the rotor inertia of that lag in hover. The SITL plant and the yaw torque lead use it. Before, the inertia stayed at the model value, so the plant motor had the model lag (`quad10`: 0.093 s in place of 0.05 s).
