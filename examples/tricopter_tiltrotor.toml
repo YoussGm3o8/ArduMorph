@@ -28,7 +28,7 @@ stator_height_mm = 10
 
 [prop]
 diameter_in = 10
-pitch_in = 5.0
+pitch_in = 7.0
 blades = 2
 
 # Override spec motor 3 (rear lift motor; ArduPilot AP_MotorsTri maps rear motor to MOT_4 / SERVOx_FUNCTION = 36)

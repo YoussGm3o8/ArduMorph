@@ -491,8 +491,10 @@ For a tailsitter, the axes turn by the wing incidence into the fixed-wing body f
 3. **Damping and stiffness.** Central differences of the wing moments give the rate damping (per body rate)
    and the static stiffness in pitch (per angle of attack) and yaw (per sideslip). A negative pitch stiffness (CG behind the neutral point)
    or a negative yaw stiffness with a fin stops `predict` with an error.
+   The stiffness acts on the angle to the airflow, not on the attitude. After a pitch change, the lift turns the flight path to the new attitude,
+   and the stiffness moment goes back to its trim value. The rate is `lift slope / (mass * airspeed)`, about 15 1/s for `plane` (side force for yaw).
 4. **Plant.** One roll and one pitch plant at cruise. ArduPlane multiplies P, I and D by the square of `SCALING_SPEED / airspeed`
-   and FF by that ratio, so each point has `ka * scaler^2`. The FF is damping / ka at cruise, so the FF alone gives the rate in still air.
+   and FF by that ratio, so each point has `ka * scaler^2`. The FF is (damping + stiffness / path rate) / ka at cruise, so the FF alone holds a steady rate in still air.
    Each point also has the six robust variants of the multirotor tuner: nominal, soft flex, stiff flex, extra delay, slow servo, and high authority with extra delay.
    The flex modes are at `min(50, 0.4 / dt)` and `min(100, 0.45 / dt)` Hz. They stay below the Nyquist frequency of the loop, so the loop sees them.
 5. **Tune.** The tuner of Layer 2 tunes P, I, D, the filters and `1 / TCONST` on all points, inside `FW_MAX` (P up to 0.35, I up to 0.6, D up to 0.03) and

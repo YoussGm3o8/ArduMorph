@@ -145,8 +145,14 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
 
     # Multirotor and QuadPlane without cruise_motor_thrust_n have no forward thrust data
     assert aero.max_level_speed(physics.analyze(load_spec(EXAMPLES / "quad5.toml"))) is None
-    v_qp = physics.analyze(load_spec(EXAMPLES / "quadplane.toml"))
-    assert aero.max_level_speed(v_qp) is None
+    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    del raw["vtol"]["cruise_motor_thrust_n"]
+    assert aero.max_level_speed(physics.analyze(parse_spec(raw))) is None
+
+    # the winged examples reach their cruise airspeed: below it, TECS pitches the nose to hold the minimum airspeed
+    for name in ("quadplane", "tiltrotor", "tricopter_tiltrotor"):
+        v = physics.analyze(load_spec(EXAMPLES / f"{name}.toml"))
+        assert aero.max_level_speed(v) > 1.02 * v.spec.cruise, name
 
     # Planes without [motor], [prop] and [battery] have placeholder propulsion: no top speed
     for name in ("plane", "flying_wing"):

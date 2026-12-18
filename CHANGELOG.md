@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed-wing pitch tune (fix): the static stability acts on the angle to the airflow, and the flight path follows the nose. Before, it held the attitude as a spring, so the model pitch margins were too high and the pitch feed-forward too small. Measured in SITL at cruise, the `flying_wing` pitch margins go from 13 deg and 3.1 dB to 64 deg and 16.9 dB, and its pitch error RMS from 9.1 to 1.5 deg (`docs/results.md` section 2). Make the parameter file of a fixed-wing vehicle again.
+- Forward-flight margins: `ardumorph sitl` flies chirps on the control surfaces in CRUISE and gives measured and model margins. `ardumorph analyze` reads the same chirps (`SID_AXIS` 22 and 23) from a Plane log. `docs/flight-test.md` has the procedure.
+- Examples (fix): `quadplane`, `tiltrotor` and `tricopter_tiltrotor` reach their cruise airspeed. Before, the model top speed of `tiltrotor` was 14.2 m/s for a 20 m/s cruise.
 - Results: the 100 random multirotors fly again in the plant of today (sag, ESC delay, noise, specification errors) in calm air, with the tuner of today. Specification only: 94 of 94 in the correct plant, 91 of 94 with noise, 57 of 91 with noise and specification errors. After one calibration hover: 40 of 41 (`docs/results.md` section 1). The gain-margin estimate changes by several dB between flights of the same plant; the phase margin repeats within about 2 deg.
 - Gazebo margins: `bicopter` flies with the new tilt joints: every margin is above the limits in Gazebo (pitch 57.0 deg, 7.5 dB) and in the SITL plant.
 - Motor overrides (fix): a `[[motors]]` table with another motor or propeller does not take `prop.thrust_max_n` of the base propeller. Before, its thrust was scaled to the base measurement.

@@ -179,6 +179,23 @@ def _aero_stiffness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray, airsp
     return stiff
 
 
+def _path_rate(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float, alpha: float) -> np.ndarray:
+    """Rate [3] (1/s) at which the flight path follows the body: [0, L_alpha, -Y_beta] / (mass * airspeed)."""
+    spec = vehicle.spec
+    r_fw = _fw_frame(spec)
+    eps = math.radians(1.0)
+
+    def force(a, b):
+        """Force of the wings across the airflow, (side, lift)."""
+        v = np.array([math.cos(a) * math.cos(b), math.sin(b), math.sin(a) * math.cos(b)])
+        f = r_fw @ aero.wings_loads(spec, cg, r_fw.T @ (airspeed * v), np.zeros(3))[0]
+        return np.array([f[1], f[0] * math.sin(a) - f[2] * math.cos(a)])
+
+    side = (force(alpha, -eps) - force(alpha, eps))[0]
+    lift = (force(alpha + eps, 0.0) - force(alpha - eps, 0.0))[1]
+    return np.maximum([0.0, lift, side], 0.0) / (2 * eps * mass * airspeed)
+
+
 def pitch_trim(vehicle: Vehicle, payload: float, airspeed: float, load: float = 1.0) -> float:
     """Share of the pitch control travel (0 to 1 and above) that holds the pitch moment of the wings in level flight
     (load 1) or in a level turn (load > 1). nan without a pitch control surface."""
@@ -214,7 +231,7 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     return float(v_min), float(cruise), float(v_max)
 
 
-def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v: float, v_cruise: float) -> tune.Plant:
+def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, path_rp, tau_rp, ff_rp, v: float, v_cruise: float) -> tune.Plant:
     scaler = v_cruise / v
     notch = float(np.clip(vehicle.min.hover_hz, 10.0, 495.0)) if vehicle.spec.rotors else 0.0
     # ArduPlane scales P/I/D by scaler^2 and FF linearly by scaler; inside Plant (where ka already includes scaler^2),
@@ -224,8 +241,25 @@ def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v:
         delay=np.full(2, tune.NOMINAL_DELAY), sat=np.full(2, 0.35), gyro_hz=np.full(2, vehicle.gyro_filter_hz),
         notch_hz=np.full(2, notch), fltt_hz=np.array([5.0, 5.0]), acc_max=np.minimum(0.5 * ka_rp, ACC_MAX_RANGE[:2]),
         flex_hz=np.full(2, 50.0), flex_gain=np.zeros(2), yaw=np.array([False, False]),
-        damping=damp_rp, stiffness=stiff_rp, ff=np.asarray(ff_rp, float) / scaler,
+        damping=damp_rp, stiffness=stiff_rp, path_rate=path_rp, ff=np.asarray(ff_rp, float) / scaler,
     )
+
+
+def loop(prediction, payload: float, airspeed: float) -> tuple[np.ndarray, np.ndarray]:
+    """Frequency (Hz) and model open loop [2, M] of roll and pitch in forward flight with the exported gains."""
+    vehicle, values = prediction.vehicle, prediction.values
+    mass, cg, inertia = mass_properties(vehicle.spec, payload)
+    alpha = _level_aoa(vehicle, cg, mass, airspeed)
+    ka, _, tau = _surface_effectiveness(vehicle, cg, inertia, airspeed)
+    aero_terms = (_aero_damping(vehicle, cg, inertia, airspeed, alpha), _aero_stiffness(vehicle, cg, inertia, airspeed, alpha),
+                  _path_rate(vehicle, cg, mass, airspeed, alpha))
+    plant = _make_rp_plant(vehicle, ka[:2], *(x[:2] for x in aero_terms), tau[:2], [values["RLL_RATE_FF"], values["PTCH_RATE_FF"]],
+                           airspeed, _airspeed_bounds(vehicle)[1])
+    tuned = prediction.tuned
+    params = np.asarray(tuned["fixed_wing"][0] if "fixed_wing" in tuned else tuned["min"])[:2]
+    f, z, *_ = tune._grid(vehicle.dt)
+    response = tune.sim.plant_response(tune.sim.discretize(plant, vehicle.dt), z)
+    return f, tune.sim.loop_gain(plant, params, response, z, dt=vehicle.dt, angle_delay_steps=0)
 
 
 def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
@@ -245,23 +279,23 @@ def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
 
 def _tune_yaw_damper(vehicle: Vehicle, conds: list, v_cruise: float, z: np.ndarray) -> tuple[float, float, float]:
     """Select YAW2SRV_DAMP up to 0.5 for ArduPlane's rate-only yaw damper (ang_p = 0) across the envelope."""
-    if not conds[1][5][2]:
+    if not conds[1][6][2]:
         return 0.0, 180.0, 60.0
     dt = vehicle.dt
     notch = float(np.clip(vehicle.min.hover_hz, 10.0, 495.0)) if vehicle.spec.rotors else 0.0
 
-    def make_yaw(ka_y, damp_y, stiff_y, tau_y, v):
+    def make_yaw(ka_y, damp_y, stiff_y, path_y, tau_y, v):
         scaler = v_cruise / v
         return tune.Plant(
             ka=np.array([ka_y * FW_SCALE * scaler**2]), tau_m=np.array([tau_y]), tau_z=np.array([0.0]),
             delay=np.array([tune.NOMINAL_DELAY]), sat=np.array([1.0]), gyro_hz=np.array([vehicle.gyro_filter_hz]),
             notch_hz=np.array([notch]), fltt_hz=np.array([5.0]), acc_max=np.array([ACC_MAX_RANGE[2]]),
             flex_hz=np.array([50.0]), flex_gain=np.array([0.0]), yaw=np.array([True]),
-            damping=np.array([damp_y]), stiffness=np.array([stiff_y]),
+            damping=np.array([damp_y]), stiffness=np.array([stiff_y]), path_rate=np.array([path_y]),
         )
 
-    yaw_nom = make_yaw(conds[1][2][2], conds[1][3][2], conds[1][4][2], conds[1][6][2], v_cruise)
-    yaw_all = _robust_variants(make_yaw, [(ka[2], damp[2], stiff[2], tau[2], v) for _, v, ka, damp, stiff, _, tau, _ in conds], dt)
+    yaw_nom = make_yaw(conds[1][2][2], conds[1][3][2], conds[1][4][2], conds[1][5][2], conds[1][7][2], v_cruise)
+    yaw_all = _robust_variants(make_yaw, [(ka[2], damp[2], stiff[2], path[2], tau[2], v) for _, v, ka, damp, stiff, path, _, tau, _ in conds], dt)
     resp_y = tune.sim.plant_response(tune.sim.discretize(yaw_all, dt), z)
     for cand in (0.5, 0.35, 0.25, 0.15, 0.05):
         pm_y, gm_y, st_y = tune.worst_margins(yaw_nom, np.array([[cand, 0.0, 0.0, 5.0, 0.0, 0.0]]), resp_y, dt=dt, angle_delay_steps=0)
@@ -282,16 +316,19 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
             ka, active, tau_axis = _surface_effectiveness(vehicle, cg, inertia, v)
             damp = _aero_damping(vehicle, cg, inertia, v, alpha)
             stiff = _aero_stiffness(vehicle, cg, inertia, v, alpha)
-            conds.append((label, v, ka, damp, stiff, active, tau_axis, alpha))
-    if not (conds[0][5][0] and conds[0][5][1]):
+            path = _path_rate(vehicle, cg, mass, v, alpha)
+            conds.append((label, v, ka, damp, stiff, path, active, tau_axis, alpha))
+    if not (conds[0][6][0] and conds[0][6][1]):
         raise SpecError("fixed-wing tuning needs roll (aileron/elevon) and pitch (elevator/elevon/ruddervator) control surfaces")
 
-    _, _, ka_c, damp_c, stiff_c, _, tau_c, alpha_c = conds[1]
-    ff_rp = np.clip((damp_c[:2] / ka_c[:2]) / FW_SCALE, 0.0, 3.0)
-    nom = _make_rp_plant(vehicle, ka_c[:2], damp_c[:2], stiff_c[:2], tau_c[:2], ff_rp, v_cruise, v_cruise)
+    _, _, ka_c, damp_c, stiff_c, path_c, _, tau_c, alpha_c = conds[1]
+    # a steady pitch rate holds an angle of attack of rate / path_rate, and the surface also holds its stiffness moment
+    steady = damp_c[:2] + stiff_c[:2] / np.maximum(path_c[:2], 1e-3) * (path_c[:2] > 0)
+    ff_rp = np.clip((steady / ka_c[:2]) / FW_SCALE, 0.0, 3.0)
+    nom = _make_rp_plant(vehicle, ka_c[:2], damp_c[:2], stiff_c[:2], path_c[:2], tau_c[:2], ff_rp, v_cruise, v_cruise)
     all_robust = _robust_variants(
-        lambda ka_rp, damp_rp, stiff_rp, tau_rp, v: _make_rp_plant(vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v, v_cruise),
-        [(ka[:2], damp[:2], stiff[:2], tau[:2], v) for _, v, ka, damp, stiff, _, tau, _ in conds],
+        lambda ka_rp, damp_rp, stiff_rp, path_rp, tau_rp, v: _make_rp_plant(vehicle, ka_rp, damp_rp, stiff_rp, path_rp, tau_rp, ff_rp, v, v_cruise),
+        [(ka[:2], damp[:2], stiff[:2], path[:2], tau[:2], v) for _, v, ka, damp, stiff, path, _, tau, _ in conds],
         dt,
     )
     _, z, z_fft, *_ = tune._grid(dt)
