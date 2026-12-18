@@ -287,6 +287,9 @@ def _box(kg: float, density: float, shape: tuple) -> list[float]:
     return [scale * x for x in shape]
 
 
+PROPULSION_KEYS = {"motor": "kv", "prop": "diameter_in", "battery": "cells"}  # the field that makes a table propulsion data
+
+
 def _default_non_multirotor(d: dict, low: float, has_heli: bool, is_plane: bool):
     if not (has_heli or is_plane):
         return
@@ -295,8 +298,12 @@ def _default_non_multirotor(d: dict, low: float, has_heli: bool, is_plane: bool)
     defaults = {"prop": {"diameter_in": diam_in, "pitch_in": 6.0, "blades": blades, "mass_kg": 0.02},
                 "motor": {"kv": 900, "resistance_ohm": 0.1, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28},
                 "battery": {"cells": 6 if has_heli else 4, "mass_kg": 0.2 * low}}
-    for key, value in defaults.items():  # a plane has no rotor: the fields that a partial table does not give are placeholders
-        d[key] = {**value, **d[key]} if is_plane and isinstance(d.get(key), dict) else d.get(key, value)
+    for key, value in defaults.items():
+        given = d.get(key)
+        if is_plane and isinstance(given, dict) and PROPULSION_KEYS[key] not in given:
+            d[key] = {**value, **given}  # masses only: the rest of the table is a placeholder
+        else:  # a real table (KV, diameter or cells): the estimates of complete() fill it
+            d[key] = given if given is not None else value
     d.setdefault("motors", [])
 
 
@@ -835,7 +842,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
                     "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"):
         _check_keys(d.get(section, {}), section)
     is_plane = ("wing" in d or "wings" in d) and bool(d.get("surfaces")) and not {"motors", "frame", "vtol"} & d.keys()
-    propulsion_given = not is_plane or all(k in d for k in ("motor", "prop", "battery"))  # complete() fills placeholders for a plane
+    # complete() fills placeholders for a plane; masses alone are not propulsion data
+    propulsion_given = not is_plane or all(isinstance(d.get(k), dict) and f in d[k] for k, f in PROPULSION_KEYS.items())
     d, estimated = complete(d)
     prop, motor, batt, mass, motors = (d[k] for k in ("prop", "motor", "battery", "mass", "motors"))
     telemetry = d.get("esc", {}).get("telemetry", False)

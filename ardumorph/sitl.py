@@ -311,21 +311,7 @@ class Airframe:
         self._cruise_prop = self.prop
         if 70 in fn_to_ch and (not spec.rotors or (spec.vtol is not None and spec.vtol.kind == "quadplane")):
             self._cruise_ch = fn_to_ch[70]
-            cp = self.prop
-            if spec.vtol is not None and spec.vtol.cruise_motor_thrust is not None:
-                w_max = float(cp.omega(1.0))
-                t_now = cp.k_t * w_max**2
-                if t_now > 0:
-                    cp = replace(cp, k_t=cp.k_t * (spec.vtol.cruise_motor_thrust / t_now))
-            pitch_now = aero.cruise_prop(spec, cp).pitch  # also for a pusher with only its static thrust: it is sized for cruise
-            if spec.cruise is not None and (not spec.rotors or (spec.vtol is not None and spec.vtol.cruise_motor_thrust is None)):
-                w_max = float(cp.omega(1.0))
-                if not spec.rotors and spec.thrust_max is None:
-                    t_now = cp.k_t * w_max**2
-                    if t_now > 0:
-                        cp = replace(cp, k_t=cp.k_t * max(1.0, (1.2 * self.vehicle.max.mass * physics.G) / t_now))
-            cp = replace(cp, pitch=pitch_now)
-            self._cruise_prop = cp
+            self._cruise_prop = aero.forward_prop(self.vehicle, self.prop)
 
         # Tricopter tail yaw servo (k_motor7 = 39)
         self._yaw_servo: tuple[int, _ServoActuator, float] | None = None
@@ -339,7 +325,7 @@ class Airframe:
 
         # Bicopter tilt servos (k_tiltMotorLeft = 75, k_tiltMotorRight = 76)
         self._bicopter_servos: list[tuple[int, _ServoActuator]] = []
-        if spec.frame_class == 10:
+        if spec.frame_class == 10 and not (spec.vtol is not None and spec.vtol.kind == "tiltrotor"):  # else: the nacelle servos below
             tl = spec.tilt
             max_rad = tl.max_deflection if tl else math.radians(35.0)
             tau = tl.tau_servo if tl else DEFAULT_SERVO_TAU

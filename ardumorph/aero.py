@@ -105,6 +105,23 @@ def cruise_prop(spec, prop):
     return replace(prop, pitch=pitch)
 
 
+def forward_prop(vehicle, prop=None):
+    """The forward motor of a plane or a QuadPlane in the plants (sitl.py and gazebo_export.py). prop: its base (the
+    propeller of the plant with its errors). A plane with its own motor, propeller and battery flies them as given. A pusher
+    with only a static thrust (vtol.cruise_motor_thrust_n) has that thrust at full throttle and a propeller sized for cruise.
+    Placeholder propulsion is sized for cruise, with a thrust of at least 1.2 times the maximum weight for a plane."""
+    spec, prop = vehicle.spec, vehicle.prop if prop is None else prop
+    if not spec.rotors and spec.propulsion_given:
+        return replace(prop, pitch=prop.pitch if prop.pitch > 0 else spec.prop_pitch)
+    static = prop.k_t * float(prop.omega(1.0)) ** 2
+    thrust = spec.vtol.cruise_motor_thrust if spec.vtol is not None else None
+    if thrust is None and not spec.rotors and spec.cruise is not None and spec.thrust_max is None:
+        thrust = max(static, 1.2 * vehicle.max.mass * G)
+    if thrust is not None and static > 0:
+        prop = replace(prop, k_t=prop.k_t * thrust / static)
+    return cruise_prop(spec, prop)
+
+
 def _forward_motors(vehicle) -> list[tuple]:
     """(Propulsion, derate, sin_incidence, t0_override) for each motor pushing forward in cruise."""
     spec = vehicle.spec
@@ -321,12 +338,14 @@ def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
     if len(spec.wings) > 1:
         wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
         speed = np.linalg.norm(v_body, axis=-1)
-        # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none.
+        # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none. The wake of a
+        # panel with dihedral d turns the airflow down by cos(d) of its angle: a vertical fin turns it sideways.
         # Only a wing well upstream (within 60 deg of the airflow) puts its wake on w: side-by-side panels do not.
         downwash = [abs(math.cos(w.dihedral)) * sum(
             np.where(-(v_body @ (w.position - other.position)) > 0.5 * speed * np.linalg.norm(w.position - other.position),
                      wake, 0.0)
-            for other, wake in zip(spec.wings, wakes) if other is not w) for w in spec.wings]
+            for other, wake in zip(spec.wings, [abs(math.cos(o.dihedral)) * k for o, k in zip(spec.wings, wakes)])
+            if other is not w) for w in spec.wings]
     wing_force, wing_moment = 0.0, 0.0
     for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
         sd = None if wing_deltas is None else wing_deltas[idx]

@@ -351,7 +351,7 @@ public partial class MainView
             }
         }
         else if (d["motors"] is JsonArray ovs)
-            foreach (var m in ovs.OfType<JsonObject>()) AddOverrideRow(m);
+            foreach (var m in ovs.OfType<JsonObject>()) AddOverrideRow(m, d);
         overrideCard.IsExpanded = overrideRows.Count > 0;  // a specification without overrides shows the section closed
         frame.SelectedIndex = index;
         UpdateFrameVisibility();
@@ -433,8 +433,8 @@ public partial class MainView
             loading = false;
             outputDrawer.IsVisible = true;
             result.Text = "Airframe changed; flight-log calibration values were cleared.";
-            UpdateTuneButtonLabel();
         }
+        UpdateTuneButtonLabel();
         if (Custom || explicitMotors) DrawTable();
         if (autoCheck) { timer.Stop(); timer.Start(); }
     }
@@ -465,19 +465,62 @@ public partial class MainView
         table.Children.Add(row.Row);
     }
 
-    // A positive cant tilts a motor outward: to the right on the right side, to the left on the left side.
-    double OutSign(int number)
+    // 1-based spec motor indices with y < 0 (left side) for each standard ArduPilot frame (from ardumorph/frames.py; tests/test_vehicles.py compares them).
+    static int[] LeftMotors(int cls, int type) => (cls, type) switch
     {
-        var i = Array.FindIndex(shown, g => (g.Number > 0 ? g.Number : Array.IndexOf(shown, g) + 1) == number);
-        return i >= 0 && shown[i].Y < -1e-6 ? -1.0 : 1.0;
+        (1, 0 or 6) => [2],
+        (1, 1 or 2 or 3 or 4 or 5 or 13) => [2, 3],
+        (1, 12 or 14 or 18) => [3, 4],
+        (1, 19) => [4],
+        (2, 0) => [3, 5],
+        (2, 1 or 3) => [2, 3, 6],
+        (2, 13) => [2, 3, 4],
+        (2, 14) => [4, 5, 6],
+        (3, 0) => [5, 6, 7],
+        (3, 1 or 3) => [2, 5, 6, 7],
+        (3, 2) => [1, 3, 5, 8],
+        (3, 13) => [2, 3, 4, 5],
+        (3, 14) => [5, 6, 7, 8],
+        (3, 15) => [1, 3, 4, 8],
+        (4, 0) => [2, 5],
+        (4, 1 or 2 or 3 or 20) => [2, 3, 5, 8],
+        (4, 12 or 18) => [3, 4, 7, 8],
+        (4, 14 or 21) => [5, 6, 7, 8],
+        (5, 0) => [2, 3],
+        (5, 10) => [5, 6],
+        (5, 11) => [3, 6],
+        (7, 0 or 6) => [2],
+        (10, 0) => [2],
+        (12, 0) => [9, 10, 11, 12],
+        (12, 1) => [7, 8, 9, 10, 11, 12],
+        (14, 0) => [7, 8, 9, 10],
+        (14, 1) => [6, 7, 8, 9, 10],
+        _ => [],
+    };
+
+    // A positive cant tilts a motor outward: to the right on the right side, to the left on the left side.
+    double OutSign(int number, JsonObject? source = null)
+    {
+        if (source?["motors"] is JsonArray arr)
+        {
+            var m = arr.OfType<JsonObject>().FirstOrDefault(o => (int?)AsDouble(o["index"]) == number)
+                ?? (number >= 1 && number <= arr.Count ? arr[number - 1] as JsonObject : null);
+            if (m?["position_m"] is JsonArray { Count: >= 2 } pos && AsDouble(pos[1]) is double y)
+                return y < -1e-6 ? -1.0 : 1.0;
+        }
+        var (cls, type) = source?["frame"] is JsonObject f && AsDouble(f["class"]) is double fc
+            ? ((int)fc, (int)(AsDouble(f["type"]) ?? 0))
+            : (Frames[FrameIdx].Class, Frames[FrameIdx].Type);
+        return Array.IndexOf(LeftMotors(cls, type), number) >= 0 ? -1.0 : 1.0;
     }
 
-    void AddOverrideRow(JsonObject? m = null)
+    void AddOverrideRow(JsonObject? m = null, JsonObject? source = null)
     {
         string Str(string k) => AsDouble(m?[k]) is double d ? Show(d) : "";
+        var motorNum = (int)(AsDouble(m?["index"]) ?? Math.Max(1, overrideRows.Count + 1));
         var cantInit = "";
         if (m?["axis"] is JsonArray { Count: 3 } ax && AsDouble(ax[1]) is double ay && AsDouble(ax[2]) is double az)
-            cantInit = Show(Math.Round(Math.Atan2(OutSign((int)(AsDouble(m["index"]) ?? 0)) * ay, -az) * 180.0 / Math.PI, 1));
+            cantInit = Show(Math.Round(Math.Atan2(OutSign(motorNum, source) * ay, -az) * 180.0 / Math.PI, 1));
         var extra = m?.DeepClone().AsObject() ?? new JsonObject();
         var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
         var propIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("diameter_in"), "in");
@@ -653,12 +696,12 @@ public partial class MainView
         }
     }
 
-    internal void SetFieldForTest(string path, string text)
+    internal void SetFieldForTest(string path, string text, int component = 0)
     {
         var idx = Array.FindIndex(Fields, f => f.Path == path);
         if (idx < 0) throw new ArgumentException($"Unknown field path: {path}");
-        boxes[idx][0].Text = text;
-        OnFieldChanged(path, boxes[idx][0]);
+        boxes[idx][component].Text = text;
+        OnFieldChanged(path, boxes[idx][component]);
     }
 
     internal void SetVtolModeForTest(string? kind)
@@ -716,7 +759,10 @@ public partial class MainView
     internal string[] CatalogNamesForTest => (motorCatalog.ItemsSource as string[]) ?? [];
     internal void ApplyCalibrationForTest(JsonNode r) => ApplyCalibration(r);
     internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);
+    internal System.Threading.Tasks.Task OpenExportMenuForTest() => openUploadMenu?.Invoke() ?? System.Threading.Tasks.Task.CompletedTask;
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];
+    internal string OverrideCantForTest(int row) => overrideRows[row].CantDeg.Text ?? "";
+    internal void SetOverrideCantForTest(int row, string text) { overrideRows[row].CantDeg.Text = text; overrideRows[row].CantEdited = true; Changed(); }
 
     void MotorsChanged()
     {

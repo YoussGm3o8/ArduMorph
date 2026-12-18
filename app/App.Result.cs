@@ -31,6 +31,7 @@ public partial class MainView
     const double PairWidth = 740;  // at this content width or more the gains and the chart sit side by side
     bool wideTune;
     Action? renderTune;  // draws the Tune tab again, for a theme change or a new axis
+    Func<Task>? openUploadMenu;
     bool[] doneSteps = [];
     int chartAxis, gainPoint, failing, near;  // failing: safety rows that do not meet their limit; near: rows that pass within Near
 
@@ -39,6 +40,7 @@ public partial class MainView
     void ClearTune()
     {
         renderTune = null;
+        openUploadMenu = null;
         marginWarn = false;
         UiTheme.Primary(tune, darkMode);  // no tune on view: the tune button is the next step
         UpdateTuneButtonLabel();
@@ -413,9 +415,9 @@ public partial class MainView
         ToolTip.SetTip(upload, "Set every parameter over MAVLink, write ardumorph.lua with MAVFTP and reboot. The vehicle must be disarmed.");
         menu.Items.Add(new Separator());
         menu.Items.Add(upload);
-        menu.Opening += async (_, _) => await Safe(async () =>
+        Task Refresh() => Safe(async () =>
         {
-            var (r, _) = await Call("ports", []);
+            var (r, error) = await Call("ports", []);
             upload.Items.Clear();
             var targets = (r as JsonArray)?.Select(x => ($"USB {(string)x!}", (string)x!)).ToList() ?? [];
             targets.Add(("Telemetry over the network (udp:0.0.0.0:14550)", "udp:0.0.0.0:14550"));
@@ -426,7 +428,10 @@ public partial class MainView
                 item.Click += async (_, _) => await Safe(() => UploadTo(device, outFiles));
                 upload.Items.Add(item);
             }
+            if (error != null) throw new InvalidOperationException(error);  // last: the network targets stay in the menu
         });
+        openUploadMenu = Refresh;
+        menu.Opening += async (_, _) => await Refresh();
     }
 
     async Task UploadTo(string device, JsonObject outFiles)

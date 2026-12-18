@@ -425,3 +425,56 @@ def test_an_inertia_that_the_child_links_do_not_fit_in_is_refused(tmp_path, monk
     monkeypatch.setattr(gazebo_export, "_NACELLE_INERTIA", np.diag([1.0e-3, 1.0e-3, 1.0e-3]))
     with pytest.raises(ValueError, match="inertia"):
         gazebo_export.export(parse_spec(d), tmp_path / "heavy")
+
+
+@pytest.mark.parametrize("vtol", [{"type": "quadplane"}, {"type": "tiltrotor", "tilt_mask": 3, "tilt_type": 0}])
+def test_a_tricopter_vtol_has_its_tail_yaw_servo(tmp_path, vtol):
+    """A tricopter QuadPlane, or a tricopter tiltrotor without vectored yaw, yaws in hover with the tail servo (function 39).
+    Before, only a multirotor tricopter got the tail joint: in Gazebo the VTOL had no hover yaw and spun."""
+    import tomllib
+
+    from ardumorph import export
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text(encoding="utf-8"))
+    d["vtol"] = vtol
+    spec = parse_spec(d)
+    out = gazebo_export.export(spec, tmp_path / "m")
+    root = ET.parse(out["model"]).getroot()
+    assert [j for j in root.findall("./model/joint") if j.attrib["name"].startswith("tail_yaw_")]
+    text = next((tmp_path / "m").glob("*.param")).read_text(encoding="utf-8")
+    yaw = next(k for k, f in export.servo_functions(spec).items() if f == 39)
+    assert f"{yaw},39" in text.replace(" ", ",").replace("\t", ",") and "Q_M_YAW_SV_ANGLE" in text
+
+
+def test_the_gazebo_heli_tail_and_the_quadplane_pusher_are_those_of_the_sitl_plant(tmp_path, monkeypatch):
+    """The heli tail rotor is sized at maximum mass (physics.py and sitl.py). Before, Gazebo sized it at the exported
+    payload: 3.1 dB less yaw at minimum mass. The QuadPlane pusher takes vtol.cruise_motor_thrust_n and the cruise pitch;
+    before, Gazebo flew the hover propeller."""
+    import tomllib
+
+    from ardumorph import aero, physics, sitl
+    from ardumorph.spec import parse_spec
+
+    seen = {}
+    real = gazebo_export._blade_lift_drag_xml
+
+    def spy(link, prop, *args, **kw):
+        seen[link] = prop
+        return real(link, prop, *args, **kw)
+
+    monkeypatch.setattr(gazebo_export, "_blade_lift_drag_xml", spy)
+    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d["vtol"]["cruise_motor_thrust_n"] = 25.0
+    v = physics.analyze(parse_spec(d))
+    gazebo_export.export(parse_spec(d), tmp_path / "qp")
+    plant = sitl.Airframe(v, 0.0)._cruise_prop
+    assert seen["prop_cruise"].k_t == pytest.approx(plant.k_t) and seen["prop_cruise"].pitch == pytest.approx(plant.pitch)
+    assert seen["prop_cruise"].k_t * seen["prop_cruise"].omega(1.0) ** 2 == pytest.approx(25.0, rel=1e-6)
+    assert aero.forward_prop(v).k_t == pytest.approx(plant.k_t)
+
+    spec = load_spec(EXAMPLES / "heli500.toml")
+    light = ET.parse(gazebo_export.export(spec, tmp_path / "light")["model"]).getroot()
+    heavy = ET.parse(gazebo_export.export(spec, tmp_path / "heavy", payload=spec.mass_max - spec.mass_min)["model"]).getroot()
+    cl = lambda root: [p.findtext("cla") for p in root.iter("plugin") if "tail" in (p.findtext("link_name") or "")]
+    assert cl(light) and cl(light) == cl(heavy)  # the same tail rotor at every payload

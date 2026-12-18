@@ -28,6 +28,27 @@ Five example frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`) fly in 
 
 Changes behind these numbers (2026-12-16 and 2026-12-17): a slow-motor robust variant in the tuner (motor time constant times 1.35), a high-authority variant (authority times 1.2 with the extra delay; the specification-only row, the row below it is without), the maiden factor only for inputs outside the training range, `prop.torque_scale` in the calibration, and a fix of the plant ESC model. Before these changes, the specification-only tune met both limits on 1 of 8 of these flights (median PM 39 deg).
 
+#### 100 random multirotors in the same plant, calm air (2026-12-18)
+
+The 100 random vehicles of section 2 fly in this plant (`gust = 0`), with one random plant each. "Noise" has the gyro noise, vibration, bending mode, sag and ESC delay. "Noise and errors" also has errors in thrust, torque, inertia, rotor inertia and CG. The first-flight and calibrated tunes fly the first 50 vehicles in the noise-and-errors plant.
+
+| Tune | Plant | Flown | Both limits met | Lowest PM, worst / median (deg) | Lowest GM, worst / median (dB) |
+|---|---|---:|---:|---:|---:|
+| Specification only | Correct (no noise, no errors) | 94 | **94 / 94** | 53.4 / 58.7 | 9.9 / 12.4 |
+| Specification only | Noise | 94 | **91 / 94** | 44.5 / 51.0 | 3.8 / 9.4 |
+| Specification only | Noise and errors | 91 | 57 / 91 | 26.7 / 47.9 | 5.2 / 8.5 |
+| First-flight tune | Noise and errors, first 50 | 48 | **46 / 48** | 39.2 / 58.4 | 6.5 / 9.6 |
+| Specification only | Noise and errors, the 41 calibrated vehicles | 39 | 25 / 39 | 32.6 / 47.2 | 6.2 / 8.5 |
+| **Calibrated from one hover** | Noise and errors, the same 41 vehicles | 41 | **40 / 41** | **47.7 / 53.5** | 5.5 / 9.2 |
+
+- **Use the calibration.** One hover with stick inputs raises the share of vehicles that meet both limits from 25 of 39 to 40 of 41, on the same vehicles and the same plants.
+- The specification-only misses come from errors that no specification can show. The lowest phase margin goes down with slow motors (rotor inertia, correlation -0.45), a heavy body (up to -0.39) and a long ESC delay (-0.25).
+- `predict` refuses 6 of the 100 vehicles: no tune meets the margin limits for them at all masses. The calibration refuses 9 of 50. In 6 of these, the measured thrust cannot carry the maximum mass (hover throttle 0.70 to 0.94 against the firmware limit of 0.69, or no lift). In 3, the measured values do not permit a tune inside the limits.
+- Three vehicles did not fly in the noise-and-errors plant. With the drawn thrust error and the sag, the thrust to weight at maximum mass is 0.98, 1.09 and 1.13.
+- The two first-flight misses are yaw at maximum mass on 2.9 in and 3.5 in frames.
+- The gain-margin estimate changes by several dB between flights of the same plant, with low outliers. The 3.8 dB value (vehicle 58) was 10.7 dB when the same plant flew again. The phase margin repeats within about 2 deg. Do not read one low gain margin as a bad tune.
+- In the gusty plant (`gust = 0.05`, rerun of 2026-12-17), the specification-only tune met both limits on 33 of 89 vehicles (noise) and 19 of 88 (noise and errors). The gust adds random attitude motion near the crossover, which biases the chirp margins low.
+
 ### Plant before 2026-12-14 (no sag, ESC delay or braking model)
 
 #### Clean plant (nominal specification)
@@ -66,16 +87,6 @@ Five example frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`) flown i
 - QuickTune and AutoTune target tracking bandwidth rather than phase margin, giving 1.6 to 2.0x higher disturbance-rejection bandwidth at lower stability margins.
 - AutoTune aborted 5 of 20 runs on `hexa15` and `x8_coax` (`Twitch Size Determination Failed` or level timeout).
 
-#### First-flight tune and one-hover calibration
-
-46 random vehicles flown in perturbed plants with gyro noise, frame bending, and specification errors:
-
-| Tune | Vehicles >= 45 deg & >= 6 dB | Lowest / median PM (deg) | Lowest / median GM (dB) |
-|---|---:|---:|---:|
-| Full tune from spec | 37 / 46 | 35.3 / 51.4 | 7.0 / 9.6 |
-| First-flight tune (`--first-flight`) | **46 / 46** | **49.8 / 65.1** | **8.2 / 10.9** |
-| Calibrated tune (`calibrate` from 1 hover) | **46 / 46** | **46.1 / 54.8** | **7.9 / 11.2** |
-
 ## 2. Comparison by frame and vehicle type
 
 ### Multirotor frames (ArduCopter 4.7.3 SITL)
@@ -90,7 +101,7 @@ Five example frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`) flown i
 | `tquad` (Asymmetric T-Quad, custom mixer) | 48% payload | 67.6 | 12.4 | 0.13 dB / 1.6 deg / 2.8% | 0.24 |
 | **100 unseen random multirotors** | 2.4–50 in, 0.04–75.4 kg, 4–8 motors | **48.7** (med 56.6) | **8.4** (med 11.4) | 0.23 dB / 3.0 deg / 1.9% (median) | — |
 
-All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every axis at both masses.
+All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every axis at both masses with the tuner before 2026-12-10. With the tuner of 2026-12-17 (six plant variants), all 94 vehicles that `predict` accepts meet both limits (lowest 53.4 deg and 9.9 dB); it refuses 6. Section 1 has the same vehicles in the perturbed plant.
 
 ### Winged and tandem-wing tailsitters (ArduPlane 4.7.3 SITL)
 
@@ -179,8 +190,9 @@ The SITL plant of section 2 shares its equations with the tuner. Gazebo Harmonic
 | `y6` | 58.0, 58.0, 62.7 | 61.4, 61.6, 61.9 | 11.3 | 12.5 |
 | `tricopter` | 63.1, 63.6, 58.0 | 69.5, 71.6, 56.7 | 13.4 | 13.6 |
 | `tquad` | 74.8, 74.4, 71.9 | 79.9, 80.7, 71.8 | 15.3 | none |
+| `bicopter` (2026-12-18) | 63.5, 61.2, 61.0 | 73.3, 57.0, 61.2 | 12.7 | 7.5 |
 
-- On all 8 vehicles, every margin is above 45 deg and 6 dB in both plants. The two plants agree within 8 deg of phase margin and 1.3 dB of gain margin, except the `tricopter` roll and pitch (6 to 8 deg more in Gazebo). "none": no phase crossover in the chirp band.
+- On all 9 vehicles, every margin is above 45 deg and 6 dB in both plants. The two plants agree within 10 deg of phase margin and 1.3 dB of gain margin on 8 vehicles. On the `bicopter`, the pitch gain margin is 5.3 dB lower in Gazebo (7.5 against 12.8 dB). A bicopter pitches by tilting the motors, so the servo model is the probable cause. "none": no phase crossover in the chirp band.
 - The first `tricopter` export had a 20 to 23 Hz roll mode in Gazebo (roll gain margin 2.2 dB). The tail servo turns about the roll axis, and a heavy servo link on a stiff joint put its reaction torque into roll. The export now makes the joint the first-order servo lag of the specification, on a light link: 14.1 dB, as in the table.
 - Both plants use the same mass, inertia, motor and propeller numbers. Gazebo shows that the result does not depend on the equations of the SITL plant. It does not show errors in these numbers: section 2 (the rough plant) and section 3 (calibration) are for that.
 
@@ -228,7 +240,7 @@ Scores are 0 to 10 for each axis. A score comes from the SITL flights of section
 
 Evidence for each tool:
 
-- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1). Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, SingleCopters, CoaxCopters, Bicopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters (section 2). Chirps measure the margins of the rotorcraft and the tailsitters in hover; 31 of 34 random tailsitters met every limit. No chirp measures the margins of planes, QuadPlanes and tiltrotors in forward flight (section 5). Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim, hover current, hover time, full-throttle current and motor heat in hover. Ease: desktop and browser app, and `ardumorph upload` loads the parameters and the script over MAVLink; a catalog of 173 sourced motors fills the motor data. A sport profile for calibrated multirotors gives 1.09 to 1.33 times the disturbance rejection (section 6). Trust: 415 Python tests and 50 app tests, a CI check of every parameter name against the firmware, no real flight.
+- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1); on 100 random multirotors with noise and specification errors, 57 of 91 from the specification and 40 of 41 after one calibration hover. Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, SingleCopters, CoaxCopters, Bicopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters (section 2). Chirps measure the margins of the rotorcraft and the tailsitters in hover; 31 of 34 random tailsitters met every limit. No chirp measures the margins of planes, QuadPlanes and tiltrotors in forward flight (section 5). Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim, hover current, hover time, full-throttle current and motor heat in hover. Ease: desktop and browser app, and `ardumorph upload` loads the parameters and the script over MAVLink; a catalog of 173 sourced motors fills the motor data. A sport profile for calibrated multirotors gives 1.09 to 1.33 times the disturbance rejection (section 6). Trust: 448 Python tests and 55 app tests, a CI check of every parameter name against the firmware, no real flight.
 - **AutoTune.** The vehicle must already fly in AltHold, and the documentation warns that it can make gains that crash the vehicle ([Copter AutoTune](https://ardupilot.org/copter/docs/autotune.html)). Twitch test on each axis; no published margins. In section 1 it stopped itself on about half of the runs; the finished tunes had 23 to 31 deg PM and the highest disturbance rejection. Copter, Plane and QuadPlane ([Plane AutoTune](https://ardupilot.org/plane/docs/automatic-tuning-with-autotune.html)).
 - **QuickTune.** Raises each rate gain until it sees an oscillation, then cuts it by 60 % ([applet documentation](https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_Scripting/applets/VTOL-quicktune.md)). Needs a steady hover first ([Copter QuikTune](https://ardupilot.org/copter/docs/quiktune.html)). Section 1: PM about 10 deg, 0 of 8 met the limits. Multicopters and QuadPlanes in hover only.
 - **Methodic Configurator.** A guided parameter sequence: notch, QuickTune, AutoTune and optional system identification. ArduCopter is complete; Plane and Heli are "still very incomplete" ([repository](https://github.com/ArduPilot/MethodicConfigurator)). No pre-build physics.
@@ -239,11 +251,11 @@ Evidence for each tool:
 
 Axes where ArduMorph is below 10, largest gap first:
 
-1. **Trust (4).** No flight on real hardware. The SITL plant shares the physics of the tuner; Gazebo, a second physics engine, gives margins above the limits on 8 of 8 vehicles (section 4), but both use the same airframe numbers. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
+1. **Trust (4).** No flight on real hardware. The SITL plant shares the physics of the tuner; Gazebo, a second physics engine, gives margins above the limits on 9 of 9 vehicles (section 4), but both use the same airframe numbers. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
 2. **Ease of use (7).** The motor catalog has 173 motors (128 MAD Components), but no propellers or batteries. The upload is tested in SITL only.
 3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The sport profile closes part of the gap (section 6).
 4. **Pre-build insight (8).** No ESC or motor temperature. Against 102 MAD thrust-stand tables, the hover current has a 6.3 % median error (section 4). The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
-5. **Spec errors (7).** Motor lag and inertia errors give the largest margin loss (section 2 re-run in progress with the six robust variants).
+5. **Spec errors (7).** Motor lag and inertia errors give the largest margin loss: 57 of 91 random vehicles meet both limits from the specification, 40 of 41 after one calibration hover (section 1). No calibration from forward flight.
 6. **Time and risk (7).** The maiden risk is not measured on real hardware.
 7. **Airframes (9).** No SITL plant and no calibration for tandem helicopters.
 

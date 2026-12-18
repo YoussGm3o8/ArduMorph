@@ -356,3 +356,52 @@ def test_a_quadplane_cruise_motor_with_a_given_thrust_reaches_cruise():
     assert aero.max_level_speed(v) > v.spec.cruise  # 13.9 m/s before
     a = sitl.Airframe(v, 0.0)
     assert a._cruise_prop.pitch == pytest.approx(aero.cruise_prop(v.spec, v.prop).pitch)
+
+
+def test_the_sitl_plant_flies_the_motor_and_propeller_of_a_powered_plane():
+    """A powered plane gives its motor, propeller and battery: the model (max_level_speed) uses them as given. Before, the
+    SITL plant raised the propeller pitch to the cruise pitch and the thrust to 1.2 times the weight, so an underpowered
+    plane flew in SITL while the report warned of a low top speed. Placeholder propulsion keeps the floors."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    powered = d | {"motor": {"kv": 800, "stator_diameter_mm": 22, "stator_height_mm": 6},
+                   "prop": {"diameter_in": 7, "pitch_in": 3}, "battery": {"cells": 3}}
+    v = analyze(parse_spec(powered))
+    a = sitl.Airframe(v, 0.0)
+    assert a._cruise_prop.pitch == pytest.approx(v.prop.pitch) and a._cruise_prop.k_t == pytest.approx(v.prop.k_t)
+    glider = analyze(load_spec(EXAMPLES / "plane.toml"))
+    assert sitl.Airframe(glider, 0.0)._cruise_prop.pitch > glider.prop.pitch  # placeholder: sized for cruise
+
+
+def test_the_warnings_report_a_stall_in_a_turn_at_airspeed_min():
+    """aero.airspeed_min_ms below the stall speed passes the 1 g trim, but the 45 deg turn of the pitch-trim check needs
+    1.41 times the lift. Before, physics.warnings stopped with a SpecError (app check and report crashed)."""
+    import tomllib
+
+    from ardumorph import physics
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    v = analyze(parse_spec(d))
+    d["aero"]["airspeed_min_ms"] = round(0.8 * aero.stall_speed(v.spec, v.max.mass), 2)
+    w = physics.warnings(analyze(parse_spec(d)))
+    assert any("stall" in x.lower() and "turn" in x.lower() for x in w)
+
+
+def test_a_vertical_fin_puts_no_downwash_on_the_horizontal_tail():
+    """The wake of a vertical fin turns the airflow sideways, not down. Before, a fin upstream of the horizontal tail (a
+    steep descent with sideslip) gave the tail a downwash angle, so a pitch moment."""
+    import dataclasses
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    fin = next(i for i, w in enumerate(v.spec.wings) if abs(np.cos(w.dihedral)) < 0.1)
+    no_fin = dataclasses.replace(v.spec, wings=[w for i, w in enumerate(v.spec.wings) if i != fin])
+    # descent with sideslip: the airflow comes from below and the side, the fin (ahead and above the tail) is upstream of it
+    u = 18.0 * np.array([0.65, 0.08, -0.75])
+    cg = np.zeros(3)
+    with_fin = aero.wings_loads(v.spec, cg, u, np.zeros(3))[1]
+    alone = aero.wing_loads(v.spec.wings[fin], cg, u, np.zeros(3), v.spec.cd0)[1]
+    assert with_fin[1] - alone[1] == pytest.approx(aero.wings_loads(no_fin, cg, u, np.zeros(3))[1][1], abs=1e-9)
