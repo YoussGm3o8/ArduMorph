@@ -71,6 +71,20 @@ def _analyze(args):
     from . import logs
 
     settings = logs.read(args.log, ["SIDS"]).get("SIDS")  # the chirp settings that the firmware logs
+    surfaces = [] if settings is None else np.flatnonzero(np.isin(settings["Ax"], (22, 23)))  # chirps of a Plane in forward flight
+    for axis, number in (("roll", 22), ("pitch", 23)):
+        rows = [i for i in surfaces if settings["Ax"][i] == number]
+        if len(rows) > 1:
+            raise ValueError(f"the log has {len(rows)} chirps on the {axis} surfaces: use one chirp for each axis in a log")
+        if rows:
+            start = settings["t"][rows[0]]
+            later = settings["t"][settings["t"] > start]
+            window = (start, later.min() if len(later) else np.inf)
+            data = logs.surface_data(args.log, axis, window)
+            pm, gm = logs.margins(logs.open_loop(data, (settings["FSt"][rows[0]], settings["FSp"][rows[0]]))[1])
+            print(f"{axis} surfaces: phase margin {pm:.1f} deg, gain margin {gm:.1f} dB")
+    if len(surfaces) and len(surfaces) == len(settings["Ax"]):
+        return
     for index, axis in enumerate(logs.AXES):
         data = logs.axis_data(args.log, axis)
         line = ", ".join(f"{k} {v:.4g}" for k, v in logs.tracking(data).items())

@@ -956,13 +956,15 @@ class Sitl:
         self.on_tick = hold
         self.mode("STABILIZE")
 
-    def sysid(self, axis: int, magnitude: float, f_start=1.0, f_stop=100.0, seconds=20.0):
-        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then hold altitude again."""
-        self.set_params({"SID_AXIS": 10 + axis, "SID_MAGNITUDE": magnitude, "SID_F_START_HZ": f_start,
+    def sysid(self, axis: int, magnitude: float, f_start=1.0, f_stop=100.0, seconds=20.0, surfaces=False):
+        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then hold altitude again.
+
+        surfaces: the chirp is on the control surfaces of a Plane in forward flight, in degrees."""
+        self.set_params({"SID_AXIS": (22 if surfaces else 10) + axis, "SID_MAGNITUDE": magnitude, "SID_F_START_HZ": f_start,
                          "SID_F_STOP_HZ": f_stop, "SID_T_FADE_IN": 2, "SID_T_REC": seconds, "SID_T_FADE_OUT": 1})
         seen = len(self.texts)
         wait = seconds + 2 / f_start + 3.0
-        if self.plane:  # ArduPlane: a switch starts the chirp in QHOVER
+        if self.plane:  # ArduPlane: a switch starts the chirp in QHOVER or CRUISE
             self.rc[SYSID_SWITCH] = 2000
             self.pump(wait)
             self.rc[SYSID_SWITCH] = 1000

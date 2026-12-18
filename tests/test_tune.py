@@ -146,6 +146,7 @@ def test_ff_and_stiffness_match_rollout_and_finite_differences(plants, monkeypat
     p = plants[:2].replace(
         damping=np.array([2.0, 4.0]),
         stiffness=np.array([0.0, 18.0]),
+        path_rate=np.array([0.0, 5.0]),
         ff=np.array([0.005, 0.01]),
         notch_hz=np.array([0.0, 0.0]),
     )

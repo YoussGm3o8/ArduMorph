@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import baselines, coupled, export, flight, logs, lua, quicktune, sim, sitl, tune
+from . import baselines, coupled, export, fixedwing, flight, logs, lua, quicktune, sim, sitl, tune
 from .predict import GENTLE, Prediction
 
 
@@ -410,10 +410,31 @@ def measure_wing(prediction: Prediction, flown: dict) -> dict:
     return out
 
 
+SURFACE_CHIRP = (0.1, 20.0, 3.0, 120.0)  # start and stop frequency (Hz), amplitude (deg) and time (s) on the control surfaces
+
+
+def cruise_chirps(s, vehicle) -> list:
+    """Chirps on the roll and pitch surface commands in CRUISE (SID_AXIS 22 and 23). CRUISE holds the altitude and the airspeed."""
+    s.rc[1] = s.rc[2] = 1500
+    s.mode("CRUISE")
+    s.pump(20.0)
+    start, stop, magnitude, seconds = SURFACE_CHIRP
+    stop = min(stop, 0.4 / vehicle.dt)
+    out = []
+    for axis in (0, 1):
+        begin, track = s.sim_time, []
+        s.on_tick = lambda: track.append(float(np.linalg.norm(s.airframe.vel)))
+        s.sysid(axis, magnitude, start, stop, seconds, surfaces=True)
+        s.on_tick = None
+        out.append({"axis": logs.AXES[axis], "window": (begin, s.sim_time), "chirp": (start, stop), "airspeed": float(np.mean(track))})
+        s.pump(5.0)
+    return out
+
+
 def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, transitions: bool = True, payload: float | None = None) -> dict:
     """Fly a fixed-wing plane, flying wing, QuadPlane, tiltrotor, or control-surface tailsitter on ArduPlane."""
     vehicle = prediction.vehicle
-    marks, trans = {}, []
+    marks, trans, chirps = {}, [], []
     crashed = False
     cruise_alt = cruise_speed = 0.0
     with sitl.Sitl(vehicle, run_dir, prediction.values, prediction.script or None, payload=payload, instance=instance, speedup=speedup) as s:
@@ -430,6 +451,9 @@ def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, trans
             crashed = s.alt < 2.0
             cruise_alt = float(s.alt)
             cruise_speed = float(np.linalg.norm(s.airframe.vel))
+            if not crashed:
+                chirps = cruise_chirps(s, vehicle)
+                crashed = s.alt < 2.0
         else:
             s.takeoff(ALTITUDE)
             s.pump(8.0)
@@ -461,18 +485,19 @@ def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, trans
                             s.doublets(step=250, seconds=2.0)
                             marks["doublet_cruise"] = (start, s.sim_time)
                             s.pump(3.0)
+                            chirps = cruise_chirps(s, vehicle)
                 crashed = crashed or (s.alt < 2.0)
         s.land()
         flown = {
-            "log": str(s.log_path()), "marks": marks, "transitions": trans,
-            "crashed": bool(crashed), "cruise_alt_m": cruise_alt, "cruise_speed_ms": cruise_speed, "texts": s.texts,
+            "log": str(s.log_path()), "marks": marks, "transitions": trans, "chirps": chirps,
+            "payload_kg": s.payload, "crashed": bool(crashed), "cruise_alt_m": cruise_alt, "cruise_speed_ms": cruise_speed, "texts": s.texts,
         }
     (Path(run_dir) / "flight.json").write_text(json.dumps(flown, indent=1))
     return flown
 
 
 def measure_plane(prediction: Prediction, flown: dict) -> dict:
-    """Attitude tracking RMS (deg) and transition metrics from plane_flight."""
+    """Attitude tracking RMS (deg), forward-flight margins and transition metrics from plane_flight."""
     att = logs.read(flown["log"], ["ATT"]).get("ATT")
     out = {
         "crashed": flown["crashed"],
@@ -489,4 +514,13 @@ def measure_plane(prediction: Prediction, flown: dict) -> dict:
                 if w.any():
                     out[f"roll_err_rms_{seg}_deg"] = float(np.sqrt(np.mean((att["DesRoll"][w] - att["Roll"][w]) ** 2)))
                     out[f"pitch_err_rms_{seg}_deg"] = float(np.sqrt(np.mean((att["DesPitch"][w] - att["Pitch"][w]) ** 2)))
+    for c in flown.get("chirps", []):
+        i = logs.AXES.index(c["axis"])
+        try:
+            margins = logs.margins(logs.open_loop(logs.surface_data(flown["log"], c["axis"], c["window"]), c["chirp"])[1])
+        except logs.NoCrossover:
+            margins = (math.nan, math.nan)
+        model = fixedwing.loop(prediction, flown["payload_kg"], c["airspeed"])[1][i]
+        out[f"cruise_pm_{c['axis']}"], out[f"cruise_gm_{c['axis']}"] = margins
+        out[f"cruise_model_pm_{c['axis']}"], out[f"cruise_model_gm_{c['axis']}"] = (float(v[0]) for v in tune.margins(model[None])[:2])
     return out

@@ -50,6 +50,8 @@ Print step tracking metrics and SYSID frequency-domain margins from a `.bin` fli
 ardumorph analyze LOG
 ```
 
+For a Plane chirp on the control surfaces (`SID_AXIS` 22 for roll, 23 for pitch), the command prints the forward-flight margins.
+
 ## `train`
 
 Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate (`--extra torch` required):
