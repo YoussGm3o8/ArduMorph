@@ -926,6 +926,56 @@ public class SpecRoundTripTests
         }
     }
 
+    [Fact]
+    public void TheMenuListsComeFromTheWarmWorker()
+    {
+        // The upload menu (ports) and the motor list (motors) open on a click. Before, each started a new Python process.
+        foreach (var name in new[] { "check", "read", "write", "ports", "motors" })
+            Assert.True(DesktopTuner.UsesWorker(name, null));
+        Assert.False(DesktopTuner.UsesWorker("tune", null));
+        Assert.False(DesktopTuner.UsesWorker("check", [1]));
+    }
+
+    [AvaloniaFact]
+    public void ACatalogMotorClearsTheFlightLogCalibration()
+    {
+        // The calibration (thrust, motor lag, torque scale, inertia) is for the old motor. Before, ApplyMotor kept
+        // prop.thrust_max_n and the per-motor values, and the app still gave the "Final tune" for a new motor.
+        var calibrated = JsonNode.Parse("""
+        {
+            "name": "cal_tricopter",
+            "frame": {"class": 7, "type": 0, "size_m": 0.78},
+            "mass": {"min_kg": 2.2, "max_kg": 2.7, "inertia_kgm2": [0.032, 0.035, 0.058]},
+            "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10, "tau_s": 0.042},
+            "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2, "thrust_max_n": 18.5, "torque_scale": 1.2},
+            "battery": {"cells": 6},
+            "yaw_servo": {"max_deg": 30, "tau_s": 0.04},
+            "motors": [{"index": 3, "diameter_in": 14, "pitch_in": 6.0, "kv": 420, "stator_diameter_mm": 35, "stator_height_mm": 12, "thrust_max_n": 31.2, "tau_s": 0.055}]
+        }
+        """)!.AsObject();
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(calibrated));
+            Assert.False(view.FirstFlightCheckedForTest);
+            view.ApplyMotorForTest(JsonNode.Parse("""{"name": "X 2814 700", "kv": 700, "stator_diameter_mm": 28, "stator_height_mm": 14, "source": "test"}""")!.AsObject());
+            var (d, error) = view.Read();
+            Assert.Null(error);
+            Assert.Equal(700, AsDouble(d!["motor"]!["kv"]), 6);
+            Assert.Null(d["motor"]!["tau_s"]);
+            Assert.Null(d["prop"]!["thrust_max_n"]);
+            Assert.Null(d["prop"]!["torque_scale"]);
+            Assert.Null(d["mass"]!["inertia_kgm2"]);
+            Assert.Null(d["motors"]![0]!["thrust_max_n"]);
+            Assert.Null(d["motors"]![0]!["tau_s"]);
+            Assert.True(view.FirstFlightCheckedForTest);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
     [AvaloniaFact]
     public void CalibrationPreservedOnNonAirframeEditsAndClearedWithOverridesOnAirframeChange()
     {

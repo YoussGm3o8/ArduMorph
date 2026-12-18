@@ -51,9 +51,12 @@ internal static class DesktopTuner
         return OperatingSystem.IsWindows() ? "python" : "python3";
     }
 
+    // Short calls go to the warm worker: a new Python process imports numpy and the tuner first (several seconds).
+    internal static bool UsesWorker(string name, byte[]? log) => log == null && name is "check" or "read" or "write" or "ports" or "motors";
+
     internal static async Task<string> Run(string name, string arguments, byte[]? log, Action<double> progress, CancellationToken stop)
     {
-        if (log == null && name is "check" or "read" or "write")
+        if (UsesWorker(name, log))
             return await RunWorker(name, arguments, stop);
         return await RunOnce(name, arguments, log, progress, stop);
     }

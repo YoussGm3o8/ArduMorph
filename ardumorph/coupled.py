@@ -30,7 +30,7 @@ def point_plants(vehicle: Vehicle, case, trim: Trim) -> Plant:
     tau_zs = rotor_tau_zs(vehicle, omegas)
     omega = float(np.mean(omegas))
     if vehicle.props is not None or any(r.tau_motor is not None for r in vehicle.spec.rotors):
-        taus = np.array([float(r.tau_motor) if r.tau_motor is not None else float(tv) for r, tv in zip(vehicle.spec.rotors, taus)])
+        taus = np.asarray(taus, float)  # a rotor with its own tau_s has the inertia of that lag in hover (analyze): it changes with speed
         tau_m = np.full(3, float(np.mean(taus)))
         for a in range(3):
             w = np.abs(vehicle.factors[:, a])

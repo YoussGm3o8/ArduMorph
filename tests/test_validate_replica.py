@@ -75,3 +75,21 @@ def test_the_point_model_of_a_wing_flight_uses_the_loop_rate():
     eff = coupled.effective(coupled.coupled(plant, [flight.altitude_hold(p.vehicle, sp.trims[0], pos_p=float(p.values.get("Q_P_D_POS_P", flight.POS_P)),
                                                           vel_p=float(p.values.get("Q_P_D_VEL_P", flight.VEL_P)))], z, dt=dt), plant, sp.params[0], z, dt=dt)
     assert np.allclose(loop, sim.loop_gain(plant, sp.params[0], eff, z, dt=dt))
+
+
+def test_the_heli_replica_check_uses_the_gains_that_fly(monkeypatch):
+    """The adapter holds a helicopter at lambda = 0: the minimum-mass gains fly at every mass. Before, the replica check
+    compared the maximum-mass segment with the maximum-mass gains, which never fly."""
+    from types import SimpleNamespace
+
+    p = predict(parse_spec(tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "heli500.toml").read_text(encoding="utf8"))), iters=40)
+    used = []
+    t = np.arange(0, 2, 0.0025)
+    monkeypatch.setattr(logs, "axis_data", lambda *a: SimpleNamespace(rate_target=np.sin(t), rate=np.sin(t)))
+    monkeypatch.setattr(logs, "open_loop", lambda *a: (np.array([1.0, 2.0]), np.array([1 + 0j, 1 + 0j])))
+    monkeypatch.setattr(sim, "rollout", lambda one, d, params, *a, **k: (used.append(params[0].copy()), None, None, np.zeros((1, len(t))))[-1:] * 4)
+    monkeypatch.setattr(sim, "loop_gain", lambda one, params, *a, **k: (used.append(params[0].copy()), np.ones((1, 2)))[1])
+    marks = {f"doublet_{c}": (0, 1) for c in ("max", "min")} | {f"chirp_{c}_{a}": (0, 1, 1, 2) for c in ("max", "min") for a in logs.AXES}
+    validate.replica_error(p, {"log": "x", "marks": marks})
+    low = p.tuned["min"]
+    assert used and all(any(np.allclose(u[:5], row[:5]) for row in low) for u in used)  # column 5: the angle P, off in the rollout

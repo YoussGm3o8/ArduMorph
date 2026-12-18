@@ -319,3 +319,24 @@ def test_the_fixed_wing_bending_modes_are_below_the_nyquist_frequency():
         p = fixedwing._robust_variants(lambda: base, [()], dt)
         flex = p.flex_hz[p.flex_gain != 0]
         assert len(flex) and (flex < 0.5 / dt).all()
+
+
+def test_side_by_side_v_tail_panels_do_not_take_each_other_s_downwash():
+    """Two V-tail panels at the same x are side by side, not one behind the other. Before, a sideslip of 0.001 rad put the
+    wake of one panel on the other: the side force and the yaw moment jumped at zero sideslip."""
+    import math
+
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "tiltrotor.toml"))
+    cg = mass_properties(v.spec, 0.0)[1]
+    alpha = 0.06
+
+    def at(beta):
+        u = 18.0 * np.array([math.cos(alpha) * math.cos(beta), math.sin(beta), math.sin(alpha) * math.cos(beta)])
+        return aero.wings_loads(v.spec, cg, u, np.zeros(3))
+
+    (f0, m0), (fp, mp), (fm, mm) = at(0.0), at(1e-3), at(-1e-3)
+    # a smooth load changes by equal and opposite amounts for +beta and -beta; a jump does not
+    assert abs(fp[1] + fm[1] - 2 * f0[1]) < 1e-3 and abs(mp[2] + mm[2] - 2 * m0[2]) < 1e-3
+    assert abs(mp[0] + mm[0] - 2 * m0[0]) < 1e-3 and abs(fp[1] - f0[1]) < 0.1

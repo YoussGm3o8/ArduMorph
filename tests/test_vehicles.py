@@ -885,3 +885,46 @@ def test_a_motor_with_only_its_own_tau_keeps_its_rotor_inertia():
     plist = lambda v: v.props if v.props is not None else [v.prop] * len(v.spec.rotors)
     assert plist(after)[0].rotor_inertia == pytest.approx(plist(before)[0].rotor_inertia)  # its own tau_s
     assert plist(after)[1].rotor_inertia != pytest.approx(plist(before)[1].rotor_inertia)  # scaled by the calibration
+
+
+def test_motor_tables_check_blades_and_no_load_current():
+    """[[motors]] blades and no_load_current_a get the checks of [prop] and [motor]. Before, blades = 0 passed and the
+    model divided by zero."""
+    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    raw["frame"]["size_m"] = 0.5
+    for extra, message in (({"blades": 0}, "blades"), ({"no_load_current_a": -0.5}, "no_load_current_a")):
+        with pytest.raises(SpecError, match=message):
+            parse_spec(raw | {"motors": [{"index": 1, "diameter_in": 10} | extra]})
+
+
+def test_a_bicopter_keeps_the_rotor_height_that_the_specification_gives():
+    """Without tilt.cg_below_rotors_m, explicit motors[].position_m heights stay. Before, they were moved to 8 cm above the CG."""
+    raw = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf8"))
+    raw["frame"].pop("size_m", None)
+    raw["tilt"].pop("cg_below_rotors_m", None)
+    raw["motors"] = [{"position_m": [0.0, 0.25, -0.15], "spin": "cw"}, {"position_m": [0.0, -0.25, -0.15], "spin": "ccw"}]
+    spec = parse_spec(raw)
+    assert [float(r.position[2]) for r in spec.rotors] == pytest.approx([-0.15, -0.15])
+
+
+def test_a_plane_takes_a_partial_battery_or_motor_table():
+    """A plane has no rotor: the prop, motor and battery tables are placeholders. Before, a plane with only battery.mass_kg
+    (the app gives it in the extra fields) stopped with "missing field battery.cells", which the user cannot fix in the app."""
+    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    d["battery"], d["motor"] = {"mass_kg": 0.3}, {"mass_kg": 0.1}
+    parse_spec(d)
+    full = spec.complete(d)[0]
+    assert full["battery"]["mass_kg"] == 0.3 and full["motor"]["mass_kg"] == 0.1 and full["battery"]["cells"] == 4
+
+
+def test_a_motor_with_its_own_lag_has_the_rotor_inertia_of_that_lag():
+    """[[motors]] tau_s (measured, or written by calibrate) sets the lag of one motor. The SITL plant and the yaw torque lead
+    use the rotor inertia, so it must give that lag in hover. Before, the inertia stayed at the model value: the plant
+    motor had the model lag, not the tau_s of the specification."""
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    d["motors"][1]["tau_s"] = 0.05
+    v = physics.analyze(parse_spec(d))
+    w = physics.rotor_omegas(v, v.min.hover * v.factors[:, 3])
+    taus = physics.rotor_taus(v, w)
+    assert taus[1] == pytest.approx(0.05, rel=1e-3)
+    assert abs(taus[0] - 0.05) > 0.02  # the other motors keep the model lag

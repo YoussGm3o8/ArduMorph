@@ -31,9 +31,12 @@ _BLADE_AREA_FACTOR = 0.03  # blade area = factor * prop_diameter^2
 _HINGE_MASS = 1.0e-4
 _HINGE_INERTIA = np.diag([1.0e-7, 1.0e-7, 1.0e-7])
 
-# Realistic nacelle inertia for articulated rotor tilt / yaw-servo links so DART PID is well-conditioned.
+# Articulated rotor tilt / yaw-servo links: a light link, and a joint that is the first-order servo lag of the specification
+# (damping = _SERVO_P x tau_s, no derivative term). The servo reaction torque goes into the body: a heavy nacelle (1e-3 kg m^2)
+# on a stiff joint (p 15, d 0.25) gave the tricopter a 20 to 23 Hz roll mode.
 _NACELLE_MASS = 0.02
-_NACELLE_INERTIA = np.diag([1.0e-3, 1.0e-3, 1.0e-3])
+_NACELLE_INERTIA = np.diag([2.0e-5, 2.0e-5, 2.0e-5])
+_SERVO_P = 2.0
 
 
 def _flu(vec) -> np.ndarray:
@@ -791,7 +794,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 f"<child>{tilt_link}</child>"
                 "<axis><xyz>0 1 0</xyz>"
                 "<limit><lower>-0.7</lower><upper>1.7</upper><effort>20</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.05</damping></dynamics>"
+                f"<dynamics><damping>{_SERVO_P * spec.vtol.tilt_tau:.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(tilt_joint))
@@ -804,7 +807,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 t_ch, t_fn = tilt_channels["all"]
                 tilt_mult, tilt_off = math.pi / 2.0, 0.0
             controls_xml.append(
-                _position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+                _position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=_SERVO_P, d_gain=0.0, cmd_max=10.0)
             )
             params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
             params[f"SERVO{t_ch + 1}_MIN"] = 1000
@@ -818,11 +821,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             sign = 1.0 if spec.frame_type == 6 else -1.0  # PLUSREV has yaw motor in front (+X)
             yaw_link = f"tail_yaw_{i}_link"
             yaw_joint = f"tail_yaw_{i}_joint"
-            # the servo turns about the roll axis, so its reaction torque goes into roll: a light link, and a joint that is
-            # the first-order servo lag of the specification (damping p x tau_s, no derivative term). A heavy nacelle and a
-            # stiff joint gave a 20 to 23 Hz roll mode (roll gain margin 2.2 dB)
+            # the servo turns about the roll axis, so its reaction torque goes into roll (see _NACELLE_INERTIA)
             tau_s = ys.tau_servo if ys else 0.04
-            kp, yaw_inertia = 2.0, np.diag([2.0e-5, 2.0e-5, 2.0e-5])
+            kp, yaw_inertia = _SERVO_P, _NACELLE_INERTIA
             child_inertials.append((nac_mass, p_flu, yaw_inertia))
             links_xml.append(
                 f'<link name="{yaw_link}">'
@@ -869,12 +870,12 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 f"<child>{tilt_link}</child>"
                 "<axis><xyz>0 1 0</xyz>"
                 f"<limit><lower>{-max_rad - 0.1:.6g}</lower><upper>{max_rad + 0.1:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.05</damping></dynamics>"
+                f"<dynamics><damping>{_SERVO_P * (spec.tilt.tau_servo if spec.tilt else 0.04):.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(tilt_joint))
             controls_xml.append(
-                _position_control_xml(t_ch, tilt_joint, -2.0 * max_rad, -0.5, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+                _position_control_xml(t_ch, tilt_joint, -2.0 * max_rad, -0.5, p_gain=_SERVO_P, d_gain=0.0, cmd_max=10.0)
             )
             params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
             params[f"SERVO{t_ch + 1}_MIN"] = 1000
@@ -1075,6 +1076,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         - _shift(m_base, cg_base - cg_flu)
         - sum((i_c + _shift(m, p - cg_flu) for m, p, i_c in child_inertials), np.zeros((3, 3)))
     )
+    if m_base <= 0 or np.linalg.eigvalsh(0.5 * (i_base + i_base.T)).min() <= 1e-3 * np.trace(inertia_total_flu) / 3:
+        raise ValueError("the inertia of the specification is smaller than the inertia of the rotor and nacelle links: "
+                         "check mass.inertia_kgm2 and the motor and propeller masses")
 
     # Collision geometry & spawn height so lowest point rests cleanly on z = 0.
     lowest_z = min(

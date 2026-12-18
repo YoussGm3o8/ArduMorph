@@ -129,7 +129,7 @@ The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is
 - **Hover current, full and empty pack.** The battery current in hover. At the empty pack, the same power needs more current.
 - **Hover time:** `60 * 0.8 * C / I_mean` (min). `C` is `battery.capacity_mah`, or 33 Ah per kg of cell mass. `I_mean` is the mean of the two hover currents. The time is for a still-air hover.
 - **Battery and largest motor current at full throttle (full pack).** The ESC must carry the motor current.
-- **Heat in the hottest motor in hover:** `I^2 * R_drive + I_0 * V_motor` (W). `R_drive` includes the ESC and the wiring.
+- **Heat in the hottest motor in hover:** `I^2 * R_drive + I_0 * (V_motor - I * R_drive)` (W). `R_drive` includes the ESC and the wiring. The no-load loss uses the back-EMF, not the terminal voltage.
 
 For `quad10` (1.1 kg, 4S), the battery gives 8.4 g of thrust per watt in hover. The figure of merit at the battery is 0.38: the ideal induced power is 38 % of the battery power.
 
@@ -493,7 +493,8 @@ For a tailsitter, the axes turn by the wing incidence into the fixed-wing body f
    or a negative yaw stiffness with a fin stops `predict` with an error.
 4. **Plant.** One roll and one pitch plant at cruise. ArduPlane multiplies P, I and D by the square of `SCALING_SPEED / airspeed`
    and FF by that ratio, so each point has `ka * scaler^2`. The FF is damping / ka at cruise, so the FF alone gives the rate in still air.
-   Each point also has the robust variants of the multirotor tuner (flex, flex at 100 Hz, extra delay).
+   Each point also has the six robust variants of the multirotor tuner: nominal, soft flex, stiff flex, extra delay, slow servo, and high authority with extra delay.
+   The flex modes are at `min(50, 0.4 / dt)` and `min(100, 0.45 / dt)` Hz. They stay below the Nyquist frequency of the loop, so the loop sees them.
 5. **Tune.** The tuner of Layer 2 tunes P, I, D, the filters and `1 / TCONST` on all points, inside `FW_MAX` (P up to 0.35, I up to 0.6, D up to 0.03) and
    `TCONST` 0.4 to 1.0 s. For a first flight it tries 0.70, 0.85 and 1.0 times the bandwidth and keeps the first that meets 45 deg and 6 dB.
 6. **Yaw damper.** The ArduPlane yaw damper is a rate-only loop. `YAW2SRV_DAMP` is the largest of 0.5, 0.35, 0.25, 0.15 and 0.05 that meets the limits on all points.

@@ -292,9 +292,11 @@ def _default_non_multirotor(d: dict, low: float, has_heli: bool, is_plane: bool)
         return
     diam_in = round(_num(d["heli"], "rotor_diameter_m", "heli") / 0.0254, 2) if has_heli else 10.0
     blades = d["heli"].get("blades", 2) if has_heli else 2
-    d.setdefault("prop", {"diameter_in": diam_in, "pitch_in": 6.0, "blades": blades, "mass_kg": 0.02})
-    d.setdefault("motor", {"kv": 900, "resistance_ohm": 0.1, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28})
-    d.setdefault("battery", {"cells": 6 if has_heli else 4, "mass_kg": 0.2 * low})
+    defaults = {"prop": {"diameter_in": diam_in, "pitch_in": 6.0, "blades": blades, "mass_kg": 0.02},
+                "motor": {"kv": 900, "resistance_ohm": 0.1, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28},
+                "battery": {"cells": 6 if has_heli else 4, "mass_kg": 0.2 * low}}
+    for key, value in defaults.items():  # a plane has no rotor: the fields that a partial table does not give are placeholders
+        d[key] = {**value, **d[key]} if is_plane and isinstance(d.get(key), dict) else d.get(key, value)
     d.setdefault("motors", [])
 
 
@@ -582,6 +584,8 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
         d_in = _optional(m, "diameter_in", where)
         p_in = _optional(m, "pitch_in", where)
         blades = _num(m, "blades", where, integer=True) if "blades" in m else None
+        if blades is not None and not 2 <= blades <= 16:
+            raise SpecError(f"{where}.blades must be from 2 to 16")
         stator_d_mm = _optional(m, "stator_diameter_mm", where)
         stator_h_mm = _optional(m, "stator_height_mm", where)
         kv_val = _optional(m, "kv", where)
@@ -589,6 +593,8 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
         p_mass = _optional(m, "prop_mass_kg", where)
         res = _optional(m, "resistance_ohm", where)
         i0 = _num(m, "no_load_current_a", where) if "no_load_current_a" in m else None
+        if i0 is not None and i0 < 0:
+            raise SpecError(f"{where}.no_load_current_a must not be negative")
         if p_mass is None and (d_in is not None or blades is not None):
             d_eff = d_in if d_in is not None else default_prop_in
             b_eff = blades if blades is not None else default_blades
@@ -896,7 +902,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         propulsion_given=propulsion_given,
     )
     _validate_spec(spec, frame)
-    if spec.frame_class == 10:
+    given_height = any(abs(float(r.position[2])) > 1e-9 for r in spec.rotors)  # motors[].position_m with a height
+    if spec.frame_class == 10 and (not given_height or (spec.tilt is not None and spec.tilt.cg_below_rotors_m is not None)):
         spec = _place_bicopter_rotors(spec)
     return spec
 

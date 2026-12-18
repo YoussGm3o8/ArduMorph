@@ -229,7 +229,7 @@ def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v:
 
 
 def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
-    """Each plant, with flex, with flex at 100 Hz, with extra delay, with a slow servo, and with high authority and extra delay
+    """Each plant, with soft flex, with stiff flex, with extra delay, with a slow servo, and with high authority and extra delay
     (the six rotorcraft cases of tune.robust_cases)."""
     out = []
     for item in items:
