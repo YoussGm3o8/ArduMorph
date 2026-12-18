@@ -375,3 +375,18 @@ def test_the_gazebo_heli_cyclic_has_the_sitl_authority(tmp_path):
             # angle = multiplier x ((PWM - 1000) / 1000 + offset) = multiplier x 0.45 x output
             per_output = abs(float(c.findtext("multiplier"))) * 0.45
             assert per_output == pytest.approx(spec.heli.cyclic_max * 4500 / spec.heli.cyc_max, rel=1e-4)
+
+
+def test_the_tricopter_tail_servo_is_a_first_order_lag_with_a_light_nacelle(tmp_path):
+    """The tail servo turns about the roll axis: its reaction torque goes into roll. Before, a 1e-3 kg m^2 nacelle and a stiff
+    joint (p 15, d 0.25) gave a 20 to 23 Hz roll mode in Gazebo (roll gain margin 2.2 dB; SITL plant 13.4 dB). Now the joint
+    is the servo lag of the specification: damping = p x tau_s, no derivative term (Gazebo: 14.1 dB)."""
+    spec = load_spec(EXAMPLES / "tricopter.toml")
+    root = ET.parse(gazebo_export.export(spec, tmp_path / "tri")["model"]).getroot()
+    joint = next(j for j in root.findall("./model/joint") if j.attrib["name"].startswith("tail_yaw_"))
+    link = next(lk for lk in root.findall("./model/link") if lk.attrib["name"] == joint.findtext("child"))
+    control = next(c for c in root.find("./model/plugin[@name='ArduPilotPlugin']").findall("control") if c.findtext("jointName") == joint.attrib["name"])
+    p = float(control.findtext("p_gain"))
+    assert float(control.findtext("d_gain")) == 0.0
+    assert float(joint.findtext("axis/dynamics/damping")) == pytest.approx(p * spec.yaw_servo.tau_servo)
+    assert float(link.findtext("inertial/inertia/ixx")) <= 1e-4

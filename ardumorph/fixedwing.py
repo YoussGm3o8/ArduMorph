@@ -236,7 +236,9 @@ def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
         b = make_fn(*item)
         full = lambda x: np.full(len(b), x)
         late = full(tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY))
-        out += [b, b.replace(flex_gain=full(tune.sim.FLEX_GAIN)), b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(100.0)),
+        # the bending modes stay below the Nyquist frequency of the loop: above it, a 50 Hz loop does not see them
+        soft, stiff = min(50.0, 0.4 / dt), min(100.0, 0.45 / dt)
+        out += [b, b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(soft)), b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(stiff)),
                 b.replace(delay=late), b.replace(tau_m=b.tau_m * tune.SLOW_MOTOR), b.replace(ka=b.ka * tune.HIGH_GAIN, delay=late)]
     return tune.Plant.cat(out)
 

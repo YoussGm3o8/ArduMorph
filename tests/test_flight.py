@@ -307,3 +307,15 @@ def test_the_downwash_gives_a_vertical_fin_no_side_force():
     for alpha in (0.02, 0.08):
         force, moment = aero.wings_loads(v.spec, cg, 18.0 * np.array([math.cos(alpha), 0.0, math.sin(alpha)]), np.zeros(3))
         assert abs(force[1]) < 1e-6 and abs(moment[0]) < 1e-6 and abs(moment[2]) < 1e-6
+
+
+def test_the_fixed_wing_bending_modes_are_below_the_nyquist_frequency():
+    """At the 50 Hz loop of a plane, bending modes at 50 and 100 Hz are above the Nyquist frequency (25 Hz): the loop does
+    not see them, so the two flex variants tested nothing. They must be inside the band of the loop."""
+    from ardumorph import fixedwing, tune
+
+    base = tune.axis_plants(analyze(load_spec(EXAMPLES / "quad10.toml")), analyze(load_spec(EXAMPLES / "quad10.toml")).min)
+    for dt in (1 / 50, 1 / 400):
+        p = fixedwing._robust_variants(lambda: base, [()], dt)
+        flex = p.flex_hz[p.flex_gain != 0]
+        assert len(flex) and (flex < 0.5 / dt).all()
