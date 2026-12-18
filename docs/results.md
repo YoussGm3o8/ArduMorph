@@ -153,6 +153,16 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
 ## 4. Model accuracy against bench and wind-tunnel data
 
 - **Propulsion model**: Fitted to 182 static bench tests across 86 motors (3.6–34 in propellers); median static thrust error is **10%** (smaller propellers <= 6 in read ~25% high unless `prop.thrust_max_n` is given).
+- **Propulsion model against data that it was not fitted to**: 102 thrust-stand tables of 66 MAD Components motors (1,664 rows at 30 % throttle or more, 6 to 32 in propellers, from the MAD 2026 brochure), with the motor data of the app catalog. `tests/test_bench.py` checks these numbers.
+
+  | Model over measured | Median | Median error | 90th percentile error |
+  |---|---|---|---|
+  | Rotor speed at the throttle and voltage | 0.985 | 3.8 % | 10.5 % |
+  | Thrust at the throttle and voltage | 1.040 | 11.3 % | 22.4 % |
+  | Thrust at the measured rotor speed | 1.078 | 9.6 % | 18.0 % |
+  | Battery current for the measured thrust (hover current) | 0.964 | 6.3 % | 14.6 % |
+
+  The hover current of the model is about 4 % low, so the hover time is about 4 % high. At 100 % throttle, the thrust is 1.038 times the measured value (median), with a 10 % median error.
 - **Wing model (`aero.py`)**: Attached-flow Helmbold lift slope matches rectangular-wing wind-tunnel measurements (Ananda et al., 2015). Stall shape matches NACA 0012 (Sheldahl & Klimas, 1981) within 2–3 deg. Post-stall normal force overpredicts finite-span flat plates by 40–70% (Ortiz et al., 2015).
 
 ## 5. Not yet validated
@@ -199,7 +209,7 @@ Scores are 0 to 10 for each axis. A score comes from the SITL flights of section
 
 Evidence for each tool:
 
-- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1). Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, SingleCopters, CoaxCopters, Bicopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters (section 2). Chirps measure the margins of the rotorcraft and the tailsitters in hover; 31 of 34 random tailsitters met every limit. No chirp measures the margins of planes, QuadPlanes and tiltrotors in forward flight (section 5). Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim, hover current, hover time, full-throttle current and motor heat in hover. Ease: desktop and browser app, and `ardumorph upload` loads the parameters and the script over MAVLink; the user must find motor data. A sport profile for calibrated multirotors gives 1.09 to 1.33 times the disturbance rejection (section 6). Trust: 415 Python tests and 50 app tests, a CI check of every parameter name against the firmware, no real flight.
+- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1). Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, SingleCopters, CoaxCopters, Bicopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters (section 2). Chirps measure the margins of the rotorcraft and the tailsitters in hover; 31 of 34 random tailsitters met every limit. No chirp measures the margins of planes, QuadPlanes and tiltrotors in forward flight (section 5). Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim, hover current, hover time, full-throttle current and motor heat in hover. Ease: desktop and browser app, and `ardumorph upload` loads the parameters and the script over MAVLink; a catalog of 173 sourced motors fills the motor data. A sport profile for calibrated multirotors gives 1.09 to 1.33 times the disturbance rejection (section 6). Trust: 415 Python tests and 50 app tests, a CI check of every parameter name against the firmware, no real flight.
 - **AutoTune.** The vehicle must already fly in AltHold, and the documentation warns that it can make gains that crash the vehicle ([Copter AutoTune](https://ardupilot.org/copter/docs/autotune.html)). Twitch test on each axis; no published margins. In section 1 it stopped itself on about half of the runs; the finished tunes had 23 to 31 deg PM and the highest disturbance rejection. Copter, Plane and QuadPlane ([Plane AutoTune](https://ardupilot.org/plane/docs/automatic-tuning-with-autotune.html)).
 - **QuickTune.** Raises each rate gain until it sees an oscillation, then cuts it by 60 % ([applet documentation](https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_Scripting/applets/VTOL-quicktune.md)). Needs a steady hover first ([Copter QuikTune](https://ardupilot.org/copter/docs/quiktune.html)). Section 1: PM about 10 deg, 0 of 8 met the limits. Multicopters and QuadPlanes in hover only.
 - **Methodic Configurator.** A guided parameter sequence: notch, QuickTune, AutoTune and optional system identification. ArduCopter is complete; Plane and Heli are "still very incomplete" ([repository](https://github.com/ArduPilot/MethodicConfigurator)). No pre-build physics.
@@ -211,9 +221,9 @@ Evidence for each tool:
 Axes where ArduMorph is below 10, largest gap first:
 
 1. **Trust (4).** No flight on real hardware. SITL shares the physics of the tuner, so it cannot show model errors that both have. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
-2. **Ease of use (7).** No motor and propeller database: the user must find the motor data. The upload is tested in SITL only.
+2. **Ease of use (7).** The motor catalog has 173 motors (128 MAD Components), but no propellers or batteries. The upload is tested in SITL only.
 3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The sport profile closes part of the gap (section 6).
-4. **Pre-build insight (8).** No ESC or motor temperature, and the current and hover time are not compared with bench data. The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
+4. **Pre-build insight (8).** No ESC or motor temperature. Against 102 MAD thrust-stand tables, the hover current has a 6.3 % median error (section 4). The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
 5. **Spec errors (7).** Motor lag and inertia errors give the largest margin loss (section 2 re-run in progress with the six robust variants).
 6. **Time and risk (7).** The maiden risk is not measured on real hardware.
 7. **Airframes (9).** No SITL plant and no calibration for tandem helicopters.

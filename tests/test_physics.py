@@ -229,3 +229,17 @@ def test_hover_current_and_flight_time_follow_momentum_theory():
     assert hover_minutes(analyze(parse_spec(d)), v.min) == pytest.approx(hover_minutes(v, v.min) / 2, rel=0.01)
     del d["battery"]["capacity_mah"]
     assert 3.0 < battery_capacity(analyze(parse_spec(d)).spec) < 7.0  # estimate from the pack mass (0.47 kg)
+
+
+def test_the_hover_motor_heat_is_the_input_power_less_the_shaft_power():
+    """Motor heat = I^2 R + I0 x back-EMF. Before, the no-load loss used the terminal voltage (back-EMF + I R), so I0 I R
+    counted twice: quad10 showed 11.3 W in place of 10.5 W."""
+    import numpy as np
+
+    from ardumorph import physics
+
+    v = physics.analyze(load_spec(Path(__file__).parent.parent / "examples" / "quad10.toml"))
+    pr, n, e = v.prop, len(v.spec.rotors), physics.pack_ends(v, v.min)
+    i = e.hover_current_full / (n * e.hover_duty_full)  # the motor current of each of the four equal motors
+    w = np.sqrt(v.min.mass * physics.G / (n * pr.k_t))  # the rotor speed that holds the weight
+    assert e.hover_loss == pytest.approx(i * i * pr.resistance + pr.no_load_current * w / pr.kv, rel=0.01)

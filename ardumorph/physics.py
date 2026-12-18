@@ -530,7 +530,8 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
     lean = math.degrees(math.acos(min(1.0 / (LEAN_THROTTLE * twr_empty), 1.0)))
     hover_full, hover_empty = at(loaded(v_full, x_full), x_full), at(v_hover_empty, x_empty)
     full = at(loaded(v_full, 1.0), 1.0)
-    loss = max(i * i * pr.resistance + pr.no_load_current * d * pr.volts * loaded(v_full, x_full) / nominal
+    v_hover = loaded(v_full, x_full)  # the no-load loss is I0 times the back-EMF: the terminal voltage less I R
+    loss = max(i * i * pr.resistance + pr.no_load_current * (d * pr.volts * v_hover / nominal - i * pr.resistance)
                for pr, i, d in zip(plist, hover_full[3], hover_full[2]))
     return PackEnd(lift_full / weight, twr_empty, float(hover_full[2].max()), float(hover_empty[2].max()), lean,
                    hover_full[1], hover_empty[1], full[1], float(full[3].max()), float(loss))
