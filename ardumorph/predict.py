@@ -135,7 +135,9 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
             result = tune.tune(plant, init=result.params, iters=iters, pair=pair, q=q, progress=progress, bounds_override=bounds_ov)
         maiden = False
     lo, _ = bounds_ov if bounds_ov is not None else tune.bounds(plant.yaw, tune._yaw_d(plant))
-    for factor in FIRST_FLIGHT_FACTORS if (maiden or first_flight) else (1.0,):
+    # a sport tune needs a calibrated specification: the surrogate range does not make it a maiden tune
+    sport = tune.PM_LIMIT < tune.PROFILES["standard"][0]
+    for factor in FIRST_FLIGHT_FACTORS if ((maiden and not sport) or first_flight) else (1.0,):
         scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
         params = np.maximum(result.params * scale, lo)
         if factor < 1.0 and spec.heli is not None and plant.ff is not None:

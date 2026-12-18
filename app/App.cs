@@ -742,7 +742,7 @@ public partial class MainView : UserControl
         heliHead.SelectionChanged += (_, _) => Changed();
         Avalonia.Automation.AutomationProperties.SetName(motorCatalog, "Motor from the catalog");
         ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
-        motorCatalog.DropDownOpened += async (_, _) => await LoadCatalog();
+        motorCatalog.DropDownOpened += async (_, _) => await Safe(LoadCatalog);
         motorCatalog.SelectionChanged += (_, _) =>
         {
             if (!loading && catalog != null && motorCatalog.SelectedIndex >= 0)

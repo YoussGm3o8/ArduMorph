@@ -177,7 +177,9 @@ def _yaw_from_motor_torque(spec: Spec) -> bool:
 def measure(vehicle: Vehicle, log) -> Measured:
     """Hover throttle, authority and thrust time constant of a vehicle without payload."""
     logged = logs.read_params(log)
-    use_att = not vehicle.spec.wings and logged.get("Q_TAILSIT_ENABLE", 0.0) == 0.0
+    spec = vehicle.spec  # ATT is in the hover frame unless the vehicle is a tailsitter (it hovers nose up)
+    tailsitter = (spec.vtol is not None and spec.vtol.kind == "tailsitter") or (bool(spec.wings) and spec.vtol is None and bool(spec.rotors))
+    use_att = not tailsitter and logged.get("Q_TAILSIT_ENABLE", 0.0) == 0.0
     flight, hover, att_des = _flight(log, use_att=use_att)
     freq = np.geomspace(*BAND, POINTS)
     dt = float(np.median(np.diff(flight["t"])))

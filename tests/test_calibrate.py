@@ -524,3 +524,23 @@ def test_calibration_uses_the_longest_flight_of_a_log_with_two_flights(tmp_path)
     _, m = calibrate.calibrate(d, tmp_path / "two.bin")
     assert m.hover == pytest.approx(vehicle.min.hover, abs=0.01)
     assert m.ka == pytest.approx(KA, rel=0.05)
+
+
+@pytest.mark.parametrize(("name", "use_att"), [("quadplane", True), ("tiltrotor", True), ("wing45", False), ("quad10", True)])
+def test_the_attitude_target_is_used_on_vehicles_that_hover_level(monkeypatch, name, use_att):
+    """A QuadPlane or a tiltrotor hovers level, so ATT is in the hover frame: the tilt filter and the pilot angle target
+    apply. Only a tailsitter hovers in another frame. Before, every vehicle with a wing lost the ATT path."""
+    from pathlib import Path
+
+    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / f"{name}.toml").read_text(encoding="utf8"))
+    seen = []
+
+    def stop(log, use_att=True):
+        seen.append(use_att)
+        raise calibrate.LogError("stop")
+
+    monkeypatch.setattr(calibrate.logs, "read_params", lambda log: {})
+    monkeypatch.setattr(calibrate, "_flight", stop)
+    with pytest.raises(calibrate.LogError, match="stop"):
+        calibrate.measure(analyze(parse_spec(d)), "unused.bin")
+    assert seen == [use_att]

@@ -38,23 +38,43 @@ def _connect(device, baud, timeout=60.0):
 
 def _autopilot_heartbeat(m, timeout) -> bool:
     """Wait for the heartbeat of the flight controller and target it. A ground station or a companion computer on the same
-    link also sends heartbeats; their autopilot field is MAV_AUTOPILOT_INVALID (8)."""
+    link also sends heartbeats with MAV_AUTOPILOT_INVALID (8), a gimbal or a camera with GENERIC (0): only ArduPilot (3) is the target."""
     end = time.time() + timeout
     while time.time() < end:
         hb = m.recv_match(type="HEARTBEAT", blocking=True, timeout=max(0.1, end - time.time()))
-        if hb is not None and hb.autopilot != 8:
+        if hb is not None and hb.autopilot == 3:
             m.target_system, m.target_component = hb.get_srcSystem(), hb.get_srcComponent()
             return True
     return False
 
 
-def _set(m, name, value, tries=3):
-    """The value that the vehicle answers, or None: an unknown name gets no answer."""
+def _ours(m, msg) -> bool:
+    """The message is from the flight controller that the link targets, not from another system or component on the link."""
+    return (msg.get_srcSystem(), msg.get_srcComponent()) == (m.target_system, m.target_component)
+
+
+def _same(a, b) -> bool:
+    return abs(a - b) <= 1e-5 * max(1.0, abs(b))  # PARAM_VALUE is a float32
+
+
+def _set(m, name, value, tries=3, wait=1.5):
+    """The value that the vehicle answers, or None: an unknown name gets no answer. A PARAM_VALUE with the old value (sent
+    before the set and still in the buffer) or from another system is not the answer: the answer is the first value that
+    matches, else the last value from the vehicle in the wait (the value that it keeps)."""
     for _ in range(tries):
         m.param_set_send(name, value)
-        ack = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=1.5)
-        if ack is not None:
-            return ack.param_value
+        seen, end = None, time.time() + wait
+        while time.time() < end:
+            ack = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True,
+                               timeout=max(0.05, end - time.time()))
+            if ack is None:
+                break
+            if _ours(m, ack):
+                if _same(ack.param_value, value):
+                    return ack.param_value
+                seen = ack.param_value
+        if seen is not None:
+            return seen
     return None
 
 
@@ -64,7 +84,7 @@ def _param_names(m, timeout=60.0, quiet=3.0):
     names, count, end, last = set(), None, time.time() + timeout, time.time()
     while time.time() < end and time.time() - last < quiet:
         msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
-        if msg is None:
+        if msg is None or not _ours(m, msg):
             continue
         last = time.time()
         names.add(msg.param_id)
@@ -122,7 +142,7 @@ def upload(out_dir, device, baud=115200, log=print) -> dict:
             names = _param_names(m) if hasattr(m, "param_fetch_all") else None
             answers = {name: _set(m, name, values[name]) if names is None or name in names else None for name in missing}
             missing = [name for name, a in answers.items() if a is None]
-            wrong |= {name: a for name, a in answers.items() if a is not None and abs(a - values[name]) > 1e-5 * max(1.0, abs(values[name]))}
+            wrong |= {name: a for name, a in answers.items() if a is not None and not _same(a, values[name])}
             log(f"set {len(values) - len(missing)} of {len(values)} parameters")
             if not missing or attempt == REBOOTS:
                 break

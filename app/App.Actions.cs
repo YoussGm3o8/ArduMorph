@@ -23,8 +23,9 @@ public partial class MainView
     async Task LoadCatalog()
     {
         if (catalog != null) return;
-        var (r, _) = await Call("motors", []);
-        catalog = r as JsonArray ?? [];
+        var (r, error) = await Call("motors", []);
+        if (r is not JsonArray list) throw new InvalidOperationException(error ?? "The motor catalog did not load.");  // the next opening tries again
+        catalog = list;
         loading = true;
         motorCatalog.ItemsSource = catalog.Select(m => (string)m!["name"]!).ToArray();
         loading = false;
@@ -39,6 +40,9 @@ public partial class MainView
         foreach (var key in new[] { "kv", "stator_diameter_mm", "stator_height_mm", "resistance_ohm", "no_load_current_a", "mass_kg" })
             if (m[key] is JsonNode v) motor[key] = v.DeepClone();
         d["motor"] = motor;
+        foreach (var p in Measured) Set(d, p, null);  // the flight-log calibration is for the old motor
+        if (d["motors"] is JsonArray rowsJson)
+            foreach (var e in rowsJson.OfType<JsonObject>()) { e.Remove("thrust_max_n"); e.Remove("tau_s"); }
         var name = (string?)m["name"];
         Load(d);
         loading = true;  // show the name without a second ApplyMotor

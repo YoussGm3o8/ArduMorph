@@ -7,6 +7,7 @@ The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same
 # ponytail: the wing has no twist, and its pitching moment about the quarter-chord point is the constant cm0 of the spec.
 # ponytail: downwash of a wing on the wings behind it: the lifting-line angle 2 CL / (pi AR), the same at all strips, at once
 #   (no wake delay), with no decrease for a vertical gap or a lateral offset, faded out when the front wing stalls. No upwash ahead of a wing.
+#   A wing gets the wake only of wings within 60 deg upstream of it, so side-by-side panels (a V-tail) do not interact.
 #   With 3 or more wings in a row, the downwash of a middle wing does not include the downwash that it gets.
 """
 
@@ -308,10 +309,13 @@ def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
     downwash = [0.0] * len(spec.wings)
     if len(spec.wings) > 1:
         wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
-        # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none
-        downwash = [abs(math.cos(w.dihedral)) * sum(np.where(v_body @ (w.position - other.position) < 0, wake, 0.0)
-                                                     for other, wake in zip(spec.wings, wakes) if other is not w)
-                    for w in spec.wings]
+        speed = np.linalg.norm(v_body, axis=-1)
+        # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none.
+        # Only a wing well upstream (within 60 deg of the airflow) puts its wake on w: side-by-side panels do not.
+        downwash = [abs(math.cos(w.dihedral)) * sum(
+            np.where(-(v_body @ (w.position - other.position)) > 0.5 * speed * np.linalg.norm(w.position - other.position),
+                     wake, 0.0)
+            for other, wake in zip(spec.wings, wakes) if other is not w) for w in spec.wings]
     wing_force, wing_moment = 0.0, 0.0
     for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
         sd = None if wing_deltas is None else wing_deltas[idx]

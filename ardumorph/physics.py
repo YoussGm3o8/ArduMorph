@@ -759,11 +759,17 @@ def analyze(spec: Spec) -> Vehicle:
     if spec.tau_motor is not None and base_tau is not None:  # measured in hover: the rotor inertia of the model has the largest error
         scale = spec.tau_motor / max(base_tau, 1e-6)
         plist = [prop] * len(spec.rotors) if props is None else props
-        if any(r.tau_motor is not None for r in spec.rotors):  # a rotor with its own tau_s gets its own copy: the scale must not reach it
-            props = plist = [replace(pr) if r.tau_motor is not None else pr for pr, r in zip(plist, spec.rotors)]
-        free = [pr for pr, r in zip(plist, spec.rotors) if r.tau_motor is None]  # a rotor with its own tau_s keeps its inertia
+        free = [pr for pr, r in zip(plist, spec.rotors) if r.tau_motor is None]  # a rotor with its own tau_s: set below
         for pr in {id(p): p for p in free}.values():
             pr.rotor_inertia *= scale
+    if any(r.tau_motor is not None for r in spec.rotors):  # a rotor with its own tau_s: its inertia gives that lag in hover,
+        plist = list([prop] * len(spec.rotors) if props is None else props)  # so the plant and the yaw torque lead agree with it
+        x = lo.hover * factors[:, 3]
+        for i, r in enumerate(spec.rotors):
+            if r.tau_motor is not None:
+                pr = plist[i] = replace(plist[i])
+                pr.rotor_inertia *= r.tau_motor / max(float(pr.tau(float(pr.omega(pr.duty(x[i]))))), 1e-6)
+        props = plist
     # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
     gyro_filter_hz = float(min(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)), GYRO_FILTER_MAX))
     lo = case_fn(spec, prop, factors, derate, 0.0, gyro_filter_hz, props, dt)

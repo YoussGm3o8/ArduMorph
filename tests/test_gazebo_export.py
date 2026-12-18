@@ -390,3 +390,38 @@ def test_the_tricopter_tail_servo_is_a_first_order_lag_with_a_light_nacelle(tmp_
     assert float(control.findtext("d_gain")) == 0.0
     assert float(joint.findtext("axis/dynamics/damping")) == pytest.approx(p * spec.yaw_servo.tau_servo)
     assert float(link.findtext("inertial/inertia/ixx")) <= 1e-4
+
+
+@pytest.mark.parametrize(("name", "tau"), [("bicopter.toml", lambda s: s.tilt.tau_servo), ("tiltrotor.toml", lambda s: s.vtol.tilt_tau)])
+def test_tilt_joints_are_the_servo_lag_of_the_specification(tmp_path, name, tau):
+    """A tilt servo turns the nacelle about the pitch axis: its reaction torque goes into pitch. Before, the bicopter and the
+    tiltrotor kept the heavy nacelle (1e-3 kg m^2) and the stiff joint (p 15, d 0.25) that gave the tricopter a 20 Hz mode."""
+    spec = load_spec(EXAMPLES / name)
+    root = ET.parse(gazebo_export.export(spec, tmp_path / "m")["model"]).getroot()
+    controls = root.find("./model/plugin[@name='ArduPilotPlugin']").findall("control")
+    joints = [j for j in root.findall("./model/joint") if j.attrib["name"].startswith("tilt_")]
+    assert joints
+    for joint in joints:
+        link = next(lk for lk in root.findall("./model/link") if lk.attrib["name"] == joint.findtext("child"))
+        control = next(c for c in controls if c.findtext("jointName") == joint.attrib["name"])
+        p = float(control.findtext("p_gain"))
+        assert float(control.findtext("d_gain")) == 0.0
+        assert float(joint.findtext("axis/dynamics/damping")) == pytest.approx(p * tau(spec))
+        assert float(link.findtext("inertial/inertia/ixx")) <= 1e-4
+
+
+def test_an_inertia_that_the_child_links_do_not_fit_in_is_refused(tmp_path, monkeypatch):
+    """The base link gets the total inertia less the inertia of the rotor and nacelle links. Before, the bicopter at 0.51 times
+    its model inertia (the spec allows 0.5) had a base link that is not positive definite, with the heavy nacelles: Gazebo
+    flew it as nonsense, with no error. Now it exports, and a base link that is not positive definite is refused."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    j = physics.analyze(parse_spec(d)).min.inertia
+    d["mass"]["inertia_kgm2"] = [0.51 * float(x) for x in (np.diag(j) if np.ndim(j) == 2 else j)]
+    gazebo_export.export(parse_spec(d), tmp_path / "light")
+    monkeypatch.setattr(gazebo_export, "_NACELLE_INERTIA", np.diag([1.0e-3, 1.0e-3, 1.0e-3]))
+    with pytest.raises(ValueError, match="inertia"):
+        gazebo_export.export(parse_spec(d), tmp_path / "heavy")

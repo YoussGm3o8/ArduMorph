@@ -413,7 +413,7 @@ public partial class MainView
         ToolTip.SetTip(upload, "Set every parameter over MAVLink, write ardumorph.lua with MAVFTP and reboot. The vehicle must be disarmed.");
         menu.Items.Add(new Separator());
         menu.Items.Add(upload);
-        menu.Opening += async (_, _) =>
+        menu.Opening += async (_, _) => await Safe(async () =>
         {
             var (r, _) = await Call("ports", []);
             upload.Items.Clear();
@@ -426,7 +426,7 @@ public partial class MainView
                 item.Click += async (_, _) => await Safe(() => UploadTo(device, outFiles));
                 upload.Items.Add(item);
             }
-        };
+        });
     }
 
     async Task UploadTo(string device, JsonObject outFiles)
