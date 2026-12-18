@@ -612,12 +612,18 @@ public partial class MainView : UserControl
     void UpdateModelOnlyBanner() =>  // helicopters, tricopters, SingleCopters, CoaxCopters, Bicopters and planes fly the SITL test flight
         modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 11 || VtolKind() != null || fastRate.IsChecked == true;
 
+    bool HasField(string path)
+    {
+        var i = Array.FindIndex(Fields, f => f.Path == path);
+        return i >= 0 && boxes[i].All(b => Number(b.Text, Fields[i].Scale) is > 0);
+    }
+
     // With a current tune on the Tune tab the button is a plain "Tune again": Export is the next step, and a grey bold button looked disabled.
     void UpdateTuneButtonLabel()
     {
         var cls = Frames[FrameIdx].Class;
         // the calibration of a matrix multirotor or a Tricopter gives these three: predict refuses sport without them
-        sport.IsVisible = Get(spec, "motor.tau_s") != null && Get(spec, "prop.thrust_max_n") != null && Get(spec, "mass.inertia_kgm2") != null
+        sport.IsVisible = Get(spec, "motor.tau_s") != null && HasField("prop.thrust_max_n") && HasField("mass.inertia_kgm2")
             && hasWing.IsChecked != true && cls is not (6 or 8 or 9 or 10 or 11 or -2);
         if (!sport.IsVisible || firstFlight.IsChecked == true) sport.IsChecked = false;
         tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : sport.IsChecked == true ? "Sport tune" : "Final tune";

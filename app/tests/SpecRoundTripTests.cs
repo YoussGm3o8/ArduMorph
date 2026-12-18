@@ -1372,4 +1372,132 @@ public class SpecRoundTripTests
             view.StopTimers();
         }
     }
+
+    [AvaloniaFact]
+    public async Task UploadMenuShowsPortListingErrors()
+    {
+        var prevTuner = App.Tuner;
+        var portsReply = """{"result":null,"error":"pyserial failed to enumerate USB ports"}""";
+        App.Tuner = (name, _, _, _, _) => Task.FromResult(name switch
+        {
+            "tune" => """
+                {"result":{"phase_margin":[52,51,50],"gain_margin":[8.5,8.2,7.9],"factor":1.0,"maiden":false,"lua_mixer":false,"prop_m":0.254,"motors":[],"files":{"ardumorph.param":"FRAME_CLASS,1\n","report.md":"# Report"}}}
+                """,
+            "ports" => portsReply,
+            _ => """{"result":null,"error":"stub"}""",
+        });
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            await view.InvokeTuneForTest();
+            Assert.False(view.OutputDrawerVisibleForTest);
+            await view.OpenExportMenuForTest();
+            Assert.True(view.OutputDrawerVisibleForTest);
+            Assert.Contains("pyserial failed to enumerate USB ports", view.ResultTextForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
+    public void SportVisibilityFollowsLiveThrustAndInertiaEdits()
+    {
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(CalibratedQuad()));
+            Assert.True(view.SportVisibleForTest);
+            view.SetSportForTest(true);
+            Assert.Equal("Sport tune", view.TuneButtonTextForTest);
+
+            // Clearing prop.thrust_max_n hides Sport and drops "Sport tune".
+            view.SetFieldForTest("prop.thrust_max_n", "");
+            Assert.False(view.SportVisibleForTest);
+            Assert.Equal("Final tune", view.TuneButtonTextForTest);
+
+            // Re-entering thrust brings Sport back.
+            view.SetFieldForTest("prop.thrust_max_n", "1120");
+            Assert.True(view.SportVisibleForTest);
+
+            // Clearing any inertia component hides Sport; restoring it shows Sport again.
+            view.SetFieldForTest("mass.inertia_kgm2", "", component: 0);
+            Assert.False(view.SportVisibleForTest);
+            view.SetFieldForTest("mass.inertia_kgm2", "0.02", component: 0);
+            Assert.True(view.SportVisibleForTest);
+
+            // Starting without thrust in the loaded spec and typing it into the form enables Sport.
+            var partial = CalibratedQuad();
+            partial["prop"]!.AsObject().Remove("thrust_max_n");
+            Assert.True(view.Load(partial));
+            Assert.False(view.SportVisibleForTest);
+            view.SetFieldForTest("prop.thrust_max_n", "1120");
+            Assert.True(view.SportVisibleForTest);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task LeftSideCantSignComesFromLoadedFrameNotPreviousShown()
+    {
+        var prevTuner = App.Tuner;
+        // Populate `shown` with a previous vehicle whose motor #2 is on the RIGHT (y > 0), then clear via a plane.
+        App.Tuner = (name, _, _, _, _) => Task.FromResult(name != "check" ? """{"result":null,"error":"stub"}""" : """
+            {"result":{"hover":[0.4,0.4],"thrust_to_weight":[2.5,2.5],"warnings":[],"estimated":{},"prop_m":0.254,"lua_mixer":false,"motors":[
+                {"x":-0.2,"y":0.2,"z":0.0,"spin":"cw","axis":[0,0,-1],"number":1,"test_letter":"B"},
+                {"x":0.2,"y":0.2,"z":0.0,"spin":"ccw","axis":[0,0,-1],"number":2,"test_letter":"A"},
+                {"x":-0.2,"y":-0.2,"z":0.0,"spin":"ccw","axis":[0,0,-1],"number":3,"test_letter":"C"},
+                {"x":0.2,"y":-0.2,"z":0.0,"spin":"cw","axis":[0,0,-1],"number":4,"test_letter":"D"}]}}
+            """);
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            // Seed `shown` from the previous vehicle (BF X: motor #2 has y > 0).
+            await view.InvokeCheckForTest();
+
+            // Load a Quad X (class 1, type 1) where motor #2 is on the LEFT (y < 0), canted +20 deg outward (ay = -sin 20 deg < 0).
+            var quadXLeftCant = JsonNode.Parse("""
+            {
+                "name": "quad_left_cant",
+                "frame": {"class": 1, "type": 1, "size_m": 0.5},
+                "mass": {"min_kg": 1.2, "max_kg": 1.6},
+                "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+                "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+                "battery": {"cells": 4},
+                "motors": [{"index": 2, "axis": [0.0, -0.34202, -0.93969]}]
+            }
+            """)!.AsObject();
+
+            Assert.True(view.Load(quadXLeftCant));
+            // Without calling Check(), the loaded cant angle for left-side motor #2 must show +20 (outward), not -20.
+            Assert.Equal("20", view.OverrideCantForTest(0));
+
+            // Editing the cant to +30 deg outward must write negative ay (-sin 30 = -0.5) for left-side motor #2.
+            view.SetOverrideCantForTest(0, "30");
+            var (rt, err) = view.Read();
+            Assert.Null(err);
+            var ax = rt!["motors"]![0]!["axis"]!.AsArray();
+            Assert.Equal(-0.5, AsDouble(ax[1]), 4);
+            Assert.Equal(-0.86603, AsDouble(ax[2]), 4);
+
+            // Also works immediately after a helicopter (where `shown` is empty).
+            view.SetFrameByClassForTest(6);
+            Assert.True(view.Load(quadXLeftCant.DeepClone().AsObject()));
+            Assert.Equal("20", view.OverrideCantForTest(0));
+            view.SetOverrideCantForTest(0, "30");
+            var (rt2, err2) = view.Read();
+            Assert.Null(err2);
+            Assert.Equal(-0.5, AsDouble(rt2!["motors"]![0]!["axis"]![1]), 4);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
+    }
 }

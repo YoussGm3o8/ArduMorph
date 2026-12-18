@@ -163,6 +163,9 @@ def servo_functions(spec) -> dict[str, int]:
                 out["SERVO6_FUNCTION"] = 74  # ThrottleRight
                 next_ch = 7
                 channels = [0, 1]
+                if spec.vtol is not None and spec.vtol.kind == "tailsitter":  # vectored hover pitch and yaw
+                    out["SERVO7_FUNCTION"], out["SERVO8_FUNCTION"] = 75, 76  # TiltMotorLeft, TiltMotorRight
+                    next_ch = 9
             else:
                 channels = motor_channels(spec.frame_class, len(spec.rotors))
                 for ch in channels:

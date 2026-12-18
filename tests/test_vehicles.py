@@ -928,3 +928,81 @@ def test_a_motor_with_its_own_lag_has_the_rotor_inertia_of_that_lag():
     taus = physics.rotor_taus(v, w)
     assert taus[1] == pytest.approx(0.05, rel=1e-3)
     assert abs(taus[0] - 0.05) > 0.02  # the other motors keep the model lag
+
+
+def test_a_motor_override_does_not_take_the_measured_thrust_of_the_base_propeller():
+    """prop.thrust_max_n is measured for the base motor and propeller. Before, a [[motors]] table with another propeller
+    (and no thrust_max_n) took that thrust too: its thrust was scaled to the base value, or analyze stopped with
+    "thrust_max_n is 0.3 times the model value"."""
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    plain = physics.analyze(parse_spec({**d, "motors": [dict(m) for m in d["motors"]]}))
+    d["prop"]["thrust_max_n"] = 1.1 * float(plain.prop.k_t * plain.prop.omega(1.0) ** 2)
+    d["motors"][3] |= {"diameter_in": 13, "pitch_in": 4.5, "kv": 600}
+    v = physics.analyze(parse_spec(d))
+    other = physics.analyze(parse_spec({**d, "prop": {k: x for k, x in d["prop"].items() if k != "thrust_max_n"}}))
+    assert v.props[3].k_t == pytest.approx(other.props[3].k_t)  # the model thrust of the 13 in rotor, not the base measurement
+    assert v.props[0].k_t == pytest.approx(1.1 * plain.prop.k_t, rel=1e-3)
+
+
+def test_a_lag_on_every_motor_table_is_the_same_as_motor_tau_s():
+    """tau_s = 0.05 on each [[motors]] table and motor.tau_s = 0.05 describe the same motors. The lag of a motor falls as
+    it spins faster (heavier vehicle). Before, the per-motor lag stayed at 0.05 s at maximum mass."""
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    a = physics.analyze(parse_spec({**d, "motor": {**d["motor"], "tau_s": 0.05}}))
+    b = physics.analyze(parse_spec({**d, "motors": [m | {"tau_s": 0.05} for m in d["motors"]]}))
+    assert a.max.tau_m == pytest.approx(b.max.tau_m, rel=1e-3) and a.min.tau_m == pytest.approx(b.min.tau_m, rel=1e-3)
+    assert a.max.tau_m < 0.049
+
+
+def test_a_powered_plane_keeps_the_motor_estimates_and_masses_alone_are_not_propulsion():
+    """A plane with KV and stator size gets resistance, no-load current and mass from the stator estimate. Before, the
+    placeholder motor of an unpowered plane (0.1 ohm, 0.5 A, 80 g) was merged in first, so the estimate never ran.
+    Masses alone (battery.mass_kg, motor.mass_kg, prop.mass_kg) are not propulsion data: no thrust model from them."""
+    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    powered = d | {"motor": {"kv": 800, "stator_diameter_mm": 28, "stator_height_mm": 12},
+                   "prop": {"diameter_in": 10, "pitch_in": 6}, "battery": {"cells": 4}}
+    full, estimated = spec.complete(powered)
+    assert "motor.resistance_ohm" in estimated and full["motor"]["resistance_ohm"] != 0.1
+    assert parse_spec(powered).propulsion_given
+    masses = d | {"motor": {"mass_kg": 0.1}, "prop": {"mass_kg": 0.02}, "battery": {"mass_kg": 0.3}}
+    assert not parse_spec(masses).propulsion_given
+
+
+@pytest.mark.parametrize("kind", ["tailsitter", "tiltrotor"])
+def test_a_bicopter_vtol_tilts_each_motor_with_one_servo(kind):
+    """A bicopter tailsitter or tiltrotor tilts its motors with TiltMotorLeft and TiltMotorRight (75, 76). Before, the
+    tailsitter export had no tilt channel (no pitch or yaw in hover), and the SITL plant of the tiltrotor tilted each
+    motor twice from the same channel."""
+    from ardumorph import export, sitl
+
+    b = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    if kind == "tailsitter":
+        d = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf-8"))
+        d.pop("motors", None)
+        d |= {k: b[k] for k in ("frame", "mass", "battery", "motor", "prop", "tilt")} | {"vtol": {"type": "tailsitter"}}
+        d["wing"] = d["wing"] | {"mass_kg": 0.1}
+        d["surfaces"] = [{"type": "elevon", "wing": 0, "span_fraction": [0.2, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04}]
+    else:
+        p = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+        d = b | {"wings": p["wings"], "surfaces": p["surfaces"], "aero": p["aero"], "vtol": {"type": "tiltrotor", "tilt_mask": 3, "tilt_type": 2}}
+    s = parse_spec(d)
+    fns = export.servo_functions(s)
+    assert sorted(f for f in fns.values() if f in (75, 76)) == [75, 76]
+    a = sitl.Airframe(physics.analyze(s), 0.0)
+    tilted = [i for i, _ in a._bicopter_servos] + [i for idxs, _ in a._tilt_servos for i in idxs]
+    assert sorted(tilted) == [0, 1]
+
+
+def test_the_left_motors_of_the_app_are_those_of_the_frames():
+    """The app has its own table of the left motors (the sign of the cant angle). It must agree with frames.py."""
+    import re
+
+    text = (EXAMPLES.parent / "app" / "App.Spec.cs").read_text(encoding="utf-8")
+    body = text[text.index("static int[] LeftMotors"):]
+    table = {(int(c), int(t)): sorted(map(int, idx.split(",")))
+             for c, types, idx in re.findall(r"\((\d+), ([\d or]+)\) => \[([\d, ]+)\]", body[:body.index("_ => []")])
+             for t in re.findall(r"\d+", types)}
+    base = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    for key in set(STANDARD_FRAMES) | set(table):
+        motors = spec.complete(base | {"frame": {"class": key[0], "type": key[1], "size_m": 1.0}})[0]["motors"]
+        assert [i + 1 for i, m in enumerate(motors) if m["position_m"][1] < -1e-6] == table.get(key, []), key

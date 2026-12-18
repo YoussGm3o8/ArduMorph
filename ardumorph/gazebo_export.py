@@ -549,8 +549,9 @@ def _add_heli_elements(
     tail_diam = 0.22 * h.rotor_diameter
     r_tail = 0.5 * tail_diam
     omega_tail = 4.5 * omega
-    v_induced = math.sqrt(thrust_hover / (2.0 * physics.RHO * area_disk))
-    q_main = thrust_hover * v_induced / (omega * physics.FIGURE_OF_MERIT)
+    w_max = spec.mass_max * physics.G  # one tail rotor at every payload, sized at maximum mass as in physics.py and sitl.py
+    v_induced = math.sqrt(w_max / (2.0 * physics.RHO * area_disk))
+    q_main = w_max * v_induced / (omega * physics.FIGURE_OF_MERIT)
     t_tail_max = h.tail_thrust_max or (3.0 * q_main / tail_arm)
     p_tail = cg_flu + np.array([-tail_arm, 0.0, 0.5 * h.rotor_height])
     base_visuals.append(
@@ -733,7 +734,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     # --- Rotors ---
     is_single_coax = kind == "multirotor" and spec.frame_class in (8, 9)
     is_bicopter = kind == "multirotor" and spec.frame_class == 10
-    is_tri_tail_servo = kind == "multirotor" and spec.frame_class == 7
+    yaw_servo = next((int(k[5:-9]) - 1 for k, f in param_export.servo_functions(spec).items() if f == 39), None) if spec.rotors else None
+    is_tri_tail_servo = spec.frame_class == 7 and yaw_servo is not None  # also a tricopter QuadPlane or tiltrotor without vectored yaw
     if is_single_coax:
         _add_vane_elements(spec, cg_flu, child_inertials, links_xml, joints_xml, plugins_xml, controls_xml, params)
 
@@ -815,7 +817,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             params[f"SERVO{t_ch + 1}_TRIM"] = 1500
             parent_link = tilt_link
         elif i == tri_yaw_idx:
-            # Tricopter tail yaw servo (CH_7 = SERVO7, function 39, range MOT_YAW_SV_ANGLE).
+            # Tricopter tail yaw servo (function 39 of export.servo_functions: SERVO7 on a multirotor; range MOT_YAW_SV_ANGLE,
+            # Q_M_YAW_SV_ANGLE on ArduPlane).
             ys = spec.yaw_servo
             max_rad = ys.max_deflection if ys else math.radians(30.0)
             sign = 1.0 if spec.frame_type == 6 else -1.0  # PLUSREV has yaw motor in front (+X)
@@ -842,13 +845,13 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             )
             plugins_xml.append(_apply_joint_force_xml(yaw_joint))
             controls_xml.append(
-                _position_control_xml(6, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=kp, d_gain=0.0, cmd_max=10.0)
+                _position_control_xml(yaw_servo, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=kp, d_gain=0.0, cmd_max=10.0)
             )
-            params["SERVO7_FUNCTION"] = 39
-            params["SERVO7_MIN"] = 1000
-            params["SERVO7_MAX"] = 2000
-            params["SERVO7_TRIM"] = 1500
-            params["MOT_YAW_SV_ANGLE"] = param_export._round(math.degrees(max_rad))
+            params[f"SERVO{yaw_servo + 1}_FUNCTION"] = 39
+            params[f"SERVO{yaw_servo + 1}_MIN"] = 1000
+            params[f"SERVO{yaw_servo + 1}_MAX"] = 2000
+            params[f"SERVO{yaw_servo + 1}_TRIM"] = 1500
+            params["MOT_YAW_SV_ANGLE" if kind == "multirotor" else "Q_M_YAW_SV_ANGLE"] = param_export._round(math.degrees(max_rad))
             parent_link = yaw_link
         elif is_bicopter:
             # Bicopter: right motor on CH_1 (fn 74) / tilt CH_3 (fn 76), left motor on CH_2 (fn 73) / tilt CH_4 (fn 75).
@@ -919,7 +922,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
 
     # --- Forward cruise propeller (planes and quadplanes) ---
     if kind in ("plane", "quadplane"):
-        prop_c = vehicle.prop
+        prop_c = aero.forward_prop(vehicle)  # the forward motor of the SITL plant
         diam_c = spec.prop_diameter
         p_cruise = np.array([0.5 * spec.body_size[0] + 0.03, 0.0, 0.0])
         rot_c = _rot_z_to(np.array([1.0, 0.0, 0.0]))

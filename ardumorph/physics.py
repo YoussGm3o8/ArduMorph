@@ -167,6 +167,8 @@ def _rotor_props(spec: Spec, base_prop: Propulsion) -> list[Propulsion] | None:
             out.append(base_prop)
             continue
         sub = replace(spec, **{f: getattr(r, f) if getattr(r, f) is not None else getattr(spec, f) for f in fields})
+        if r.thrust_max is None and any(getattr(r, f) is not None for f in fields if f != "thrust_max"):
+            sub = replace(sub, thrust_max=None)  # prop.thrust_max_n is measured for the base motor and propeller, not this one
         ratio = sub.prop_pitch / sub.prop_diameter
         if not 0.25 <= ratio <= 1.0:
             raise SpecError(f"motor prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
@@ -385,7 +387,7 @@ def _rotor_dynamics(spec: Spec, prop: Propulsion, props, x: np.ndarray, b: np.nd
         return omega, tau_m, tau_z, None
     plist = [prop] * len(spec.rotors) if props is None else props
     omegas = np.array([float(pr.omega(pr.duty(xi))) for pr, xi in zip(plist, x)])
-    taus = np.array([float(r.tau_motor) if r.tau_motor is not None else float(pr.tau(w)) for r, pr, w in zip(spec.rotors, plist, omegas)])
+    taus = np.array([float(pr.tau(w)) for pr, w in zip(plist, omegas)])  # a rotor with its own tau_s: analyze sets its inertia
     tau_zs = np.array([pr.rotor_inertia / (2 * pr.k_q * w) for pr, w in zip(plist, omegas)])
     tau_m = float(np.mean(taus))
     tau_axes = np.full(3, tau_m)
@@ -824,8 +826,13 @@ def warnings(vehicle: Vehicle) -> list[str]:
         from . import fixedwing
 
         v_min = fixedwing._airspeed_bounds(vehicle)[0]
-        trim = fixedwing.pitch_trim(vehicle, spec.mass_max - spec.mass_min, v_min, fixedwing.BANK_LOAD)
-        if trim > fixedwing.TRIM_LIMIT:
+        try:
+            trim = fixedwing.pitch_trim(vehicle, spec.mass_max - spec.mass_min, v_min, fixedwing.BANK_LOAD)
+        except SpecError:  # the 1 g trim holds, the turn does not
+            trim = None
+            out.append(f"Stall in a turn: at AIRSPEED_MIN ({v_min:.1f} m/s) at maximum mass the wing stalls before a 45 deg turn. "
+                       "Set aero.airspeed_min_ms higher or give the wing more area.")
+        if trim is not None and trim > fixedwing.TRIM_LIMIT:
             out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at maximum mass, the trim needs {100 * trim:.0f} % of the "
                        "pitch control travel, and little is left for control. Move the CG aft (a smaller static margin), give the wing reflex "
                        "or a larger elevator, or set aero.airspeed_min_ms higher.")
