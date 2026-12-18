@@ -165,6 +165,25 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
   The hover current of the model is about 4 % low, so the hover time is about 4 % high. At 100 % throttle, the thrust is 1.038 times the measured value (median), with a 10 % median error.
 - **Wing model (`aero.py`)**: Attached-flow Helmbold lift slope matches rectangular-wing wind-tunnel measurements (Ananda et al., 2015). Stall shape matches NACA 0012 (Sheldahl & Klimas, 1981) within 2–3 deg. Post-stall normal force overpredicts finite-span flat plates by 40–70% (Ortiz et al., 2015).
 
+### Gazebo Harmonic: a second physics engine (2026-12-17)
+
+The SITL plant of section 2 shares its equations with the tuner. Gazebo Harmonic does not: it integrates the rigid bodies, the joints and the `LiftDrag` rotor blades of the `gazebo-export` model with its own solver, through `ardupilot_gazebo`. The same ArduCopter 4.7.3 firmware, the same ArduMorph tune and the same SYSID chirps fly in both plants, at minimum mass (`local/dev/gz_chirp.py`).
+
+| Vehicle | SITL plant PM roll, pitch, yaw (deg) | Gazebo PM roll, pitch, yaw (deg) | SITL plant lowest GM (dB) | Gazebo lowest GM (dB) |
+|---|---|---|---|---|
+| `quad5` | 63.1, 63.0, 65.3 | 65.4, 64.0, 64.1 | 12.1 | 12.7 |
+| `quad10` | 60.0, 59.9, 55.2 | 62.7, 62.3, 54.6 | 13.7 | 12.8 |
+| `hexa15` | 56.5, 57.6, 54.9 | 64.0, 63.8, 55.1 | 13.2 | 13.5 |
+| `deadcat7` | 59.4, 60.5, 63.3 | 61.8, 61.1, 62.0 | 14.1 | 14.2 |
+| `x8_coax` | 57.0, 56.8, 55.6 | 63.6, 63.3, 55.3 | 12.0 | 11.5 |
+| `y6` | 58.0, 58.0, 62.7 | 61.4, 61.6, 61.9 | 11.3 | 12.5 |
+| `tricopter` | 63.1, 63.6, 58.0 | 69.5, 70.4, 83.3 | 13.4 | 2.2 |
+| `tquad` | 74.8, 74.4, 71.9 | 79.9, 80.7, 71.8 | 15.3 | none |
+
+- On 7 of 8 vehicles, the two plants agree within 8 deg of phase margin and 1.3 dB of gain margin, and every margin is above 45 deg and 6 dB. "none": no phase crossover in the chirp band.
+- `tricopter` in Gazebo has a 20 to 23 Hz roll oscillation, also in hover (0.19 deg/s RMS against 0.05 deg/s in the SITL plant). The roll gain margin is 2.2 dB at this frequency. More damping on the tail servo joint does not change it. The cause is not known yet; the SITL plant does not have this mode.
+- Both plants use the same mass, inertia, motor and propeller numbers. Gazebo shows that the result does not depend on the equations of the SITL plant. It does not show errors in these numbers: section 2 (the rough plant) and section 3 (calibration) are for that.
+
 ## 5. Not yet validated
 
 - Hardware flight tests (see [flight-test.md](flight-test.md) for the flight-test procedure).
@@ -220,7 +239,7 @@ Evidence for each tool:
 
 Axes where ArduMorph is below 10, largest gap first:
 
-1. **Trust (4).** No flight on real hardware. SITL shares the physics of the tuner, so it cannot show model errors that both have. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
+1. **Trust (4).** No flight on real hardware. The SITL plant shares the physics of the tuner; Gazebo, a second physics engine, gives the same margins on 7 of 8 vehicles (section 4), but both use the same airframe numbers. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
 2. **Ease of use (7).** The motor catalog has 173 motors (128 MAD Components), but no propellers or batteries. The upload is tested in SITL only.
 3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The sport profile closes part of the gap (section 6).
 4. **Pre-build insight (8).** No ESC or motor temperature. Against 102 MAD thrust-stand tables, the hover current has a 6.3 % median error (section 4). The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
