@@ -129,6 +129,15 @@ def tilt_function(rotor, tilted) -> int:
     return 75 if rotor.position[1] < 0 else 76  # TiltMotorLeft, TiltMotorRight
 
 
+def bicopter_tilt_servo(spec) -> tuple[float, int]:
+    """(Q_TILT_YAW_ANGLE in deg, SERVOx_TRIM in us) of the tilt servos 75/76 of a bicopter tiltrotor (Q_TILT_TYPE = 3).
+    ArduPlane (tiltrotor.cpp, bicopter_output) sends full forward (90 deg) to SERVOx_MIN and scales the forward hover tilt
+    by Q_TILT_YAW_ANGLE / 90, so the servo must tilt back by Q_TILT_YAW_ANGLE at SERVOx_MAX. A linear servo over 1000 to
+    2000 us is vertical at the trim."""
+    yaw_deg = round(math.degrees(spec.tilt.max_deflection), 1)
+    return yaw_deg, int(round(1000 + 1000 * 90.0 / (90.0 + yaw_deg)))
+
+
 def _motor_servo_function(ch: int) -> int:
     """ArduPilot SERVOx_FUNCTION number for a 0-based motor channel index (MOT_1=33..MOT_8=40, MOT_9=82..12=85, MOT_13=160..)."""
     if ch < 8:
@@ -164,7 +173,7 @@ def servo_functions(spec) -> dict[str, int]:
                 out["SERVO6_FUNCTION"] = 74  # ThrottleRight
                 next_ch = 7
                 channels = [0, 1]
-                if spec.vtol is not None and spec.vtol.kind == "tailsitter":  # vectored hover pitch and yaw
+                if spec.vtol is not None and spec.vtol.kind in ("tailsitter", "tiltrotor"):  # vectored hover pitch and yaw
                     out["SERVO7_FUNCTION"], out["SERVO8_FUNCTION"] = 75, 76  # TiltMotorLeft, TiltMotorRight
                     next_ch = 9
             else:
@@ -174,7 +183,7 @@ def servo_functions(spec) -> dict[str, int]:
                 for ch in channels:
                     out[f"SERVO{5 + ch}_FUNCTION"] = _motor_servo_function(ch)
                 next_ch = 5 + max(channels) + 1
-            if spec.vtol is not None and spec.vtol.kind == "tiltrotor":
+            if spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.frame_class != 10:  # a bicopter: 75/76 above
                 if spec.vtol.tilt_type == 2:
                     tilted = [spec.rotors[i] for i, ch in enumerate(channels) if spec.vtol.tilt_mask & (1 << ch)]
                     has_front_lr = any(r.position[0] >= 0 and abs(r.position[1]) > 1e-3 for r in tilted)
@@ -467,6 +476,11 @@ def _report_gains(spec, tuned: dict) -> list[str]:
             lines.append(f"| {label} | {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
     if "fixed_wing" in tuned:  # a QuadPlane, tiltrotor or control-surface tailsitter: the VTOL gains, then the fixed-wing gains
         lines += ["", *_fixed_wing_gains(*tuned["fixed_wing"])]
+    if spec.vtol is not None and spec.vtol.tilt_type == 3:
+        yaw_deg, trim = bicopter_tilt_servo(spec)
+        lines += ["", f"**Tilt servos (TiltMotorLeft 75, TiltMotorRight 76):** set SERVOx_MIN so the motor points forward (90 deg), "
+                  f"SERVOx_TRIM so it points up and SERVOx_MAX so it tilts back by Q_TILT_YAW_ANGLE ({yaw_deg:g} deg). "
+                  f"A linear servo over 1000 to 2000 us has its trim at {trim} us. The hover pitch and yaw gains are for this range."]
     return lines
 
 

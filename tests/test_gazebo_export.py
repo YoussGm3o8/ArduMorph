@@ -478,3 +478,28 @@ def test_the_gazebo_heli_tail_and_the_quadplane_pusher_are_those_of_the_sitl_pla
     heavy = ET.parse(gazebo_export.export(spec, tmp_path / "heavy", payload=spec.mass_max - spec.mass_min)["model"]).getroot()
     cl = lambda root: [p.findtext("cla") for p in root.iter("plugin") if "tail" in (p.findtext("link_name") or "")]
     assert cl(light) and cl(light) == cl(heavy)  # the same tail rotor at every payload
+
+
+def test_the_gazebo_bicopter_tiltrotor_has_the_servos_of_the_sitl_plant(tmp_path):
+    """Q_TILT_TYPE 3: ThrottleLeft/Right (73/74) drive the rotors, TiltMotorLeft/Right (75/76) the nacelles. A linear servo
+    is 90 deg forward at 1000 us, up at the trim and back by Q_TILT_YAW_ANGLE at 2000 us (export.bicopter_tilt_servo)."""
+    from ardumorph import export
+
+    spec = load_spec(EXAMPLES / "bicopter_tiltrotor.toml")
+    out = gazebo_export.export(spec, tmp_path / "m")
+    text = next((tmp_path / "m").glob("*.param")).read_text(encoding="utf-8")
+    values = {line.split(",")[0]: float(line.split(",")[1].split()[0]) for line in text.splitlines() if "," in line and not line.startswith("#")}
+    yaw_deg, trim = export.bicopter_tilt_servo(spec)
+    assert values["Q_TILT_TYPE"] == 3 and values["Q_TILT_YAW_ANGLE"] == yaw_deg and values["Q_FRAME_CLASS"] == 10
+    fns = {int(values[f"SERVO{c}_FUNCTION"]): c for c in range(1, 17) if f"SERVO{c}_FUNCTION" in values}
+    assert all(f in fns for f in (73, 74, 75, 76))
+    assert values[f"SERVO{fns[75]}_TRIM"] == values[f"SERVO{fns[76]}_TRIM"] == trim
+    root = ET.parse(out["model"]).getroot()
+    controls = {c.findtext("jointName"): c for c in root.iter("control")}
+    for i, rotor in enumerate(spec.rotors):
+        left = rotor.position[1] < 0
+        assert int(controls[f"rotor_{i}_joint"].attrib["channel"]) + 1 == fns[73 if left else 74]
+        tilt = controls[f"tilt_{i}_joint"]
+        assert int(tilt.attrib["channel"]) + 1 == fns[75 if left else 76]
+        angle = lambda us: (float(us - 1000) / 1000 + float(tilt.findtext("offset"))) * float(tilt.findtext("multiplier"))
+        assert [round(math.degrees(angle(us)), 3) for us in (1000, trim, 2000)] == pytest.approx([90.0, 0.0, -yaw_deg], abs=0.1)

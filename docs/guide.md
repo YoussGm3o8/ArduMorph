@@ -15,6 +15,7 @@ Examples included in the repository:
 - `examples/flying_wing.toml`: Tailless elevon flying wing.
 - `examples/quadplane.toml`: Lift+cruise QuadPlane.
 - `examples/tiltrotor.toml`: Dual-front tiltrotor with V-tail.
+- `examples/bicopter_tiltrotor.toml`: Bicopter tiltrotor (`Q_TILT_TYPE = 3`) with V-tail.
 - `examples/wing45.toml`: Motors-only QuadPlane tailsitter.
 
 ## 2. Generate the first-flight tune

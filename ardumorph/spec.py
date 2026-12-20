@@ -4,7 +4,7 @@ import json
 import math
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -648,9 +648,15 @@ def _parse_vtol(d: dict, n_rotors: int, has_wings: bool, frame_class: int | None
         raise SpecError("[vtol] requires [wing] or [[wings]]")
     channels = motor_channels(frame_class, n_rotors)
     default_mask = sum(1 << ch for ch in channels) if vkind == "tiltrotor" else 0
-    tilt_type = _num(vt, "tilt_type", "vtol", default=0, integer=True)
-    if tilt_type not in (0, 1, 2):
-        raise SpecError(f"vtol.tilt_type must be 0, 1, or 2, got {tilt_type}")
+    tilt_type = _num(vt, "tilt_type", "vtol", default=3 if vkind == "tiltrotor" and frame_class == 10 else 0, integer=True)
+    if tilt_type not in (0, 1, 2, 3):
+        raise SpecError(f"vtol.tilt_type must be 0, 1, 2 or 3, got {tilt_type}")
+    if vkind == "tiltrotor" and (tilt_type == 3) != (frame_class == 10):
+        raise SpecError("vtol.tilt_type = 3 (bicopter) is for frame.class 10 only, and a frame.class 10 tiltrotor needs tilt_type = 3")
+    if tilt_type == 3:
+        for key in ("tilt_yaw_angle_deg", "tilt_tau_s"):
+            if key in vt:
+                raise SpecError(f"vtol.{key} does not apply to tilt_type = 3: one servo per motor tilts it, set [tilt] max_deg and tau_s")
     tilt_max_deg = _num(vt, "tilt_max_deg", "vtol", default=45.0)
     if not 10.0 <= tilt_max_deg <= 80.0:
         raise SpecError(f"vtol.tilt_max_deg must be from 10 to 80, got {tilt_max_deg:g}")
@@ -822,9 +828,16 @@ def _validate_spec(spec: Spec, frame: dict):
         if spec.frame_class in (8, 9):
             raise SpecError(f"ArduPlane QuadPlane does not support frame.class {spec.frame_class} (SingleCopter/CoaxCopter): "
                             "use a matrix frame or a tailsitter")
-        if spec.frame_class == 10 and spec.vtol.kind != "tailsitter":
-            raise SpecError("frame.class 10 (tailsitter/bicopter) needs [vtol] type = \"tailsitter\"; "
-                            "bicopter tiltrotors with Q_TILT_TYPE = 3 are not supported")
+        if spec.frame_class == 10 and spec.vtol.kind == "quadplane":
+            raise SpecError("frame.class 10 (bicopter) needs [vtol] type = \"tailsitter\" or \"tiltrotor\" (Q_TILT_TYPE = 3)")
+        if spec.frame_class == 10 and spec.vtol.kind == "tiltrotor":
+            if spec.vtol.tilt_mask != 3:
+                raise SpecError(f"a bicopter tiltrotor tilts both motors: vtol.tilt_mask must be 3, got {spec.vtol.tilt_mask}")
+            # ArduPlane (tiltrotor.cpp, bicopter_output) scales the forward hover tilt by Q_TILT_YAW_ANGLE / 90; the servo
+            # must tilt back by the same angle. Q_TILT_YAW_ANGLE is 0 to 30 deg.
+            max_deg = math.degrees(spec.tilt.max_deflection)  # parse_spec gives a tilt type 3 a [tilt]
+            if not 5.0 <= max_deg <= 30.0:
+                raise SpecError(f"a bicopter tiltrotor exports tilt.max_deg as Q_TILT_YAW_ANGLE (5 to 30 deg), got {max_deg:g}")
     if spec.vtol and spec.vtol.assist_speed is not None and spec.airspeed_min is not None and spec.vtol.assist_speed >= spec.airspeed_min:
         raise SpecError(f"vtol.assist_speed_ms ({spec.vtol.assist_speed:g}) must be < aero.airspeed_min_ms ({spec.airspeed_min:g})")
     if spec.vtol and spec.vtol.kind == "tiltrotor":
@@ -882,6 +895,9 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         frame_type = 0
     vtol = _parse_vtol(d, len(rotors), bool(wings), frame_class=frame_class)
     vanes, yaw_servo, tilt = _parse_aux_actuators(d)
+    if vtol is not None and vtol.tilt_type == 3 and "max_deg" not in d.get("tilt", {}):
+        # a bicopter tiltrotor exports tilt.max_deg as Q_TILT_YAW_ANGLE (at most 30 deg): 30 deg, not the Copter 35 deg
+        tilt = replace(tilt, max_deflection=math.radians(30.0)) if tilt else TiltSpec(max_deflection=math.radians(30.0), tau_servo=0.04)
     if yaw_servo is not None and not 0 <= yaw_servo.motor_index < len(rotors):
         raise SpecError(f"yaw_servo.motor_index must be from 0 to {len(rotors) - 1} (0 is the first motor), got {yaw_servo.motor_index}")
     controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors,

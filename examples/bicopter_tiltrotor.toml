@@ -1,0 +1,91 @@
+# Bicopter tiltrotor VTOL: two 13 in rotors on the wing, one tilt servo each. Hover roll from differential thrust, pitch and
+# yaw from the tilt. ArduPlane Q_FRAME_CLASS 10 with Q_TILT_TYPE 3.
+name = "bicopter_tiltrotor"
+
+[frame]
+class = 10
+type = 0
+size_m = 1.0
+
+[vtol]
+type = "tiltrotor"
+tilt_mask = 3
+tilt_type = 3
+tilt_max_deg = 45
+tilt_rate_dps = 60
+assist_speed_ms = 11.0
+
+[tilt]
+max_deg = 25
+tau_s = 0.05
+cg_below_rotors_m = 0.06
+
+[mass]
+min_kg = 2.5
+max_kg = 3.1
+
+[motor]
+kv = 500
+stator_diameter_mm = 35
+stator_height_mm = 12
+
+[prop]
+diameter_in = 13
+pitch_in = 8.0
+blades = 2
+
+[battery]
+cells = 6
+position_m = [0.083, 0.0, -0.08]  # with the wing position: the CG is under the rotor tilt axis
+
+[aero]
+cruise_ms = 16.0
+airspeed_min_ms = 13.0
+cd0 = 0.03
+
+[[wings]]  # main wing
+span_m = 1.9
+area_m2 = 0.44
+incidence_deg = 2.0
+position_m = [0.003, 0.0, -0.02]  # the wing and tail of the tiltrotor example, 33 mm forward
+mass_kg = 0.50
+
+[[wings]]  # right V-tail panel
+span_m = 0.36
+area_m2 = 0.055
+incidence_deg = 0.0
+dihedral_deg = 35.0
+position_m = [-0.647, 0.14, -0.08]
+mass_kg = 0.05
+
+[[wings]]  # left V-tail panel
+span_m = 0.36
+area_m2 = 0.055
+incidence_deg = 0.0
+dihedral_deg = -35.0
+position_m = [-0.647, -0.14, -0.08]
+mass_kg = 0.05
+
+[[surfaces]]
+type = "aileron"
+wing = 0
+span_fraction = [0.45, 0.90]
+chord_fraction = 0.25
+max_deg = 20.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "ruddervator"
+wing = 1
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 22.0
+tau_s = 0.04
+
+[[surfaces]]
+type = "ruddervator"
+wing = 2
+span_fraction = [0.0, 0.95]
+chord_fraction = 0.35
+max_deg = 22.0
+tau_s = 0.04

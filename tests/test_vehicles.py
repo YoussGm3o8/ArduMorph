@@ -990,12 +990,13 @@ def test_a_bicopter_vtol_tilts_each_motor_with_one_servo(kind):
         d["surfaces"] = [{"type": "elevon", "wing": 0, "span_fraction": [0.2, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04}]
     else:
         # ArduPlane 4.7 (tailsitter.cpp, Tailsitter::setup) turns on Q_TAILSIT_ENABLE for Q_FRAME_CLASS 10 unless
-        # Q_TILT_TYPE = 3 (bicopter), and Q_TILT_ENABLE with it stops the boot: only tilt type 3 flies, and it is not modelled.
+        # Q_TILT_TYPE = 3 (bicopter), and Q_TILT_ENABLE with it stops the boot: a frame class 10 tiltrotor is tilt type 3.
         p = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
         d = b | {"wings": p["wings"], "surfaces": p["surfaces"], "aero": p["aero"], "vtol": {"type": "tiltrotor", "tilt_mask": 3, "tilt_type": 2}}
-        with pytest.raises(SpecError, match="Q_TILT_TYPE = 3"):
+        with pytest.raises(SpecError, match="tilt_type = 3"):
             parse_spec(d)
-        return
+        d["vtol"]["tilt_type"] = 3
+        d["tilt"] = d["tilt"] | {"max_deg": 25}  # Q_TILT_YAW_ANGLE: at most 30 deg
     s = parse_spec(d)
     fns = export.servo_functions(s)
     assert sorted(f for f in fns.values() if f in (75, 76)) == [75, 76]

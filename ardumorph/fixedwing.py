@@ -403,6 +403,8 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
         if vt.tilt_type == 2:
             yaw_ang = float(np.clip(vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0, 0.0, 30.0))
             setup["Q_TILT_YAW_ANGLE"] = export._round(yaw_ang)
+        elif vt.tilt_type == 3:  # bicopter: the hover tilt range of the [tilt] servos
+            setup["Q_TILT_YAW_ANGLE"] = export.bicopter_tilt_servo(spec)[0]
     elif vtol_kind == "tailsitter":
         view_deg = float(np.degrees(spec.incidence))
         ang = round(min(45.0, max(10.0, 0.7 * view_deg)))

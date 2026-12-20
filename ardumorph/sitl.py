@@ -82,7 +82,7 @@ class _ServoActuator:
     def step(self, pwm, dt: float) -> float:
         raw = float(pwm[self.channel]) if self.channel < len(pwm) else self.pwm_trim
         if self.bipolar:
-            span = max(self.pwm_max - self.pwm_trim, 1.0)
+            span = max((self.pwm_max - self.pwm_trim) if raw >= self.pwm_trim else (self.pwm_trim - self.pwm_min), 1.0)
             u = max(-1.0, min(1.0, (raw - self.pwm_trim) / span))
             cmd = u * self.hi if u >= 0.0 else -u * self.lo
         else:
@@ -341,7 +341,19 @@ class Airframe:
             vt = spec.vtol
             channels = motor_channels(spec.frame_class, len(spec.rotors))
             tilted = [(i, spec.rotors[i]) for i, ch in enumerate(channels) if vt.tilt_mask & (1 << ch)]
-            if vt.tilt_type == 2:
+            if vt.tilt_type == 3:
+                # Bicopter (export.bicopter_tilt_servo): full forward at 1000 us, up at the trim, back by Q_TILT_YAW_ANGLE at
+                # 2000 us. Hover pitch and yaw tilt both motors about the pitch axis, as the Copter bicopter servos above
+                # (positive angle: back).
+                yaw_deg, trim = export.bicopter_tilt_servo(spec)
+                rate_max = math.radians(max(vt.tilt_rate_dps, DEFAULT_SERVO_RATE_DPS))
+                for i, r in tilted:
+                    fn = 75 if r.position[1] < 0 else 76
+                    if fn in fn_to_ch:
+                        act = _ServoActuator(fn_to_ch[fn], lo=-math.radians(90.0), hi=math.radians(yaw_deg), tau=spec.tilt.tau_servo,
+                                             rate_max=rate_max, pwm_trim=float(trim))
+                        self._bicopter_servos.append((i, act))
+            elif vt.tilt_type == 2:
                 yaw_deg = vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0
                 lo, hi = -math.radians(yaw_deg), math.radians(90.0)
                 rate_max = math.radians(max(vt.tilt_rate_dps, DEFAULT_SERVO_RATE_DPS))
@@ -775,6 +787,8 @@ class Sitl:
                     servo_ranges[f"SERVO{ch_num}_MAX"] = 2000
                     if fn in (70, 73, 74) or (fn in range(33, 41) and not (spec.frame_class in (8, 9) and fn <= 36) and not (spec.frame_class == 7 and fn == 39)):
                         servo_ranges[f"SERVO{ch_num}_TRIM"] = 1000
+                    elif fn in (75, 76) and spec.vtol is not None and spec.vtol.tilt_type == 3:
+                        servo_ranges[f"SERVO{ch_num}_TRIM"] = export.bicopter_tilt_servo(spec)[1]
                     else:
                         servo_ranges[f"SERVO{ch_num}_TRIM"] = 1500
         sim_params = {

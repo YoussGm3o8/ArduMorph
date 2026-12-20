@@ -187,3 +187,69 @@ def test_servo_functions_past_sixteen_channels_are_an_error():
     big = replace(s, rotors=rotors, frame_class=17)
     with pytest.raises(SpecError, match="16"):
         export.servo_functions(big)
+
+
+# Bicopter tiltrotor: ArduPlane Q_FRAME_CLASS 10 with Q_TILT_TYPE 3 (tiltrotor.cpp, Tiltrotor::bicopter_output)
+
+
+def test_bicopter_tiltrotor_defaults_to_tilt_type_3_and_refuses_the_others():
+    d = raw("bicopter_tiltrotor")
+    d["vtol"].pop("tilt_type")
+    d.pop("tilt")
+    s = parse_spec(d)
+    assert s.vtol.tilt_type == 3 and math.isclose(math.degrees(s.tilt.max_deflection), 30.0)  # Q_TILT_YAW_ANGLE is 0 to 30
+    for change, match in (({"vtol": {"tilt_type": 2}}, "tilt_type = 3"), ({"vtol": {"tilt_mask": 1}}, "tilt_mask"),
+                          ({"tilt": {"max_deg": 35}}, "Q_TILT_YAW_ANGLE"), ({"vtol": {"tilt_yaw_angle_deg": 20}}, r"\[tilt\]")):
+        e = raw("bicopter_tiltrotor")
+        for section, values in change.items():
+            e[section] |= values
+        with pytest.raises(SpecError, match=match):
+            parse_spec(e)
+    quad = raw("tiltrotor")
+    quad["vtol"]["tilt_type"] = 3
+    with pytest.raises(SpecError, match="frame.class 10"):
+        parse_spec(quad)
+
+
+def test_bicopter_tiltrotor_exports_tilt_type_3_with_its_servos():
+    from ardumorph import export
+
+    p = predict.predict(load_spec(EXAMPLES / "bicopter_tiltrotor.toml"), iters=30)
+    s = p.vehicle.spec
+    assert p.values["FRAME_CLASS"] == 10 and p.values["Q_TILT_TYPE"] == 3  # Q_FRAME_CLASS in the file (params._PLANE) and p.values["Q_TILT_MASK"] == 3
+    assert p.values["Q_TILT_YAW_ANGLE"] == pytest.approx(math.degrees(s.tilt.max_deflection))
+    assert "Q_TAILSIT_ENABLE" not in p.values or p.values["Q_TAILSIT_ENABLE"] == 0
+    fns = sorted(export.servo_functions(s).values())
+    assert all(f in fns for f in (73, 74, 75, 76)) and not any(f in fns for f in (33, 34, 41))
+    assert "SERVOx_TRIM" in p.report and "Q_TILT_YAW_ANGLE" in p.report
+
+
+def test_bicopter_tiltrotor_sitl_servo_is_linear_from_full_forward_to_back():
+    """SERVOx_MIN: 90 deg forward; trim: up; SERVOx_MAX: back by Q_TILT_YAW_ANGLE (export.bicopter_tilt_servo). A tilt
+    back moves the thrust line behind the CG: nose up."""
+    from ardumorph import export, sitl
+
+    v = analyze(load_spec(EXAMPLES / "bicopter_tiltrotor.toml"))
+    yaw_deg, trim = export.bicopter_tilt_servo(v.spec)
+    ch = {f: int(k[5:-9]) - 1 for k, f in export.servo_functions(v.spec).items()}
+    pitch_rate = {}
+    for us, back_deg in ((1000, -90.0), ((1000 + trim) / 2, -45.0), (trim, 0.0), ((trim + 2000) / 2, yaw_deg / 2), (2000, yaw_deg)):
+        a = sitl.Airframe(v, 0.0)
+        a.pos[2] = -20.0
+        pwm = [1500.0] * 16
+        pwm[ch[73]] = pwm[ch[74]] = 1000 + 1000 * v.min.hover
+        pwm[ch[75]] = pwm[ch[76]] = us
+        for _ in range(500):
+            a.step(pwm, 0.001)
+        for axis in a.rotor_axes:
+            assert math.degrees(math.atan2(-axis[0], -axis[2])) == pytest.approx(back_deg, abs=0.5), us
+        pitch_rate[back_deg] = a.omega[1]
+    assert pitch_rate[yaw_deg] > pitch_rate[yaw_deg / 2] > pitch_rate[0.0] + 0.1
+
+
+def test_bicopter_warnings_name_the_firmware_thrust_cut_and_an_off_centre_cg():
+    d = raw("bicopter_tiltrotor")
+    ws = physics.warnings(analyze(parse_spec(d)))
+    assert any("cuts the forward thrust" in w for w in ws) and not any("CG is not under the rotors" in w for w in ws)
+    d["battery"]["position_m"] = [-0.05, 0.0, -0.08]  # 13 cm aft: about 30 deg of trim tilt for a 30 deg range
+    assert any("CG is not under the rotors" in w for w in physics.warnings(analyze(parse_spec(d))))

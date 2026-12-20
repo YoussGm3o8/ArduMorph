@@ -822,6 +822,19 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append(f"FRAME_CLASS = {spec.frame_class} requires the separate arducopter-heli 4.7 firmware build (model-verified only; hover cautiously and verify collective/head-speed governor).")
         if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
             out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
+        if spec.frame_class == 10 and spec.vtol is not None and spec.vtol.kind == "tiltrotor":
+            out.append("ArduPlane 4.7.3 cuts the forward thrust of a bicopter tiltrotor when the forward transition ends: "
+                       "SLT_Transition::update (state DONE) shuts down the AP_MotorsTailsitter motors, and that sets the throttle "
+                       "output to zero. Hover, Q modes and the transition fly. Do not fly fixed-wing modes on stock firmware.")
+        if spec.frame_class == 10 and len(spec.rotors) == 2:
+            # no differential thrust in pitch: the tilt holds the thrust line through the CG (tan = offset / height)
+            max_deg = math.degrees(spec.tilt.max_deflection) if spec.tilt else 35.0
+            hub = np.mean([r.position for r in spec.rotors], axis=0)
+            trim_deg = max(abs(math.degrees(math.atan2(float(hub[0] - case.cg[0]), max(float(case.cg[2] - hub[2]), 1e-3))))
+                           for case in (vehicle.min, vehicle.max))
+            if trim_deg > 0.25 * max_deg:
+                out.append(f"Bicopter CG is not under the rotors: the hover trim takes {trim_deg:.0f} deg of the {max_deg:.0f} deg tilt range "
+                           "and leaves little for pitch and yaw control. Move the CG (battery.position_m) under the rotor axis.")
     if spec.wings and spec.cruise is not None and spec.surfaces:
         from . import fixedwing
 

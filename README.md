@@ -36,7 +36,7 @@ ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transiti
 | **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) | **SITL-verified** (full test flight, 45 deg and 6 dB or more) |
 | **ArduCopter-Heli 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli` build) | Single rotor: **SITL-verified** (51 to 62 deg, 12 to 16 dB). Tandem: model-space only |
 | **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` | SITL cruise flight (`plane`); margins in the model only |
-| **ArduPlane 4.7** | VTOL aircraft | Motors-only tailsitters (**SITL-verified**); lift+cruise QuadPlanes, tiltrotors, and control-surface tailsitters | Motors-only tailsitters: **SITL-verified**; QuadPlanes and tiltrotors: SITL transition, and measured roll and pitch margins at cruise; surface tailsitters: model-space only |
+| **ArduPlane 4.7** | VTOL aircraft | Motors-only tailsitters (**SITL-verified**); lift+cruise QuadPlanes, tiltrotors (also bicopter tiltrotors, `Q_TILT_TYPE = 3`), and control-surface tailsitters | Motors-only tailsitters: **SITL-verified**; QuadPlanes and tiltrotors: SITL transition, and measured roll and pitch margins at cruise; surface tailsitters: model-space only. Bicopter tiltrotors: stock ArduPlane 4.7.3 cuts the forward thrust after the transition (`docs/wing.md`) |
 | **Both** | Fast rate loops | Custom loop rates (`50–400 Hz` standard; `FSTRATE_ENABLE` fast rate loops on ArduCopter only) | Model-space + schema-verified |
 
 <div align="center">

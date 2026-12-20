@@ -52,7 +52,7 @@ tau_s = 0.04
 [vtol]
 type = "tiltrotor"              # "quadplane", "tiltrotor", or "tailsitter"
 tilt_mask = 5                   # Bitmask of tilting ArduPilot motor channels (Quad X front = 5 [M1+M3]; Tricopter front = 3 [M1+M2], all-3 Tricopter = 11 [M1+M2+M4])
-tilt_type = 2                   # ArduPlane Q_TILT_TYPE (0 continuous, 1 binary, 2 vectored yaw)
+tilt_type = 2                   # ArduPlane Q_TILT_TYPE (0 continuous, 1 binary, 2 vectored yaw, 3 bicopter: frame.class 10 only, its default)
 tilt_max_deg = 45               # Q_TILT_MAX (10..80 deg)
 tilt_rate_dps = 60              # Q_TILT_RATE_DN / Q_TILT_RATE_UP
 tilt_tau_s = 0.05               # Optional tilt servo time constant (s)
@@ -60,6 +60,36 @@ tilt_yaw_angle_deg = 20         # Optional Q_TILT_YAW_ANGLE (0..30 deg, used wit
 cruise_motor_thrust_n = 25.0     # Optional QuadPlane pusher static thrust at full throttle (N). The pusher propeller is taken as sized for cruise: zero thrust at 2 x cruise or more
 assist_speed_ms = 11.0          # Q_ASSIST_SPEED (must be < airspeed_min_ms; defaults to ~2 m/s below airspeed_min_ms)
 ```
+
+## Bicopter tiltrotors
+
+A bicopter tiltrotor uses `frame.class = 10` with `[vtol] type = "tiltrotor"`. ArduPlane flies it with `Q_TILT_TYPE = 3` (`examples/bicopter_tiltrotor.toml`).
+
+- In hover, the two motors give roll with differential thrust. Pitch and yaw come from the tilt servos, as on the Copter bicopter.
+- Each motor has one tilt servo: `TiltMotorLeft` (75) and `TiltMotorRight` (76). The motors use `ThrottleLeft` (73) and `ThrottleRight` (74).
+- `[tilt] max_deg` is the hover tilt range. ArduMorph exports it as `Q_TILT_YAW_ANGLE`. The limit is 30 deg, and the default is 30 deg.
+- The specification refuses `vtol.tilt_yaw_angle_deg` and `vtol.tilt_tau_s` on this frame. Use `[tilt] max_deg` and `[tilt] tau_s`.
+- `vtol.tilt_mask` must be 3 (both motors).
+
+Set the tilt servos as follows. The hover gains are correct only for this range:
+
+1. Set `SERVOx_MIN` so that the motor points forward (90 deg).
+2. Set `SERVOx_TRIM` so that the motor points up.
+3. Set `SERVOx_MAX` so that the motor tilts back by `Q_TILT_YAW_ANGLE`.
+
+A linear servo over 1000 to 2000 us has its trim at 1000 + 1000 x 90 / (90 + `Q_TILT_YAW_ANGLE`) us. The report gives this value.
+
+Put the CG under the rotor tilt axis. The tilt must hold the thrust line through the CG, and this trim uses part of the tilt range. The report warns when the trim needs more than a quarter of the range.
+
+**Firmware limit:** ArduPlane 4.7.3 (and `master` on 2026-12-20) cuts the forward thrust when the forward transition ends. In the state DONE, `SLT_Transition::update` shuts down the `AP_MotorsTailsitter` motors, and that sets the throttle output to zero. The vehicle then glides, falls below `AIRSPEED_MIN` and starts a new transition. Hover, Q modes and the transition fly. Do not fly fixed-wing modes on stock firmware. The report gives this warning.
+
+In ArduPlane SITL with a one-line fix (skip the motor shutdown in the state DONE for `Q_TILT_TYPE = 3`), `examples/bicopter_tiltrotor.toml` flies the full `ardumorph sitl` flight. Results:
+
+- Hover error: 0.7 deg roll and 1.5 deg pitch RMS.
+- Forward transition to FBWB: 3.4 m altitude loss.
+- Cruise speed: 17.4 m/s.
+- Back transition to QHOVER: 0.7 m altitude loss.
+- Measured cruise margins: roll 66 deg and 29 dB, pitch 59 deg and 15 dB.
 
 ## Motors-only tailsitters
 

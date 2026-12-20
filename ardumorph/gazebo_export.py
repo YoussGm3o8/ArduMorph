@@ -743,9 +743,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     tilt_channels: dict[str, tuple[int, int]] = {}  # key -> (0-based channel, SERVOx_FUNCTION)
     if kind == "tiltrotor":
         next_ch = rotor_channel_offset + (max(channels) + 1 if channels else 0)
-        if spec.vtol.tilt_type == 2:  # the channels of export.servo_functions: 75/76 front, 45 rear, 46/47 rear left and right
+        if spec.vtol.tilt_type in (2, 3):  # the channels of export.servo_functions: 75/76 front, 45 rear, 46/47 rear left and right
             for key, val in param_export.servo_functions(spec).items():
-                if key.startswith("SERVO") and key.endswith("_FUNCTION") and int(val) in (45, 46, 47, 75, 76):
+                if key.startswith("SERVO") and key.endswith("_FUNCTION") and int(val) in (45, 46, 47, 73, 74, 75, 76):
                     tilt_channels[str(int(val))] = (int(key[5:-9]) - 1, int(val))
             tilted_rotors = [spec.rotors[i] for i, ch in enumerate(channels) if tilt_mask & (1 << ch)]
         else:
@@ -796,11 +796,17 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 f"<child>{tilt_link}</child>"
                 "<axis><xyz>0 1 0</xyz>"
                 "<limit><lower>-0.7</lower><upper>1.7</upper><effort>20</effort><velocity>20</velocity></limit>"
-                f"<dynamics><damping>{_SERVO_P * spec.vtol.tilt_tau:.6g}</damping></dynamics>"
+                f"<dynamics><damping>{_SERVO_P * (spec.tilt.tau_servo if spec.vtol.tilt_type == 3 else spec.vtol.tilt_tau):.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(tilt_joint))
-            if spec.vtol.tilt_type == 2:
+            tilt_trim = 1500
+            if spec.vtol.tilt_type == 3:  # bicopter (export.bicopter_tilt_servo): forward 90 deg at 1000 us, back yaw_ang at 2000 us
+                t_ch, t_fn = tilt_channels["75" if rotor.position[1] < 0 else "76"]
+                yaw_ang, tilt_trim = param_export.bicopter_tilt_servo(spec)
+                total_ang = 90.0 + yaw_ang
+                tilt_mult, tilt_off = -math.radians(total_ang), -90.0 / total_ang
+            elif spec.vtol.tilt_type == 2:
                 t_ch, t_fn = tilt_channels[str(param_export.tilt_function(rotor, tilted_rotors))]
                 yaw_ang = spec.vtol.tilt_yaw_angle_deg if spec.vtol.tilt_yaw_angle_deg is not None else 30.0
                 total_ang = 90.0 + yaw_ang
@@ -814,7 +820,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
             params[f"SERVO{t_ch + 1}_MIN"] = 1000
             params[f"SERVO{t_ch + 1}_MAX"] = 2000
-            params[f"SERVO{t_ch + 1}_TRIM"] = 1500
+            params[f"SERVO{t_ch + 1}_TRIM"] = tilt_trim
             parent_link = tilt_link
         elif i == tri_yaw_idx:
             # Tricopter tail yaw servo (function 39 of export.servo_functions: SERVO7 on a multirotor; range MOT_YAW_SV_ANGLE,
@@ -912,6 +918,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         elif is_bicopter:
             is_left = p_flu[1] >= 0.0
             servo_ch, servo_fn = (1, 73) if is_left else (0, 74)
+        elif kind == "tiltrotor" and spec.vtol.tilt_type == 3:  # ThrottleLeft 73, ThrottleRight 74
+            servo_ch, servo_fn = tilt_channels["73" if rotor.position[1] < 0 else "74"]
         else:
             servo_ch = rotor_channel_offset + ch
             servo_fn = _motor_servo_function(ch)
@@ -1272,6 +1280,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 if vt.tilt_type == 2:
                     yaw_ang = vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0
                     params["Q_TILT_YAW_ANGLE"] = param_export._round(yaw_ang)
+                elif vt.tilt_type == 3:
+                    params["Q_TILT_YAW_ANGLE"] = param_export.bicopter_tilt_servo(spec)[0]
             elif kind == "tailsitter":
                 view_deg = float(math.degrees(spec.incidence))
                 params |= {
