@@ -131,7 +131,7 @@ The ArduMorph column uses the current export: `Q_TAILSIT_RAT_FW` of 10 to 20 deg
 
 Tricopters, SingleCopters, CoaxCopters, Bicopters, traditional and tandem helicopters, conventional/flying-wing/V-tail fixed-wing planes, lift+cruise QuadPlanes, tiltrotors, and heterogeneous per-motor frames (`examples/tricopter_tiltrotor.toml`) pass the model-space checks across 31 deterministic randomized airframes in `tests/test_random_all_types.py` and `tests/test_vehicles.py` (all meeting `>= 45 deg` PM, `>= 6 dB` GM, and ArduPilot 4.7 parameter bounds).
 
-The extended SITL JSON plant flies `tricopter` (full `validate.run`: 58.1–63.4 deg PM, 12.6–18.2 dB GM, 0.31–0.34 deg doublet RMS), `plane` (40.2 m cruise at 19.7 m/s, 1.1 deg pitch RMS), `quadplane` (hover + forward/back transition + cruise, no crash), `tiltrotor` (vectored yaw + V-tail hover, transition, and cruise, no crash), and `tricopter_tiltrotor` (heterogeneous tricopter vectored tiltrotor hover, transition, and 18.1 m/s cruise, no crash) against ArduCopter/ArduPlane 4.7 SITL.
+The extended SITL JSON plant flies `tricopter` (full `validate.run`: 58.1–63.4 deg PM, 12.6–18.2 dB GM, 0.31–0.34 deg doublet RMS), `plane` (40.2 m cruise at 19.7 m/s), `quadplane` (hover + forward/back transition + cruise, no crash), `tiltrotor` (vectored yaw + V-tail hover, transition, and cruise, no crash), and `tricopter_tiltrotor` (heterogeneous tricopter vectored tiltrotor hover, transition, and cruise, no crash) against ArduCopter/ArduPlane 4.7 SITL.
 
 Full test flight (chirps at both masses, doublets, payload drop) in the SITL plant, 2026-12-17:
 
@@ -144,6 +144,19 @@ Full test flight (chirps at both masses, doublets, payload drop) in the SITL pla
 
 The `heli500` row counts the feed-forward (FF) as controller output. Before this log fix, the SYSID input held the FF of the helicopter tune.
 Before the three model fixes of 2026-12-17 (blade flapping, vane throttle division, Bicopter rotor height), `heli500` flew 23.7 to 48.6 deg and 2.9 to 5.9 dB, `single` and `coax` flew 40 to 42 deg, and `bicopter` could not hold its pitch.
+
+Forward flight in the SITL plant, ArduPlane 4.7.3, 2026-12-18. Chirps on the roll and pitch surface commands in CRUISE (0.1 to 20 Hz, 3 deg), calm air.
+Each cell gives minimum / maximum mass. "Before" is the tune before the pitch model fix of the same day, on the same vehicle. The roll gains did not change.
+
+| Example | Airspeed | Roll PM, GM | Pitch PM, GM before | Pitch PM, GM | Pitch error RMS before | Pitch error RMS |
+|---|---:|---:|---:|---:|---:|---:|
+| `plane` | 19.7 m/s | 65 / 65 deg, 19.4 / 19.8 dB | 50 / 49 deg, 15.2 / 12.7 dB | 52 / 55 deg, 18.0 / 15.2 dB | 0.96 / 1.12 deg | 0.85 / 0.90 deg |
+| `flying_wing` | 20.3 m/s | 61 / 61 deg, 16.3 / 20.2 dB | 13 / 18 deg, 3.1 / 4.2 dB | 64 / 66 deg, 16.9 / 20.8 dB | 9.12 / 3.06 deg | 1.51 / 1.98 deg |
+| `quadplane` | 20.3 m/s | 75 / 75 deg, 27.6 / 27.8 dB | 86 / 83 deg, 19.4 / 17.5 dB | 73 / 76 deg, 20.9 / 19.1 dB | 1.55 / 1.73 deg | 1.30 / 1.39 deg |
+| `tiltrotor` | 15.0 m/s | 70 / 70 deg, 28.8 / 13.9 dB | 95 / 90 deg, 20.4 / 20.7 dB | 54 / 60 deg, 20.7 / 30.5 dB | 3.10 / 3.49 deg | 2.78 / 2.89 deg |
+| `tricopter_tiltrotor` | 20.3 m/s | 80 / 79 deg, 25.3 / 25.4 dB | 77 / 74 deg, 20.3 / 17.7 dB | 67 / 70 deg, 22.1 / 19.1 dB | 1.63 / 1.82 deg | 1.47 / 1.57 deg |
+
+Every margin of the new tune is above 45 deg and 6 dB. The model phase margin is 3 to 5 deg above the measured one in roll, and 14 to 19 deg above it in pitch. The pitch difference is the speed and altitude loop of CRUISE (TECS): it moves the pitch demand during the chirp, and the model has no TECS. Without the part of TECS in the log, the measured pitch phase margin is 91 deg for `quadplane` (model 90) and 73 deg for `tiltrotor` (model 73) at minimum mass.
 
 Hover calibration in the SITL plant, 2026-12-17. The plant is the example. The specification has the inertia times 1.3, 0.8 and 1.2 (roll, pitch, yaw). The hover has 35 s of stick inputs. The table gives the calibrated inertia over the true inertia (1.0 is correct).
 
@@ -202,7 +215,7 @@ The SITL plant of section 2 shares its equations with the tuner. Gazebo Harmonic
 - Real-airframe wing aerodynamics and axial thrust drop (`ZERO_THRUST_ADVANCE` in `aero.py`).
 - Real flight-controller Lua CPU load, battery voltage sag compensation (`BATT_MONITOR`/`MOT_BAT_IDX`), and ESC telemetry notch mode (`INS_HNTCH_MODE = 3`, absent in SITL JSON — bench-verify before flight).
 - SITL flights for tandem helicopters and control-surface tailsitters (verified in the model and unit-test suite).
-- Measured margins in SITL for planes, QuadPlanes and tiltrotors in forward flight: these fly without a crash, but no chirp measures their margins.
+- Measured forward-flight margins at the lowest and highest airspeed, in gusts, and with specification errors: the chirps of section 2 are at cruise in calm air.
 
 ## 6. Sport profile and AutoTune after ArduMorph (2026-12-17)
 
@@ -240,7 +253,7 @@ Scores are 0 to 10 for each axis. A score comes from the SITL flights of section
 
 Evidence for each tool:
 
-- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1); on 100 random multirotors with noise and specification errors, 57 of 91 from the specification and 40 of 41 after one calibration hover. Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, SingleCopters, CoaxCopters, Bicopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters (section 2). Chirps measure the margins of the rotorcraft and the tailsitters in hover; 31 of 34 random tailsitters met every limit. No chirp measures the margins of planes, QuadPlanes and tiltrotors in forward flight (section 5). Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim, hover current, hover time, full-throttle current and motor heat in hover. Ease: desktop and browser app, and `ardumorph upload` loads the parameters and the script over MAVLink; a catalog of 173 sourced motors fills the motor data. A sport profile for calibrated multirotors gives 1.09 to 1.33 times the disturbance rejection (section 6). Trust: 448 Python tests and 55 app tests, a CI check of every parameter name against the firmware, no real flight.
+- **ArduMorph.** No flight before the maiden, and one hover for the calibrated tune. Calm plant: 9 of 9 met 45 deg and 6 dB (section 1); on 100 random multirotors with noise and specification errors, 57 of 91 from the specification and 40 of 41 after one calibration hover. Gust plant: 3 of 8. Disturbance rejection 0.5 to 0.7 times the in-flight tuners. All ArduPilot 4.7 vehicle classes; SITL flights for matrix multirotors, tricopters, SingleCopters, CoaxCopters, Bicopters, motor tailsitters, planes, QuadPlanes, tiltrotors and single-rotor helicopters (section 2). Chirps measure the margins of the rotorcraft and the tailsitters in hover; 31 of 34 random tailsitters met every limit. Chirps at cruise measure the roll and pitch margins of planes, QuadPlanes and tiltrotors in forward flight: all above both limits (section 2). Pre-build: hover throttle, thrust to weight with battery sag, lean limit, level speed, stall speed, pitch trim, hover current, hover time, full-throttle current and motor heat in hover. Ease: desktop and browser app, and `ardumorph upload` loads the parameters and the script over MAVLink; a catalog of 173 sourced motors fills the motor data. A sport profile for calibrated multirotors gives 1.09 to 1.33 times the disturbance rejection (section 6). Trust: 450 Python tests and 55 app tests, a CI check of every parameter name against the firmware, no real flight.
 - **AutoTune.** The vehicle must already fly in AltHold, and the documentation warns that it can make gains that crash the vehicle ([Copter AutoTune](https://ardupilot.org/copter/docs/autotune.html)). Twitch test on each axis; no published margins. In section 1 it stopped itself on about half of the runs; the finished tunes had 23 to 31 deg PM and the highest disturbance rejection. Copter, Plane and QuadPlane ([Plane AutoTune](https://ardupilot.org/plane/docs/automatic-tuning-with-autotune.html)).
 - **QuickTune.** Raises each rate gain until it sees an oscillation, then cuts it by 60 % ([applet documentation](https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_Scripting/applets/VTOL-quicktune.md)). Needs a steady hover first ([Copter QuikTune](https://ardupilot.org/copter/docs/quiktune.html)). Section 1: PM about 10 deg, 0 of 8 met the limits. Multicopters and QuadPlanes in hover only.
 - **Methodic Configurator.** A guided parameter sequence: notch, QuickTune, AutoTune and optional system identification. ArduCopter is complete; Plane and Heli are "still very incomplete" ([repository](https://github.com/ArduPilot/MethodicConfigurator)). No pre-build physics.

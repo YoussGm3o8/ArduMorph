@@ -302,7 +302,6 @@ def _wing_lift_drag_xml(
 def _surface_plan(spec: Spec) -> list[dict]:
     """Assign ArduPlane servo channels and control-surface joint specs for all spec.surfaces."""
     plan = []
-    ruddervator_idx = 0
     for si, surf in enumerate(spec.surfaces):
         w = spec.wings[surf.wing]
         aspect = w.span**2 / w.area
@@ -361,8 +360,7 @@ def _surface_plan(spec: Spec) -> list[dict]:
                 })
         elif surf.kind == "ruddervator":
             # Left V-tail (y_flu > 0 or first): channel 1 (fn 79 VTailLeft); Right V-tail: channel 3 (fn 80 VTailRight).
-            is_left = (float(_flu(w.position)[1]) > 0.0) if abs(float(w.position[1])) > 1e-3 else (ruddervator_idx == 0)
-            ruddervator_idx += 1
+            is_left = float(_flu(w.position)[1]) > 0.0
             ch, fn = (1, 79) if is_left else (3, 80)
             plan.append({
                 "name": f"ruddervator_{si}", "wing": surf.wing, "side": 0.0,
@@ -751,7 +749,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                     tilt_channels[str(int(val))] = (int(key[5:-9]) - 1, int(val))
             tilted_rotors = [spec.rotors[i] for i, ch in enumerate(channels) if tilt_mask & (1 << ch)]
         else:
-            tilt_channels["all"] = (next_ch, 41)    # MotorTilt
+            if next_ch > 15:
+                raise ValueError("VTOL needs more than 16 ArduPilot servo channels")
+            tilt_channels["all"] = (next_ch, 41)  # MotorTilt
 
     arm_radius = 0.04 * spec.prop_diameter
     nac_mass = min(_NACELLE_MASS, 0.02 * total_mass)

@@ -269,6 +269,7 @@ The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero 
 The calibration from a hover log fits one inertia scale per axis on a single rotor. The scale moves the authority and the rotor damping together, because both are moments over the inertia.
 Below the flap frequency, the rate response is ka / damping and does not show the inertia. A fit of ka only found 1.06 for a roll inertia error of 1.3 in SITL. The joint fit finds 1.38 (calibrated inertia 0.94 of the true value).
 The tail has no flap: its fit is the gain error only. The tandem helicopter has no calibration.
+The Lua script does not schedule the mass on a helicopter (it stays at lambda = 0). So the tuner finds one gain set, and that set meets the full margin limits at minimum, middle and maximum mass.
 
 ## Layer 2: meta-tuner
 
@@ -491,8 +492,10 @@ For a tailsitter, the axes turn by the wing incidence into the fixed-wing body f
 3. **Damping and stiffness.** Central differences of the wing moments give the rate damping (per body rate)
    and the static stiffness in pitch (per angle of attack) and yaw (per sideslip). A negative pitch stiffness (CG behind the neutral point)
    or a negative yaw stiffness with a fin stops `predict` with an error.
+   The stiffness acts on the angle to the airflow, not on the attitude. After a pitch change, the lift turns the flight path to the new attitude,
+   and the stiffness moment goes back to its trim value. The rate is `lift slope / (mass * airspeed)`, about 15 1/s for `plane` (side force for yaw).
 4. **Plant.** One roll and one pitch plant at cruise. ArduPlane multiplies P, I and D by the square of `SCALING_SPEED / airspeed`
-   and FF by that ratio, so each point has `ka * scaler^2`. The FF is damping / ka at cruise, so the FF alone gives the rate in still air.
+   and FF by that ratio, so each point has `ka * scaler^2`. The FF is (damping + stiffness / path rate) / ka at cruise, so the FF alone holds a steady rate in still air.
    Each point also has the six robust variants of the multirotor tuner: nominal, soft flex, stiff flex, extra delay, slow servo, and high authority with extra delay.
    The flex modes are at `min(50, 0.4 / dt)` and `min(100, 0.45 / dt)` Hz. They stay below the Nyquist frequency of the loop, so the loop sees them.
 5. **Tune.** The tuner of Layer 2 tunes P, I, D, the filters and `1 / TCONST` on all points, inside `FW_MAX` (P up to 0.35, I up to 0.6, D up to 0.03) and

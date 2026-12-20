@@ -224,6 +224,7 @@ class Airframe:
                  rough: Rough | None = None, servo_map: dict[str, int] | None = None):
         """view_pitch (rad): pitch of the hover frame (the spec frame) from the firmware body frame. 90 deg for a tailsitter.
         servo_map: optional dict of SERVOx_FUNCTION parameters (defaults to export.servo_functions(vehicle.spec))."""
+        self._lock = threading.RLock()
         self.rough, self.spread_factor, self.cg_error = rough, np.ones(3), np.zeros(3)
         self.delay_s = 0.0
         self._delay_queue: deque[np.ndarray] = deque()
@@ -514,14 +515,30 @@ class Airframe:
         moment = np.array([arm_v * (f0 - f2), arm_v * (f1 - f3), -0.5 * arm_v * (f0 + f1 + f2 + f3)])
         return force, moment
 
+    def __getstate__(self):  # worker processes (upset.check) get a copy: a lock does not pickle
+        state = self.__dict__.copy()
+        state.pop("_lock", None)
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._lock = threading.RLock()
+
     def set_payload(self, payload: float):
-        self.mass, self.cg, self.inertia = physics.mass_properties(self.spec, payload)
-        self.cg = self.cg + self.cg_error
-        # The errors are on the mean square distance of the mass along each axis, not on the inertia: Izz > Ixx + Iyy is not possible for a rigid body.
-        spread = np.trace(self.inertia) / 2 * np.eye(3) - self.inertia
-        spread = spread * np.sqrt(np.outer(self.spread_factor, self.spread_factor))
-        self.inertia = np.trace(spread) * np.eye(3) - spread
-        self.inertia_inv = np.linalg.inv(self.inertia)
+        with self._lock:
+            self.mass, self.cg, self.inertia = physics.mass_properties(self.spec, payload)
+            self.cg = self.cg + self.cg_error
+            # The errors are on the mean square distance of the mass along each axis, not on the inertia: Izz > Ixx + Iyy is not possible for a rigid body.
+            spread = np.trace(self.inertia) / 2 * np.eye(3) - self.inertia
+            spread = spread * np.sqrt(np.outer(self.spread_factor, self.spread_factor))
+            self.inertia = np.trace(spread) * np.eye(3) - spread
+            self.inertia_inv = np.linalg.inv(self.inertia)
+
+    def scale_inertia(self, inverse: float):
+        """Divide the inertia by `inverse` (the inverse inertia is multiplied by it), atomically with the plant step."""
+        with self._lock:
+            self.inertia = self.inertia / inverse
+            self.inertia_inv = self.inertia_inv * inverse
 
     def _flex_step(self, accel, dt):
         if self._flex_dt != dt:
@@ -675,9 +692,11 @@ def serve(airframe: Airframe, port: int, stop: threading.Event):
             continue
         if frame == last_frame:
             continue  # SITL sends a frame again after 1 s without an answer; a second answer would put it one frame behind
-        airframe.step(pwm, 1.0 / rate)
-        last_frame = frame
-        sock.sendto(airframe.json(), address)
+        with airframe._lock:
+            airframe.step(pwm, 1.0 / rate)
+            last_frame = frame
+            reply = airframe.json()
+        sock.sendto(reply, address)
     sock.close()
 
 
@@ -824,6 +843,7 @@ class Sitl:
         self._process = subprocess.Popen(self._command, cwd=self.run_dir, stdout=self._log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         mavutil = _mavutil()
         self.mav = mavutil.mavlink_connection(f"tcp:127.0.0.1:{5760 + 10 * self.instance}", retries=30)
+        self.mav_lock = threading.RLock()  # serializes pymavlink sends between the flight and viewer threads
         self.mav.wait_heartbeat(timeout=60)
         self.mav.mav.request_data_stream_send(self.mav.target_system, self.mav.target_component, mavutil.mavlink.MAV_DATA_STREAM_ALL, 20, 1)
         self.rc = [1500, 1500, 1000, 1500, 1000, 1000, 1000, 1000]
@@ -859,7 +879,8 @@ class Sitl:
                 kind = msg.get_type()
                 if kind == "SYSTEM_TIME":
                     self.sim_time = msg.time_boot_ms / 1000
-                    self.mav.mav.rc_channels_override_send(self.mav.target_system, self.mav.target_component, *self.rc)
+                    with self.mav_lock:
+                        self.mav.mav.rc_channels_override_send(self.mav.target_system, self.mav.target_component, *self.rc)
                     if self.on_tick:
                         self.on_tick()
                 elif kind == "STATUSTEXT":
@@ -880,7 +901,8 @@ class Sitl:
     def set_params(self, values: dict):
         for name, value in values.items():
             for _ in range(3):  # a busy link can lose the answer
-                self.mav.param_set_send(name, value)
+                with self.mav_lock:
+                    self.mav.param_set_send(name, value)
                 ack = self.mav.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=10)
                 if ack is not None and abs(ack.param_value - value) <= 1e-4 * max(1.0, abs(value)):
                     break
@@ -888,7 +910,8 @@ class Sitl:
                 raise RuntimeError(f"parameter {name} was not set (asked for {value}, answer {ack and ack.param_value})")
 
     def get_param(self, name: str) -> float:
-        self.mav.param_fetch_one(name)
+        with self.mav_lock:
+            self.mav.param_fetch_one(name)
         msg = self.mav.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=10)
         if msg is None:
             raise RuntimeError(f"parameter {name} does not exist in this firmware")
@@ -896,7 +919,8 @@ class Sitl:
 
     def mode(self, name: str):
         number = self.modes[name]
-        self.mav.set_mode(number)
+        with self.mav_lock:
+            self.mav.set_mode(number)
         self.pump(until=lambda: self.mav.messages.get("HEARTBEAT") is not None and self.mav.messages["HEARTBEAT"].custom_mode == number, timeout=10)
 
     def wait_ready(self):
@@ -913,8 +937,9 @@ class Sitl:
     def arm(self, on=True):
         """Arm or disarm, without the firmware checks."""
         mavutil = _mavutil()
-        self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
-                                       mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, int(on), 21196, 0, 0, 0, 0, 0)
+        with self.mav_lock:
+            self.mav.mav.command_long_send(self.mav.target_system, self.mav.target_component,
+                                           mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, int(on), 21196, 0, 0, 0, 0, 0)
         self.pump(until=lambda: bool(self.mav.motors_armed()) == on, timeout=20)
 
     def takeoff(self, altitude=10.0):
@@ -956,13 +981,15 @@ class Sitl:
         self.on_tick = hold
         self.mode("STABILIZE")
 
-    def sysid(self, axis: int, magnitude: float, f_start=1.0, f_stop=100.0, seconds=20.0):
-        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then hold altitude again."""
-        self.set_params({"SID_AXIS": 10 + axis, "SID_MAGNITUDE": magnitude, "SID_F_START_HZ": f_start,
+    def sysid(self, axis: int, magnitude: float, f_start=1.0, f_stop=100.0, seconds=20.0, surfaces=False):
+        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then hold altitude again.
+
+        surfaces: the chirp is on the control surfaces of a Plane in forward flight, in degrees."""
+        self.set_params({"SID_AXIS": (22 if surfaces else 10) + axis, "SID_MAGNITUDE": magnitude, "SID_F_START_HZ": f_start,
                          "SID_F_STOP_HZ": f_stop, "SID_T_FADE_IN": 2, "SID_T_REC": seconds, "SID_T_FADE_OUT": 1})
         seen = len(self.texts)
         wait = seconds + 2 / f_start + 3.0
-        if self.plane:  # ArduPlane: a switch starts the chirp in QHOVER
+        if self.plane:  # ArduPlane: a switch starts the chirp in QHOVER or CRUISE
             self.rc[SYSID_SWITCH] = 2000
             self.pump(wait)
             self.rc[SYSID_SWITCH] = 1000

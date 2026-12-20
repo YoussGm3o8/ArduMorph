@@ -8,6 +8,7 @@ import numpy as np
 from . import aero, params as table, tune
 from .frames import motor_channels
 from .physics import G, HOVER_MAX, HOVER_MIN, RHO, USABLE, battery_capacity, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
+from .spec import SpecError
 from .sim import INPUT_TC
 
 AXES = ("RLL", "PIT", "YAW")
@@ -168,6 +169,8 @@ def servo_functions(spec) -> dict[str, int]:
                     next_ch = 9
             else:
                 channels = motor_channels(spec.frame_class, len(spec.rotors))
+                if 5 + max(channels) > 16:
+                    raise SpecError(f"{len(spec.rotors)} lift motors from SERVO5 need SERVO{5 + max(channels)}, beyond ArduPilot's 16 servo channels")
                 for ch in channels:
                     out[f"SERVO{5 + ch}_FUNCTION"] = _motor_servo_function(ch)
                 next_ch = 5 + max(channels) + 1
@@ -189,12 +192,18 @@ def servo_functions(spec) -> dict[str, int]:
                         if any(r.position[1] > 1e-3 and r.position[0] < 0 for r in tilted):
                             fns.append(47)  # TiltMotorRearRight
                     for fn in fns:
+                        if next_ch > 16:
+                            raise SpecError(f"frame needs SERVO{next_ch}_FUNCTION for a tilt servo, beyond ArduPilot's 16 servo channels")
                         out[f"SERVO{next_ch}_FUNCTION"] = fn
                         next_ch += 1
                 else:
+                    if next_ch > 16:
+                        raise SpecError(f"frame needs SERVO{next_ch}_FUNCTION for MotorTilt, beyond ArduPilot's 16 servo channels")
                     out[f"SERVO{next_ch}_FUNCTION"] = 41  # MotorTilt
                     next_ch += 1
             if spec.frame_class == 7 and not (spec.vtol and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2):
+                if next_ch > 16:
+                    raise SpecError(f"frame needs SERVO{next_ch}_FUNCTION for the tricopter tail servo, beyond ArduPilot's 16 servo channels")
                 out[f"SERVO{next_ch}_FUNCTION"] = 39  # Motor7 tail yaw servo
         return out
     if spec.frame_class == 7:
@@ -319,8 +328,11 @@ def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
     Body drag 0.5 * RHO * CdA * V^2; the rotors give at most 0.8 of the full thrust (the firmware lean limit), and the full thrust
     falls with the axial inflow V sin(lean) as in aero.py (zero at ZERO_THRUST_ADVANCE * pitch * rotation frequency)."""
     weight = case.mass * G
-    thrust_full = case.twr * weight  # the model full thrust (weight / hover misses the thrust at MOT_SPIN_MIN)
-    v_zero = aero.ZERO_THRUST_ADVANCE * vehicle.prop.pitch * float(vehicle.prop.omega(1.0)) / (2 * math.pi)
+    thrust_full = weight * max(case.twr, 1e-6)  # full static thrust; hover = weight / twr (MOT_SPIN_MIN adds thrust at x = 0)
+    n = len(vehicle.spec.rotors)
+    plist = [vehicle.prop] if not n else ([vehicle.prop] * n if vehicle.props is None else vehicle.props)
+    v_zero = max(min(aero.ZERO_THRUST_ADVANCE * (p.pitch or vehicle.spec.prop_pitch) * float(p.omega(1.0)) / (2 * math.pi)
+                     for p in plist), 1e-6)
     lean_max = math.radians(lean_deg)
 
     def holds(v):

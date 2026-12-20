@@ -24,16 +24,15 @@ stator_height_mm = 10
 
 [prop]
 diameter_in = 11
-pitch_in = 4.5
+pitch_in = 8.0
 blades = 2
 
 [battery]
 cells = 4
 
 [aero]
-cruise_ms = 20.0
+cruise_ms = 16.0
 airspeed_min_ms = 13.0
-airspeed_max_ms = 29.0
 cd0 = 0.03
 
 [[wings]]  # main wing

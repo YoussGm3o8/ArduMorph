@@ -127,6 +127,23 @@ def axis_data(path, axis: str, window=None) -> AxisData:
     return AxisData(rate["t"][k], np.radians(rate[des])[k], np.radians(rate[act])[k], pid_sum[k], rate[out][k])
 
 
+def surface_data(path, axis: str, window=None) -> AxisData:
+    """The surface command of a Plane in forward flight, in degrees, for a chirp on SID_AXIS 22 (roll) or 23 (pitch).
+
+    The firmware adds the chirp to the controller output after it logs the surface command: a row has the chirp of its loop
+    and the surface command of the loop before."""
+    log = read(path, ("SIDD", "SIDP"))
+    if not all(name in log for name in ("SIDD", "SIDP")):
+        raise ValueError("the log has no SIDD and SIDP messages: fly a chirp with SID_AXIS 22 (roll) or 23 (pitch)")
+    d, p = log["SIDD"], log["SIDP"]
+    n = min(len(d["t"]), len(p["t"])) - 1
+    t, chirp, out = d["t"][:n], d["Targ"][:n], p["Aile" if axis == "roll" else "Elev"][1:n + 1]
+    k = slice(None) if window is None else (t >= window[0]) & (t <= window[1])
+    t, chirp, out = t[k], chirp[k], out[k]
+    rate = np.radians(d["Gx" if axis == "roll" else "Gy"][:n][k])
+    return AxisData(t, np.zeros(len(t)), rate, out - chirp, out)
+
+
 def tracking(data: AxisData) -> dict:
     """Rate tracking error and command noise of a flight segment."""
     error = data.rate_target - data.rate

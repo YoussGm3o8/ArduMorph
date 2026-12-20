@@ -182,6 +182,69 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void ThrustStandDataIsNotACalibrationAndVaneFramesDropWings()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            // quad5 gives prop.thrust_max_n from a thrust stand: it still gets the first-flight tune.
+            var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
+            Assert.NotNull(quad["prop"]!["thrust_max_n"]);
+            Assert.True(view.Load(quad));
+            Assert.True(view.FirstFlightCheckedForTest);
+
+            // A log calibration writes motor.tau_s or mass.inertia_kgm2.
+            var calibrated = quad.DeepClone().AsObject();
+            calibrated["mass"]!["inertia_kgm2"] = new JsonArray(0.004, 0.004, 0.007);
+            Assert.True(view.Load(calibrated));
+            Assert.False(view.FirstFlightCheckedForTest);
+
+            // A winged spec switched to SingleCopter or CoaxCopter loses its wings (no QuadPlane 8/9).
+            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quadplane.toml"))));
+            view.SetFrameByClassForTest(8);
+            Assert.False(view.HasWingEnabledForTest);
+            var (d, error) = view.Read();
+            Assert.Null(d?["wings"]);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
+    public void PlanePropulsionAndMultirotorBodyDragSurviveRead()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            // A powered plane keeps [motor], [prop] and [battery]: the top speed and AIRSPEED_MAX use them.
+            var plane = LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"));
+            var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
+            foreach (var k in new[] { "motor", "prop", "battery" })
+                plane[k] = quad[k]!.DeepClone();
+            Assert.True(view.Load(plane));
+            var (d, error) = view.Read();
+            Assert.Null(error);
+            foreach (var k in new[] { "motor", "prop", "battery" })
+                Assert.NotNull(d![k]);
+
+            // A multirotor without wings keeps aero.body_drag_area_m2 (level speed and wind hold).
+            quad["aero"] = new JsonObject { ["body_drag_area_m2"] = 0.04 };
+            Assert.True(view.Load(quad));
+            (d, error) = view.Read();
+            Assert.Null(error);
+            Assert.Equal(0.04, AsDouble(d!["aero"]!["body_drag_area_m2"]), 6);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
     public void MotorOnlyTailsitterDropsSurfacesAddedByAnotherVtolType()
     {
         var root = RepoRoot();
@@ -886,7 +949,8 @@ public class SpecRoundTripTests
             }
             """)!.AsObject();
             Assert.True(view.Load(heli));
-            Assert.True(view.CalibrateEnabledForTest);
+            Assert.True(view.CalibrateEnabledForTest);  // calibrate.py supports helicopter hover logs
+            Assert.False(view.FastRateEnabledForTest);  // arducopter-heli has no FSTRATE_* parameters
             Assert.True(view.FirstFlightCheckedForTest);
             Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
 
@@ -911,6 +975,7 @@ public class SpecRoundTripTests
             {
                 view.SetFrameByClassForTest(cls);
                 Assert.True(view.CalibrateEnabledForTest);
+                Assert.Equal(cls == 10, view.HasWingEnabledForTest);
             }
             view.SetFrameByClassForTest(11);
             Assert.False(view.CalibrateEnabledForTest);

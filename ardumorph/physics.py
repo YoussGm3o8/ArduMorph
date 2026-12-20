@@ -838,6 +838,10 @@ def warnings(vehicle: Vehicle) -> list[str]:
                        "or a larger elevator, or set aero.airspeed_min_ms higher.")
     if spec.wings and spec.cruise is not None:
         from . import aero
+        v_stall = aero.stall_speed(spec, vehicle.max.mass)
+        if spec.airspeed_min is None and min(0.85 * spec.cruise, spec.cruise - 1.0) < 1.2 * v_stall:
+            out.append(f"Cruise close to stall: AIRSPEED_MIN is capped below the cruise airspeed ({spec.cruise:.1f} m/s), so it is less "
+                       f"than 1.2 times the stall speed at maximum mass ({v_stall:.1f} m/s). Set a higher aero.cruise_ms or give the wing more area.")
         v_level = aero.max_level_speed(vehicle)
         if v_level is not None and v_level <= spec.cruise * 1.02:
             out.append(

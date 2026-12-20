@@ -189,7 +189,7 @@ public partial class MainView
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"{gentle} at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
                 ? (wing && VtolKind() == null ? $"{gentle} at {factor:0%} hover bandwidth." : $"{gentle} at {factor:0%} bandwidth.")
-                : Get(d, "motor.tau_s") != null || calibratedFromLog ? "final calibrated tune." : "full-bandwidth tune ready."));
+                : IsCalibrated(d) || calibratedFromLog ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
             ? " Also check the control-surface directions and throws and the tilt-servo directions on the bench."

@@ -103,6 +103,8 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
 
 def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     vehicle = analyze(spec)
+    if spec.heli is not None:
+        return _predict_heli(spec, vehicle, iters, first_flight, progress)
     if spec.wings:
         if not spec.rotors or spec.surfaces or spec.vtol is not None:
             from . import fixedwing
@@ -113,8 +115,7 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     q = tune.problem(plant, pair, dt=vehicle.dt)
     mid_plant = tune.axis_plants(vehicle, vehicle.at_payload(0.5))
     mid_q = tune.problem(mid_plant, dt=vehicle.dt)
-    use_surrogate = spec.heli is None and spec.frame_class not in (7, 8, 9, 10)
-    bounds_ov = tune.heli_bounds(plant.yaw) if spec.heli is not None else None
+    use_surrogate = spec.frame_class not in (7, 8, 9, 10)  # a helicopter returned above (_predict_heli)
     if use_surrogate:
         model = model or surrogate.load()
         start, outside = surrogate.predict(model, surrogate.invariants_of([vehicle]), plant)
@@ -126,28 +127,15 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
         maiden = bool(outside.any())
     else:
         start = tune.initial_guess(plant, vehicle.dt)
-        if bounds_ov is not None:
-            start[:, 4] = 20.0
-            start = np.clip(start, *bounds_ov)
-        result = tune.tune(plant, init=start, iters=iters, pair=pair, q=q, progress=progress, bounds_override=bounds_ov)
-        if _checks(vehicle, plant, result.params, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)[1]:
-            # one more run from the result: the flap resonance of a helicopter can need more steps (middle mass)
-            result = tune.tune(plant, init=result.params, iters=iters, pair=pair, q=q, progress=progress, bounds_override=bounds_ov)
+        result = tune.tune(plant, init=start, iters=iters, pair=pair, q=q, progress=progress)
         maiden = False
-    lo, _ = bounds_ov if bounds_ov is not None else tune.bounds(plant.yaw, tune._yaw_d(plant))
+    lo, _ = tune.bounds(plant.yaw, tune._yaw_d(plant))
     # a sport tune needs a calibrated specification: the surrogate range does not make it a maiden tune
     sport = tune.PM_LIMIT < tune.PROFILES["standard"][0]
     for factor in FIRST_FLIGHT_FACTORS if ((maiden and not sport) or first_flight) else (1.0,):
         scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
         params = np.maximum(result.params * scale, lo)
-        if factor < 1.0 and spec.heli is not None and plant.ff is not None:
-            plant_f = plant.replace(ff=plant.ff * factor)
-            q_f = replace(q, plant=plant_f)
-            mid_plant_f = mid_plant.replace(ff=mid_plant.ff * factor) if mid_plant.ff is not None else mid_plant
-            mid_q_f = replace(mid_q, plant=mid_plant_f)
-            checks, failed = _checks(vehicle, plant_f, params, pair, q=q_f, mid_plant=mid_plant_f, mid_q=mid_q_f)
-        else:
-            checks, failed = _checks(vehicle, plant, params, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)
+        checks, failed = _checks(vehicle, plant, params, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)
         if not failed:
             break
     if failed:
@@ -160,8 +148,7 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     script_params[[0, 1, 3, 4], 5] = (result.params * scale)[[0, 1, 3, 4], 5]
     takeoff = 1.0 if (first_flight or not use_surrogate) else _takeoff(vehicle, plant, params, pair, factor, q=q, mid_plant=mid_plant, mid_q=mid_q,
                                                                          script_params=script_params, lo=lo)
-    case_min = replace(vehicle.min, ff=vehicle.min.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.min.ff is not None) else vehicle.min
-    case_max = replace(vehicle.max, ff=vehicle.max.ff * factor) if (factor < 1.0 and spec.heli is not None and vehicle.max.ff is not None) else vehicle.max
+    case_min, case_max = vehicle.min, vehicle.max
     low = export.scheduled(vehicle, case_min, params[:3])
     high = export.scheduled(vehicle, case_max, params[3:])
     values = export.fixed(vehicle) | low
@@ -363,6 +350,11 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
         progress(1.0)
     prediction.upset = result
     prediction.report += "\n" + upset.report(result, [(t[0].rate_p_floor, t[1]) for t in tried], prediction.rate_p_floor)
+    if result.alt_min < upset.GROUND:
+        error = TuneError(f"{vehicle.spec.name}: no tailsitter tune passes the large-disturbance check without hitting the "
+                          f"ground (lowest altitude {result.alt_min:.1f} m). Do not fly this tune.")
+        error.prediction = prediction
+        raise error
     return prediction
 
 
@@ -376,9 +368,12 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     n = len(index)
     from . import aero, transition
     v_cruise = max(2, int(round(float(spec.cruise))))
-    # the speed of the trim where the wing reaches the stall angle, at maximum mass: the heavy wing stalls first
-    v_min_raw = float(spec.airspeed_min) if spec.airspeed_min is not None else float(trims["maximum mass"][index.index(stall[1])].airspeed if stall else 0.7 * spec.cruise)
-    v_min = max(1, min(int(round(v_min_raw)), v_cruise - 1))
+    if spec.airspeed_min is not None:
+        v_min_raw = float(spec.airspeed_min)
+    else:
+        v_stall = aero.stall_speed(spec, vehicle.max.mass)
+        v_min_raw = min(max(1.2 * v_stall, 0.5 * spec.cruise), 0.85 * spec.cruise)
+    v_min = max(1, min(math.ceil(v_min_raw - 1e-6), v_cruise - 1))  # rounded up (the cruise cap can hold it lower: physics.warnings)
     if spec.airspeed_max is not None:
         v_max_raw = float(spec.airspeed_max)
     else:
@@ -452,3 +447,69 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
         error.prediction = prediction
         raise error
     return prediction
+
+
+def _predict_heli(spec: Spec, vehicle: Vehicle, iters: int, first_flight: bool, progress=None) -> Prediction:
+    """One shared gain set: the Lua script keeps helicopters at lambda = 0, so the gains flown must meet the
+    full margin limits at minimum, middle and maximum mass."""
+    dt = vehicle.dt
+    base = tune.axis_plants(vehicle, vehicle.min)
+    # The parameter file holds the minimum-mass feedforward (ATC_RAT_*_FF), and the script does not change it: every mass flies it.
+    same_ff = lambda p: p if base.ff is None else p.replace(ff=base.ff)
+    plist = [("minimum mass", base),
+             ("middle mass", same_ff(tune.axis_plants(vehicle, vehicle.at_payload(0.5)))),
+             ("maximum mass", same_ff(tune.axis_plants(vehicle, vehicle.max)))]
+    lo, hi = tune.heli_bounds(plist[2][1].yaw)
+
+    with_q = lambda plants: [(label, p, tune.problem(p, dt=dt)) for label, p in plants]
+
+    def evaluate(params, plants):
+        """Margins of every set that flies; the indices of the axes outside the limits. plants: (label, plant, problem)."""
+        checks, bad = {}, set()
+        gentle = [(plants[k][0] + ", gentle", plants[k][1], plants[k][2], True) for k in (0, 1, 2)]
+        for label, p, q, soft in [(label, p, q, False) for label, p, q in plants] + gentle:
+            c = tune.check(p, _gentle(params) if soft else params, q=q)
+            checks[label] = (c.pm, c.gm)
+            bad |= {k for k, ok in enumerate(c.ok) if not ok}
+        return checks, bad
+
+    def back_off(params, plants):
+        """Lower the bandwidth of each axis outside the limits at any mass (rate P and angle P times f, rate I times f^2)
+        until the one shared set meets them at every mass. None if an axis still fails at 0.5."""
+        f = np.ones(3)
+        while True:
+            scaled = np.maximum(params * np.stack([f, f**2, f**0, f**0, f**0, f], axis=1), lo)
+            checks, bad = evaluate(scaled, plants)
+            if not bad:
+                return scaled, checks
+            if (f[list(bad)] <= 0.5 + 1e-9).any():
+                return None, checks
+            f[list(bad)] = np.maximum(f[list(bad)] * 0.93, 0.5)
+
+    # Tune at the maximum mass (the most demanding plant), then lower the bandwidth of an axis that fails at another mass.
+    plist = with_q(plist)
+    start = tune.initial_guess(plist[2][1], dt)
+    start[:, 4] = 20.0
+    start = np.clip(start, lo, hi)
+    result = tune.tune(plist[2][1], init=start, iters=iters, q=plist[2][2], bounds_override=(lo, hi), progress=progress)
+    shared, checks_f = back_off(result.params, plist)
+    if shared is None:
+        raise TuneError(f"{spec.name}: no shared helicopter gain set meets the margin limits at every mass. Margins: {_margin_table(checks_f)}")
+    for factor in FIRST_FLIGHT_FACTORS if first_flight else (1.0,):
+        scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
+        params = np.maximum(shared * scale, lo)
+        plants_f = plist if (factor >= 1.0 or base.ff is None) else with_q([(label, p.replace(ff=p.ff * factor)) for label, p, _ in plist])
+        checks_f, bad = evaluate(params, plants_f)
+        if not bad:
+            break
+    if bad:
+        raise TuneError(f"{spec.name}: no shared helicopter gain set meets the margin limits at every mass. Margins: {_margin_table(checks_f)}")
+    checks = checks_f
+    case = replace(vehicle.min, ff=vehicle.min.ff * factor) if (factor < 1.0 and vehicle.min.ff is not None) else vehicle.min
+    low = export.scheduled(vehicle, case, params)
+    values = export.fixed(vehicle) | low
+    script = lua.render(vehicle, low, low, GENTLE)
+    tuned = {"min": params, "max": params}
+    report = export.report(vehicle, tuned, checks, False, start, result, factor=factor)
+    return Prediction(vehicle, tuned, checks, False, values, low, low, script, report, factor=factor)
+

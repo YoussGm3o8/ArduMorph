@@ -300,7 +300,7 @@ public partial class MainView : UserControl
 
     void BuildLayout()
     {
-        ToolTip.SetTip(fastRate, "Enables ArduCopter 4.7 high-rate PID loop (FSTRATE_ENABLE = 1). Not supported on ArduPlane/VTOL.");
+        ToolTip.SetTip(fastRate, "Enables ArduCopter 4.7 high-rate PID loop (FSTRATE_ENABLE = 1). Not supported on ArduPlane/VTOL or ArduCopter-Heli.");
         ToolTip.SetTip(telemetry, "Enable if ESCs report live RPM via bidirectional DShot or ESC telemetry (uses INS_HNTCH_MODE = 3).");
         ToolTip.SetTip(hasWing, "Include lifting surfaces for ArduPlane 4.7 planes, QuadPlanes, tiltrotors, or tailsitters.");
         ToolTip.SetTip(sport, "Calibrated multirotors: 35 deg and 4.5 dB of margin (standard 45 deg, 6 dB) and less motor-noise weight. Faster disturbance rejection; the motors run hotter.");
@@ -646,9 +646,9 @@ public partial class MainView : UserControl
         vanePanel.IsVisible = GroupShown("vane");
         heliPanel.IsVisible = GroupShown("heli");
         heliDualPanel.IsVisible = GroupShown("heli_dual");
-        hasWing.IsEnabled = !isPlane && !isHeli;  // spec.py rejects [heli] with wings
+        hasWing.IsEnabled = !isPlane && !isHeli && cls is not (8 or 9);  // spec.py rejects [heli] and QuadPlane 8/9 with wings
         if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
-        if (isHeli && hasWing.IsChecked == true) hasWing.IsChecked = false;
+        if ((isHeli || cls is 8 or 9) && hasWing.IsChecked == true) hasWing.IsChecked = false;
         wingCard.IsVisible = !isHeli;
         drawing.IsVisible = !isPlane;  // the 2D view shows rotors; a plane has the 3D wing view only
         viewBorder.BorderThickness = new Thickness(isPlane ? 0 : 1, 0, 0, 0);
@@ -656,7 +656,7 @@ public partial class MainView : UserControl
         vtolRow.IsVisible = !isPlane;
         UpdateVtolVisibility();
         var wingsActive = isPlane || hasWing.IsChecked == true;
-        fastRate.IsEnabled = !wingsActive;
+        fastRate.IsEnabled = !wingsActive && !isHeli;
         if (!fastRate.IsEnabled && fastRate.IsChecked == true) fastRate.IsChecked = false;
         fastRatePanel.IsVisible = GroupShown("fstrate");
         var canCalibrate = CanCalibrate(cls);

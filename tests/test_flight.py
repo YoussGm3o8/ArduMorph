@@ -295,6 +295,34 @@ def test_the_fixed_wing_pitch_stiffness_has_the_tail_downwash_of_the_plant():
     assert fixedwing._aero_stiffness(v, cg, inertia, speed, alpha)[1] == pytest.approx(plant, rel=1e-3)
 
 
+def test_the_fixed_wing_pitch_plant_lets_the_flight_path_follow_the_body():
+    """The pitch plant of the tune against the aerodynamics of the SITL plant with pitch and plunge. Before, the static
+    stiffness held the attitude: plane.toml showed a pitch phase margin of 124 deg where the SITL chirp gives 50 deg."""
+    import math
+
+    from ardumorph import fixedwing, sim
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    mass, cg, inertia = mass_properties(v.spec, 0.0)
+    speed = 19.8
+    alpha, eps = fixedwing._level_aoa(v, cg, mass, speed), math.radians(1.0)
+    r_fw = fixedwing._fw_frame(v.spec)
+    ka, _, tau = fixedwing._surface_effectiveness(v, cg, inertia, speed)
+    damp, stiff = (f(v, cg, inertia, speed, alpha)[:2] for f in (fixedwing._aero_damping, fixedwing._aero_stiffness))
+    p = fixedwing._make_rp_plant(v, ka[:2], damp, stiff, fixedwing._path_rate(v, cg, mass, speed, alpha)[:2], tau[:2], np.zeros(2), speed, speed)
+    w = 2 * math.pi * np.array([0.15, 0.4, 1.0])
+    r = sim.plant_response(sim.discretize(p, v.dt), np.exp(1j * w * v.dt))
+
+    loads = lambda a: aero.loads(v, cg, r_fw.T @ (speed * np.array([math.cos(a), 0.0, math.sin(a)])), np.zeros(3), np.zeros(0))
+    force, moment = (r_fw @ (hi - lo) / (2 * eps) for hi, lo in zip(loads(alpha + eps)[:2], loads(alpha - eps)[:2]))
+    m_alpha, z_alpha = moment[1] / np.diag(r_fw @ inertia @ r_fw.T)[1], force[2] / (mass * speed)
+    # angle of attack' = rate + z_alpha * angle of attack, rate' = -damping * rate + m_alpha * angle of attack + command
+    rate = 1 / (1j * w + damp[1] - m_alpha / (1j * w - z_alpha))
+    lag = np.abs(r.u_gyro[1] / (p.ka[1] * rate))
+    assert lag == pytest.approx(1.0, abs=0.05)  # the rest is the servo lag, near 1 at these frequencies
+
+
 def test_the_downwash_gives_a_vertical_fin_no_side_force():
     """The downwash turns the airflow down: a vertical fin sees no change of its angle. Before, the fin got the downwash angle
     as a sideslip: plane.toml had a side force of 1.8 N and a yaw moment of 1.1 N m at zero sideslip."""

@@ -38,9 +38,9 @@ def like(x, reference):
     return x if library(reference) is np else sys.modules["torch"].as_tensor(x, device=reference.device)
 
 
-# state index: thrust (or blade flap), rate, angle, flex, flex rate, notch, notch rate, low-pass, low-pass rate, servo
-M_, W_, TH_, Q_, QD_, V_, VD_, L_, LD_, S_ = range(10)
-N_STATES = 10
+# state index: thrust (or blade flap), rate, angle, flex, flex rate, notch, notch rate, low-pass, low-pass rate, servo, angle to the airflow
+M_, W_, TH_, Q_, QD_, V_, VD_, L_, LD_, S_, AF_ = range(11)
+N_STATES = 11
 
 
 @dataclass
@@ -61,13 +61,16 @@ class Plant:
     yaw: np.ndarray  # bool
     damping: np.ndarray | None = None  # 1/s, natural rate damping (helicopters and fixed-wing)
     stiffness: np.ndarray | None = None  # rad^2/s^2, aerodynamic restoring stiffness (-M_alpha / Iyy, -N_beta / Izz)
+    # 1/s, rate at which the flight path follows the body (lift slope / (mass x airspeed)): the stiffness acts on the angle to the
+    # airflow, which goes back to trim at this rate, not on the attitude. None or 0: the flight path does not move
+    path_rate: np.ndarray | None = None
     ff: np.ndarray | None = None  # fixed rate feedforward gain included in closed-loop margin and cost checks
     # s, blade flapping lag of a helicopter rotor (0: none). The servo lag is then tau_m - tau_flap, and the damping acts
     # through the tip-path plane: tau_flap * dflap/dt = servo - flap - damping / ka * rate (sitl._HeliRotor)
     tau_flap: np.ndarray | None = None
 
     def __getitem__(self, idx):
-        opt = ("damping", "stiffness", "ff", "tau_flap")
+        opt = ("damping", "stiffness", "path_rate", "ff", "tau_flap")
         return Plant(*(None if f.name in opt and getattr(self, f.name) is None else getattr(self, f.name)[idx] for f in fields(self)))
 
     def __len__(self):
@@ -75,7 +78,7 @@ class Plant:
 
     @staticmethod
     def cat(plants):
-        opt = ("damping", "stiffness", "ff", "tau_flap")
+        opt = ("damping", "stiffness", "path_rate", "ff", "tau_flap")
         vals = []
         for f in fields(Plant):
             if f.name in opt:
@@ -92,8 +95,8 @@ class Plant:
 class Discrete:
     """x[k+1] = a x[k] + b_old u[k-n-1] + b_new u[k-n] + b_dist d[k] + b_noise n[k]."""
 
-    a: np.ndarray  # [B, 9, 9]
-    b_old: np.ndarray  # [B, 9]
+    a: np.ndarray  # [B, N_STATES, N_STATES]
+    b_old: np.ndarray  # [B, N_STATES]
     b_new: np.ndarray
     b_dist: np.ndarray
     b_noise: np.ndarray
@@ -140,7 +143,9 @@ def discretize(p: Plant, dt: float = DT) -> Discrete:
         a[:, W_, W_] = np.where(has_flap, 0.0, -p.damping)
         a[:, M_, W_] = np.where(has_flap, -p.damping / (ka * np.where(has_flap, flap, 1.0)), 0.0)
     if p.stiffness is not None:
-        a[:, W_, TH_] = -p.stiffness
+        a[:, W_, AF_] = -p.stiffness
+        a[:, AF_, W_] = 1.0
+        a[:, AF_, AF_] = 0.0 if p.path_rate is None else -p.path_rate
     a[:, W_, d] = 1.0
     a[:, TH_, W_] = 1.0
     a[:, Q_, QD_] = 1.0
@@ -283,7 +288,7 @@ class Response:
 CACHE = 2048  # plants x points in one part of plant_response
 # The states feed forward in this order: a and the discrete a are block lower triangular with these diagonal blocks.
 # A blade flap couples thrust (flap), rate and angle into one block.
-BLOCKS = ([S_], [M_], [W_, TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
+BLOCKS = ([S_], [M_], [W_, AF_], [TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
 BLOCKS_FLAP = ([S_], [M_, W_, TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
 
 

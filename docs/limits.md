@@ -2,7 +2,9 @@
 
 ## Stability and margin criteria
 
-Every exported tune satisfies these frequency-domain margins over six plant variants: nominal, soft flexible mode, stiff flexible mode, +5 ms extra delay (or +1 loop below 200 Hz), slow motor or servo, and high authority with extra delay.
+Every exported tune satisfies these frequency-domain margins over six plant variants: nominal, soft flexible mode, stiff flexible mode, +5 ms extra delay (or +1 loop below 200 Hz), slow motor or servo, and high authority with extra delay. On a fixed-wing plane the two flex modes stay below the Nyquist frequency of the loop.
+
+The margins apply to the gains that ardumorph.lua flies at each mass. A helicopter flies one gain set at all masses, so that set meets the full limits at minimum, middle and maximum mass. A motor-only tailsitter tune that touches the ground in the large-disturbance check is an error: ArduMorph writes no files.
 
 - Minimum phase margin: `45 deg` (`25 deg` for cross-mass or cross-airspeed transition checks).
 - Minimum gain margin: `6 dB` (`3 dB` for cross-mass or cross-airspeed transition checks).

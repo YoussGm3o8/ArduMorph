@@ -76,6 +76,9 @@ public partial class MainView
 
     static JsonNode? Get(JsonObject d, string path) => path.Split('.').Aggregate((JsonNode?)d, (node, key) => node is JsonObject o ? o[key] : null);
 
+    // A log calibration always writes motor.tau_s or mass.inertia_kgm2; prop.thrust_max_n alone can be thrust-stand data.
+    static bool IsCalibrated(JsonObject d) => Get(d, "motor.tau_s") != null || Get(d, "mass.inertia_kgm2") != null;
+
     static void Set(JsonObject d, string path, JsonNode? value)
     {
         var keys = path.Split('.');
@@ -170,7 +173,15 @@ public partial class MainView
                         vtol.Remove(k);
             }
         }
-        else { d.Remove("wings"); d.Remove("surfaces"); d.Remove("aero"); d.Remove("vtol"); }
+        else
+        {
+            d.Remove("wings"); d.Remove("surfaces"); d.Remove("vtol");
+            if (d["aero"] is JsonObject aero)
+            {
+                foreach (var k in aero.Select(kv => kv.Key).Where(k => k != "body_drag_area_m2").ToArray()) aero.Remove(k);
+                if (aero.Count == 0) d.Remove("aero");
+            }
+        }
 
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
         var fastActive = GroupShown("fstrate");
@@ -379,8 +390,8 @@ public partial class MainView
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
         hasWing.IsChecked = d["wings"] != null;
         UpdateFrameVisibility();
-        calibratedFromLog = false;
-        firstFlight.IsChecked = Get(d, "motor.tau_s") == null;
+        calibratedFromLog = IsCalibrated(d);  // any measured value: inertia, thrust, torque scale or motor lag
+        firstFlight.IsChecked = !calibratedFromLog;
         UpdateTuneButtonLabel();
         result.Text = "";
         lastReport = lastSummary = null;
@@ -419,7 +430,7 @@ public partial class MainView
         showingReport = false;
         outputDrawer.IsVisible = false;
         ClearTune();
-        var hasCalibration = Get(spec, "motor.tau_s") != null || calibratedFromLog
+        var hasCalibration = IsCalibrated(spec) || calibratedFromLog
             || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null || e["thrust_max_n"] != null);
         if (clearsCalibration && hasCalibration)
         {
