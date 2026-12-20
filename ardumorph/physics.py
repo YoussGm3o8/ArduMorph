@@ -823,9 +823,10 @@ def warnings(vehicle: Vehicle) -> list[str]:
         if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
             out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
         if spec.frame_class == 10 and spec.vtol is not None and spec.vtol.kind == "tiltrotor":
-            out.append("ArduPlane 4.7.3 cuts the forward thrust of a bicopter tiltrotor when the forward transition ends: "
-                       "SLT_Transition::update (state DONE) shuts down the AP_MotorsTailsitter motors, and that sets the throttle "
-                       "output to zero. Hover, Q modes and the transition fly. Do not fly fixed-wing modes on stock firmware.")
+            out.append("ArduPlane 4.6 and later (4.7.3 included) cut the forward thrust of a bicopter tiltrotor when the forward "
+                       "transition ends: SLT_Transition::update (state DONE) shuts down the AP_MotorsTailsitter motors, and that sets "
+                       "the throttle output to zero (ArduPilot PR 26249 removed the tiltrotor guard). Hover, Q modes and the "
+                       "transition fly. Do not fly fixed-wing modes on stock 4.6 or 4.7 firmware.")
         if spec.frame_class == 10 and len(spec.rotors) == 2:
             # no differential thrust in pitch: the tilt holds the thrust line through the CG (tan = offset / height)
             max_deg = math.degrees(spec.tilt.max_deflection) if spec.tilt else 35.0

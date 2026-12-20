@@ -81,7 +81,7 @@ A linear servo over 1000 to 2000 us has its trim at 1000 + 1000 x 90 / (90 + `Q_
 
 Put the CG under the rotor tilt axis. The tilt must hold the thrust line through the CG, and this trim uses part of the tilt range. The report warns when the trim needs more than a quarter of the range.
 
-**Firmware limit:** ArduPlane 4.7.3 (and `master` on 2026-12-20) cuts the forward thrust when the forward transition ends. In the state DONE, `SLT_Transition::update` shuts down the `AP_MotorsTailsitter` motors, and that sets the throttle output to zero. The vehicle then glides, falls below `AIRSPEED_MIN` and starts a new transition. Hover, Q modes and the transition fly. Do not fly fixed-wing modes on stock firmware. The report gives this warning.
+**Firmware limit:** ArduPlane 4.6 and later (4.7.3, and `master` on 2026-12-20) cut the forward thrust when the forward transition ends. In the state DONE, `SLT_Transition::update` shuts down the `AP_MotorsTailsitter` motors, and that sets the throttle output to zero. The vehicle then glides, falls below `AIRSPEED_MIN` and starts a new transition. ArduPlane 4.5 and earlier did not shut down the motors when the tiltrotor motors were active. ArduPilot PR 26249 (February 2024) removed that check to fix the motor ramp on back transition. A matrix tiltrotor still flies, because its forward thrust goes directly to the motor outputs after the shutdown. A bicopter has no matrix motors, so its forward thrust is lost. Hover, Q modes and the transition fly. Do not fly fixed-wing modes on stock firmware. The report gives this warning.
 
 In ArduPlane SITL with a one-line fix (skip the motor shutdown in the state DONE for `Q_TILT_TYPE = 3`), `examples/bicopter_tiltrotor.toml` flies the full `ardumorph sitl` flight. Results:
 
