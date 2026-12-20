@@ -205,3 +205,41 @@ def test_battery_sag_and_the_empty_pack_lower_the_thrust():
     d["battery"]["resistance_mohm"] = 4 * 1e3 * battery_resistance(v.spec)
     stiff = pack_ends(analyze(parse_spec(d)), v.min)
     assert stiff.twr_full < e.twr_full
+
+
+def test_hover_current_and_flight_time_follow_momentum_theory():
+    """The hover power at the battery is above the ideal induced power (momentum theory) with a figure of merit at the battery of 0.3 to 0.6.
+    A 1.1 kg 450-size quad on a 4S 5 Ah pack hovers about 18 to 30 min. More mass or a smaller pack gives less time."""
+    from ardumorph.physics import RHO, battery_capacity, hover_minutes, pack_ends
+
+    d = tomllib.loads((Path(__file__).parent.parent / "examples/quad10.toml").read_text())
+    d["battery"]["capacity_mah"] = 5000
+    v = analyze(parse_spec(copy.deepcopy(d)))
+    assert battery_capacity(v.spec) == pytest.approx(5.0)
+    e = pack_ends(v, v.min)
+    n, area = len(v.spec.rotors), math.pi * (v.spec.prop_diameter / 2) ** 2
+    ideal = n * (v.min.mass * G / n) ** 1.5 / math.sqrt(2 * RHO * area)
+    power = e.hover_current_full * v.spec.cells * v.spec.cell_v_max
+    assert 0.3 < ideal / power < 0.6  # propeller figure of merit 0.5 to 0.75 times motor and ESC efficiency 0.6 to 0.85
+    assert e.hover_current_empty > e.hover_current_full  # the same power at a lower voltage
+    assert e.full_current > 3 * e.hover_current_full and e.motor_current_max > e.full_current / n
+    assert 18 < hover_minutes(v, v.min) < 30
+    assert hover_minutes(v, v.max) < hover_minutes(v, v.min)
+    d["battery"]["capacity_mah"] = 2500
+    assert hover_minutes(analyze(parse_spec(d)), v.min) == pytest.approx(hover_minutes(v, v.min) / 2, rel=0.01)
+    del d["battery"]["capacity_mah"]
+    assert 3.0 < battery_capacity(analyze(parse_spec(d)).spec) < 7.0  # estimate from the pack mass (0.47 kg)
+
+
+def test_the_hover_motor_heat_is_the_input_power_less_the_shaft_power():
+    """Motor heat = I^2 R + I0 x back-EMF. Before, the no-load loss used the terminal voltage (back-EMF + I R), so I0 I R
+    counted twice: quad10 showed 11.3 W in place of 10.5 W."""
+    import numpy as np
+
+    from ardumorph import physics
+
+    v = physics.analyze(load_spec(Path(__file__).parent.parent / "examples" / "quad10.toml"))
+    pr, n, e = v.prop, len(v.spec.rotors), physics.pack_ends(v, v.min)
+    i = e.hover_current_full / (n * e.hover_duty_full)  # the motor current of each of the four equal motors
+    w = np.sqrt(v.min.mass * physics.G / (n * pr.k_t))  # the rotor speed that holds the weight
+    assert e.hover_loss == pytest.approx(i * i * pr.resistance + pr.no_load_current * w / pr.kv, rel=0.01)

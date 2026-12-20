@@ -83,6 +83,11 @@ function Parameter(name)
         assert(bound ~= nil and state.params[bound] ~= nil, "set on unbound Parameter")
         state.params[bound] = val
     end
+    function obj:set_and_save(val)
+        obj:set(val)
+        state.saved = state.saved or {}
+        state.saved[bound] = val
+    end
     return obj
 end
 
@@ -121,7 +126,7 @@ motors = {
 }
 
 arming = {is_armed = function() return state.armed end}
-vehicle = {get_likely_flying = function() return state.flying end}
+vehicle = {get_likely_flying = function() return state.flying end, get_mode = function() return state.mode or 0 end}
 FWVersion = {type = function() return state.fw_type end}
 rc = {
     find_channel_for_option = function(_, opt)
@@ -620,6 +625,39 @@ def test_lua_feel_dial_takeoff_boost_and_amrf_enable_toggle():
     assert out["accg"] == pytest.approx(out["acct"] * predict.GENTLE["accel"], rel=1e-2)
     assert out["tcg"] == pytest.approx(out["tct"] * predict.GENTLE["input_tc"], rel=1e-2)
     assert out["af"] == pytest.approx(out["ag"], rel=1e-4)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+@pytest.mark.parametrize("example, fw_type, mode", [("quad10", 2, 15), ("quadplane", 3, 22)])
+def test_lua_autotune_turns_the_schedule_off_and_keeps_the_autotune_gains(example, fw_type, mode):
+    """AUTOTUNE (QAUTOTUNE) mode: the script saves AMRF_ENABLE = 0 and writes no gain, so the AutoTune gains stay after the flight."""
+    plane = fw_type == 3
+    p = predict.predict(spec.load_spec(EXAMPLES / f"{example}.toml"), iters=60)
+    ang = "Q_A_ANG_RLL_P" if plane else "ATC_ANG_RLL_P"
+    init = f"state.fw_type = {fw_type}\nstate.dial_norm = 1.0\n" + _seed_params(p, plane=plane)
+    scenario = f"""
+    state.mode = {mode}  -- the mode switch on AUTOTUNE on the bench: the schedule stays on
+    for _ = 1, 5 do update() end
+    assert(state.params["AMRF_ENABLE"] == 1, "AUTOTUNE while disarmed turned the schedule off")
+    state.mode = 0
+    state.armed = true
+    state.flying = false
+    update()
+    state.flying = true
+    for _ = 1, 30 do update() end
+    state.mode = {mode}
+    update()
+    state.params["{ang}"] = 9.9  -- AutoTune writes its own gains
+    state.dial_norm = -1.0       -- a schedule change that the script would write
+    for _ = 1, 30 do update() end
+    local saved = state.saved and state.saved["AMRF_ENABLE"] or -1
+    print(string.format('{{"ang":%.4f,"enable":%d,"saved":%d,"text":"%s"}}', state.params["{ang}"], state.params["AMRF_ENABLE"], saved,
+        state.texts[#state.texts]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["ang"] == pytest.approx(9.9)
+    assert out["enable"] == 0 and out["saved"] == 0
+    assert "AutoTune" in out["text"]
 
 
 def test_fixed_mass_quadplane_enables_hover_learn():

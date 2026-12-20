@@ -95,6 +95,99 @@ class _ServoActuator:
         return self.angle
 
 
+# Firmware setup of a single-rotor helicopter in SITL (arducopter-heli): H1 swashplate (SERVO1 roll, SERVO2 pitch, SERVO3
+# collective), SERVO4 tail pitch servo, SERVO8 rotor speed controller, motor interlock on RC8.
+HELI_PARAMS = {
+    "H_SW_TYPE": 1, "H_SW_COL_DIR": 0, "H_COL_MIN": 1000, "H_COL_MAX": 2000, "H_COL_ANG_MIN": -2.0, "H_COL_ANG_MAX": 12.0,
+    "H_COL_ZERO_THRST": 0.0, "H_TAIL_TYPE": 0, "H_RSC_MODE": 2, "H_RSC_SETPOINT": 70,
+    "H_RSC_RAMP_TIME": 1, "H_RSC_RUNUP_TIME": 2,
+    "SERVO1_FUNCTION": 33, "SERVO2_FUNCTION": 34, "SERVO3_FUNCTION": 35, "SERVO4_FUNCTION": 36, "SERVO8_FUNCTION": 31,
+    **{f"SERVO{i}_REVERSED": 0 for i in (1, 2, 3, 4, 8)}, "RC8_OPTION": 32,
+}
+HELI_SPOOL_TAU = 0.5  # s, time constant of the head speed toward the governor set point
+
+
+class _HeliRotor:
+    """Single main rotor and tail rotor in time: the model of physics._heli_mass_case (flapping, hub stiffness, thrust
+    tilt, tail rotor), driven by the servo outputs of HELI_PARAMS. One unit of firmware roll or pitch output gives
+    cyclic_max * 4500 / H_CYC_MAX of blade pitch: the full cyclic comes at the output H_CYC_MAX / 4500."""
+
+    def __init__(self, vehicle: physics.Vehicle, params: dict):
+        h = vehicle.spec.heli
+        self.h, self.params = h, params
+        r_tip = h.rotor_diameter / 2
+        self.omega0 = h.head_rpm * 2 * math.pi / 60
+        i_blade = h.blade_mass * r_tip**2 / 3
+        gamma = physics.RHO * h.blade_chord * 5.73 * r_tip**4 / max(i_blade, 1e-9)
+        self.tau_flap = 16.0 / max(gamma * self.omega0, 1e-3)
+        self.area = math.pi * r_tip**2
+        self.t_max = 0.5 * physics.RHO * self.area * (self.omega0 * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0))
+        sigma = h.blades * h.blade_chord / (math.pi * r_tip)
+        lam = math.sqrt(vehicle.max.mass * physics.G / (2 * physics.RHO * self.area)) / (self.omega0 * r_tip)
+        # heave damping of a hovering rotor (Padfield): dT/dw = 2 a s rho (Omega R) A / (16 lambda + a s)
+        self.heave = 2 * 5.73 * sigma * physics.RHO * self.omega0 * r_tip * self.area / (16 * lam + 5.73 * sigma)
+        weight = vehicle.max.mass * physics.G
+        if h.hub_stiffness is not None:
+            self.hub_k = h.hub_stiffness
+        elif h.head_type == "teetering":
+            self.hub_k = 0.05 * weight * r_tip
+        else:
+            self.hub_k = 0.05 * h.blades * i_blade * self.omega0**2
+        self.tail_arm = h.tail_arm or 1.2 * r_tip
+        q_hover = weight * math.sqrt(weight / (2 * physics.RHO * self.area)) / (self.omega0 * physics.FIGURE_OF_MERIT)
+        t_tail_hover = q_hover / self.tail_arm
+        self.t_tail = h.tail_thrust_max or 3.0 * t_tail_hover
+        v_i_tail = math.sqrt(max(t_tail_hover, 0.1) / (2 * physics.RHO * math.pi * (0.2 * r_tip) ** 2))
+        self.tail_damp = t_tail_hover / max(v_i_tail, 1.0) * self.tail_arm**2
+        self.hub = np.array([0.0, 0.0, -h.rotor_height])  # from the CG
+        self.servo = np.array([0.0, 0.0, 0.0, 0.0])  # roll, pitch (firmware output), collective (0 to 1), tail (-1 to 1)
+        self.beta = np.zeros(2)  # tip-path plane tilt from the shaft: right, back (rad)
+        self.rotor = 0.0  # rad/s
+        self.moment = np.zeros(3)
+
+    def _theta(self, col):
+        lo, hi = self.params["H_COL_ANG_MIN"], self.params["H_COL_ANG_MAX"]
+        return math.radians(lo + col * (hi - lo))
+
+    def thrust(self, col, climb=0.0, rotor=None):
+        n = (self.omega0 if rotor is None else rotor) / self.omega0
+        return self.t_max * n * n * self._theta(col) / self.h.collective_max - self.heave * n * climb
+
+    def torque(self, thrust, rotor=None):
+        """N m, the main rotor torque (induced power over the figure of merit)."""
+        t = abs(thrust)
+        return t * math.sqrt(t / (2 * physics.RHO * self.area)) / ((self.omega0 if rotor is None else max(rotor, 1.0)) * physics.FIGURE_OF_MERIT)
+
+    def col_hover(self, mass):
+        """Collective servo position (0 to 1) of a hover at head speed."""
+        lo, hi = self.params["H_COL_ANG_MIN"], self.params["H_COL_ANG_MAX"]
+        theta = math.degrees(self.h.collective_max) * mass * physics.G / self.t_max
+        return (theta - lo) / (hi - lo)
+
+    def tail_trim(self, mass):
+        """Tail servo position (-1 to 1) that holds the main rotor torque in a hover at head speed."""
+        return self.torque(mass * physics.G) / (self.t_tail * self.tail_arm)
+
+    def step(self, pwm, dt, v_body, omega):
+        """Force and moment about the CG (body frame)."""
+        target = np.array([(pwm[0] - 1500) / 450, (pwm[1] - 1500) / 450,  # H1: PWM = 1500 + 500 x 2 x 0.45 x output (AP_MotorsHeli_Swash)
+                           (pwm[2] - self.params["H_COL_MIN"]) / (self.params["H_COL_MAX"] - self.params["H_COL_MIN"]),
+                           (pwm[3] - 1500) / 500])
+        self.servo += (target - self.servo) * min(dt / self.h.servo_tau, 1.0)
+        rsc = (pwm[7] - 1000) / 1000 / (self.params["H_RSC_SETPOINT"] / 100)
+        self.rotor += (self.omega0 * min(max(rsc, 0.0), 1.0) - self.rotor) * min(dt / HELI_SPOOL_TAU, 1.0)
+        n = self.rotor / self.omega0
+        cyclic = self.servo[:2] * self.h.cyclic_max * 4500 / self.h.cyc_max * n * n
+        # the tip-path plane follows the cyclic with the flapping lag and stays behind the body rotation
+        self.beta += ((cyclic - self.beta) / self.tau_flap - omega[:2]) * dt
+        thrust = self.thrust(self.servo[2], -v_body[2], self.rotor)
+        rotor_force = thrust * np.array([-self.beta[1], self.beta[0], -1.0])
+        tail = self.t_tail * n * n * self.servo[3]
+        yaw = tail * self.tail_arm - self.tail_damp * omega[2] - self.torque(thrust, self.rotor)
+        self.moment = aero.cross(self.hub, rotor_force) + np.array([self.hub_k * n * n * self.beta[0], self.hub_k * n * n * self.beta[1], yaw])
+        return rotor_force + np.array([0.0, -tail, 0.0]), self.moment
+
+
 def _rotation(q):
     """Body frame to NED frame."""
     w, x, y, z = q
@@ -190,6 +283,7 @@ class Airframe:
         )
         self.servo_functions: dict[int, int] = {}
         self.cruise_rotor = 0.0
+        self.heli = _HeliRotor(vehicle, HELI_PARAMS) if spec.heli is not None and not spec.heli.dual_separation else None
         if self._has_actuators:
             self._init_actuators(export.servo_functions(spec) if servo_map is None else servo_map)
 
@@ -218,23 +312,7 @@ class Airframe:
         self._cruise_prop = self.prop
         if 70 in fn_to_ch and (not spec.rotors or (spec.vtol is not None and spec.vtol.kind == "quadplane")):
             self._cruise_ch = fn_to_ch[70]
-            cp = self.prop
-            if spec.vtol is not None and spec.vtol.cruise_motor_thrust is not None:
-                w_max = float(cp.omega(1.0))
-                t_now = cp.k_t * w_max**2
-                if t_now > 0:
-                    cp = replace(cp, k_t=cp.k_t * (spec.vtol.cruise_motor_thrust / t_now))
-            pitch_now = cp.pitch if cp.pitch > 0 else spec.prop_pitch
-            if spec.cruise is not None and (not spec.rotors or (spec.vtol is not None and spec.vtol.cruise_motor_thrust is None)):
-                w_max = float(cp.omega(1.0))
-                need_pitch = 2.0 * spec.cruise / max(aero.ZERO_THRUST_ADVANCE * w_max / (2.0 * math.pi), 1e-6)
-                pitch_now = max(pitch_now, need_pitch)
-                if not spec.rotors and spec.thrust_max is None:
-                    t_now = cp.k_t * w_max**2
-                    if t_now > 0:
-                        cp = replace(cp, k_t=cp.k_t * max(1.0, (1.2 * self.vehicle.max.mass * physics.G) / t_now))
-            cp = replace(cp, pitch=pitch_now)
-            self._cruise_prop = cp
+            self._cruise_prop = aero.forward_prop(self.vehicle, self.prop)
 
         # Tricopter tail yaw servo (k_motor7 = 39)
         self._yaw_servo: tuple[int, _ServoActuator, float] | None = None
@@ -248,7 +326,7 @@ class Airframe:
 
         # Bicopter tilt servos (k_tiltMotorLeft = 75, k_tiltMotorRight = 76)
         self._bicopter_servos: list[tuple[int, _ServoActuator]] = []
-        if spec.frame_class == 10:
+        if spec.frame_class == 10 and not (spec.vtol is not None and spec.vtol.kind == "tiltrotor"):  # else: the nacelle servos below
             tl = spec.tilt
             max_rad = tl.max_deflection if tl else math.radians(35.0)
             tau = tl.tau_servo if tl else DEFAULT_SERVO_TAU
@@ -326,18 +404,17 @@ class Airframe:
                 item["act_l"] = _ServoActuator(fn_to_ch[77], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
                 item["act_r"] = _ServoActuator(fn_to_ch[78], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
                 self._surface_items.append(item)
+            elif s.kind == "ruddervator" and abs(w.position[1]) <= 1e-3 and 79 in fn_to_ch and 80 in fn_to_ch:
+                # one centered V-tail wing: its left half is VTAIL_LEFT, its right half VTAIL_RIGHT (as the elevons)
+                item["act_l"] = _ServoActuator(fn_to_ch[79], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
+                item["act_r"] = _ServoActuator(fn_to_ch[80], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
+                self._surface_items.append(item)
             elif s.kind == "ruddervator":
-                if abs(w.position[1]) <= 1e-3 and 79 in fn_to_ch and 80 in fn_to_ch:
-                    # One centered V-tail panel: firmware mixes pitch and yaw onto fn 79 (left) and 80 (right).
-                    item["act_l"] = _ServoActuator(fn_to_ch[79], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                    item["act_r"] = _ServoActuator(fn_to_ch[80], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
+                is_right = (w.position[1] > 0.0) if abs(w.position[1]) > 1e-3 else (w.dihedral > 0.0)
+                fn = 80 if is_right else 79
+                if fn in fn_to_ch:
+                    item["act"] = _ServoActuator(fn_to_ch[fn], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
                     self._surface_items.append(item)
-                else:
-                    is_right = (w.position[1] > 0.0) if abs(w.position[1]) > 1e-3 else (w.dihedral > 0.0)
-                    fn = 80 if is_right else 79
-                    if fn in fn_to_ch:
-                        item["act"] = _ServoActuator(fn_to_ch[fn], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                        self._surface_items.append(item)
 
     def _step_actuators(self, pwm, dt: float):
         """Advance all servo actuators and return (rotor_axes_or_None, wing_deltas_or_None)."""
@@ -380,7 +457,7 @@ class Airframe:
                     d_cm[wi][rm] -= cm_d * ang
                     drag_d = 0.9 * cf * math.sin(ang) ** 2
                     d_cd[wi][item["mask"]] += drag_d
-                elif kind == "elevon":
+                elif kind == "elevon" or "act_l" in item:  # elevons and the halves of a centered V-tail
                     ang_l = item["act_l"].step(pwm, dt)
                     ang_r = item["act_r"].step(pwm, dt)
                     lm, rm = item["left_mask"], item["right_mask"]
@@ -396,16 +473,6 @@ class Airframe:
                     d_cl[wi][m] += cl_d * ang
                     d_cm[wi][m] += cm_d * ang
                     d_cd[wi][m] += 0.9 * cf * math.sin(ang) ** 2
-                elif kind == "ruddervator" and "act_l" in item:
-                    ang_l = item["act_l"].step(pwm, dt)
-                    ang_r = item["act_r"].step(pwm, dt)
-                    lm, rm = item["left_mask"], item["right_mask"]
-                    d_cl[wi][lm] += cl_d * (-ang_l)
-                    d_cl[wi][rm] += cl_d * (-ang_r)
-                    d_cm[wi][lm] += cm_d * (-ang_l)
-                    d_cm[wi][rm] += cm_d * (-ang_r)
-                    d_cd[wi][lm] += 0.9 * cf * math.sin(ang_l) ** 2
-                    d_cd[wi][rm] += 0.9 * cf * math.sin(ang_r) ** 2
                 else:  # elevator, ruddervator: positive PWM = trailing edge UP = negative aerodynamic delta
                     ang = item["act"].step(pwm, dt)
                     m = item["mask"]
@@ -483,51 +550,55 @@ class Airframe:
         self.flex = state[:, :2]
 
     def step(self, pwm, dt):
-        if self._has_actuators:
-            if len(self.rotor) > 0:
-                raw_m = np.array([pwm[ch] if ch < len(pwm) else 1000.0 for ch in self._motor_ch], dtype=float)
-                duty = np.clip((raw_m - 1000.0) / 1000.0, 0.0, 1.0)
+        if self.heli is not None:
+            rot = _rotation(self.quat)
+            force_body, moment = self.heli.step(pwm, dt, rot.T @ (self.vel - self.wind), self.omega)
+        else:
+            if self._has_actuators:
+                if len(self.rotor) > 0:
+                    raw_m = np.array([pwm[ch] if ch < len(pwm) else 1000.0 for ch in self._motor_ch], dtype=float)
+                    duty = np.clip((raw_m - 1000.0) / 1000.0, 0.0, 1.0)
+                else:
+                    duty = np.zeros(0, dtype=float)
             else:
-                duty = np.zeros(0, dtype=float)
-        else:
-            duty = np.clip((np.asarray(pwm[: len(self.rotor)], dtype=float) - 1000) / 1000, 0, 1)
-        if len(self.rotor) > 0:
-            if self.delay_s > 0:
-                steps = max(0, int(round(self.delay_s / dt)))
-                if self._delay_dt != dt:
-                    self._delay_queue = deque([np.zeros_like(duty) for _ in range(steps)], maxlen=steps + 1)
-                    self._delay_dt = dt
-                if steps > 0:
-                    self._delay_queue.append(duty)
-                    duty = self._delay_queue.popleft()
-            volts = self._volts
-            if self.rough and self.rough.voltage_sag > 0:
-                volts = volts * max(0.7, 1.0 - self.rough.voltage_sag * float(np.mean(duty)))
-            torque = ((duty * volts - self.rotor / self._kv) / self._res - self._i0) / self._kv
-            if self.rough and 0 <= self.rough.spindown_factor < 1:
-                # an ESC without full active braking: a weaker negative (braking) motor torque. The propeller drag is unchanged,
-                # and a small slow-down in hover, where the motor still drives, is not affected.
-                torque = np.where(torque < 0, torque * self.rough.spindown_factor, torque)
-            net = torque - self._kq * self.rotor**2
-            rotor_accel = net / self._jr
-            self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
-        else:
-            rotor_accel = np.zeros(0, dtype=float)
+                duty = np.clip((np.asarray(pwm[: len(self.rotor)], dtype=float) - 1000) / 1000, 0, 1)
+            if len(self.rotor) > 0:
+                if self.delay_s > 0:
+                    steps = max(0, int(round(self.delay_s / dt)))
+                    if self._delay_dt != dt:
+                        self._delay_queue = deque([np.zeros_like(duty) for _ in range(steps)], maxlen=steps + 1)
+                        self._delay_dt = dt
+                    if steps > 0:
+                        self._delay_queue.append(duty)
+                        duty = self._delay_queue.popleft()
+                volts = self._volts
+                if self.rough and self.rough.voltage_sag > 0:
+                    volts = volts * max(0.7, 1.0 - self.rough.voltage_sag * float(np.mean(duty)))
+                torque = ((duty * volts - self.rotor / self._kv) / self._res - self._i0) / self._kv
+                if self.rough and 0 <= self.rough.spindown_factor < 1:
+                    # an ESC without full active braking: a weaker negative (braking) motor torque. The propeller drag is unchanged,
+                    # and a small slow-down in hover, where the motor still drives, is not affected.
+                    torque = np.where(torque < 0, torque * self.rough.spindown_factor, torque)
+                net = torque - self._kq * self.rotor**2
+                rotor_accel = net / self._jr
+                self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
+            else:
+                rotor_accel = np.zeros(0, dtype=float)
 
-        rot = _rotation(self.quat)
-        v_body = rot.T @ (self.vel - self.wind)
-        if self._has_actuators:
-            rotor_axes, wing_deltas = self._step_actuators(pwm, dt)
-            force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel,
-                                            rotor_axes=rotor_axes, wing_deltas=wing_deltas)
-            if self._cruise_ch is not None:
-                force_body = force_body + self._step_cruise_motor(pwm, dt, v_body)
-            if self._vane_servos:
-                vf, vm = self._vane_loads()
-                force_body = force_body + vf
-                moment = moment + vm
-        else:
-            force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel)
+            rot = _rotation(self.quat)
+            v_body = rot.T @ (self.vel - self.wind)
+            if self._has_actuators:
+                rotor_axes, wing_deltas = self._step_actuators(pwm, dt)
+                force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel,
+                                                rotor_axes=rotor_axes, wing_deltas=wing_deltas)
+                if self._cruise_ch is not None:
+                    force_body = force_body + self._step_cruise_motor(pwm, dt, v_body)
+                if self._vane_servos:
+                    vf, vm = self._vane_loads()
+                    force_body = force_body + vf
+                    moment = moment + vm
+            else:
+                force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel)
         if self.rough and self.rough.gust > 0:
             tau_g = 0.5  # s, correlation time of external wind gust moment
             decay = math.exp(-dt / tau_g)
@@ -629,14 +700,15 @@ def serve(airframe: Airframe, port: int, stop: threading.Event):
     sock.close()
 
 
-def binary(plane=False) -> Path:
-    """The arducopter SITL binary, or the arduplane binary in the same folder."""
+def binary(plane=False, heli=False) -> Path:
+    """The arducopter SITL binary, or the arduplane or arducopter-heli binary in the same folder."""
     path = os.environ.get("ARDUMORPH_SITL_BIN")
     if not path or not Path(path).is_file():
         raise RuntimeError("set ARDUMORPH_SITL_BIN to the arducopter SITL binary")
-    if plane and not Path(path).with_name("arduplane").is_file():
-        raise RuntimeError(f"missing {Path(path).with_name('arduplane')}: build it with `./waf plane`")
-    return Path(path).with_name("arduplane") if plane else Path(path)
+    name = "arduplane" if plane else ("arducopter-heli" if heli else None)
+    if name and not Path(path).with_name(name).is_file():
+        raise RuntimeError(f"missing {Path(path).with_name(name)}: build it with `./waf {'plane' if plane else 'heli'}`")
+    return Path(path).with_name(name) if name else Path(path)
 
 
 class Sitl:
@@ -650,10 +722,8 @@ class Sitl:
         view_deg: pitch of the hover frame from the fixed-wing frame of the firmware. The default is the incidence of the reference wing, or 90.
         """
         spec = vehicle.spec
-        if spec.heli is not None or spec.frame_class in (6, 11, 13):
-            raise NotImplementedError(
-                f"Sitl JSON backend does not support helicopters (frame_class={spec.frame_class})"
-            )
+        if spec.frame_class in (11, 13) or (spec.heli is not None and spec.heli.dual_separation):
+            raise NotImplementedError(f"the SITL plant has no tandem or quad helicopter (frame_class={spec.frame_class})")
         wings = bool(spec.wings)
         plane = wings if plane is None else plane
         is_pure_plane = wings and not spec.rotors
@@ -666,8 +736,11 @@ class Sitl:
                 view_deg = 90.0
             else:
                 view_deg = 0.0
-        autotest = binary(plane).parents[3] / "Tools/autotest"
-        if is_pure_plane:
+        heli = spec.heli is not None
+        autotest = binary(plane, heli).parents[3] / "Tools/autotest"
+        if heli:
+            defaults = [autotest / "default_params/copter-heli.parm"]
+        elif is_pure_plane:
             defaults = [autotest / "models/plane.parm"]
         elif plane:
             defaults = [autotest / "models/plane.parm", autotest / "default_params/quadplane.parm"]
@@ -746,6 +819,10 @@ class Sitl:
                 "FS_EKF_ACTION": 0,
                 "PILOT_THR_BHV": 0,
             }
+        if heli:
+            h, middle = self.airframe.heli, physics.mass_properties(spec, 0.5 * self.payload)[0]
+            sim_params |= HELI_PARAMS | {"H_COL_HOVER": round(h.col_hover(middle), 3), "H_YAW_TRIM": round(h.tail_trim(middle), 3),
+                                         "H_CYC_MAX": round(spec.heli.cyc_max)}
         flight = dict(params)
         if params.get("INS_HNTCH_ENABLE"):
             flight |= export.notch(vehicle, esc_telemetry=False)  # the JSON backend has no ESC telemetry
@@ -753,7 +830,8 @@ class Sitl:
             flight.pop("LOG_BITMASK", None)  # the bits have other meanings in ArduPlane
         sim_params |= table.plane(flight) if plane else flight
         (self.run_dir / "sitl.parm").write_text("".join(f"{k} {v}\n" for k, v in sim_params.items()))
-        self._command = [str(binary(plane)), "-w", "--model", "JSON:127.0.0.1", "--speedup", str(speedup), "-I", str(instance),
+        self.heli = heli
+        self._command = [str(binary(plane, heli)), "-w", "--model", "JSON:127.0.0.1", "--speedup", str(speedup), "-I", str(instance),
                          "--home", "-35.0,149.0,0,0",  # sea level: the plant uses standard sea-level air density
                          "--defaults", ",".join(str(f) for f in [*defaults, self.run_dir.resolve() / "sitl.parm"])]
 
@@ -883,6 +961,9 @@ class Sitl:
             return
         self.mode(self.hover_mode)
         self.arm()
+        if self.heli:  # motor interlock on RC8: the rotor runs up to head speed before the climb
+            self.rc[7] = 2000
+            self.pump(HELI_PARAMS["H_RSC_RUNUP_TIME"] + 2.0)
         self.rc[2] = 1800
         self.pump(until=lambda: self.alt >= altitude, timeout=60)
         self.rc[2] = 1500
@@ -900,13 +981,15 @@ class Sitl:
         self.on_tick = hold
         self.mode("STABILIZE")
 
-    def sysid(self, axis: int, magnitude: float, f_start=1.0, f_stop=100.0, seconds=20.0):
-        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then hold altitude again."""
-        self.set_params({"SID_AXIS": 10 + axis, "SID_MAGNITUDE": magnitude, "SID_F_START_HZ": f_start,
+    def sysid(self, axis: int, magnitude: float, f_start=1.0, f_stop=100.0, seconds=20.0, surfaces=False):
+        """Fly a SYSID mixer chirp on roll (0), pitch (1) or yaw (2), then hold altitude again.
+
+        surfaces: the chirp is on the control surfaces of a Plane in forward flight, in degrees."""
+        self.set_params({"SID_AXIS": (22 if surfaces else 10) + axis, "SID_MAGNITUDE": magnitude, "SID_F_START_HZ": f_start,
                          "SID_F_STOP_HZ": f_stop, "SID_T_FADE_IN": 2, "SID_T_REC": seconds, "SID_T_FADE_OUT": 1})
         seen = len(self.texts)
         wait = seconds + 2 / f_start + 3.0
-        if self.plane:  # ArduPlane: a switch starts the chirp in QHOVER
+        if self.plane:  # ArduPlane: a switch starts the chirp in QHOVER or CRUISE
             self.rc[SYSID_SWITCH] = 2000
             self.pump(wait)
             self.rc[SYSID_SWITCH] = 1000

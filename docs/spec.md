@@ -109,6 +109,7 @@ cells = 4
 cell_v_max = 4.2
 cell_v_min = 3.3                # Cell voltage under the hover load when you land (MOT_BAT_VOLT_MIN)
 resistance_mohm = 9.0           # Optional internal resistance of the whole pack; default: an estimate from the cell mass
+capacity_mah = 5000             # Optional pack capacity for the hover time; default: an estimate from the cell mass (33 Ah/kg)
 mass_kg = 0.35
 position_m = [0.0, 0.0, -0.04]
 size_m = [0.14, 0.05, 0.04]
@@ -133,7 +134,7 @@ gyro_rate_hz = 2000             # Gyro sample rate (INS_GYRO_RATE); gyro_rate_hz
 - **`[yaw_servo]`** (Tricopter, `frame.class = 7`): `max_deg`, `tau_s`, `motor_index` (0-based tail motor index, default `2`).
 - **`[vanes]`** (SingleCopter `8`, CoaxCopter `9`): `area_m2`, `arm_m`, `max_deg`, `tau_s`, `aspect`, `count`.
 - **`[tilt]`** (Bicopter `10`): `max_deg`, `tau_s`, `cg_below_rotors_m` (vertical CG offset below tilt axis, m), `mask`.
-- **`[heli]`** (Traditional `6` or Tandem `11` helicopter): `rotor_diameter_m`, `blades`, `blade_chord_m`, `blade_mass_kg`, `head_rpm`, `cyclic_max_deg`, `collective_max_deg`, `servo_tau_s`, `rotor_height_m`, optional `head_type` (`"fbl"` or `"teetering"`, default `"fbl"`), `tail_arm_m`, `tail_thrust_max_n`, `hub_stiffness_nm_rad`, `dual_separation_m`.
+- **`[heli]`** (Traditional `6` or Tandem `11` helicopter): `rotor_diameter_m`, `blades`, `blade_chord_m`, `blade_mass_kg`, `head_rpm`, `cyclic_max_deg`, `collective_max_deg`, `servo_tau_s`, `rotor_height_m`, optional `head_type` (`"fbl"` or `"teetering"`, default `"fbl"`), `tail_arm_m`, `tail_thrust_max_n`, `hub_stiffness_nm_rad`, `dual_separation_m`. Give `cyclic_max_deg` as the blade pitch at full cyclic after the swashplate setup, and `h_cyc_max` as the `H_CYC_MAX` value of that setup (1000 to 4500, default 2500). ArduPilot gives the full cyclic at a roll or pitch output of `H_CYC_MAX` / 4500, so these two values set the control authority.
 
 ## `[aero]` (optional for multirotors)
 

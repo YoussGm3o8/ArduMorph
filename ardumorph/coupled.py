@@ -30,7 +30,7 @@ def point_plants(vehicle: Vehicle, case, trim: Trim) -> Plant:
     tau_zs = rotor_tau_zs(vehicle, omegas)
     omega = float(np.mean(omegas))
     if vehicle.props is not None or any(r.tau_motor is not None for r in vehicle.spec.rotors):
-        taus = np.array([float(r.tau_motor) if r.tau_motor is not None else float(tv) for r, tv in zip(vehicle.spec.rotors, taus)])
+        taus = np.asarray(taus, float)  # a rotor with its own tau_s has the inertia of that lag in hover (analyze): it changes with speed
         tau_m = np.full(3, float(np.mean(taus)))
         for a in range(3):
             w = np.abs(vehicle.factors[:, a])
@@ -310,9 +310,10 @@ class Coupling:
         c_fft, terms_fft = tune._pid(params, self._z_fft, self.dt, self._pre_fft)
         c_z, terms_z = tune._pid(params, self._z, self.dt, self._pre_z)
         cost, g_c_fft, g_c_z, g_k = np.zeros(3 * n), np.zeros_like(c_fft), np.zeros_like(c_z), np.zeros(3 * n)
-        # Continuous-time noise PSD and command-slew weight stay invariant across loop rates, as in tune.performance().
-        transient, steady = 1 / (self._steps * self._ref_steps), 2 * tune.GYRO_NOISE**2 * (tune.DT / self.dt) / self._steps
-        bin_w, w_angle, jitter = self._bin_w, tune.W_ANGLE / tune.ANGLE_STEP**2, tune.W_JITTER * (tune.DT / self.dt) ** 2 * power(1 - 1 / self._z_fft)
+        # the loop-rate scale of tune.py: the gyro noise and the command slew cost the same at any loop rate
+        rate = sim.DT / self.dt
+        transient, steady = 1 / (self._steps * self._ref_steps), 2 * tune.GYRO_NOISE**2 * rate / self._steps
+        bin_w, w_angle, jitter = self._bin_w, tune.W_ANGLE / tune.ANGLE_STEP**2, tune.W_JITTER * rate**2 * power(1 - 1 / self._z_fft)
         w_rate_base = tune.W_RATE * (sim.INPUT_TC / tune.ANGLE_STEP) ** 2
         loops, saved = None, []
         for axes, nominal, robust, path, qa, qr, qg, ng in blocks:

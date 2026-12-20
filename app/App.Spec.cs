@@ -44,6 +44,24 @@ public partial class MainView
              "battery": {"cells": 4}, "aero": {"cruise_ms": 18},
              "wings": [{"span_m": 1.2, "area_m2": 0.24, "incidence_deg": 45, "mass_kg": 0.25, "position_m": [-0.03, 0, -0.03]}]}
             """),
+        ("Helicopter 500 (Example)", """
+            {"name": "heli500", "frame": {"class": 6, "type": 0}, "mass": {"min_kg": 2.2, "max_kg": 2.8}, "heli": {"rotor_diameter_m": 0.97, "blades": 2, "blade_chord_m": 0.042, "blade_mass_kg": 0.065, "head_rpm": 2200, "cyclic_max_deg": 9, "collective_max_deg": 12, "servo_tau_s": 0.03, "rotor_height_m": 0.14, "tail_arm_m": 0.62}}
+            """),
+        ("SingleCopter", """
+            {"name": "single", "frame": {"class": 8, "type": 0, "size_m": 0.4}, "mass": {"min_kg": 0.85, "max_kg": 1.0}, "battery": {"cells": 4}, "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "vanes": {"area_m2": 0.028, "arm_m": 0.18, "max_deg": 28, "tau_s": 0.04}}
+            """),
+        ("CoaxCopter", """
+            {"name": "coax", "frame": {"class": 9, "type": 0, "size_m": 0.4}, "mass": {"min_kg": 1.1, "max_kg": 1.3}, "battery": {"cells": 4}, "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "vanes": {"area_m2": 0.028, "arm_m": 0.18, "max_deg": 28, "tau_s": 0.04}}
+            """),
+        ("Bicopter", """
+            {"name": "bicopter", "frame": {"class": 10, "type": 0, "size_m": 0.5}, "mass": {"min_kg": 1.2, "max_kg": 1.4}, "battery": {"cells": 4}, "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "tilt": {"max_deg": 35, "tau_s": 0.04, "cg_below_rotors_m": 0.12}}
+            """),
+        ("Tandem helicopter", """
+            {"name": "tandem_heli", "frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.5, "max_kg": 6.0}, "heli": {"rotor_diameter_m": 1.1, "blades": 2, "blade_chord_m": 0.048, "blade_mass_kg": 0.09, "head_rpm": 1400, "cyclic_max_deg": 10, "collective_max_deg": 12, "servo_tau_s": 0.04, "rotor_height_m": 0.16, "tail_arm_m": 0.7, "dual_separation_m": 1.25}}
+            """),
+        ("Fixed-wing plane", """
+            {"name": "plane", "mass": {"min_kg": 1.8, "max_kg": 2.4}, "aero": {"cruise_ms": 18.0, "airspeed_min_ms": 12.0, "airspeed_max_ms": 28.0, "cd0": 0.03}, "wings": [{"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2.0, "position_m": [-0.03, 0.0, 0.0], "mass_kg": 0.45}, {"span_m": 0.56, "area_m2": 0.08, "incidence_deg": 0.0, "position_m": [-0.68, 0.0, 0.0], "mass_kg": 0.08}, {"span_m": 0.26, "area_m2": 0.04, "incidence_deg": 0.0, "dihedral_deg": 90.0, "position_m": [-0.7, 0.0, -0.1], "mass_kg": 0.05}], "surfaces": [{"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}, {"type": "elevator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04}, {"type": "rudder", "wing": 2, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 25.0, "tau_s": 0.04}]}
+            """),
     ];
     static readonly string[] PresetNames = [.. Presets.Select(p => p.Name)];
 
@@ -58,8 +76,8 @@ public partial class MainView
 
     static JsonNode? Get(JsonObject d, string path) => path.Split('.').Aggregate((JsonNode?)d, (node, key) => node is JsonObject o ? o[key] : null);
 
-    static bool IsCalibrated(JsonObject d) => Measured.Any(p => Get(d, p) != null)
-        || (d["motors"] is JsonArray m && m.OfType<JsonObject>().Any(e => e["tau_s"] != null || e["thrust_max_n"] != null));
+    // A log calibration always writes motor.tau_s or mass.inertia_kgm2; prop.thrust_max_n alone can be thrust-stand data.
+    static bool IsCalibrated(JsonObject d) => Get(d, "motor.tau_s") != null || Get(d, "mass.inertia_kgm2") != null;
 
     static void Set(JsonObject d, string path, JsonNode? value)
     {
@@ -107,7 +125,7 @@ public partial class MainView
         }
         else
             d.Remove("heli");
-        if (isHeli) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }
+        if (isHeli) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }  // a plane keeps its propulsion: it gives the level speed
         foreach (var k in new[] { "yaw_servo", "tilt", "vanes", "heli" })
             if (d[k] is JsonObject { Count: 0 }) d.Remove(k);
         d.Remove("wing");
@@ -311,6 +329,7 @@ public partial class MainView
         }
         edits++;
         loading = true;
+        motorCatalog.SelectedIndex = -1;  // a new specification: the motor of the catalog shows again only when it is picked
         if (d["wing"] is JsonObject one)
         {
             var aero = d["aero"] as JsonObject ?? new JsonObject();
@@ -343,7 +362,7 @@ public partial class MainView
             }
         }
         else if (d["motors"] is JsonArray ovs)
-            foreach (var m in ovs.OfType<JsonObject>()) AddOverrideRow(m);
+            foreach (var m in ovs.OfType<JsonObject>()) AddOverrideRow(m, d);
         overrideCard.IsExpanded = overrideRows.Count > 0;  // a specification without overrides shows the section closed
         frame.SelectedIndex = index;
         UpdateFrameVisibility();
@@ -371,7 +390,8 @@ public partial class MainView
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
         hasWing.IsChecked = d["wings"] != null;
         UpdateFrameVisibility();
-        firstFlight.IsChecked = !IsCalibrated(d);
+        calibratedFromLog = IsCalibrated(d);  // any measured value: inertia, thrust, torque scale or motor lag
+        firstFlight.IsChecked = !calibratedFromLog;
         UpdateTuneButtonLabel();
         result.Text = "";
         lastReport = lastSummary = null;
@@ -380,13 +400,12 @@ public partial class MainView
         ClearTune();
         loading = false;
         if (Custom || explicitMotors) DrawTable();
-        RefreshOverrideCant();
         if (autoCheck) { timer.Stop(); timer.Start(); }
         return true;
     }
 
     static readonly string[] CalibrationPreservingPaths =
-        ["payload", "mass.payload_position_m", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s"];
+        ["payload", "mass.payload_position_m", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
 
     void OnFieldChanged(string path, TextBox source)
     {
@@ -397,6 +416,7 @@ public partial class MainView
             mot.Remove("no_load_current_a");
             ShowBanner("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.", isError: false);
         }
+        if (path.StartsWith("motor.") && motorCatalog.SelectedIndex >= 0) { loading = true; motorCatalog.SelectedIndex = -1; loading = false; }  // no longer the catalog motor
         Changed(source, clearsCalibration: !CalibrationPreservingPaths.Contains(path));
     }
 
@@ -404,12 +424,13 @@ public partial class MainView
     {
         if (loading) return;
         edits++;
+        if (preset.SelectedIndex >= 0) { loading = true; preset.SelectedIndex = -1; loading = false; }  // the values are no longer the preset: choosing it again loads it
         result.Text = "";
         lastReport = lastSummary = null;
         showingReport = false;
         outputDrawer.IsVisible = false;
         ClearTune();
-        var hasCalibration = IsCalibrated(spec)
+        var hasCalibration = IsCalibrated(spec) || calibratedFromLog
             || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null || e["thrust_max_n"] != null);
         if (clearsCalibration && hasCalibration)
         {
@@ -419,11 +440,12 @@ public partial class MainView
             foreach (var b in Fields.Select((f, i) => (f.Path, i)).Where(f => Measured.Contains(f.Path)).SelectMany(f => boxes[f.i]).Where(b => b != source))
                 b.Text = "";
             firstFlight.IsChecked = true;
+            calibratedFromLog = false;
             loading = false;
             outputDrawer.IsVisible = true;
             result.Text = "Airframe changed; flight-log calibration values were cleared.";
-            UpdateTuneButtonLabel();
         }
+        UpdateTuneButtonLabel();
         if (Custom || explicitMotors) DrawTable();
         if (autoCheck) { timer.Stop(); timer.Start(); }
     }
@@ -454,33 +476,62 @@ public partial class MainView
         table.Children.Add(row.Row);
     }
 
+    // 1-based spec motor indices with y < 0 (left side) for each standard ArduPilot frame (from ardumorph/frames.py; tests/test_vehicles.py compares them).
+    static int[] LeftMotors(int cls, int type) => (cls, type) switch
+    {
+        (1, 0 or 6) => [2],
+        (1, 1 or 2 or 3 or 4 or 5 or 13) => [2, 3],
+        (1, 12 or 14 or 18) => [3, 4],
+        (1, 19) => [4],
+        (2, 0) => [3, 5],
+        (2, 1 or 3) => [2, 3, 6],
+        (2, 13) => [2, 3, 4],
+        (2, 14) => [4, 5, 6],
+        (3, 0) => [5, 6, 7],
+        (3, 1 or 3) => [2, 5, 6, 7],
+        (3, 2) => [1, 3, 5, 8],
+        (3, 13) => [2, 3, 4, 5],
+        (3, 14) => [5, 6, 7, 8],
+        (3, 15) => [1, 3, 4, 8],
+        (4, 0) => [2, 5],
+        (4, 1 or 2 or 3 or 20) => [2, 3, 5, 8],
+        (4, 12 or 18) => [3, 4, 7, 8],
+        (4, 14 or 21) => [5, 6, 7, 8],
+        (5, 0) => [2, 3],
+        (5, 10) => [5, 6],
+        (5, 11) => [3, 6],
+        (7, 0 or 6) => [2],
+        (10, 0) => [2],
+        (12, 0) => [9, 10, 11, 12],
+        (12, 1) => [7, 8, 9, 10, 11, 12],
+        (14, 0) => [7, 8, 9, 10],
+        (14, 1) => [6, 7, 8, 9, 10],
+        _ => [],
+    };
+
     // A positive cant tilts a motor outward: to the right on the right side, to the left on the left side.
-    double OutSign(int number)
+    double OutSign(int number, JsonObject? source = null)
     {
-        var i = number - 1;
-        return i >= 0 && i < shown.Length && shown[i].Y < -1e-6 ? -1.0 : 1.0;
-    }
-
-    void RefreshOverrideCant()
-    {
-        var wasLoading = loading;
-        loading = true;
-        foreach (var r in overrideRows)
+        if (source?["motors"] is JsonArray arr)
         {
-            if (r.CantEdited || r.Extra["axis"] is not JsonArray { Count: 3 } ax
-                || AsDouble(ax[1]) is not double ay || AsDouble(ax[2]) is not double az) continue;
-            var idx = (int)(AsDouble(r.Extra["index"]) ?? Number(r.Index.Text) ?? 0);
-            r.CantDeg.Text = Show(Math.Round(Math.Atan2(OutSign(idx) * ay, -az) * 180.0 / Math.PI, 1));
+            var m = arr.OfType<JsonObject>().FirstOrDefault(o => (int?)AsDouble(o["index"]) == number)
+                ?? (number >= 1 && number <= arr.Count ? arr[number - 1] as JsonObject : null);
+            if (m?["position_m"] is JsonArray { Count: >= 2 } pos && AsDouble(pos[1]) is double y)
+                return y < -1e-6 ? -1.0 : 1.0;
         }
-        loading = wasLoading;
+        var (cls, type) = source?["frame"] is JsonObject f && AsDouble(f["class"]) is double fc
+            ? ((int)fc, (int)(AsDouble(f["type"]) ?? 0))
+            : (Frames[FrameIdx].Class, Frames[FrameIdx].Type);
+        return Array.IndexOf(LeftMotors(cls, type), number) >= 0 ? -1.0 : 1.0;
     }
 
-    void AddOverrideRow(JsonObject? m = null)
+    void AddOverrideRow(JsonObject? m = null, JsonObject? source = null)
     {
         string Str(string k) => AsDouble(m?[k]) is double d ? Show(d) : "";
+        var motorNum = (int)(AsDouble(m?["index"]) ?? Math.Max(1, overrideRows.Count + 1));
         var cantInit = "";
         if (m?["axis"] is JsonArray { Count: 3 } ax && AsDouble(ax[1]) is double ay && AsDouble(ax[2]) is double az)
-            cantInit = Show(Math.Round(Math.Atan2(OutSign((int)(AsDouble(m["index"]) ?? 0)) * ay, -az) * 180.0 / Math.PI, 1));
+            cantInit = Show(Math.Round(Math.Atan2(OutSign(motorNum, source) * ay, -az) * 180.0 / Math.PI, 1));
         var extra = m?.DeepClone().AsObject() ?? new JsonObject();
         var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
         var propIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("diameter_in"), "in");
@@ -656,12 +707,12 @@ public partial class MainView
         }
     }
 
-    internal void SetFieldForTest(string path, string text)
+    internal void SetFieldForTest(string path, string text, int component = 0)
     {
         var idx = Array.FindIndex(Fields, f => f.Path == path);
         if (idx < 0) throw new ArgumentException($"Unknown field path: {path}");
-        boxes[idx][0].Text = text;
-        OnFieldChanged(path, boxes[idx][0]);
+        boxes[idx][component].Text = text;
+        OnFieldChanged(path, boxes[idx][component]);
     }
 
     internal void SetVtolModeForTest(string? kind)
@@ -674,6 +725,7 @@ public partial class MainView
 
     internal void SetFrameSelectedIndexForTest(int idx) => frame.SelectedIndex = idx;
     internal void SelectMotorForTest(int i) => Select(i);
+    internal void ApplyMotorForTest(JsonObject m) => ApplyMotor(m);
 
     internal void SetFrameByClassForTest(int cls, int type = 0)
     {
@@ -683,6 +735,8 @@ public partial class MainView
     }
 
     internal void SetFirstFlightForTest(bool value) => firstFlight.IsChecked = value;
+    internal void SetSportForTest(bool value) => sport.IsChecked = value;
+    internal bool SportVisibleForTest => sport.IsVisible;
     internal void SetTelemetryForTest(bool value) => telemetry.IsChecked = value;
     internal void SetHasWingForTest(bool value) => hasWing.IsChecked = value;
     internal bool FirstFlightCheckedForTest => firstFlight.IsChecked == true;
@@ -711,7 +765,15 @@ public partial class MainView
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
+    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(); motorCatalog.SelectedIndex = i; }
+    internal int CatalogSelectedForTest => motorCatalog.SelectedIndex;
+    internal string[] CatalogNamesForTest => (motorCatalog.ItemsSource as string[]) ?? [];
+    internal void ApplyCalibrationForTest(JsonNode r) => ApplyCalibration(r);
+    internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);
+    internal System.Threading.Tasks.Task OpenExportMenuForTest() => openUploadMenu?.Invoke() ?? System.Threading.Tasks.Task.CompletedTask;
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];
+    internal string OverrideCantForTest(int row) => overrideRows[row].CantDeg.Text ?? "";
+    internal void SetOverrideCantForTest(int row, string text) { overrideRows[row].CantDeg.Text = text; overrideRows[row].CantEdited = true; Changed(); }
 
     void MotorsChanged()
     {

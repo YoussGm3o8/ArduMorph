@@ -253,14 +253,14 @@ def test_tricopter_heli_tailsitter_and_non_matrix_elements(tmp_path):
     imu_pose = w45_root.findtext("./model/plugin[@name='ArduPilotPlugin']/modelXYZToAirplaneXForwardZDown")
     assert "-45" in imu_pose
 
-    # SingleCopter (8), CoaxCopter (9), Bicopter (10) all export with matched mass/inertia.
+    # Bicopter (10) exports with matched mass/inertia (SingleCopter and CoaxCopter: see test_frames_that_gazebo_cannot_fly_are_refused).
     base = {
         "mass": {"min_kg": 1.1, "max_kg": 1.3},
         "motor": {"kv": 1100, "stator_diameter_mm": 22, "stator_height_mm": 16},
         "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
         "battery": {"cells": 4},
     }
-    for cls in (8, 9, 10):
+    for cls in (10,):
         mass = {"min_kg": 0.7, "max_kg": 0.8} if cls == 8 else {"min_kg": 1.1, "max_kg": 1.3}
         spec = parse_spec({**base, "name": f"cls{cls}", "mass": mass, "frame": {"class": cls, "type": 0, "size_m": 0.5}})
         paths = gazebo_export.export(spec, tmp_path / f"cls{cls}")
@@ -278,3 +278,203 @@ def test_cli_gazebo_export(tmp_path):
     assert (tmp_path / "quad10_world.sdf").is_file()
     assert (tmp_path / "quad10.param").is_file()
     assert (tmp_path / "README.txt").is_file()
+
+
+@pytest.mark.parametrize("name,extra", [("single.toml", None), ("coax.toml", None), ("heli500.toml", {"dual_separation_m": 1.0})])
+def test_frames_that_gazebo_cannot_fly_are_refused(tmp_path, name, extra):
+    """Gazebo LiftDrag has no rotor downwash: SingleCopter and CoaxCopter vanes give no force in hover. The heli plugin has
+    one head: a tandem helicopter would fly as one rotor. Before, the export wrote these models without a word."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / name).read_text())
+    if extra:
+        d = d | {"frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.0, "max_kg": 5.0}, "heli": d["heli"] | extra}
+    with pytest.raises(ValueError, match="Gazebo"):
+        gazebo_export.export(parse_spec(d), tmp_path)
+    assert not any(tmp_path.iterdir())
+
+
+def test_a_centered_vtail_has_a_left_and_a_right_joint():
+    """One centered V-tail wing: the left half on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80), as the elevons.
+    Before, the whole tail was one joint on 79: no differential, no yaw."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text())
+    raw["wings"] = [raw["wings"][0], {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0,
+                                      "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08}]
+    raw["surfaces"] = [{"type": "aileron", "wing": 0, "span_fraction": [0.55, 0.95], "chord_fraction": 0.22, "max_deg": 20.0, "tau_s": 0.04},
+                       {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.30, "max_deg": 25.0, "tau_s": 0.04}]
+    plan = [p for p in gazebo_export._surface_plan(parse_spec(raw)) if p["name"].startswith("ruddervator")]
+    assert sorted((p["function"], p["side"]) for p in plan) == [(79, 1.0), (80, -1.0)]
+
+
+def test_a_vectored_tiltrotor_with_a_tilting_rear_motor_has_the_firmware_tilt_functions(tmp_path):
+    """tilt_type 2 with all three tricopter motors tilting: front left 75, front right 76, rear (centered) 45, as
+    export.servo_functions. Before, Gazebo put every tilt joint on 75 or 76, so the rear joint followed the front left."""
+    import tomllib
+
+    from ardumorph import export
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text())
+    d["vtol"]["tilt_mask"] = 11
+    s = parse_spec(d)
+    from ardumorph.upload import read_param_file
+
+    values = read_param_file(gazebo_export.export(s, tmp_path)["param"])
+    got = {int(v) for k, v in values.items() if k.startswith("SERVO") and k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
+    want = {int(v) for k, v in export.servo_functions(s).items() if k.endswith("_FUNCTION")} & {45, 46, 47, 75, 76}
+    assert want == {45, 75, 76} and got == want
+
+
+@pytest.mark.parametrize("main_wing_surfaces", [True, False])
+def test_a_centered_wing_with_dihedral_has_inward_lift_normals(tmp_path, main_wing_surfaces):
+    """Positive dihedral raises both tips, so each half-wing normal leans in toward the centre line, as in aero.py. Before,
+    the aileron panels leaned out (anhedral roll coupling) and a wing without surfaces was one plate leaned to one side."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw["wings"][0]["dihedral_deg"] = 8.0
+    if not main_wing_surfaces:
+        raw["surfaces"] = [s for s in raw["surfaces"] if s["wing"] != 0]
+        raw["surfaces"].append({"type": "elevon", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04})
+        raw["surfaces"] = [s for s in raw["surfaces"] if s["type"] != "elevator"]
+    root = ET.parse(gazebo_export.export(parse_spec(raw), tmp_path / "m")["model"]).getroot()
+    main_z = -float(raw["wings"][0]["position_m"][2])
+    sloped = []
+    for p in root.findall("./model/plugin"):
+        if p.attrib.get("name") != "gz::sim::systems::LiftDrag" or p.findtext("link_name") != "base_link":
+            continue
+        cp, up = _parse_vec(p.findtext("cp")), _parse_vec(p.findtext("upward"))
+        if abs(cp[0] - raw["wings"][0]["position_m"][0]) < 1e-6 and abs(up[1]) > 1e-6:
+            sloped.append((cp, up))
+    assert len(sloped) >= 2 and len(sloped) % 2 == 0  # mirrored halves
+    for cp, up in sloped:
+        assert cp[1] * up[1] < 0  # the normal leans toward the centre line
+        assert up[1] == pytest.approx(-np.sign(cp[1]) * math.sin(math.radians(8.0)), rel=1e-6)
+        assert cp[2] > main_z  # the half-wing centre is above the root
+
+
+def test_the_gazebo_heli_cyclic_has_the_sitl_authority(tmp_path):
+    """The firmware gives PWM = 1500 + 450 x output on H1, and the full blade cyclic at the output H_CYC_MAX / 4500 (sitl.py).
+    Before, the gimbal gave 0.9 x cyclic_max per unit output and H_CYC_MAX was not in the file: half the cyclic of the tune's
+    model for heli500 (H_CYC_MAX 2500)."""
+    spec = load_spec(EXAMPLES / "heli500.toml")
+    paths = gazebo_export.export(spec, tmp_path / "heli")
+    params = _parse_param_file(paths["param"])
+    assert params["H_CYC_MAX"] == round(spec.heli.cyc_max)
+    ap = ET.parse(paths["model"]).getroot().find("./model/plugin[@name='ArduPilotPlugin']")
+    for c in ap.findall("control"):
+        if c.findtext("jointName") in ("cyclic_roll_joint", "cyclic_pitch_joint"):
+            # angle = multiplier x ((PWM - 1000) / 1000 + offset) = multiplier x 0.45 x output
+            per_output = abs(float(c.findtext("multiplier"))) * 0.45
+            assert per_output == pytest.approx(spec.heli.cyclic_max * 4500 / spec.heli.cyc_max, rel=1e-4)
+
+
+def test_the_tricopter_tail_servo_is_a_first_order_lag_with_a_light_nacelle(tmp_path):
+    """The tail servo turns about the roll axis: its reaction torque goes into roll. Before, a 1e-3 kg m^2 nacelle and a stiff
+    joint (p 15, d 0.25) gave a 20 to 23 Hz roll mode in Gazebo (roll gain margin 2.2 dB; SITL plant 13.4 dB). Now the joint
+    is the servo lag of the specification: damping = p x tau_s, no derivative term (Gazebo: 14.1 dB)."""
+    spec = load_spec(EXAMPLES / "tricopter.toml")
+    root = ET.parse(gazebo_export.export(spec, tmp_path / "tri")["model"]).getroot()
+    joint = next(j for j in root.findall("./model/joint") if j.attrib["name"].startswith("tail_yaw_"))
+    link = next(lk for lk in root.findall("./model/link") if lk.attrib["name"] == joint.findtext("child"))
+    control = next(c for c in root.find("./model/plugin[@name='ArduPilotPlugin']").findall("control") if c.findtext("jointName") == joint.attrib["name"])
+    p = float(control.findtext("p_gain"))
+    assert float(control.findtext("d_gain")) == 0.0
+    assert float(joint.findtext("axis/dynamics/damping")) == pytest.approx(p * spec.yaw_servo.tau_servo)
+    assert float(link.findtext("inertial/inertia/ixx")) <= 1e-4
+
+
+@pytest.mark.parametrize(("name", "tau"), [("bicopter.toml", lambda s: s.tilt.tau_servo), ("tiltrotor.toml", lambda s: s.vtol.tilt_tau)])
+def test_tilt_joints_are_the_servo_lag_of_the_specification(tmp_path, name, tau):
+    """A tilt servo turns the nacelle about the pitch axis: its reaction torque goes into pitch. Before, the bicopter and the
+    tiltrotor kept the heavy nacelle (1e-3 kg m^2) and the stiff joint (p 15, d 0.25) that gave the tricopter a 20 Hz mode."""
+    spec = load_spec(EXAMPLES / name)
+    root = ET.parse(gazebo_export.export(spec, tmp_path / "m")["model"]).getroot()
+    controls = root.find("./model/plugin[@name='ArduPilotPlugin']").findall("control")
+    joints = [j for j in root.findall("./model/joint") if j.attrib["name"].startswith("tilt_")]
+    assert joints
+    for joint in joints:
+        link = next(lk for lk in root.findall("./model/link") if lk.attrib["name"] == joint.findtext("child"))
+        control = next(c for c in controls if c.findtext("jointName") == joint.attrib["name"])
+        p = float(control.findtext("p_gain"))
+        assert float(control.findtext("d_gain")) == 0.0
+        assert float(joint.findtext("axis/dynamics/damping")) == pytest.approx(p * tau(spec))
+        assert float(link.findtext("inertial/inertia/ixx")) <= 1e-4
+
+
+def test_an_inertia_that_the_child_links_do_not_fit_in_is_refused(tmp_path, monkeypatch):
+    """The base link gets the total inertia less the inertia of the rotor and nacelle links. Before, the bicopter at 0.51 times
+    its model inertia (the spec allows 0.5) had a base link that is not positive definite, with the heavy nacelles: Gazebo
+    flew it as nonsense, with no error. Now it exports, and a base link that is not positive definite is refused."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    j = physics.analyze(parse_spec(d)).min.inertia
+    d["mass"]["inertia_kgm2"] = [0.51 * float(x) for x in (np.diag(j) if np.ndim(j) == 2 else j)]
+    gazebo_export.export(parse_spec(d), tmp_path / "light")
+    monkeypatch.setattr(gazebo_export, "_NACELLE_INERTIA", np.diag([1.0e-3, 1.0e-3, 1.0e-3]))
+    with pytest.raises(ValueError, match="inertia"):
+        gazebo_export.export(parse_spec(d), tmp_path / "heavy")
+
+
+@pytest.mark.parametrize("vtol", [{"type": "quadplane"}, {"type": "tiltrotor", "tilt_mask": 3, "tilt_type": 0}])
+def test_a_tricopter_vtol_has_its_tail_yaw_servo(tmp_path, vtol):
+    """A tricopter QuadPlane, or a tricopter tiltrotor without vectored yaw, yaws in hover with the tail servo (function 39).
+    Before, only a multirotor tricopter got the tail joint: in Gazebo the VTOL had no hover yaw and spun."""
+    import tomllib
+
+    from ardumorph import export
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text(encoding="utf-8"))
+    d["vtol"] = vtol
+    spec = parse_spec(d)
+    out = gazebo_export.export(spec, tmp_path / "m")
+    root = ET.parse(out["model"]).getroot()
+    assert [j for j in root.findall("./model/joint") if j.attrib["name"].startswith("tail_yaw_")]
+    text = next((tmp_path / "m").glob("*.param")).read_text(encoding="utf-8")
+    yaw = next(k for k, f in export.servo_functions(spec).items() if f == 39)
+    assert f"{yaw},39" in text.replace(" ", ",").replace("\t", ",") and "Q_M_YAW_SV_ANGLE" in text
+
+
+def test_the_gazebo_heli_tail_and_the_quadplane_pusher_are_those_of_the_sitl_plant(tmp_path, monkeypatch):
+    """The heli tail rotor is sized at maximum mass (physics.py and sitl.py). Before, Gazebo sized it at the exported
+    payload: 3.1 dB less yaw at minimum mass. The QuadPlane pusher takes vtol.cruise_motor_thrust_n and the cruise pitch;
+    before, Gazebo flew the hover propeller."""
+    import tomllib
+
+    from ardumorph import aero, physics, sitl
+    from ardumorph.spec import parse_spec
+
+    seen = {}
+    real = gazebo_export._blade_lift_drag_xml
+
+    def spy(link, prop, *args, **kw):
+        seen[link] = prop
+        return real(link, prop, *args, **kw)
+
+    monkeypatch.setattr(gazebo_export, "_blade_lift_drag_xml", spy)
+    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d["vtol"]["cruise_motor_thrust_n"] = 25.0
+    v = physics.analyze(parse_spec(d))
+    gazebo_export.export(parse_spec(d), tmp_path / "qp")
+    plant = sitl.Airframe(v, 0.0)._cruise_prop
+    assert seen["prop_cruise"].k_t == pytest.approx(plant.k_t) and seen["prop_cruise"].pitch == pytest.approx(plant.pitch)
+    assert seen["prop_cruise"].k_t * seen["prop_cruise"].omega(1.0) ** 2 == pytest.approx(25.0, rel=1e-6)
+    assert aero.forward_prop(v).k_t == pytest.approx(plant.k_t)
+
+    spec = load_spec(EXAMPLES / "heli500.toml")
+    light = ET.parse(gazebo_export.export(spec, tmp_path / "light")["model"]).getroot()
+    heavy = ET.parse(gazebo_export.export(spec, tmp_path / "heavy", payload=spec.mass_max - spec.mass_min)["model"]).getroot()
+    cl = lambda root: [p.findtext("cla") for p in root.iter("plugin") if "tail" in (p.findtext("link_name") or "")]
+    assert cl(light) and cl(light) == cl(heavy)  # the same tail rotor at every payload

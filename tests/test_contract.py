@@ -152,10 +152,38 @@ def test_tailsitter_airspeed_min_is_above_the_stall_speed_at_maximum_mass():
 def test_fixed_wing_checks_six_variants_with_flex_below_nyquist():
     v = analyze(load_spec(EXAMPLES / "plane.toml"))
     assert v.dt == pytest.approx(1 / 50)
-    soft, stiff = fixedwing._flex_modes(v.dt)
-    assert stiff < 0.5 / v.dt and soft < stiff
     quad = analyze(load_spec(EXAMPLES / "quad5.toml"))
     base = tune.axis_plants(quad, quad.min)
     out = fixedwing._robust_variants(lambda: base, [()], v.dt)
     assert len(out) == 6 * len(base)
+    flexed = out.flex_hz[out.flex_gain != 0]
+    assert len(flexed) and (flexed < 0.5 / v.dt).all()
 
+
+@pytest.mark.upset
+def test_tailsitter_tune_that_hits_the_ground_is_an_error(monkeypatch, tmp_path):
+    from ardumorph import cli, upset
+    from ardumorph.spec import TuneError
+
+    monkeypatch.setattr(predict, "WING_LADDER", (None,))
+    monkeypatch.setattr(upset, "check", lambda p: upset.Check([], 1.0, 1.0, 0.5 * upset.GROUND))
+    with pytest.raises(TuneError, match="ground"):
+        predict.predict(load_spec(EXAMPLES / "wing45.toml"), iters=20, first_flight=True)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["predict", str(EXAMPLES / "wing45.toml"), "--iters", "20", "--first-flight", "-o", str(out)])
+    assert stop.value.code not in (0, None)
+    assert not out.exists()
+
+
+def test_servo_functions_past_sixteen_channels_are_an_error():
+    from dataclasses import replace
+
+    from ardumorph import export
+
+    s = load_spec(EXAMPLES / "tiltrotor.toml")
+    rotors = [replace(s.rotors[0], position=np.array([0.3 * math.cos(a), 0.3 * math.sin(a), 0.0]))
+              for a in np.linspace(0, 2 * math.pi, 13)[:-1]]
+    big = replace(s, rotors=rotors, frame_class=17)
+    with pytest.raises(SpecError, match="16"):
+        export.servo_functions(big)

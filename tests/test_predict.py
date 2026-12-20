@@ -205,3 +205,53 @@ def test_takeoff_check_uses_the_gains_that_the_script_flies(prediction, monkeypa
         flown = max(float(data[part][f"ATC_ANG_{axis}_P"]) * s, lo[0, 5])
         assert checked[row, 5] == pytest.approx(flown, rel=1e-3), (row, checked[row, 5], flown)  # the script rounds to 4 digits
     assert maiden.takeoff in (1.0, pytest.approx(s))
+
+
+def test_sport_profile_needs_a_calibrated_specification_and_gives_more_bandwidth(prediction):
+    """profile="sport": margin floor 35 deg / 4.5 dB and 0.1 of the motor-noise weight (the SITL variant of docs/results.md).
+    A spec without the calibration fields is refused; the module limits are the standard ones again after the call."""
+    with pytest.raises(ValueError, match="calibrate"):
+        predict(load_spec(SPEC), iters=30, profile="sport")
+    d = tomllib.loads(SPEC.read_text())
+    v = prediction.vehicle
+    d["motor"]["tau_s"] = float(v.min.tau_m)
+    d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
+    calibrated = parse_spec(d)
+    standard = predict(calibrated, iters=ITERS)
+    sport = predict(calibrated, iters=ITERS, profile="sport")
+    assert (tune.PM_LIMIT, tune.GM_LIMIT, tune.W_JITTER) == (45.0, 6.0, 500.0)
+    rate_p = [f"ATC_RAT_{a}_P" for a in ("RLL", "PIT")]
+    assert np.mean([sport.values[n] / standard.values[n] for n in rate_p]) > 1.05
+    own = [(pm, gm) for name, (pm, gm) in sport.checks.items() if kind(name) == "own"]
+    assert min(pm.min() for pm, _ in own) >= 35 and min(gm.min() for _, gm in own) >= 4.5
+    assert "sport" in sport.report and "35 deg" in sport.report
+    with pytest.raises(ValueError, match="multirotor"):
+        predict(load_spec(EXAMPLES / "wing45.toml"), iters=30, profile="sport")
+    # the calibration does not measure the motor lag of vane and tilt frames: "calibrate" would send the user in a loop
+    with pytest.raises(ValueError, match="matrix multirotors and Tricopters"):
+        predict(load_spec(EXAMPLES / "single.toml"), iters=30, profile="sport")
+
+
+def test_the_report_gives_the_sport_gain_margin_limit_exactly():
+    """The sport floor is 4.5 dB. Before, the report rounded it to "4 dB"."""
+    from ardumorph import export, tune
+
+    with tune.profile("sport"):
+        lines = export._report_margins(load_spec(EXAMPLES / "quad10.toml"), {}, None)
+    assert "Limits: phase margin 35 deg, gain margin 4.5 dB." in lines
+
+
+def test_a_sport_tune_is_not_scaled_down_as_a_maiden(monkeypatch, prediction):
+    """Sport needs a calibrated specification, so the surrogate range does not matter. Before, a calibrated vehicle outside
+    the surrogate range got the 0.7 maiden factor under --profile sport: a slow tune that the user asked to be fast."""
+    import ardumorph.predict as pr
+
+    real = surrogate.predict
+    monkeypatch.setattr(surrogate, "predict", lambda *a, **k: (lambda s, o: (s, np.ones_like(o, dtype=bool)))(*real(*a, **k)))
+    d = tomllib.loads(SPEC.read_text())
+    v = prediction.vehicle
+    d["motor"]["tau_s"] = float(v.min.tau_m)
+    d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
+    d["prop"]["thrust_max_n"] = float(v.prop.k_t * v.prop.omega(1.0) ** 2)
+    assert pr.predict(parse_spec(d), iters=40).factor < 1.0  # the standard tune keeps the maiden factor
+    assert pr.predict(parse_spec(d), iters=40, profile="sport").factor == 1.0

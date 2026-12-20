@@ -7,11 +7,13 @@ The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same
 # ponytail: the wing has no twist, and its pitching moment about the quarter-chord point is the constant cm0 of the spec.
 # ponytail: downwash of a wing on the wings behind it: the lifting-line angle 2 CL / (pi AR), the same at all strips, at once
 #   (no wake delay), with no decrease for a vertical gap or a lateral offset, faded out when the front wing stalls. No upwash ahead of a wing.
+#   A wing gets the wake only of wings within 60 deg upstream of it, so side-by-side panels (a V-tail) do not interact.
 #   With 3 or more wings in a row, the downwash of a middle wing does not include the downwash that it gets.
 """
 
 import functools
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -84,8 +86,40 @@ def coefficients(alpha, aspect, cd0, plate=None):
 def stall_speed(spec, mass: float) -> float:
     """m/s, the lowest level-flight airspeed of the model: the wings at their largest lift coefficient carry the weight."""
     alpha = np.radians(np.linspace(0.0, 30.0, 301))
-    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0)[0].max()) for w in spec.wings)
+    # a tail (a wing with an elevator or a ruddervator and less than half the area of the largest wing) is trimmed with a
+    # down load at the stall: it gives no lift. Tandem wings of near equal area both lift
+    largest = max(w.area for w in spec.wings)
+    tails = {s.wing for s in spec.surfaces if s.kind in ("elevator", "ruddervator")}
+    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0)[0].max())
+               for i, w in enumerate(spec.wings) if not (i in tails and w.area < 0.5 * largest))
     return math.sqrt(2.0 * mass * G / (RHO * max(lift, 1e-6)))
+
+
+def cruise_prop(spec, prop):
+    """The propeller of a forward motor that is sized for cruise: its zero-thrust speed is at least 2 times cruise. The pitch
+    of a plane propeller, or of a QuadPlane pusher that gives only its static thrust (vtol.cruise_motor_thrust_n)."""
+    pitch = prop.pitch if prop.pitch > 0 else spec.prop_pitch
+    if spec.cruise is not None:
+        w_max = float(prop.omega(1.0))
+        pitch = max(pitch, 2.0 * spec.cruise / max(ZERO_THRUST_ADVANCE * w_max / (2.0 * math.pi), 1e-6))
+    return replace(prop, pitch=pitch)
+
+
+def forward_prop(vehicle, prop=None):
+    """The forward motor of a plane or a QuadPlane in the plants (sitl.py and gazebo_export.py). prop: its base (the
+    propeller of the plant with its errors). A plane with its own motor, propeller and battery flies them as given. A pusher
+    with only a static thrust (vtol.cruise_motor_thrust_n) has that thrust at full throttle and a propeller sized for cruise.
+    Placeholder propulsion is sized for cruise, with a thrust of at least 1.2 times the maximum weight for a plane."""
+    spec, prop = vehicle.spec, vehicle.prop if prop is None else prop
+    if not spec.rotors and spec.propulsion_given:
+        return replace(prop, pitch=prop.pitch if prop.pitch > 0 else spec.prop_pitch)
+    static = prop.k_t * float(prop.omega(1.0)) ** 2
+    thrust = spec.vtol.cruise_motor_thrust if spec.vtol is not None else None
+    if thrust is None and not spec.rotors and spec.cruise is not None and spec.thrust_max is None:
+        thrust = max(static, 1.2 * vehicle.max.mass * G)
+    if thrust is not None and static > 0:
+        prop = replace(prop, k_t=prop.k_t * thrust / static)
+    return cruise_prop(spec, prop)
 
 
 def _forward_motors(vehicle) -> list[tuple]:
@@ -98,7 +132,7 @@ def _forward_motors(vehicle) -> list[tuple]:
     if spec.vtol is not None and spec.vtol.kind == "quadplane":
         if spec.vtol.cruise_motor_thrust is None:
             return []
-        return [(vehicle.prop, 1.0, 1.0, float(spec.vtol.cruise_motor_thrust))]
+        return [(cruise_prop(spec, vehicle.prop), 1.0, 1.0, float(spec.vtol.cruise_motor_thrust))]
     plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
     if spec.vtol is not None and spec.vtol.kind == "tiltrotor":
         channels = motor_channels(spec.frame_class, len(spec.rotors))
@@ -297,6 +331,29 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     return force.sum(-2), moment, wake
 
 
+def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
+    """Force and moment about the CG of all the wings, each with the downwash of the wings ahead of it in the airflow."""
+    v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
+    downwash = [0.0] * len(spec.wings)
+    if len(spec.wings) > 1:
+        wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
+        speed = np.linalg.norm(v_body, axis=-1)
+        # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none. The wake of a
+        # panel with dihedral d turns the airflow down by cos(d) of its angle: a vertical fin turns it sideways.
+        # Only a wing well upstream (within 60 deg of the airflow) puts its wake on w: side-by-side panels do not.
+        downwash = [abs(math.cos(w.dihedral)) * sum(
+            np.where(-(v_body @ (w.position - other.position)) > 0.5 * speed * np.linalg.norm(w.position - other.position),
+                     wake, 0.0)
+            for other, wake in zip(spec.wings, [abs(math.cos(o.dihedral)) * k for o, k in zip(spec.wings, wakes)])
+            if other is not w) for w in spec.wings]
+    wing_force, wing_moment = 0.0, 0.0
+    for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
+        sd = None if wing_deltas is None else wing_deltas[idx]
+        f, m, _ = wing_loads(wing, cg, v_body, omega, spec.cd0, angle, strip_delta=sd)
+        wing_force, wing_moment = wing_force + f, wing_moment + m
+    return wing_force, wing_moment
+
+
 def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, wing_deltas=None):
     """Force and moment about the CG. rotor: speed of each rotor (rad/s). rotor_accel: its rate of change.
     v_body, omega [..., 3] and rotor [..., rotors]: for a batch of states.
@@ -329,21 +386,7 @@ def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, w
         force = np.zeros((*shape, 3))
         moment = np.zeros((*shape, 3))
     if spec.wings:
-        downwash = [0.0] * len(spec.wings)
-        if len(spec.wings) > 1:  # each wing gets the downwash of the wings ahead of it in the airflow
-            wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
-            normals = [wing_frame(w)[2] for w in spec.wings]
-            # Downwash is a velocity along the upstream wing normal. Project it onto the downstream normal: a
-            # horizontal tail sees all of it, a vertical fin none, and a V-tail panel cos(dihedral).
-            downwash = [sum(np.where(v_body @ (w.position - other.position) < 0,
-                                     wake * float(np.dot(normals[j], normals[i])), 0.0)
-                            for j, (other, wake) in enumerate(zip(spec.wings, wakes)) if other is not w)
-                        for i, w in enumerate(spec.wings)]
-        wing_force, wing_moment = 0.0, 0.0
-        for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
-            sd = None if wing_deltas is None else wing_deltas[idx]
-            f, m, _ = wing_loads(wing, cg, v_body, omega, spec.cd0, angle, strip_delta=sd)
-            wing_force, wing_moment = wing_force + f, wing_moment + m
+        wing_force, wing_moment = wings_loads(spec, cg, v_body, omega, wing_deltas)
         force = force + wing_force - 0.5 * RHO * spec.body_drag_area * np.linalg.norm(v_body, axis=-1, keepdims=True) * v_body
         moment = moment + wing_moment
     return force, moment

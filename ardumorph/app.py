@@ -75,18 +75,19 @@ def check(d: dict) -> dict:
             "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated}}
 
 
-def tune(d: dict, first_flight=True, model=None, progress=None, iters=300) -> dict:
-    """model: path of a surrogate model file; None is the model of the package."""
+def tune(d: dict, first_flight=True, model=None, profile="standard", progress=None, iters=300) -> dict:
+    """model: path of a surrogate model file; None is the model of the package. profile: predict.predict."""
     from . import export, surrogate
     from .predict import predict
+    from .tune import PROFILES
 
     s = spec.parse_spec(d)
     checked = check(d)
-    p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress)
+    p = predict(s, surrogate.load(model) if model else None, iters, first_flight, progress, profile=profile)
     cases, cross, stall = _margin_groups(list(p.checks), s.mass_max > s.mass_min)
     worst = lambda names, k: [min(float(p.checks[case][k][axis]) for case in names) for axis in range(3)]
     out = checked | {"files": export.files(p.vehicle, p.values, p.script, p.report), "maiden": p.maiden, "factor": float(p.factor),
-                     "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1)}
+                     "phase_margin": worst(cases, 0), "gain_margin": worst(cases, 1), "limits": list(PROFILES[profile][:2])}
     if cross:
         out |= {"cross_phase_margin": worst(cross, 0), "cross_gain_margin": worst(cross, 1)}
     if stall:
@@ -199,7 +200,46 @@ def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
     return {"path": path, "vehicles": int(model["vehicles"]), "dropped": int(len(data["ok"]) - model["vehicles"])}
 
 
-FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "train": train, "read": tomllib.loads, "write": spec.to_toml}
+def motors() -> list[dict]:
+    """The motor catalog (data/motors.json, each value from the manufacturer page in "source"): the motors the model can
+    use. Sorted by name."""
+    from pathlib import Path
+
+    data = json.loads((Path(__file__).parent / "data" / "motors.json").read_text(encoding="utf-8"))
+    # the model needs the stator diameter; the height only to estimate resistance, no-load current or mass
+    usable = lambda m: "stator_diameter_mm" in m and (all(k in m for k in ("resistance_ohm", "no_load_current_a", "mass_kg")) or "stator_height_mm" in m)
+    return sorted((m for m in data if "kv" in m and usable(m)), key=lambda m: m["name"])
+
+
+def ports() -> list[str]:
+    """The serial ports of this computer (flight controllers on USB), or [] without pyserial."""
+    try:
+        from serial.tools import list_ports
+    except ImportError:
+        return []
+    return sorted(p.device for p in list_ports.comports())
+
+
+def upload(files: dict, device: str) -> dict:
+    """Load the exported files (name -> text) into the flight controller at device: ardumorph.upload.upload."""
+    import tempfile
+    from pathlib import Path
+
+    from . import upload as uploader
+
+    with tempfile.TemporaryDirectory() as folder:
+        for name, text in files.items():
+            Path(folder, Path(name).name).write_text(text, encoding="utf-8", newline="\n")
+        try:
+            return uploader.upload(folder, device, log=lambda *_: None)
+        except ModuleNotFoundError as error:
+            raise ValueError("the upload needs pymavlink and pyserial: run uv sync --extra upload") from error
+        except RuntimeError as error:  # no heartbeat, armed, missing parameters: the message is for the user
+            raise ValueError(str(error)) from error
+
+
+FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "train": train, "read": tomllib.loads, "write": spec.to_toml,
+             "ports": ports, "upload": upload, "motors": motors}
 
 
 def call(name: str, arguments: str, progress=None) -> str:

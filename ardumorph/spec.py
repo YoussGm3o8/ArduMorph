@@ -82,6 +82,7 @@ class HeliSpec:
     hub_stiffness: float | None = None
     dual_separation: float | None = None
     head_type: str = "fbl"  # "fbl" (flybarless semi-rigid) or "teetering"
+    cyc_max: float = 2500.0  # H_CYC_MAX of the flight controller: the full cyclic (cyclic_max) comes at a roll or pitch output of cyc_max / 4500
 
 
 @dataclass
@@ -179,6 +180,7 @@ class Spec:
     body_drag_area_given: bool = False
     propulsion_given: bool = True  # False: a plane without [motor], [prop] and [battery] (placeholder values, no thrust data)
     battery_resistance: float | None = None  # ohm, whole pack; None: an estimate from the cell mass (physics.battery_resistance)
+    battery_capacity: float | None = None  # Ah; None: an estimate from the cell mass (physics.battery_capacity)
     airspeed_min: float | None = None
     airspeed_max: float | None = None
     surfaces: list[Surface] = field(default_factory=list)
@@ -250,7 +252,7 @@ KEYS = {
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
-    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm"},
+    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n", "torque_scale"},
     "esc": {"telemetry"},
@@ -260,7 +262,7 @@ KEYS = {
     "surfaces": {"type", "wing", "span_fraction", "chord_fraction", "max_deg", "tau_s"},
     "vtol": {"type", "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "assist_speed_ms", "cruise_motor_thrust_n", "tilt_yaw_angle_deg"},
     "heli": {"rotor_diameter_m", "blades", "blade_chord_m", "blade_mass_kg", "head_rpm", "cyclic_max_deg", "collective_max_deg",
-             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type"},
+             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type", "h_cyc_max"},
     "vanes": {"area_m2", "arm_m", "max_deg", "tau_s", "aspect", "count"},
     "yaw_servo": {"max_deg", "tau_s", "motor_index"},
     "tilt": {"max_deg", "tau_s", "mask", "cg_below_rotors_m"},
@@ -285,14 +287,23 @@ def _box(kg: float, density: float, shape: tuple) -> list[float]:
     return [scale * x for x in shape]
 
 
+PROPULSION_KEYS = {"motor": "kv", "prop": "diameter_in", "battery": "cells"}  # the field that makes a table propulsion data
+
+
 def _default_non_multirotor(d: dict, low: float, has_heli: bool, is_plane: bool):
     if not (has_heli or is_plane):
         return
-    diam_in = round(d["heli"]["rotor_diameter_m"] / 0.0254, 2) if has_heli else 10.0
+    diam_in = round(_num(d["heli"], "rotor_diameter_m", "heli") / 0.0254, 2) if has_heli else 10.0
     blades = d["heli"].get("blades", 2) if has_heli else 2
-    d.setdefault("prop", {"diameter_in": diam_in, "pitch_in": 6.0, "blades": blades, "mass_kg": 0.02})
-    d.setdefault("motor", {"kv": 900, "resistance_ohm": 0.1, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28})
-    d.setdefault("battery", {"cells": 6 if has_heli else 4, "mass_kg": 0.2 * low})
+    defaults = {"prop": {"diameter_in": diam_in, "pitch_in": 6.0, "blades": blades, "mass_kg": 0.02},
+                "motor": {"kv": 900, "resistance_ohm": 0.1, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28},
+                "battery": {"cells": 6 if has_heli else 4, "mass_kg": 0.2 * low}}
+    for key, value in defaults.items():
+        given = d.get(key)
+        if is_plane and isinstance(given, dict) and PROPULSION_KEYS[key] not in given:
+            d[key] = {**value, **given}  # masses only: the rest of the table is a placeholder
+        else:  # a real table (KV, diameter or cells): the estimates of complete() fill it
+            d[key] = given if given is not None else value
     d.setdefault("motors", [])
 
 
@@ -580,6 +591,8 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
         d_in = _optional(m, "diameter_in", where)
         p_in = _optional(m, "pitch_in", where)
         blades = _num(m, "blades", where, integer=True) if "blades" in m else None
+        if blades is not None and not 2 <= blades <= 16:
+            raise SpecError(f"{where}.blades must be from 2 to 16")
         stator_d_mm = _optional(m, "stator_diameter_mm", where)
         stator_h_mm = _optional(m, "stator_height_mm", where)
         kv_val = _optional(m, "kv", where)
@@ -587,6 +600,8 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
         p_mass = _optional(m, "prop_mass_kg", where)
         res = _optional(m, "resistance_ohm", where)
         i0 = _num(m, "no_load_current_a", where) if "no_load_current_a" in m else None
+        if i0 is not None and i0 < 0:
+            raise SpecError(f"{where}.no_load_current_a must not be negative")
         if p_mass is None and (d_in is not None or blades is not None):
             d_eff = d_in if d_in is not None else default_prop_in
             b_eff = blades if blades is not None else default_blades
@@ -680,6 +695,7 @@ def _parse_heli(d: dict) -> HeliSpec | None:
         hub_stiffness=_optional(h, "hub_stiffness_nm_rad", "heli"),
         dual_separation=_optional(h, "dual_separation_m", "heli"),
         head_type=head_type,
+        cyc_max=_between(_num(h, "h_cyc_max", "heli", default=2500.0), "heli.h_cyc_max", 1000, 4500),
     )
 
 
@@ -833,6 +849,9 @@ def _validate_spec(spec: Spec, frame: dict):
                 raise SpecError(
                     f"vtol.tilt_mask = {mask} selects an asymmetric rotor set (for Quad X dual-front use tilt_mask = 5, not 3)"
                 )
+    if spec.wings and spec.rotors:
+        from .export import servo_functions  # here, not at the top: export imports this module
+        servo_functions(spec)  # refuses a frame that needs more than ArduPilot's 16 servo channels
 
 
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
@@ -841,7 +860,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
                     "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"):
         _check_keys(d.get(section, {}), section)
     is_plane = ("wing" in d or "wings" in d) and bool(d.get("surfaces")) and not {"motors", "frame", "vtol"} & d.keys()
-    propulsion_given = not is_plane or all(k in d for k in ("motor", "prop", "battery"))  # complete() fills placeholders for a plane
+    # complete() fills placeholders for a plane; masses alone are not propulsion data
+    propulsion_given = not is_plane or all(isinstance(d.get(k), dict) and f in d[k] for k, f in PROPULSION_KEYS.items())
     d, estimated = complete(d)
     prop, motor, batt, mass, motors = (d[k] for k in ("prop", "motor", "battery", "mass", "motors"))
     telemetry = d.get("esc", {}).get("telemetry", False)
@@ -893,6 +913,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         cell_v_min=_num(batt, "cell_v_min", "battery", default=3.3),
         battery_mass=_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"),
         battery_resistance=None if "resistance_mohm" not in batt else _positive(_num(batt, "resistance_mohm", "battery"), "battery.resistance_mohm") * 1e-3,
+        battery_capacity=None if "capacity_mah" not in batt else _positive(_num(batt, "capacity_mah", "battery"), "battery.capacity_mah") * 1e-3,
         battery_position=_vec(batt, "position_m", "battery"),
         battery_size=battery_size,
         mass_min=_positive(_num(mass, "min_kg", "mass"), "mass.min_kg"),
@@ -908,4 +929,25 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         propulsion_given=propulsion_given,
     )
     _validate_spec(spec, frame)
+    given_height = any(abs(float(r.position[2])) > 1e-9 for r in spec.rotors)  # motors[].position_m with a height
+    if spec.frame_class == 10 and (not given_height or (spec.tilt is not None and spec.tilt.cg_below_rotors_m is not None)):
+        spec = _place_bicopter_rotors(spec)
+    return spec
+
+
+BICOPTER_CG_BELOW = 0.08  # m, the CG depth below the rotors of a Bicopter without tilt.cg_below_rotors_m (physics.warnings says so)
+
+
+def _place_bicopter_rotors(spec: Spec) -> Spec:
+    """Put the rotors of a Bicopter tilt.cg_below_rotors_m above the CG at minimum mass. The tilt makes a pitch moment only
+    through this height: the model and the SITL plant both use the rotor positions."""
+    from dataclasses import replace
+
+    from .physics import mass_properties
+
+    depth = spec.tilt.cg_below_rotors_m if spec.tilt is not None and spec.tilt.cg_below_rotors_m is not None else BICOPTER_CG_BELOW
+    for _ in range(4):  # the motors move with the rotors, so the CG moves a little
+        cg = mass_properties(replace(spec, inertia=None), 0.0)[1]  # the CG only: a measured inertia is checked against the final geometry
+        rotors = [replace(r, position=np.array([r.position[0], r.position[1], cg[2] - depth])) for r in spec.rotors]
+        spec = replace(spec, rotors=rotors)
     return spec

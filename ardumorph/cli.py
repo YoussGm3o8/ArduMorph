@@ -1,4 +1,4 @@
-"""Command line: ardumorph predict | calibrate | train | analyze | sitl | view | gazebo-export."""
+"""Command line: ardumorph predict | upload | calibrate | train | analyze | sitl | view | gazebo-export."""
 
 import argparse
 import sys
@@ -14,12 +14,18 @@ def _predict(args):
     from .predict import predict
     from .spec import load_spec
 
-    result = predict(load_spec(args.spec), iters=args.iters, first_flight=args.first_flight)
+    result = predict(load_spec(args.spec), iters=args.iters, first_flight=args.first_flight, profile=args.profile)
     out = Path(args.out or f"{result.vehicle.spec.name}_ardumorph")
     written = export.files(result.vehicle, result.values, result.script, result.report)
     export.write(out, result.vehicle, result.values, result.script, result.report)
     print(result.report)
     print("Wrote " + ", ".join(str(out / name) for name in written))
+
+
+def _upload(args):
+    from . import upload
+
+    upload.upload(args.out_dir, args.device, args.baud)
 
 
 def _calibrate(args):
@@ -65,6 +71,20 @@ def _analyze(args):
     from . import logs
 
     settings = logs.read(args.log, ["SIDS"]).get("SIDS")  # the chirp settings that the firmware logs
+    surfaces = [] if settings is None else np.flatnonzero(np.isin(settings["Ax"], (22, 23)))  # chirps of a Plane in forward flight
+    for axis, number in (("roll", 22), ("pitch", 23)):
+        rows = [i for i in surfaces if settings["Ax"][i] == number]
+        if len(rows) > 1:
+            raise ValueError(f"the log has {len(rows)} chirps on the {axis} surfaces: use one chirp for each axis in a log")
+        if rows:
+            start = settings["t"][rows[0]]
+            later = settings["t"][settings["t"] > start]
+            window = (start, later.min() if len(later) else np.inf)
+            data = logs.surface_data(args.log, axis, window)
+            pm, gm = logs.margins(logs.open_loop(data, (settings["FSt"][rows[0]], settings["FSp"][rows[0]]))[1])
+            print(f"{axis} surfaces: phase margin {pm:.1f} deg, gain margin {gm:.1f} dB")
+    if len(surfaces) and len(surfaces) == len(settings["Ax"]):
+        return
     for index, axis in enumerate(logs.AXES):
         data = logs.axis_data(args.log, axis)
         line = ", ".join(f"{k} {v:.4g}" for k, v in logs.tracking(data).items())
@@ -127,7 +147,15 @@ def main(argv=None):
     p.add_argument("-o", "--out", help="output directory")
     p.add_argument("--iters", type=int, default=300, help="refinement iterations")
     p.add_argument("--first-flight", action="store_true", help="a tune with more margin for a vehicle that has not flown yet")
+    p.add_argument("--profile", choices=("standard", "sport"), default="standard",
+                   help="sport: less margin (35 deg, 4.5 dB) for faster disturbance rejection; needs a calibrated multirotor specification")
     p.set_defaults(run=_predict)
+
+    p = sub.add_parser("upload", help="load ardumorph.param and ardumorph.lua into the flight controller over MAVLink, then reboot it")
+    p.add_argument("out_dir", help="output directory of predict")
+    p.add_argument("device", help="COM3, /dev/ttyACM0, tcp:host:port or udpin:0.0.0.0:14550")
+    p.add_argument("--baud", type=int, default=115200)
+    p.set_defaults(run=_upload)
 
     p = sub.add_parser("calibrate", help="correct the specification with the log of one hover flight")
     p.add_argument("spec", help="airframe specification (TOML)")

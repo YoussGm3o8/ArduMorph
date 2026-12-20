@@ -85,6 +85,7 @@ class MassCase:
     tau_axes: np.ndarray | None = None  # per-axis actuator lag (s) when axes differ (e.g. tricopter yaw servo, heli)
     damping: np.ndarray | None = None  # per-axis natural rate damping (1/s)
     ff: np.ndarray | None = None  # per-axis rate feedforward gain
+    tau_flap: np.ndarray | None = None  # per-axis blade flapping lag (s) of a single-rotor helicopter, inside tau_axes (sim.Plant)
 
 
 @dataclass
@@ -165,13 +166,9 @@ def _rotor_props(spec: Spec, base_prop: Propulsion) -> list[Propulsion] | None:
         if all(getattr(r, f) is None for f in fields):
             out.append(base_prop)
             continue
-        sizing = ("kv", "resistance", "no_load_current", "motor_mass", "stator_diameter", "stator_height",
-                  "prop_diameter", "prop_pitch", "prop_blades", "prop_mass")
-        values = {f: getattr(r, f) if getattr(r, f) is not None else getattr(spec, f) for f in fields}
-        # A measured top-level thrust belongs to the top-level propeller, not to a differently sized rotor.
-        if r.thrust_max is None and any(getattr(r, f) is not None for f in sizing):
-            values["thrust_max"] = None
-        sub = replace(spec, **values)
+        sub = replace(spec, **{f: getattr(r, f) if getattr(r, f) is not None else getattr(spec, f) for f in fields})
+        if r.thrust_max is None and any(getattr(r, f) is not None for f in fields if f != "thrust_max"):
+            sub = replace(sub, thrust_max=None)  # prop.thrust_max_n is measured for the base motor and propeller, not this one
         ratio = sub.prop_pitch / sub.prop_diameter
         if not 0.25 <= ratio <= 1.0:
             raise SpecError(f"motor prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
@@ -390,7 +387,7 @@ def _rotor_dynamics(spec: Spec, prop: Propulsion, props, x: np.ndarray, b: np.nd
         return omega, tau_m, tau_z, None
     plist = [prop] * len(spec.rotors) if props is None else props
     omegas = np.array([float(pr.omega(pr.duty(xi))) for pr, xi in zip(plist, x)])
-    taus = np.array([float(r.tau_motor) if r.tau_motor is not None else float(pr.tau(w)) for r, pr, w in zip(spec.rotors, plist, omegas)])
+    taus = np.array([float(pr.tau(w)) for pr, w in zip(plist, omegas)])  # a rotor with its own tau_s: analyze sets its inertia
     tau_zs = np.array([pr.rotor_inertia / (2 * pr.k_q * w) for pr, w in zip(plist, omegas)])
     tau_m = float(np.mean(taus))
     tau_axes = np.full(3, tau_m)
@@ -466,6 +463,17 @@ def battery_resistance(spec: Spec) -> float:
     return spec.cells * CELL_RESISTANCE_KG / max(spec.battery_mass / spec.cells, 1e-3)
 
 
+CELL_AH_KG = 33.0  # Ah per kg of one LiPo cell (5 Ah for a 4S pack of 0.6 kg)
+USABLE = 0.8  # share of the capacity that a flight uses
+
+
+def battery_capacity(spec: Spec) -> float:
+    """Ah of the pack: battery.capacity_mah, or an estimate from the cell mass."""
+    if spec.battery_capacity is not None:
+        return spec.battery_capacity
+    return CELL_AH_KG * spec.battery_mass / spec.cells
+
+
 @dataclass
 class PackEnd:
     """Thrust at the two ends of the battery, with the sag of the internal resistance."""
@@ -475,6 +483,11 @@ class PackEnd:
     hover_duty_full: float  # ESC duty in hover, full pack
     hover_duty_empty: float  # ESC duty in hover, empty pack
     lean_empty: float  # deg, the largest lean that holds altitude at the end of the pack (0.8 of the full thrust)
+    hover_current_full: float  # A from the battery in hover, full pack
+    hover_current_empty: float  # A from the battery in hover, empty pack
+    full_current: float  # A from the battery at full throttle, full pack
+    motor_current_max: float  # A in the largest motor phase current at full throttle, full pack: the ESC must carry it
+    hover_loss: float  # W of heat in the hottest motor in hover, full pack (winding, ESC and wiring, and the no-load loss)
 
 
 def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
@@ -490,9 +503,9 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
         props = [replace(pr, volts=pr.volts * volts / nominal) for pr in plist]
         duty = np.array([pr.duty(x) for pr, x in zip(props, demand * vehicle.factors[:, 3])])
         omega = np.array([float(pr.omega(d)) for pr, d in zip(props, duty)])
-        current = sum(d * max((d * pr.volts - w / pr.kv) / pr.resistance, 0.0) for pr, d, w in zip(props, duty, omega))
+        motor = np.array([max((d * pr.volts - w / pr.kv) / pr.resistance, 0.0) for pr, d, w in zip(props, duty, omega)])
         lift = float(up @ np.array([pr.k_t * w * w for pr, w in zip(props, omega)]))
-        return lift, current, duty
+        return lift, float(duty @ motor), duty, motor
 
     def loaded(v_open, demand):
         """Bus voltage under the load of a thrust demand: v = v_open - R * I(v)."""
@@ -517,8 +530,19 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
     lift_empty = at(loaded(v_open_empty, 1.0), 1.0)[0]
     twr_empty = lift_empty / weight
     lean = math.degrees(math.acos(min(1.0 / (LEAN_THROTTLE * twr_empty), 1.0)))
-    return PackEnd(lift_full / weight, twr_empty, float(at(loaded(v_full, x_full), x_full)[2].max()),
-                   float(at(v_hover_empty, x_empty)[2].max()), lean)
+    hover_full, hover_empty = at(loaded(v_full, x_full), x_full), at(v_hover_empty, x_empty)
+    full = at(loaded(v_full, 1.0), 1.0)
+    v_hover = loaded(v_full, x_full)  # the no-load loss is I0 times the back-EMF: the terminal voltage less I R
+    loss = max(i * i * pr.resistance + pr.no_load_current * (d * pr.volts * v_hover / nominal - i * pr.resistance)
+               for pr, i, d in zip(plist, hover_full[3], hover_full[2]))
+    return PackEnd(lift_full / weight, twr_empty, float(hover_full[2].max()), float(hover_empty[2].max()), lean,
+                   hover_full[1], hover_empty[1], full[1], float(full[3].max()), float(loss))
+
+
+def hover_minutes(vehicle: Vehicle, case: MassCase) -> float:
+    """Hover time (min) on the usable share of the pack, at the mean of the full and the empty pack current."""
+    e = pack_ends(vehicle, case)
+    return 60 * USABLE * battery_capacity(vehicle.spec) / (0.5 * (e.hover_current_full + e.hover_current_empty))
 
 
 def _invariants(ka, tau_axes, j, twr, tau_m, gyro_filter_hz, dt):
@@ -564,22 +588,25 @@ def _vane_copter_case(spec, b, slope, factors, t_hover, x, j, tau_m, tau_z_rot):
     # Near-wake slipstream velocity immediately below rotor disk (half of far-wake dynamic pressure)
     v_slip = math.sqrt(max(float(t_hover.sum()), 1e-3) / (RHO * math.pi * (d_prop / 2) ** 2))
     a_v = 2 * math.pi * aspect / (2 + math.sqrt(4 + aspect**2))
-    f_vane = 0.5 * RHO * v_slip**2 * area * a_v * max_deg
+    # AP_MotorsSingle and AP_MotorsCoax divide the vane commands by thrust_out_actuator = constrain(throttle, 0.5, 1):
+    # in hover one unit of command deflects the vanes max_deg / that throttle
+    act = min(max(float(np.max(x)), 0.5), 1.0)
+    f_vane = 0.5 * RHO * v_slip**2 * area * a_v * max_deg / act  # the vanes reach max_deg at a command of act
     if spec.frame_class == 9:
         # CoaxCopter (AP_MotorsCoax): vanes control roll/pitch, differential motor torque controls yaw
         ka_y = float(b[2] @ (slope * factors[:, 2])) / j[2]
         room_y = float((np.minimum(x, 1 - x) / np.maximum(np.abs(factors[:, 2]), 1e-9)).min())
         ka = np.array([2 * f_vane * arm_v / j[0], 2 * f_vane * arm_v / j[1], ka_y])
-        return ka, np.array([tau_s, tau_s, tau_m]), np.array([1.0, 1.0, min(room_y, 1.0)]), tau_s, tau_z_rot
+        return ka, np.array([tau_s, tau_s, tau_m]), np.array([act, act, min(room_y, 1.0)]), tau_s, tau_z_rot
     ka = np.array([2 * f_vane * arm_v / j[0], 2 * f_vane * arm_v / j[1], 4 * f_vane * (0.5 * arm_v) / j[2]])
-    return ka, np.array([tau_s, tau_s, tau_s]), np.ones(3), tau_s, 0.0
+    return ka, np.array([tau_s, tau_s, tau_s]), np.full(3, act), tau_s, 0.0
 
 
 def _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=None):
     tl = spec.tilt
     max_deg, tau_s = (tl.max_deflection, tl.tau_servo) if tl else (math.radians(35.0), 0.04)
     ka_r = float(b[0] @ (slope * factors[:, 0])) / j[0]
-    arm_z = tl.cg_below_rotors_m if (tl and tl.cg_below_rotors_m is not None) else max(abs(float(np.mean([r.position[2] for r in spec.rotors]) - cg[2])), 0.08)
+    arm_z = float(cg[2] - np.mean([r.position[2] for r in spec.rotors]))  # spec._place_bicopter_rotors: tilt.cg_below_rotors_m at minimum mass
     arm_y = max(float(np.mean([abs(r.position[1] - cg[1]) for r in spec.rotors])), 0.08)
     ka = np.array([ka_r, float(t_hover.sum()) * math.sin(max_deg) * arm_z / j[1], float(t_hover.sum()) * math.sin(max_deg) * arm_y / j[2]])
     room_r = float((np.minimum(x, 1 - x) / np.maximum(np.abs(factors[:, 0]), 1e-9)).min())
@@ -638,24 +665,28 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         # Semi-rigid FBL head stiffness: K_beta = (N_b / 2) * (nu_beta^2 - 1) * I_b * Omega^2 (~15-50 N*m/rad per head on 500-class)
         hub_k = n_heads * 0.05 * h.blades * i_blade * omega**2
     moment_per_rad = thrust * h.rotor_height + hub_k
+    # ArduPilot gives the full cyclic at a roll or pitch output of H_CYC_MAX / 4500 (AP_MotorsHeli_Single and _Dual)
+    per_output = h.cyclic_max * 4500.0 / h.cyc_max
     if h.dual_separation:
-        ka_r = moment_per_rad * h.cyclic_max / j[0]
+        ka_r = moment_per_rad * per_output / j[0]
         # Differential collective shifts front/rear rotor thrusts by +/- d_t bounded by per-rotor hover headroom and positive thrust.
         d_t = min(0.5 * (t_max - thrust), 0.5 * thrust)
         ka_p = d_t * h.dual_separation / j[1]
-        ka_y = thrust * (h.dual_separation / 2) * h.cyclic_max / j[2]
+        ka_y = thrust * (h.dual_separation / 2) * per_output / j[2]  # differential cyclic tilts the two thrust vectors
         damp_r = moment_per_rad * tau_flap / j[0]
         v_i_tandem = math.sqrt(thrust / (4 * RHO * area_disk))
         damp_p = (moment_per_rad * tau_flap + (thrust / max(2.0 * v_i_tandem, 1.0)) * (h.dual_separation / 2) ** 2) / j[1]
         damp_y = 0.3 * moment_per_rad * tau_flap / j[2]
     else:
-        ka_r = moment_per_rad * h.cyclic_max / j[0]
-        ka_p = moment_per_rad * h.cyclic_max / j[1]
+        ka_r = moment_per_rad * per_output / j[0]
+        ka_p = moment_per_rad * per_output / j[1]
         tail_arm = h.tail_arm or 1.2 * r_tip
         v_induced = math.sqrt(thrust / (2 * RHO * area_disk))
         q_main = thrust * v_induced / (omega * FIGURE_OF_MERIT)
         t_tail_hover = q_main / tail_arm
-        t_tail = h.tail_thrust_max or (3.0 * t_tail_hover)
+        # one tail rotor for both masses: 3 times the tail thrust of the hover at maximum mass (as sitl._HeliRotor)
+        w_max = spec.mass_max * G
+        t_tail = h.tail_thrust_max or 3.0 * w_max * math.sqrt(w_max / (2 * RHO * area_disk)) / (omega * FIGURE_OF_MERIT) / tail_arm
         ka_y = t_tail * tail_arm / j[2]
         damp_r = moment_per_rad * tau_flap / j[0]
         damp_p = moment_per_rad * tau_flap / j[1]
@@ -677,8 +708,11 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         twr,
         (tau_cyclic + tau_loop + tau_filt) / tau_cyclic,
     ])
+    # single rotor: the cyclic tilts the tip-path plane through the flapping lag (sitl._HeliRotor). The tandem model keeps
+    # the lumped lag: its pitch comes from the differential collective, and there is no SITL plant to check it.
+    flap = None if h.dual_separation else np.array([tau_flap, tau_flap, 0.0])
     return MassCase(mass, cg, j, hover, h.head_rpm / 60.0, tau_cyclic, 0.0, ka, np.ones(3), twr, invariants,
-                    tau_axes=tau_axes, damping=damping, ff=ff)
+                    tau_axes=tau_axes, damping=damping, ff=ff, tau_flap=flap)
 
 
 def _fixed_wing_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float = 1 / LOOP_HZ) -> MassCase:
@@ -696,30 +730,6 @@ def free_rotor_tau(spec: Spec, prop: Propulsion, props, x) -> float | None:
     plist = [prop] * len(spec.rotors) if props is None else props
     taus = [float(pr.tau(float(pr.omega(pr.duty(xi))))) for r, pr, xi in zip(spec.rotors, plist, x) if r.tau_motor is None]
     return float(np.mean(taus)) if taus else None
-
-
-def _match_rotor_taus(spec: Spec, prop: Propulsion, props, factors, hover):
-    """(prop, props) with the rotor inertia matched to the measured time constants in hover.
-
-    motor.tau_s scales the rotors without their own tau_s by one factor (their mean model time constant becomes the measured
-    one): the rotor inertia of the model has the largest error. A rotor with its own motors[i].tau_s gets its own factor."""
-    x = hover * factors[:, 3]
-    if spec.tau_motor is not None:
-        base_tau = free_rotor_tau(spec, prop, props, x)
-        if base_tau is not None:
-            scale = spec.tau_motor / max(base_tau, 1e-6)
-            if props is not None:
-                props = [pr if r.tau_motor is not None else replace(pr, rotor_inertia=pr.rotor_inertia * scale)
-                         for r, pr in zip(spec.rotors, props)]
-            prop = replace(prop, rotor_inertia=prop.rotor_inertia * scale)
-    if any(r.tau_motor is not None for r in spec.rotors):
-        plist = [prop] * len(spec.rotors) if props is None else list(props)
-        for i, (r, pr, xi) in enumerate(zip(spec.rotors, plist, x)):
-            if r.tau_motor is not None:
-                tau = float(pr.tau(float(pr.omega(pr.duty(xi)))))
-                plist[i] = replace(pr, rotor_inertia=pr.rotor_inertia * r.tau_motor / max(tau, 1e-6))
-        props = plist
-    return prop, props
 
 
 def analyze(spec: Spec) -> Vehicle:
@@ -747,7 +757,21 @@ def analyze(spec: Spec) -> Vehicle:
     is_non_matrix = spec.frame_class in NON_MATRIX_FRAMES
     case_fn = _non_matrix_mass_case if is_non_matrix else _mass_case
     lo = case_fn(spec, prop, factors, derate, 0.0, GYRO_FILTER_MIN, props, dt)
-    prop, props = _match_rotor_taus(spec, prop, props, factors, lo.hover)
+    base_tau = free_rotor_tau(spec, prop, props, lo.hover * factors[:, 3])
+    if spec.tau_motor is not None and base_tau is not None:  # measured in hover: the rotor inertia of the model has the largest error
+        scale = spec.tau_motor / max(base_tau, 1e-6)
+        plist = [prop] * len(spec.rotors) if props is None else props
+        free = [pr for pr, r in zip(plist, spec.rotors) if r.tau_motor is None]  # a rotor with its own tau_s: set below
+        for pr in {id(p): p for p in free}.values():
+            pr.rotor_inertia *= scale
+    if any(r.tau_motor is not None for r in spec.rotors):  # a rotor with its own tau_s: its inertia gives that lag in hover,
+        plist = list([prop] * len(spec.rotors) if props is None else props)  # so the plant and the yaw torque lead agree with it
+        x = lo.hover * factors[:, 3]
+        for i, r in enumerate(spec.rotors):
+            if r.tau_motor is not None:
+                pr = plist[i] = replace(plist[i])
+                pr.rotor_inertia *= r.tau_motor / max(float(pr.tau(float(pr.omega(pr.duty(x[i]))))), 1e-6)
+        props = plist
     # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
     gyro_filter_hz = float(min(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)), GYRO_FILTER_MAX))
     lo = case_fn(spec, prop, factors, derate, 0.0, gyro_filter_hz, props, dt)
@@ -802,13 +826,22 @@ def warnings(vehicle: Vehicle) -> list[str]:
         from . import fixedwing
 
         v_min = fixedwing._airspeed_bounds(vehicle)[0]
-        trim = fixedwing.pitch_trim(vehicle, spec.mass_max - spec.mass_min, v_min, fixedwing.BANK_LOAD)
-        if trim > fixedwing.TRIM_LIMIT:
+        try:
+            trim = fixedwing.pitch_trim(vehicle, spec.mass_max - spec.mass_min, v_min, fixedwing.BANK_LOAD)
+        except SpecError:  # the 1 g trim holds, the turn does not
+            trim = None
+            out.append(f"Stall in a turn: at AIRSPEED_MIN ({v_min:.1f} m/s) at maximum mass the wing stalls before a 45 deg turn. "
+                       "Set aero.airspeed_min_ms higher or give the wing more area.")
+        if trim is not None and trim > fixedwing.TRIM_LIMIT:
             out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at maximum mass, the trim needs {100 * trim:.0f} % of the "
                        "pitch control travel, and little is left for control. Move the CG aft (a smaller static margin), give the wing reflex "
                        "or a larger elevator, or set aero.airspeed_min_ms higher.")
     if spec.wings and spec.cruise is not None:
         from . import aero
+        v_stall = aero.stall_speed(spec, vehicle.max.mass)
+        if spec.airspeed_min is None and min(0.85 * spec.cruise, spec.cruise - 1.0) < 1.2 * v_stall:
+            out.append(f"Cruise close to stall: AIRSPEED_MIN is capped below the cruise airspeed ({spec.cruise:.1f} m/s), so it is less "
+                       f"than 1.2 times the stall speed at maximum mass ({v_stall:.1f} m/s). Set a higher aero.cruise_ms or give the wing more area.")
         v_level = aero.max_level_speed(vehicle)
         if v_level is not None and v_level <= spec.cruise * 1.02:
             out.append(

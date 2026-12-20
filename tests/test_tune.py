@@ -25,7 +25,7 @@ def test_plant_response_equals_the_direct_solve(plants):
     n = d.steps[:, None, None]
     zc = z[None, :, None]
     rhs = np.stack(np.broadcast_arrays(d.b_old[:, None] * zc ** -(n + 1) + d.b_new[:, None] * zc**-n, d.b_dist[:, None], d.b_noise[:, None]), -1)
-    x = np.linalg.solve(zc[..., None] * np.eye(9) - d.a[:, None], rhs)
+    x = np.linalg.solve(zc[..., None] * np.eye(sim.N_STATES) - d.a[:, None], rhs)
     r = sim.plant_response(d, z)
     for name, state, column in (("u_gyro", sim.L_, 0), ("u_angle", sim.TH_, 0), ("d_gyro", sim.L_, 1), ("d_angle", sim.TH_, 1), ("n_gyro", sim.L_, 2)):
         assert getattr(r, name) == pytest.approx(x[:, :, state, column], rel=1e-9), name
@@ -146,6 +146,7 @@ def test_ff_and_stiffness_match_rollout_and_finite_differences(plants, monkeypat
     p = plants[:2].replace(
         damping=np.array([2.0, 4.0]),
         stiffness=np.array([0.0, 18.0]),
+        path_rate=np.array([0.0, 5.0]),
         ff=np.array([0.005, 0.01]),
         notch_hz=np.array([0.0, 0.0]),
     )
@@ -253,3 +254,18 @@ def test_fast_rate_outer_angle_delay_and_delay_robustness(plants, monkeypatch):
         total = total + tune.W_JITTER * (tune.DT / dt_fast) ** 2 * (np.diff(u, axis=1, prepend=0.0) ** 2).sum(1) / ref_steps
     assert total == pytest.approx(tune.performance(qf, res.params), rel=0.02)
 
+
+
+def test_plant_response_with_a_blade_flap_equals_the_direct_solve():
+    """The flap couples thrust, rate and angle into one 3 x 3 block of sim.BLOCKS_FLAP."""
+    v = analyze(load_spec(EXAMPLES / "heli500.toml"))
+    p = tune.robust_cases(tune.Plant.cat([tune.axis_plants(v, v.min), tune.axis_plants(v, v.max)]))
+    d = sim.discretize(p)
+    z = np.exp(1j * np.array([0.003, 0.05, 0.4, 1.5, 3.0]))
+    n = d.steps[:, None, None]
+    zc = z[None, :, None]
+    rhs = np.stack(np.broadcast_arrays(d.b_old[:, None] * zc ** -(n + 1) + d.b_new[:, None] * zc**-n, d.b_dist[:, None], d.b_noise[:, None]), -1)
+    x = np.linalg.solve(zc[..., None] * np.eye(sim.N_STATES) - d.a[:, None], rhs)
+    r = sim.plant_response(d, z)
+    for name, state, column in (("u_gyro", sim.L_, 0), ("u_angle", sim.TH_, 0), ("d_gyro", sim.L_, 1), ("d_angle", sim.TH_, 1), ("n_gyro", sim.L_, 2)):
+        assert getattr(r, name) == pytest.approx(x[:, :, state, column], rel=1e-9), name

@@ -116,3 +116,47 @@ def test_axis_data_matches_nearest_pid_before_rate(tmp_path):
     data = logs.axis_data(p, "roll")
     assert np.allclose(data.pid, data.out)
 
+
+
+def test_axis_data_counts_the_feed_forward_as_controller_output(tmp_path):
+    """The rate controller output is P + I + D + FF (+ DFF). Before, FF was left out, so the SYSID injection out - pid held the
+    feed-forward of a helicopter tune and the measured heli margins were wrong."""
+    def pack(num, name, cols, rows):
+        rs = struct.Struct("<Q" + "f" * (len(cols) - 1))
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), ("Q" + "f" * (len(cols) - 1)).encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    n = 20
+    t = np.arange(1, n + 1) * 2500
+    p_term, ff, dff = np.linspace(0, 0.2, n), np.linspace(0.1, 0.3, n), np.full(n, 0.01)
+    rate_rows = [(int(t[i]), 0.0, 0.0, float(p_term[i] + ff[i] + dff[i]), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for i in range(n)]
+    pid_rows = [(int(t[i]), float(p_term[i]), 0.0, 0.0, float(ff[i]), float(dff[i])) for i in range(n)]
+    p = tmp_path / "ff.bin"
+    p.write_bytes(pack(50, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], rate_rows)
+                  + pack(51, "PIDR", ["TimeUS", "P", "I", "D", "FF", "DFF"], pid_rows))
+    data = logs.axis_data(p, "roll")
+    assert np.allclose(data.pid, data.out, atol=1e-6)  # no injection in this log
+
+
+def test_surface_chirp_of_a_plane_gives_the_margins(tmp_path, capsys):
+    """A chirp on SID_AXIS 22 in forward flight: the surface command in SIDP is that of the loop before the chirp sample of the row."""
+    from ardumorph import cli
+
+    def pack(num, name, cols, codes, rows):
+        rs = struct.Struct("<" + codes)
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), codes.encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    flight = chirp_flight()
+    us = np.arange(1, len(flight.t) + 1) * 2500
+    chirp, before = flight.out - flight.pid, np.concatenate([[0.0], flight.out[:-1]])
+    p = tmp_path / "plane.bin"
+    p.write_bytes(
+        pack(50, "SIDS", ["TimeUS", "Ax", "FSt", "FSp"], "QBff", [(int(us[0]), 22, 2.0, 100.0)])
+        + pack(51, "SIDD", ["TimeUS", "Targ", "Gx", "Gy"], "Qfff", [(int(u), float(c), 0.0, 0.0) for u, c in zip(us, chirp)])
+        + pack(52, "SIDP", ["TimeUS", "Aile", "Elev"], "Qff", [(int(u), float(x), 0.0) for u, x in zip(us, before)]))
+    pm, gm = logs.margins(logs.open_loop(logs.surface_data(p, "roll"), (2.0, 100.0))[1])
+    pm_true, gm_true = logs.margins(true_loop(np.geomspace(3.0, 90.0, 4000)))
+    assert pm == pytest.approx(pm_true, abs=1.0) and gm == pytest.approx(gm_true, abs=0.3)
+    cli.main(["analyze", str(p)])
+    assert f"roll surfaces: phase margin {pm:.1f} deg, gain margin {gm:.1f} dB" in capsys.readouterr().out

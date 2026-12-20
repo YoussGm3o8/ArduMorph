@@ -15,7 +15,7 @@
 
   <!-- The Python package for Pyodide: wwwroot/ardumorph.zip -->
   <ItemGroup>
-    <Tuner Include="../../ardumorph/**/*.py;../../ardumorph/**/*.npz;../../ardumorph/**/*.lua" />
+    <Tuner Include="../../ardumorph/**/*.py;../../ardumorph/**/*.npz;../../ardumorph/**/*.lua;../../ardumorph/**/*.json" />
   </ItemGroup>
   <Target Name="PackTuner" BeforeTargets="BeforeBuild">
     <RemoveDir Directories="$(IntermediateOutputPath)tuner" />

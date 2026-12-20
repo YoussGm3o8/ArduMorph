@@ -92,6 +92,12 @@ To stop all parameter changes of the Lua script, set `AMRF_ENABLE` to 0.
 The parameters then stay at their last values. A restart sets the parameter file values again.
 If you set `AMRF_ENABLE` to 1 in flight, the script does not use the takeoff gains of section 5.
 
+AutoTune after ArduMorph: when you are armed in `AUTOTUNE` (or `QAUTOTUNE`), the script saves `AMRF_ENABLE = 0` and stops all parameter changes.
+AutoTune then tunes one mass only, and there is no mass schedule and no oscillation guard.
+In SITL, AutoTune from the ArduMorph gains gave 1.3 to 2.0 times the disturbance-rejection bandwidth, but a phase margin of 17 to 31 deg.
+The settle time after a payload drop increased from 0.3 to 0.8 s to 1.0 to 2.5 s. In three of nine test flights, the vehicle touched the ground in a chirp.
+To use the ArduMorph gains again, set `AMRF_ENABLE` to 1 and restart.
+
 ## 5. Payload flight
 
 1. Attach the payload.
@@ -153,6 +159,18 @@ crossover (Hz) = rate P * authority / (2 * pi)
 > **WARNING: The oscillation guard is off while `AMRF_OSC` is 1000000. Set it back before the next normal flight.**
 
 > **WARNING: The chirp shakes the vehicle. If the motion increases, switch to STABILIZE immediately and land.**
+
+### Plane in forward flight
+
+This flight measures the roll and pitch loops of the control surfaces. It needs no Lua script change.
+
+1. Set `SID_AXIS` to 22 (roll) or 23 (pitch), `SID_MAGNITUDE` to 3 (degrees), `SID_F_START_HZ` to 0.1, `SID_F_STOP_HZ` to 20 (8 for a 50 Hz loop) and `SID_T_REC` to 120.
+2. Set `RCx_OPTION` to 184 for a two-position switch.
+3. Fly level in CRUISE at 100 m or more, in calm air, with 3 km of free space ahead.
+4. Set the switch to high. Do not move the sticks. The chirp stops after 120 s.
+5. Set the switch to low. Land and set the other axis.
+
+> **WARNING: The chirp moves the nose and the wings. If the motion increases, set the switch to low and fly in MANUAL or FBWA.**
 
 ## 7. Analyze the log
 

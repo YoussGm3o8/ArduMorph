@@ -213,3 +213,223 @@ def test_altitude_hold_uses_custom_pos_p_and_vel_p(wing45):
     assert not np.allclose(loop_default, loop_scaled, rtol=1e-4, atol=1e-6)
 
 
+
+
+def test_the_stall_speed_has_the_lift_of_the_main_wing_not_of_the_tail():
+    """At the stall the main wing is at its largest lift coefficient. A trimmed horizontal tail (a wing with an elevator,
+    less than half the main wing area) carries a down load. Before, its largest lift was added: 8 % low on plane.toml."""
+    import math
+    import tomllib
+
+    from ardumorph.physics import G, RHO
+
+    s = parse_spec(tomllib.loads((Path(__file__).parent.parent / "examples/plane.toml").read_text()))
+    main = s.wings[0]
+    alpha = np.radians(np.linspace(0.0, 30.0, 301))
+    cl_max = float(aero.coefficients(alpha, main.span**2 / main.area, s.cd0)[0].max())
+    expected = math.sqrt(2 * 2.4 * G / (RHO * main.area * cl_max))
+    assert aero.stall_speed(s, 2.4) == pytest.approx(expected, rel=1e-6)
+    flying_wing = parse_spec(tomllib.loads((Path(__file__).parent.parent / "examples/flying_wing.toml").read_text()))
+    assert aero.stall_speed(flying_wing, 1.0) < 1e3  # one wing with elevons keeps its lift
+
+
+def test_the_level_angle_of_attack_near_the_stall_is_on_the_attached_side():
+    """The lift has its peak near 13 deg and falls after the stall. A bisection over -15 to 20 deg that tries 15.6 deg
+    (stalled, less lift) moved up to 20 deg. The level angle must be the attached-flow angle with lift = weight."""
+    import math
+
+    from ardumorph import fixedwing
+    from ardumorph.physics import G
+
+    v = analyze(load_spec(Path(__file__).parent.parent / "examples/plane.toml"))
+    cg = v.min.cg
+    v_ref = 15.0
+    r_fw = fixedwing._fw_frame(v.spec)
+
+    def lift(alpha, speed):
+        v_spec = r_fw.T @ (speed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
+        f = r_fw @ aero.wings_loads(v.spec, cg, v_spec, np.zeros(3))[0]  # with the downwash on the tail, as the plant
+        return -float(f[2]) * math.cos(alpha) + float(f[0]) * math.sin(alpha)
+
+    alphas = np.radians(np.linspace(0.0, 20.0, 401))
+    peak = float(alphas[np.argmax([lift(a, v_ref) for a in alphas])])  # about 11 deg on this wing
+    below = peak - math.radians(0.15)  # just below the peak: the first try at 11.25 deg is past it
+    speed = v_ref * math.sqrt(v.min.mass * G / lift(below, v_ref))
+    assert math.degrees(fixedwing._level_aoa(v, cg, v.min.mass, speed)) == pytest.approx(math.degrees(below), abs=0.1)
+    # more weight than the peak lift: the most lift there is (the peak), not a stalled 20 deg
+    speed = 0.98 * v_ref * math.sqrt(v.min.mass * G / lift(peak, v_ref))
+    assert math.degrees(fixedwing._level_aoa(v, cg, v.min.mass, speed)) == pytest.approx(math.degrees(peak), abs=0.2)
+
+
+def test_the_level_angle_of_attack_balances_the_weight_with_the_vertical_force():
+    """In level flight the body is pitched by alpha: the vertical force is -Fz cos(alpha) + Fx sin(alpha) (the lift). Before,
+    the body -Fz (lift cos + drag sin) carried the weight, so the drag held part of it."""
+    import math
+
+    from ardumorph import fixedwing
+    from ardumorph.physics import G
+
+    v = analyze(load_spec(Path(__file__).parent.parent / "examples/plane.toml"))
+    cg, mass, speed = v.min.cg, v.max.mass, 10.0
+    alpha = fixedwing._level_aoa(v, cg, mass, speed)
+    r_fw = fixedwing._fw_frame(v.spec)
+    v_spec = r_fw.T @ (speed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
+    f = r_fw @ aero.wings_loads(v.spec, cg, v_spec, np.zeros(3))[0]
+    assert -f[2] * math.cos(alpha) + f[0] * math.sin(alpha) == pytest.approx(mass * G, rel=1e-4)
+
+
+def test_the_fixed_wing_pitch_stiffness_has_the_tail_downwash_of_the_plant():
+    """fixedwing.py and the SITL plant (aero.loads) must give the same pitch stiffness. Before, fixedwing.py had no downwash
+    of the main wing on the tail: on plane.toml the tail lift slope was too large and the static margin too large."""
+    import math
+
+    from ardumorph import fixedwing
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    mass, cg, inertia = mass_properties(v.spec, 0.0)
+    speed, alpha, eps = 18.0, fixedwing._level_aoa(v, cg, mass, 18.0), math.radians(1.0)
+    r_fw = fixedwing._fw_frame(v.spec)
+    moment = lambda a: r_fw @ aero.loads(v, cg, r_fw.T @ (speed * np.array([math.cos(a), 0.0, math.sin(a)])), np.zeros(3), np.zeros(0))[1]
+    plant = -float((moment(alpha + eps) - moment(alpha - eps))[1]) / (2 * eps * float(np.diag(r_fw @ inertia @ r_fw.T)[1]))
+    assert fixedwing._aero_stiffness(v, cg, inertia, speed, alpha)[1] == pytest.approx(plant, rel=1e-3)
+
+
+def test_the_fixed_wing_pitch_plant_lets_the_flight_path_follow_the_body():
+    """The pitch plant of the tune against the aerodynamics of the SITL plant with pitch and plunge. Before, the static
+    stiffness held the attitude: plane.toml showed a pitch phase margin of 124 deg where the SITL chirp gives 50 deg."""
+    import math
+
+    from ardumorph import fixedwing, sim
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    mass, cg, inertia = mass_properties(v.spec, 0.0)
+    speed = 19.8
+    alpha, eps = fixedwing._level_aoa(v, cg, mass, speed), math.radians(1.0)
+    r_fw = fixedwing._fw_frame(v.spec)
+    ka, _, tau = fixedwing._surface_effectiveness(v, cg, inertia, speed)
+    damp, stiff = (f(v, cg, inertia, speed, alpha)[:2] for f in (fixedwing._aero_damping, fixedwing._aero_stiffness))
+    p = fixedwing._make_rp_plant(v, ka[:2], damp, stiff, fixedwing._path_rate(v, cg, mass, speed, alpha)[:2], tau[:2], np.zeros(2), speed, speed)
+    w = 2 * math.pi * np.array([0.15, 0.4, 1.0])
+    r = sim.plant_response(sim.discretize(p, v.dt), np.exp(1j * w * v.dt))
+
+    loads = lambda a: aero.loads(v, cg, r_fw.T @ (speed * np.array([math.cos(a), 0.0, math.sin(a)])), np.zeros(3), np.zeros(0))
+    force, moment = (r_fw @ (hi - lo) / (2 * eps) for hi, lo in zip(loads(alpha + eps)[:2], loads(alpha - eps)[:2]))
+    m_alpha, z_alpha = moment[1] / np.diag(r_fw @ inertia @ r_fw.T)[1], force[2] / (mass * speed)
+    # angle of attack' = rate + z_alpha * angle of attack, rate' = -damping * rate + m_alpha * angle of attack + command
+    rate = 1 / (1j * w + damp[1] - m_alpha / (1j * w - z_alpha))
+    lag = np.abs(r.u_gyro[1] / (p.ka[1] * rate))
+    assert lag == pytest.approx(1.0, abs=0.05)  # the rest is the servo lag, near 1 at these frequencies
+
+
+def test_the_downwash_gives_a_vertical_fin_no_side_force():
+    """The downwash turns the airflow down: a vertical fin sees no change of its angle. Before, the fin got the downwash angle
+    as a sideslip: plane.toml had a side force of 1.8 N and a yaw moment of 1.1 N m at zero sideslip."""
+    import math
+
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    cg = mass_properties(v.spec, 0.0)[1]
+    for alpha in (0.02, 0.08):
+        force, moment = aero.wings_loads(v.spec, cg, 18.0 * np.array([math.cos(alpha), 0.0, math.sin(alpha)]), np.zeros(3))
+        assert abs(force[1]) < 1e-6 and abs(moment[0]) < 1e-6 and abs(moment[2]) < 1e-6
+
+
+def test_the_fixed_wing_bending_modes_are_below_the_nyquist_frequency():
+    """At the 50 Hz loop of a plane, bending modes at 50 and 100 Hz are above the Nyquist frequency (25 Hz): the loop does
+    not see them, so the two flex variants tested nothing. They must be inside the band of the loop."""
+    from ardumorph import fixedwing, tune
+
+    base = tune.axis_plants(analyze(load_spec(EXAMPLES / "quad10.toml")), analyze(load_spec(EXAMPLES / "quad10.toml")).min)
+    for dt in (1 / 50, 1 / 400):
+        p = fixedwing._robust_variants(lambda: base, [()], dt)
+        flex = p.flex_hz[p.flex_gain != 0]
+        assert len(flex) and (flex < 0.5 / dt).all()
+
+
+def test_side_by_side_v_tail_panels_do_not_take_each_other_s_downwash():
+    """Two V-tail panels at the same x are side by side, not one behind the other. Before, a sideslip of 0.001 rad put the
+    wake of one panel on the other: the side force and the yaw moment jumped at zero sideslip."""
+    import math
+
+    from ardumorph.physics import mass_properties
+
+    v = analyze(load_spec(EXAMPLES / "tiltrotor.toml"))
+    cg = mass_properties(v.spec, 0.0)[1]
+    alpha = 0.06
+
+    def at(beta):
+        u = 18.0 * np.array([math.cos(alpha) * math.cos(beta), math.sin(beta), math.sin(alpha) * math.cos(beta)])
+        return aero.wings_loads(v.spec, cg, u, np.zeros(3))
+
+    (f0, m0), (fp, mp), (fm, mm) = at(0.0), at(1e-3), at(-1e-3)
+    # a smooth load changes by equal and opposite amounts for +beta and -beta; a jump does not
+    assert abs(fp[1] + fm[1] - 2 * f0[1]) < 1e-3 and abs(mp[2] + mm[2] - 2 * m0[2]) < 1e-3
+    assert abs(mp[0] + mm[0] - 2 * m0[0]) < 1e-3 and abs(fp[1] - f0[1]) < 0.1
+
+
+def test_a_quadplane_cruise_motor_with_a_given_thrust_reaches_cruise():
+    """vtol.cruise_motor_thrust_n gives the static thrust of the pusher, not its propeller. Before, the model and the SITL plant
+    used the pitch of the low-pitch hover propeller: `quadplane` with 25 N had a top speed below its cruise speed (19 m/s).
+    The pusher is sized for cruise, as on a plane: its zero-thrust speed is at least 2 times cruise."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d["vtol"]["cruise_motor_thrust_n"] = 25.0
+    v = analyze(parse_spec(d))
+    assert aero.max_level_speed(v) > v.spec.cruise  # 13.9 m/s before
+    a = sitl.Airframe(v, 0.0)
+    assert a._cruise_prop.pitch == pytest.approx(aero.cruise_prop(v.spec, v.prop).pitch)
+
+
+def test_the_sitl_plant_flies_the_motor_and_propeller_of_a_powered_plane():
+    """A powered plane gives its motor, propeller and battery: the model (max_level_speed) uses them as given. Before, the
+    SITL plant raised the propeller pitch to the cruise pitch and the thrust to 1.2 times the weight, so an underpowered
+    plane flew in SITL while the report warned of a low top speed. Placeholder propulsion keeps the floors."""
+    import tomllib
+
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    powered = d | {"motor": {"kv": 800, "stator_diameter_mm": 22, "stator_height_mm": 6},
+                   "prop": {"diameter_in": 7, "pitch_in": 3}, "battery": {"cells": 3}}
+    v = analyze(parse_spec(powered))
+    a = sitl.Airframe(v, 0.0)
+    assert a._cruise_prop.pitch == pytest.approx(v.prop.pitch) and a._cruise_prop.k_t == pytest.approx(v.prop.k_t)
+    glider = analyze(load_spec(EXAMPLES / "plane.toml"))
+    assert sitl.Airframe(glider, 0.0)._cruise_prop.pitch > glider.prop.pitch  # placeholder: sized for cruise
+
+
+def test_the_warnings_report_a_stall_in_a_turn_at_airspeed_min():
+    """aero.airspeed_min_ms below the stall speed passes the 1 g trim, but the 45 deg turn of the pitch-trim check needs
+    1.41 times the lift. Before, physics.warnings stopped with a SpecError (app check and report crashed)."""
+    import tomllib
+
+    from ardumorph import physics
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    v = analyze(parse_spec(d))
+    d["aero"]["airspeed_min_ms"] = round(0.8 * aero.stall_speed(v.spec, v.max.mass), 2)
+    w = physics.warnings(analyze(parse_spec(d)))
+    assert any("stall" in x.lower() and "turn" in x.lower() for x in w)
+
+
+def test_a_vertical_fin_puts_no_downwash_on_the_horizontal_tail():
+    """The wake of a vertical fin turns the airflow sideways, not down. Before, a fin upstream of the horizontal tail (a
+    steep descent with sideslip) gave the tail a downwash angle, so a pitch moment."""
+    import dataclasses
+
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    fin = next(i for i, w in enumerate(v.spec.wings) if abs(np.cos(w.dihedral)) < 0.1)
+    no_fin = dataclasses.replace(v.spec, wings=[w for i, w in enumerate(v.spec.wings) if i != fin])
+    # descent with sideslip: the airflow comes from below and the side, the fin (ahead and above the tail) is upstream of it
+    u = 18.0 * np.array([0.65, 0.08, -0.75])
+    cg = np.zeros(3)
+    with_fin = aero.wings_loads(v.spec, cg, u, np.zeros(3))[1]
+    alone = aero.wing_loads(v.spec.wings[fin], cg, u, np.zeros(3), v.spec.cd0)[1]
+    assert with_fin[1] - alone[1] == pytest.approx(aero.wings_loads(no_fin, cg, u, np.zeros(3))[1][1], abs=1e-9)

@@ -14,7 +14,7 @@ cd0 = 0.03
 span_m = 1.8
 area_m2 = 0.42
 incidence_deg = 2.0
-position_m = [0.02, 0.0, 0.0]
+position_m = [-0.03, 0.0, 0.0]  # static margin 11 to 20 % of the chord, with the downwash on the tail
 mass_kg = 0.45
 
 [[wings]]  # horizontal tail

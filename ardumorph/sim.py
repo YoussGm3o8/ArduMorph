@@ -38,8 +38,9 @@ def like(x, reference):
     return x if library(reference) is np else sys.modules["torch"].as_tensor(x, device=reference.device)
 
 
-# state index: thrust, rate, angle, flex, flex rate, notch, notch rate, low-pass, low-pass rate
-M_, W_, TH_, Q_, QD_, V_, VD_, L_, LD_ = range(9)
+# state index: thrust (or blade flap), rate, angle, flex, flex rate, notch, notch rate, low-pass, low-pass rate, servo, angle to the airflow
+M_, W_, TH_, Q_, QD_, V_, VD_, L_, LD_, S_, AF_ = range(11)
+N_STATES = 11
 
 
 @dataclass
@@ -60,10 +61,16 @@ class Plant:
     yaw: np.ndarray  # bool
     damping: np.ndarray | None = None  # 1/s, natural rate damping (helicopters and fixed-wing)
     stiffness: np.ndarray | None = None  # rad^2/s^2, aerodynamic restoring stiffness (-M_alpha / Iyy, -N_beta / Izz)
+    # 1/s, rate at which the flight path follows the body (lift slope / (mass x airspeed)): the stiffness acts on the angle to the
+    # airflow, which goes back to trim at this rate, not on the attitude. None or 0: the flight path does not move
+    path_rate: np.ndarray | None = None
     ff: np.ndarray | None = None  # fixed rate feedforward gain included in closed-loop margin and cost checks
+    # s, blade flapping lag of a helicopter rotor (0: none). The servo lag is then tau_m - tau_flap, and the damping acts
+    # through the tip-path plane: tau_flap * dflap/dt = servo - flap - damping / ka * rate (sitl._HeliRotor)
+    tau_flap: np.ndarray | None = None
 
     def __getitem__(self, idx):
-        opt = ("damping", "stiffness", "ff")
+        opt = ("damping", "stiffness", "path_rate", "ff", "tau_flap")
         return Plant(*(None if f.name in opt and getattr(self, f.name) is None else getattr(self, f.name)[idx] for f in fields(self)))
 
     def __len__(self):
@@ -71,7 +78,7 @@ class Plant:
 
     @staticmethod
     def cat(plants):
-        opt = ("damping", "stiffness", "ff")
+        opt = ("damping", "stiffness", "path_rate", "ff", "tau_flap")
         vals = []
         for f in fields(Plant):
             if f.name in opt:
@@ -88,8 +95,8 @@ class Plant:
 class Discrete:
     """x[k+1] = a x[k] + b_old u[k-n-1] + b_new u[k-n] + b_dist d[k] + b_noise n[k]."""
 
-    a: np.ndarray  # [B, 9, 9]
-    b_old: np.ndarray  # [B, 9]
+    a: np.ndarray  # [B, N_STATES, N_STATES]
+    b_old: np.ndarray  # [B, N_STATES]
     b_new: np.ndarray
     b_dist: np.ndarray
     b_noise: np.ndarray
@@ -111,25 +118,34 @@ def expm(a):
 
 def discretize(p: Plant, dt: float = DT) -> Discrete:
     b = len(p)
-    a = np.zeros((b, 12, 12))  # 9 states + 3 held inputs (u, d, n)
-    u, d, n = 9, 10, 11
+    a = np.zeros((b, N_STATES + 3, N_STATES + 3))  # states + 3 held inputs (u, d, n)
+    u, d, n = N_STATES, N_STATES + 1, N_STATES + 2
     ka, tau = p.ka, p.tau_m
     lead = p.tau_z / tau
+    flap = np.zeros(b) if p.tau_flap is None else p.tau_flap
+    has_flap = flap > 0
+    servo = np.where(has_flap, np.maximum(tau - flap, 1e-3), 1.0)
     wf = 2 * math.pi * p.flex_hz
     has_notch = p.notch_hz > 0
     w0 = np.where(has_notch, 2 * math.pi * p.notch_hz, 0.0)
     wc = 2 * math.pi * p.gyro_hz
     gf = 2 * FLEX_DAMPING * p.flex_gain
 
-    a[:, M_, M_], a[:, M_, u] = -1 / tau, 1 / tau
+    a[:, S_, S_], a[:, S_, u] = -1 / servo, np.where(has_flap, 1 / servo, 0.0)  # without a flap the servo state is unused
+    tau_in = np.where(has_flap, flap, tau)
+    a[:, M_, M_] = -1 / tau_in
+    a[:, M_, u], a[:, M_, S_] = np.where(has_flap, 0.0, 1 / tau_in), np.where(has_flap, 1 / tau_in, 0.0)
     accel = {M_: ka * (1 - lead), u: ka * lead}  # angular acceleration from thrust state and command
     for col, val in accel.items():
         a[:, W_, col] = val
         a[:, QD_, col] = gf * val
     if p.damping is not None:
-        a[:, W_, W_] = -p.damping
+        a[:, W_, W_] = np.where(has_flap, 0.0, -p.damping)
+        a[:, M_, W_] = np.where(has_flap, -p.damping / (ka * np.where(has_flap, flap, 1.0)), 0.0)
     if p.stiffness is not None:
-        a[:, W_, TH_] = -p.stiffness
+        a[:, W_, AF_] = -p.stiffness
+        a[:, AF_, W_] = 1.0
+        a[:, AF_, AF_] = 0.0 if p.path_rate is None else -p.path_rate
     a[:, W_, d] = 1.0
     a[:, TH_, W_] = 1.0
     a[:, Q_, QD_] = 1.0
@@ -150,9 +166,10 @@ def discretize(p: Plant, dt: float = DT) -> Discrete:
     full = expm(a * dt)
     late = expm(a * (dt - frac)[:, None, None])  # part of the step that sees the new command
     early = expm(a * frac[:, None, None])
-    b_new = late[:, :9, u]
-    b_old = np.einsum("bij,bj->bi", late[:, :9, :9], early[:, :9, u])
-    return Discrete(full[:, :9, :9], b_old, b_new, full[:, :9, d], full[:, :9, n], steps.astype(int))
+    k = N_STATES
+    b_new = late[:, :k, u]
+    b_old = np.einsum("bij,bj->bi", late[:, :k, :k], early[:, :k, u])
+    return Discrete(full[:, :k, :k], b_old, b_new, full[:, :k, d], full[:, :k, n], steps.astype(int))
 
 
 def alpha(hz, dt: float = DT):
@@ -214,7 +231,7 @@ def rollout(p: Plant, d: Discrete, params, shaped_angle, shaped_rate, disturbanc
     angle_steps = (max(1, round(DT / dt)) if dt < DT else 1) if angle_delay_steps is None else angle_delay_steps
     target_f = error_f = deriv = integ = np.zeros(b)
     rt_hist = np.zeros((max(angle_steps, 1), b))
-    x = np.zeros((b, 9))
+    x = np.zeros((b, N_STATES))
     hist_len = max(HISTORY, int(d.steps.max()) + 2)
     hist = np.zeros((b, hist_len))
     rows = np.arange(b)
@@ -270,24 +287,32 @@ class Response:
 
 CACHE = 2048  # plants x points in one part of plant_response
 # The states feed forward in this order: a and the discrete a are block lower triangular with these diagonal blocks.
-BLOCKS = ([M_], [W_, TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
+# A blade flap couples thrust (flap), rate and angle into one block.
+BLOCKS = ([S_], [M_], [W_, AF_], [TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
+BLOCKS_FLAP = ([S_], [M_, W_, TH_], [Q_, QD_], [V_, VD_], [L_, LD_])
 
 
 def plant_response(d: Discrete, z, disturbance=True) -> Response:
     """z: [M] complex points on the unit circle. (z I - a) x = input, by forward substitution over BLOCKS.
     disturbance=False: the command only; d_gyro, d_angle and n_gyro are None."""
-    a = d.a.T[..., None]  # [9, 9, B, 1]: a[j, i] is the entry of row i, column j
+    a = d.a.T[..., None]  # [N, N, B, 1]: a[j, i] is the entry of row i, column j
+    blocks = BLOCKS_FLAP if np.any(d.a[:, M_, W_] != 0) else BLOCKS
     out = []
     for zc in np.array_split(z, math.ceil(len(z) * len(d.a) / CACHE)):  # parts that stay in the processor cache
         n = d.steps[:, None]
-        command = d.b_old.T[..., None] * zc ** -(n + 1) + d.b_new.T[..., None] * zc**-n  # [9, B, M]
+        command = d.b_old.T[..., None] * zc ** -(n + 1) + d.b_new.T[..., None] * zc**-n  # [N, B, M]
         inputs = (command, d.b_dist.T[..., None], d.b_noise.T[..., None]) if disturbance else (command,)
-        rhs = np.stack(np.broadcast_arrays(*inputs), 1)  # [9, inputs, B, M]
+        rhs = np.stack(np.broadcast_arrays(*inputs), 1)  # [N, inputs, B, M]
         x = np.zeros_like(rhs)
-        for block in BLOCKS:
+        done = []
+        for block in blocks:
             first = block[0]
-            r = [rhs[i] + sum(a[j, i] * x[j] for j in range(first)) for i in block]  # the states before the block
-            if len(block) == 1:
+            r = [rhs[i] + sum(a[j, i] * x[j] for j in done) for i in block]  # the states before the block
+            done += block
+            if len(block) == 3:  # (z I - a_block) x = r for each plant and point
+                m = np.stack([np.stack([np.broadcast_to((zc if i == k else 0) - a[k, i], r[0].shape[1:]) for k in block], -1) for i in block], -2)
+                x[block] = np.moveaxis(np.linalg.solve(m[None], np.moveaxis(np.stack(r), 0, -1)[..., None])[..., 0], -1, 0)
+            elif len(block) == 1:
                 x[first] = r[0] / (zc - a[first, first])
             else:  # 2 x 2: (z - a00) x0 - a01 x1 = r0, -a10 x0 + (z - a11) x1 = r1
                 i, k = block

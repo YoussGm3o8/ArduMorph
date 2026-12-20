@@ -24,23 +24,22 @@ stator_height_mm = 10
 
 [prop]
 diameter_in = 11
-pitch_in = 4.5
+pitch_in = 8.0
 blades = 2
 
 [battery]
 cells = 4
 
 [aero]
-cruise_ms = 20.0
+cruise_ms = 16.0
 airspeed_min_ms = 13.0
-airspeed_max_ms = 29.0
 cd0 = 0.03
 
 [[wings]]  # main wing
 span_m = 1.9
 area_m2 = 0.44
 incidence_deg = 2.0
-position_m = [0.02, 0.0, -0.02]
+position_m = [-0.03, 0.0, -0.02]  # static margin 13 to 17 % of the chord, with the downwash on the tail
 mass_kg = 0.50
 
 [[wings]]  # right V-tail panel

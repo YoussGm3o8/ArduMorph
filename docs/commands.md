@@ -7,13 +7,26 @@ Run all commands with `uv run ardumorph <command>` or `ardumorph <command>`.
 Compute parameters, Lua script, and markdown report from an airframe TOML file:
 
 ```sh
-ardumorph predict SPEC [-o OUT_DIR] [--iters 300] [--first-flight]
+ardumorph predict SPEC [-o OUT_DIR] [--iters 300] [--first-flight] [--profile standard|sport]
 ```
 
 - `SPEC`: Path to airframe `.toml` specification.
 - `-o`, `--out`: Output directory (default: `<name>_ardumorph` in the current working directory).
 - `--iters`: Optimizer iterations (default: `300`).
 - `--first-flight`: Reduce loop bandwidth to add extra robustness margin on uncalibrated airframes.
+- `--profile sport`: Tune to a margin floor of 35 deg and 4.5 dB for faster disturbance rejection. Only for a calibrated multirotor that `calibrate` gives a motor time constant (not for helicopters, SingleCopters, CoaxCopters, Bicopters or winged frames).
+
+## `upload`
+
+Load `ardumorph.param` and `ardumorph.lua` into the flight controller over MAVLink. Install the extra first: `uv sync --extra upload`.
+
+```sh
+ardumorph upload OUT_DIR DEVICE [--baud 115200]
+```
+
+- `OUT_DIR`: The output folder of `predict`.
+- `DEVICE`: A serial port (`COM3`, `/dev/ttyACM0`) or a network link (`udp:0.0.0.0:14550`, `tcp:127.0.0.1:5760`).
+- The vehicle must be disarmed. The command sets each parameter and reads it back, reboots for new parameters, writes the script with MAVFTP and reboots.
 
 ## `calibrate`
 
@@ -27,7 +40,7 @@ ardumorph calibrate SPEC LOG [-o OUT_SPEC]
 - `LOG`: Dataflash `.bin` file with `RATE` messages at 90 Hz or faster (`ATT` at 25 Hz or faster is used for roll/pitch desired-angle regression when present; otherwise falls back to `RATE.RDes/PDes` above 1 Hz).
 - `-o`, `--out`: Output `.toml` path (default: `<spec>_calibrated.toml`).
 
-Supports all rotorcraft, VTOLs, tailsitters, and helicopters. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
+Supports all rotorcraft, VTOLs, tailsitters, and helicopters. The tandem helicopter (class 11) calibration is not checked in SITL, so the app does not offer it. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
 
 ## `analyze`
 
@@ -36,6 +49,8 @@ Print step tracking metrics and SYSID frequency-domain margins from a `.bin` fli
 ```sh
 ardumorph analyze LOG
 ```
+
+For a Plane chirp on the control surfaces (`SID_AXIS` 22 for roll, 23 for pitch), the command prints the forward-flight margins.
 
 ## `train`
 

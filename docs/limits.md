@@ -2,7 +2,7 @@
 
 ## Stability and margin criteria
 
-Every exported tune satisfies these frequency-domain margins over six plant variants: nominal, soft flexible arm, stiff flexible arm, +5 ms extra delay (or +1 loop below 200 Hz), a motor or servo 35 % slower, and 20 % more control authority with the extra delay. On a fixed-wing plane the two flex modes stay below the Nyquist frequency of the loop (at 50 Hz: 11 Hz and 22 Hz).
+Every exported tune satisfies these frequency-domain margins over six plant variants: nominal, soft flexible mode, stiff flexible mode, +5 ms extra delay (or +1 loop below 200 Hz), slow motor or servo, and high authority with extra delay. On a fixed-wing plane the two flex modes stay below the Nyquist frequency of the loop.
 
 The margins apply to the gains that ardumorph.lua flies at each mass. A helicopter flies one gain set at all masses, so that set meets the full limits at minimum, middle and maximum mass. A motor-only tailsitter tune that touches the ground in the large-disturbance check is an error: ArduMorph writes no files.
 

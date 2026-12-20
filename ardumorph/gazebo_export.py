@@ -13,8 +13,6 @@ set to 180 deg about X and `gazeboXYZToNED` set to 180 deg X, 90 deg Z.
 from __future__ import annotations
 
 import math
-import warnings
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -33,9 +31,12 @@ _BLADE_AREA_FACTOR = 0.03  # blade area = factor * prop_diameter^2
 _HINGE_MASS = 1.0e-4
 _HINGE_INERTIA = np.diag([1.0e-7, 1.0e-7, 1.0e-7])
 
-# Realistic nacelle inertia for articulated rotor tilt / yaw-servo links so DART PID is well-conditioned.
+# Articulated rotor tilt / yaw-servo links: a light link, and a joint that is the first-order servo lag of the specification
+# (damping = _SERVO_P x tau_s, no derivative term). The servo reaction torque goes into the body: a heavy nacelle (1e-3 kg m^2)
+# on a stiff joint (p 15, d 0.25) gave the tricopter a 20 to 23 Hz roll mode.
 _NACELLE_MASS = 0.02
-_NACELLE_INERTIA = np.diag([1.0e-3, 1.0e-3, 1.0e-3])
+_NACELLE_INERTIA = np.diag([2.0e-5, 2.0e-5, 2.0e-5])
+_SERVO_P = 2.0
 
 
 def _flu(vec) -> np.ndarray:
@@ -348,26 +349,25 @@ def _surface_plan(spec: Spec) -> list[dict]:
                 "max_deflection": surf.max_deflection, "multiplier": 2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
-        elif surf.kind == "ruddervator":
-            # Left V-tail (y_flu > 0 or first): channel 1 (fn 79 VTailLeft); Right V-tail: channel 3 (fn 80 VTailRight).
-            # A centered single-panel V-tail is split into left (fn 79) and right (fn 80) panels.
-            if abs(float(w.position[1])) <= 1e-3:
-                for side, label, ch, fn in ((1.0, "left", 1, 79), (-1.0, "right", 3, 80)):
-                    plan.append({
-                        "name": f"ruddervator_{si}_{label}", "wing": surf.wing, "side": side,
-                        "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
-                        "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
-                        "offset": -0.5, "rad_to_cl": cl_delta,
-                    })
-            else:
-                is_left = float(_flu(w.position)[1]) > 0.0
-                ch, fn = (1, 79) if is_left else (3, 80)
+        elif surf.kind == "ruddervator" and abs(float(w.position[1])) <= 1e-3:
+            # one centered V-tail wing: the left half (+Y_flu) on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80)
+            for name, side, ch, fn in (("left", 1.0, 1, 79), ("right", -1.0, 3, 80)):
                 plan.append({
-                    "name": f"ruddervator_{si}", "wing": surf.wing, "side": 0.0,
+                    "name": f"ruddervator_{si}_{name}", "wing": surf.wing, "side": side,
                     "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
                     "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
                     "offset": -0.5, "rad_to_cl": cl_delta,
                 })
+        elif surf.kind == "ruddervator":
+            # Left V-tail (y_flu > 0 or first): channel 1 (fn 79 VTailLeft); Right V-tail: channel 3 (fn 80 VTailRight).
+            is_left = float(_flu(w.position)[1]) > 0.0
+            ch, fn = (1, 79) if is_left else (3, 80)
+            plan.append({
+                "name": f"ruddervator_{si}", "wing": surf.wing, "side": 0.0,
+                "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
+                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                "offset": -0.5, "rad_to_cl": cl_delta,
+            })
     return plan
 
 
@@ -455,9 +455,12 @@ def _add_heli_elements(
 
     # Cyclic roll gimbal (SERVO1 = Motor1, fn 33) -> cyclic pitch gimbal (SERVO2 = Motor2, fn 34).
     # In H1 mixing, SERVO1 > 1500 commands roll right (+X_flu) and SERVO2 > 1500 commands pitch up (-Y_flu).
+    # The firmware gives PWM = 1500 + 450 x output and the full cyclic at the output H_CYC_MAX / 4500 (as sitl.py): the angle
+    # per unit output is cyclic_max x 4500 / H_CYC_MAX, and (PWM - 1500) / 1000 = 0.45 x output
+    gimbal = h.cyclic_max * 4500.0 / h.cyc_max / 0.45
     for lname, jname, parent, axis, ch, mult in (
-        ("cyclic_roll_link", "cyclic_roll_joint", "base_link", "1 0 0", 0, 2.0 * h.cyclic_max),
-        ("cyclic_pitch_link", "cyclic_pitch_joint", "cyclic_roll_link", "0 1 0", 1, -2.0 * h.cyclic_max),
+        ("cyclic_roll_link", "cyclic_roll_joint", "base_link", "1 0 0", 0, gimbal),
+        ("cyclic_pitch_link", "cyclic_pitch_joint", "cyclic_roll_link", "0 1 0", 1, -gimbal),
     ):
         child_inertials.append((m_g, p_hub, i_g))
         links_xml.append(f'<link name="{lname}">{_pose(p_hub)}{_inertial_xml(m_g, np.zeros(3), i_g)}</link>')
@@ -544,8 +547,9 @@ def _add_heli_elements(
     tail_diam = 0.22 * h.rotor_diameter
     r_tail = 0.5 * tail_diam
     omega_tail = 4.5 * omega
-    v_induced = math.sqrt(thrust_hover / (2.0 * physics.RHO * area_disk))
-    q_main = thrust_hover * v_induced / (omega * physics.FIGURE_OF_MERIT)
+    w_max = spec.mass_max * physics.G  # one tail rotor at every payload, sized at maximum mass as in physics.py and sitl.py
+    v_induced = math.sqrt(w_max / (2.0 * physics.RHO * area_disk))
+    q_main = w_max * v_induced / (omega * physics.FIGURE_OF_MERIT)
     t_tail_max = h.tail_thrust_max or (3.0 * q_main / tail_arm)
     p_tail = cg_flu + np.array([-tail_arm, 0.0, 0.5 * h.rotor_height])
     base_visuals.append(
@@ -611,6 +615,7 @@ def _add_heli_elements(
         "FRAME_CLASS": spec.frame_class if spec.frame_class is not None else 6,
         "FRAME_TYPE": spec.frame_type if spec.frame_type is not None else 0,
         "H_SW_TYPE": 1,  # H1 non-CCPM: direct roll/pitch/collective on SERVO1/2/3
+        "H_CYC_MAX": round(h.cyc_max),  # the cyclic scale of the gimbal above
         "H_COL_MIN": 1000,
         "H_COL_MAX": 2000,
         "H_COL_ANG_MIN": 1.5,
@@ -682,23 +687,6 @@ def _add_vane_elements(
         params[f"SERVO{ch + 1}_TRIM"] = 1500
 
 
-def _tilt_rotor_functions(spec: Spec, channels: list[int]) -> dict[int, int]:
-    """ArduPlane tilt servo function for each rotor channel in tilt_mask (0-based channel -> function)."""
-    tilted = [(ch, spec.rotors[i]) for i, ch in enumerate(channels) if spec.vtol.tilt_mask & (1 << ch)]
-    front_lr = any(r.position[0] >= 0 and abs(r.position[1]) > 1e-3 for _, r in tilted)
-    rear_lr = any(r.position[0] < 0 and abs(r.position[1]) > 1e-3 for _, r in tilted)
-    out = {}
-    for ch, r in tilted:
-        if abs(r.position[1]) <= 1e-3:
-            fn = 45  # TiltMotorRear
-        elif front_lr and rear_lr and r.position[0] < 0:
-            fn = 46 if r.position[1] < 0 else 47  # TiltMotorRearLeft / Right
-        else:
-            fn = 75 if r.position[1] < 0 else 76  # TiltMotorFrontLeft / Right
-        out[ch] = fn
-    return out
-
-
 def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[str, dict, float]:
     """Build model.sdf text, setup parameter dict, and ground-clearance spawn height (m)."""
     spec = vehicle.spec
@@ -744,29 +732,26 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     # --- Rotors ---
     is_single_coax = kind == "multirotor" and spec.frame_class in (8, 9)
     is_bicopter = kind == "multirotor" and spec.frame_class == 10
-    is_tri_tail_servo = kind == "multirotor" and spec.frame_class == 7
+    yaw_servo = next((int(k[5:-9]) - 1 for k, f in param_export.servo_functions(spec).items() if f == 39), None) if spec.rotors else None
+    is_tri_tail_servo = spec.frame_class == 7 and yaw_servo is not None  # also a tricopter QuadPlane or tiltrotor without vectored yaw
     if is_single_coax:
         _add_vane_elements(spec, cg_flu, child_inertials, links_xml, joints_xml, plugins_xml, controls_xml, params)
 
     rotor_channel_offset = 0 if kind == "multirotor" else 4
     channels = motor_channels(spec.frame_class, len(spec.rotors)) if spec.rotors else []
     tilt_mask = spec.vtol.tilt_mask if (spec.vtol and spec.vtol.kind == "tiltrotor") else 0
-    tilt_channels: dict[int, tuple[int, int]] = {}  # function -> (0-based channel, SERVOx_FUNCTION)
-    tilt_fn_by_ch: dict[int, int] = {}
+    tilt_channels: dict[str, tuple[int, int]] = {}  # key -> (0-based channel, SERVOx_FUNCTION)
     if kind == "tiltrotor":
         next_ch = rotor_channel_offset + (max(channels) + 1 if channels else 0)
-        if spec.vtol.tilt_type == 2:
-            tilt_fn_by_ch = _tilt_rotor_functions(spec, channels)
-            for fn in (75, 76, 45, 46, 47):
-                if fn in tilt_fn_by_ch.values():
-                    if next_ch > 15:
-                        raise ValueError("VTOL needs more than 16 ArduPilot servo channels")
-                    tilt_channels[fn] = (next_ch, fn)  # TiltMotorsFrontLeft/FrontRight/Rear/RearLeft/RearRight
-                    next_ch += 1
+        if spec.vtol.tilt_type == 2:  # the channels of export.servo_functions: 75/76 front, 45 rear, 46/47 rear left and right
+            for key, val in param_export.servo_functions(spec).items():
+                if key.startswith("SERVO") and key.endswith("_FUNCTION") and int(val) in (45, 46, 47, 75, 76):
+                    tilt_channels[str(int(val))] = (int(key[5:-9]) - 1, int(val))
+            tilted_rotors = [spec.rotors[i] for i, ch in enumerate(channels) if tilt_mask & (1 << ch)]
         else:
             if next_ch > 15:
                 raise ValueError("VTOL needs more than 16 ArduPilot servo channels")
-            tilt_channels[41] = (next_ch, 41)  # MotorTilt
+            tilt_channels["all"] = (next_ch, 41)  # MotorTilt
 
     arm_radius = 0.04 * spec.prop_diameter
     nac_mass = min(_NACELLE_MASS, 0.02 * total_mass)
@@ -811,20 +796,20 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 f"<child>{tilt_link}</child>"
                 "<axis><xyz>0 1 0</xyz>"
                 "<limit><lower>-0.7</lower><upper>1.7</upper><effort>20</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.05</damping></dynamics>"
+                f"<dynamics><damping>{_SERVO_P * spec.vtol.tilt_tau:.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(tilt_joint))
             if spec.vtol.tilt_type == 2:
-                t_ch, t_fn = tilt_channels[tilt_fn_by_ch[ch]]
+                t_ch, t_fn = tilt_channels[str(param_export.tilt_function(rotor, tilted_rotors))]
                 yaw_ang = spec.vtol.tilt_yaw_angle_deg if spec.vtol.tilt_yaw_angle_deg is not None else 30.0
                 total_ang = 90.0 + yaw_ang
                 tilt_mult, tilt_off = math.radians(total_ang), -yaw_ang / total_ang
             else:
-                t_ch, t_fn = tilt_channels[41]
+                t_ch, t_fn = tilt_channels["all"]
                 tilt_mult, tilt_off = math.pi / 2.0, 0.0
             controls_xml.append(
-                _position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+                _position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=_SERVO_P, d_gain=0.0, cmd_max=10.0)
             )
             params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
             params[f"SERVO{t_ch + 1}_MIN"] = 1000
@@ -832,17 +817,21 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             params[f"SERVO{t_ch + 1}_TRIM"] = 1500
             parent_link = tilt_link
         elif i == tri_yaw_idx:
-            # Tricopter tail yaw servo (CH_7 = SERVO7, function 39, range MOT_YAW_SV_ANGLE).
+            # Tricopter tail yaw servo (function 39 of export.servo_functions: SERVO7 on a multirotor; range MOT_YAW_SV_ANGLE,
+            # Q_M_YAW_SV_ANGLE on ArduPlane).
             ys = spec.yaw_servo
             max_rad = ys.max_deflection if ys else math.radians(30.0)
             sign = 1.0 if spec.frame_type == 6 else -1.0  # PLUSREV has yaw motor in front (+X)
             yaw_link = f"tail_yaw_{i}_link"
             yaw_joint = f"tail_yaw_{i}_joint"
-            child_inertials.append((nac_mass, p_flu, _NACELLE_INERTIA))
+            # the servo turns about the roll axis, so its reaction torque goes into roll (see _NACELLE_INERTIA)
+            tau_s = ys.tau_servo if ys else 0.04
+            kp, yaw_inertia = _SERVO_P, _NACELLE_INERTIA
+            child_inertials.append((nac_mass, p_flu, yaw_inertia))
             links_xml.append(
                 f'<link name="{yaw_link}">'
                 f"{_pose(p_flu)}"
-                f"{_inertial_xml(nac_mass, np.zeros(3), _NACELLE_INERTIA)}"
+                f"{_inertial_xml(nac_mass, np.zeros(3), yaw_inertia)}"
                 "</link>"
             )
             joints_xml.append(
@@ -851,18 +840,18 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 f"<child>{yaw_link}</child>"
                 "<axis><xyz>1 0 0</xyz>"
                 f"<limit><lower>{-max_rad - 0.1:.6g}</lower><upper>{max_rad + 0.1:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.05</damping></dynamics>"
+                f"<dynamics><damping>{kp * tau_s:.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(yaw_joint))
             controls_xml.append(
-                _position_control_xml(6, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+                _position_control_xml(yaw_servo, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=kp, d_gain=0.0, cmd_max=10.0)
             )
-            params["SERVO7_FUNCTION"] = 39
-            params["SERVO7_MIN"] = 1000
-            params["SERVO7_MAX"] = 2000
-            params["SERVO7_TRIM"] = 1500
-            params["MOT_YAW_SV_ANGLE"] = param_export._round(math.degrees(max_rad))
+            params[f"SERVO{yaw_servo + 1}_FUNCTION"] = 39
+            params[f"SERVO{yaw_servo + 1}_MIN"] = 1000
+            params[f"SERVO{yaw_servo + 1}_MAX"] = 2000
+            params[f"SERVO{yaw_servo + 1}_TRIM"] = 1500
+            params["MOT_YAW_SV_ANGLE" if kind == "multirotor" else "Q_M_YAW_SV_ANGLE"] = param_export._round(math.degrees(max_rad))
             parent_link = yaw_link
         elif is_bicopter:
             # Bicopter: right motor on CH_1 (fn 74) / tilt CH_3 (fn 76), left motor on CH_2 (fn 73) / tilt CH_4 (fn 75).
@@ -884,12 +873,12 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 f"<child>{tilt_link}</child>"
                 "<axis><xyz>0 1 0</xyz>"
                 f"<limit><lower>{-max_rad - 0.1:.6g}</lower><upper>{max_rad + 0.1:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.05</damping></dynamics>"
+                f"<dynamics><damping>{_SERVO_P * (spec.tilt.tau_servo if spec.tilt else 0.04):.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(tilt_joint))
             controls_xml.append(
-                _position_control_xml(t_ch, tilt_joint, -2.0 * max_rad, -0.5, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
+                _position_control_xml(t_ch, tilt_joint, -2.0 * max_rad, -0.5, p_gain=_SERVO_P, d_gain=0.0, cmd_max=10.0)
             )
             params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
             params[f"SERVO{t_ch + 1}_MIN"] = 1000
@@ -933,13 +922,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
 
     # --- Forward cruise propeller (planes and quadplanes) ---
     if kind in ("plane", "quadplane"):
-        prop_c = vehicle.prop
+        prop_c = aero.forward_prop(vehicle)  # the forward motor of the SITL plant
         diam_c = spec.prop_diameter
-        if spec.vtol is not None and spec.vtol.cruise_motor_thrust is not None:
-            w_max = float(prop_c.omega(1.0))
-            t_now = prop_c.k_t * w_max**2
-            if t_now > 0:
-                prop_c = replace(prop_c, k_t=prop_c.k_t * (spec.vtol.cruise_motor_thrust / t_now))
         p_cruise = np.array([0.5 * spec.body_size[0] + 0.03, 0.0, 0.0])
         rot_c = _rot_z_to(np.array([1.0, 0.0, 0.0]))
         rpy_c = _rot_to_rpy(rot_c)
@@ -986,8 +970,20 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             _visual_xml(f"wing_{wi}", _box_geom((chord, wing.span, max(0.01, 0.02 * chord))), cp_base, w_rpy, colour="0.85 0.85 0.9")
         )
         wing_surfs = surf_by_wing.get(wi, [])
+        # a centered wing with dihedral is two half-wings that lean in, as in aero._wing_geom; a fin or an offset panel is one plate
+        mirrored = abs(float(wing.position[1])) < 1e-3 and 0.0 < abs(wing.dihedral) < math.radians(85.0)
+
+        def fixed_part(area, half_span):
+            """Lift of the fixed part of a wing that spans half_span to each side of the centre line."""
+            if not mirrored:
+                return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0)]
+            y = 0.5 * half_span  # the centre of each half
+            return [_wing_lift_drag_xml(0.5 * area, aspect, wing.incidence, -side * wing.dihedral,
+                                        cp_base + np.array([-y * math.tan(wing.sweep), side * y * math.cos(wing.dihedral), y * math.sin(wing.dihedral)]), spec.cd0)
+                    for side in (1.0, -1.0)]
+
         if not wing_surfs:
-            plugins_xml.append(_wing_lift_drag_xml(wing.area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0))
+            plugins_xml += fixed_part(wing.area, 0.5 * wing.span)
             continue
 
         # Split symmetric aileron/elevon wing into left/right controlled panels + optional fixed center panel.
@@ -997,9 +993,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             ctrl_frac = sf1 - sf0
             center_frac = max(0.0, 1.0 - ctrl_frac)
             if center_frac > 0.01:
-                plugins_xml.append(
-                    _wing_lift_drag_xml(wing.area * center_frac, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0)
-                )
+                plugins_xml += fixed_part(wing.area * center_frac, center_frac * 0.5 * wing.span)
             y_mid = 0.5 * (sf0 + sf1) * (0.5 * wing.span)
             panel_area = 0.5 * wing.area * ctrl_frac
             for s in paired:
@@ -1009,7 +1003,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                     side * y_mid * math.cos(wing.dihedral),
                     y_mid * math.sin(wing.dihedral),
                 ])
-                panel_dihedral = side * wing.dihedral if abs(float(wing.position[1])) < 1e-3 else wing.dihedral
+                panel_dihedral = -side * wing.dihedral if abs(float(wing.position[1])) < 1e-3 else wing.dihedral  # side +1: left (FLU +y)
                 jname = f"{s['name']}_joint"
                 lname = f"{s['name']}_link"
                 child_inertials.append((_HINGE_MASS, cp_panel, _HINGE_INERTIA))
@@ -1085,6 +1079,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         - _shift(m_base, cg_base - cg_flu)
         - sum((i_c + _shift(m, p - cg_flu) for m, p, i_c in child_inertials), np.zeros((3, 3)))
     )
+    if m_base <= 0 or np.linalg.eigvalsh(0.5 * (i_base + i_base.T)).min() <= 1e-3 * np.trace(inertia_total_flu) / 3:
+        raise ValueError("the inertia of the specification is smaller than the inertia of the rotor and nacelle links: "
+                         "check mass.inertia_kgm2 and the motor and propeller masses")
 
     # Collision geometry & spawn height so lowest point rests cleanly on z = 0.
     lowest_z = min(
@@ -1404,11 +1401,6 @@ def _readme(spec: Spec, kind: str, payload: float) -> str:
             "\nNote: helicopter swashplate uses H1 non-CCPM mixing (H_SW_TYPE = 1) with an effective-height\n"
             "cyclic gimbal and variable-pitch LiftDrag main and tail rotors as a physics approximation.\n"
         )
-    elif kind == "multirotor" and spec.frame_class in (8, 9):
-        extra = (
-            "\nNote: SingleCopter/CoaxCopter vanes use LiftDrag without rotor slipstream, so hover attitude\n"
-            "control is not modeled in Gazebo.\n"
-        )
     return (
         f"ArduMorph Gazebo Harmonic export: {name} ({kind}, payload {payload:.3f} kg)\n"
         "====================================================================\n\n"
@@ -1438,12 +1430,13 @@ def export(spec: Spec, out_dir: str | Path, payload: float = 0.0) -> dict[str, P
     """Write a self-contained Gazebo Harmonic model, world, setup .param, and README.txt."""
     if payload < 0:
         raise ValueError(f"payload must be >= 0, got {payload}")
+    # the Gazebo LiftDrag system sees the link speed, not the rotor downwash: a vane in hover gives no force. The heli
+    # elements have one head. Use the SITL plant (ardumorph sitl) for these frames
+    if spec.frame_class in (8, 9):
+        raise ValueError("Gazebo has no rotor downwash on the vanes of a SingleCopter or CoaxCopter: fly it with `ardumorph sitl`")
+    if spec.heli is not None and spec.heli.dual_separation:
+        raise ValueError("the Gazebo export has one rotor head: a tandem helicopter does not fly in Gazebo")
     kind = _vehicle_kind(spec)
-    if kind == "heli" and (spec.frame_class == 11 or (spec.heli is not None and spec.heli.dual_separation)):
-        raise ValueError("Gazebo export does not support tandem helicopters (frame.class 11 or heli.dual_separation_m)")
-    if kind == "multirotor" and spec.frame_class in (8, 9):
-        warnings.warn("Gazebo LiftDrag vanes have no rotor slipstream: hover attitude control is not modeled",
-                      RuntimeWarning, stacklevel=2)
     vehicle = physics.analyze(spec)
     model_sdf, params, spawn_z = _build_model_and_params(vehicle, payload)
 

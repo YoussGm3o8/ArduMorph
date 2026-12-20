@@ -126,6 +126,13 @@ The thrust margin does not stay constant. The report gives, for each mass case:
 The report warns if the vehicle cannot hover at the end of the pack at maximum mass, or if it holds less than 30 deg of lean there.
 The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is the sum of `duty * I` over the motors.
 
+- **Hover current, full and empty pack.** The battery current in hover. At the empty pack, the same power needs more current.
+- **Hover time:** `60 * 0.8 * C / I_mean` (min). `C` is `battery.capacity_mah`, or 33 Ah per kg of cell mass. `I_mean` is the mean of the two hover currents. The time is for a still-air hover.
+- **Battery and largest motor current at full throttle (full pack).** The ESC must carry the motor current.
+- **Heat in the hottest motor in hover:** `I^2 * R_drive + I_0 * (V_motor - I * R_drive)` (W). `R_drive` includes the ESC and the wiring. The no-load loss uses the back-EMF, not the terminal voltage.
+
+For `quad10` (1.1 kg, 4S), the battery gives 8.4 g of thrust per watt in hover. The figure of merit at the battery is 0.38: the ideal induced power is 38 % of the battery power.
+
 ### Level speed and wind (multirotors)
 
 ArduMorph calculates the maximum steady level speed of a multirotor. Two forces set the speed:
@@ -221,9 +228,13 @@ The firmware does not mix these frames with a factor table on all three axes. A 
 tail servo (tricopter)  ka_y = T_tail * sin(servo_max) * |x_tail - x_cg| / I_z
 vane force              f_v  = 0.5 * rho * v_s^2 * A_v * a_v * vane_max,   v_s = sqrt(T_hover / (rho * pi * (D/2)^2))
 vane lift slope         a_v  = 2 * pi * AR / (2 + sqrt(4 + AR^2))
-vane roll and pitch     ka   = 2 * f_v * arm_v / I_axis
+vane roll and pitch     ka   = 2 * f_v * arm_v / (I_axis * u_act),   u_act = constrain(hover throttle, 0.5, 1)
 bicopter tilt           ka_p = T_hover * sin(tilt_max) * h_cg / I_y,   ka_y = T_hover * sin(tilt_max) * y_arm / I_z
 ```
+
+The SingleCopter and CoaxCopter mixers of the firmware (`AP_MotorsSingle`, `AP_MotorsCoax`) divide the vane commands by `u_act`.
+A command of `u_act` gives the full vane angle: this is also the command limit of these axes.
+A Bicopter has its rotors `tilt.cg_below_rotors_m` above the CG at minimum mass (default 0.08 m, with a warning). `h_cg` comes from this geometry.
 
 `v_s` is the slipstream speed below the rotor disk. Without a `[vanes]`, `[yaw_servo]` or `[tilt]` section, ArduMorph uses
 30 deg (35 deg for a tilt), a 0.04 s servo lag and vane sizes from the propeller diameter.
@@ -243,15 +254,21 @@ cyclic lag          tau_c     = tau_servo + tau_flap
 maximum thrust      T_max     = 0.5 * rho * pi * R^2 * (Omega * R)^2 * 0.015 * (collective_max / 12 deg)
 hub moment          M / beta  = T * h_rotor + K_hub
 roll and pitch      ka        = (M / beta) * cyclic_max / I_axis,   damping = (M / beta) * tau_flap / I_axis
+rate / command      ka / ((tau_servo s + 1) * (tau_flap s^2 + s + damping))   (single rotor)
 tail rotor yaw      ka_y      = T_tail * l_tail / I_z,   T_tail = 3 * Q_main / l_tail   (Q_main from the induced power)
 ```
 
 `K_hub` is `heli.hub_stiffness_nm_rad` if you give it. Otherwise ArduMorph estimates it from the head type
 (teetering: 0.05 * T * R; flybarless: 0.05 * N_b * I_b * Omega^2). The report then has a warning.
-A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw.
+On a single rotor, the tip-path plane follows the servo with the flapping lag, and the body rate drives it back.
+The tuner plant has one state for the servo and one for the flap (`sim.Plant.tau_flap`).
+The flap and the hub make a resonance: about 7 Hz with a damping ratio of 0.5 on `heli500`. A single lumped lag does not have it.
+A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw. Its model keeps the lumped lag.
 The tuner uses the bounds of `AC_AttitudeControl_Heli` (`tune.heli_bounds`) and no surrogate start: it starts from the analytic gains.
 The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero yaw FF, as the firmware default.
-The calibration from a hover log applies to helicopters too: it fits the roll and pitch response and damping together (refer to `calibrate.py`).
+The calibration from a hover log fits one inertia scale per axis on a single rotor. The scale moves the authority and the rotor damping together, because both are moments over the inertia.
+Below the flap frequency, the rate response is ka / damping and does not show the inertia. A fit of ka only found 1.06 for a roll inertia error of 1.3 in SITL. The joint fit finds 1.38 (calibrated inertia 0.94 of the true value).
+The tail has no flap: its fit is the gain error only. The tandem helicopter has no calibration.
 The Lua script does not schedule the mass on a helicopter (it stays at lambda = 0). So the tuner finds one gain set, and that set meets the full margin limits at minimum, middle and maximum mass.
 
 ## Layer 2: meta-tuner
@@ -341,7 +358,7 @@ A SYSID mixer chirp (`SID_AXIS` 10, 11, 12) measures the same response.
 - **Stability:** a Nyquist count on `1 + L`.
 
 ArduMorph calculates `L` at 384 frequencies from 0.01 Hz to 200 Hz.
-The margin of an axis is the smallest margin of the four plant variants.
+The margin of an axis is the smallest margin of the six plant variants (`tune.robust_cases`).
 
 | | Phase margin | Gain margin |
 |---|---|---|
@@ -349,6 +366,10 @@ The margin of an axis is the smallest margin of the four plant variants.
 | Acceptance limit | 45 deg | 6 dB |
 | Optimizer target, cross case | 30 deg | 4 dB |
 | Acceptance limit, cross case | 25 deg | 3 dB |
+
+The sport profile (`--profile sport`, calibrated multirotors only) sets the acceptance limit to 35 deg and 4.5 dB and the targets to 40 deg and 5.5 dB.
+It multiplies the motor-noise weight `W_JITTER` by 0.1. A lower floor alone gives little bandwidth: the noise weight then holds the gains.
+A lower noise weight alone gives nothing: the margin floor then holds the gains.
 
 ### Joint tuning and cross cases
 
@@ -360,7 +381,7 @@ The vehicle is in a cross case in these conditions:
 - At all times if the Lua adapter is off.
 
 Each gain set must thus be stable on the vehicle at the other mass.
-The cross-case margins use the four plant variants of the other mass case.
+The cross-case margins use the six plant variants of the other mass case.
 
 The margin penalty in the optimizer is:
 
@@ -461,7 +482,7 @@ For a tailsitter, the axes turn by the wing incidence into the fixed-wing body f
 
 1. **Trim points.** Six points: minimum and maximum mass at `AIRSPEED_MIN`, cruise and `AIRSPEED_MAX`.
    At each point a bisection finds the angle of attack where the wing lift (`aero.wing_loads`) holds the weight.
-   Without `airspeed_min_ms`, `AIRSPEED_MIN` is 1.2 times the stall speed at maximum mass, between 0.5 and 0.85 times cruise. The stall speed comes from the wing model: each wing gives its largest lift coefficient from `aero.coefficients` (about 1.0), and a wing with dihedral gives the vertical part of its area. `Q_ASSIST_SPEED` uses the same stall speed.
+   Without `airspeed_min_ms`, `AIRSPEED_MIN` is 1.2 times the stall speed at maximum mass, between 0.5 and 0.85 times cruise. The stall speed comes from the wing model: each wing gives its largest lift coefficient from `aero.coefficients` (about 1.0), and a wing with dihedral gives the vertical part of its area. A tail gives no lift: a wing with an elevator or a ruddervator and less than half the area of the largest wing. At the stall, the trimmed tail has a down load. `Q_ASSIST_SPEED` uses the same stall speed.
 
    ArduMorph also checks the pitch trim. It finds the share of the pitch control travel that holds the wing pitch moment at `AIRSPEED_MIN`, at maximum mass, in a 45 deg level turn. If this share is more than 60 %, little travel is left for control. A flying wing with a large static margin has this problem. Without `airspeed_min_ms`, ArduMorph then increases `AIRSPEED_MIN` in 0.5 m/s steps until the share is 60 % or less, up to 0.85 times cruise. If the share stays more than 60 %, the report gives a warning: move the CG aft, give the wing reflex or a larger elevator, or set a higher `airspeed_min_ms`.
    Without `airspeed_max_ms`, `AIRSPEED_MAX` uses the lower of `max(1.35 * cruise, cruise + 4)` and 0.95 times the model max level speed (`aero.max_level_speed`), at least `cruise + 1`. `aero.max_level_speed` solves for the upper speed where full-throttle forward thrust equals total drag at maximum mass. Thrust drops linearly to zero at `ZERO_THRUST_ADVANCE * pitch * n_max`. If the max level speed is at or below `1.02 * cruise`, the report shows a warning.
@@ -471,9 +492,12 @@ For a tailsitter, the axes turn by the wing incidence into the fixed-wing body f
 3. **Damping and stiffness.** Central differences of the wing moments give the rate damping (per body rate)
    and the static stiffness in pitch (per angle of attack) and yaw (per sideslip). A negative pitch stiffness (CG behind the neutral point)
    or a negative yaw stiffness with a fin stops `predict` with an error.
+   The stiffness acts on the angle to the airflow, not on the attitude. After a pitch change, the lift turns the flight path to the new attitude,
+   and the stiffness moment goes back to its trim value. The rate is `lift slope / (mass * airspeed)`, about 15 1/s for `plane` (side force for yaw).
 4. **Plant.** One roll and one pitch plant at cruise. ArduPlane multiplies P, I and D by the square of `SCALING_SPEED / airspeed`
-   and FF by that ratio, so each point has `ka * scaler^2`. The FF is damping / ka at cruise, so the FF alone gives the rate in still air.
-   Each point also has the robust variants of the multirotor tuner (flex, flex at 100 Hz, extra delay).
+   and FF by that ratio, so each point has `ka * scaler^2`. The FF is (damping + stiffness / path rate) / ka at cruise, so the FF alone holds a steady rate in still air.
+   Each point also has the six robust variants of the multirotor tuner: nominal, soft flex, stiff flex, extra delay, slow servo, and high authority with extra delay.
+   The flex modes are at `min(50, 0.4 / dt)` and `min(100, 0.45 / dt)` Hz. They stay below the Nyquist frequency of the loop, so the loop sees them.
 5. **Tune.** The tuner of Layer 2 tunes P, I, D, the filters and `1 / TCONST` on all points, inside `FW_MAX` (P up to 0.35, I up to 0.6, D up to 0.03) and
    `TCONST` 0.4 to 1.0 s. For a first flight it tries 0.70, 0.85 and 1.0 times the bandwidth and keeps the first that meets 45 deg and 6 dB.
 6. **Yaw damper.** The ArduPlane yaw damper is a rate-only loop. `YAW2SRV_DAMP` is the largest of 0.5, 0.35, 0.25, 0.15 and 0.05 that meets the limits on all points.
@@ -500,7 +524,7 @@ SITL check of the `hwing` result (rate P floor 2.2, guard on, no guard event): u
 - **Back transition.** Until the nose is up, the firmware holds `Q_TAILSIT_THR_VT`, or hover or cruise throttle when it is -1. With hover throttle, the vehicle changes its speed into height. `predict` exports the actuator level for a quarter of hover thrust (`Propulsion.duty`, as `thrust_to_actuator` in the firmware). From 17 m/s the climb fell from 9.2 to 1.8 m (`wing45`) and from 6.7 to 2.5 m (`hwing`), with 0.3 m loss or less. The pitch rate peak at the end of the transition rose to 134 to 171 deg/s.
 - **Throttle mix.** `Q_A_THR_MIX_MAX` (QHOVER, QLOITER) and `Q_A_THR_MIX_MAN` (QSTABILIZE, QACRO) are 0.9. See "Large disturbances of a motor-only tailsitter".
 
-QuadPlane, tiltrotor and control-surface tailsitter transitions use the same module. The SITL JSON plant (`ardumorph/sitl.py`) reads servo channels from the exported `SERVOx_FUNCTION` mapping and models each servo as a rate-limited first-order actuator. It rotates rotor thrust and reaction-torque vectors for tricopter yaw servos, bicopter tilts, and tiltrotor nacelles. It computes prop-wash vane loads for SingleCopter and CoaxCopter frames. For fixed-wing surfaces (ailerons, elevator, rudder, elevons, ruddervators), it applies Glauert strip lift and pitching-moment changes with hinge-line drag. Helicopters remain out of scope for the SITL JSON plant.
+QuadPlane, tiltrotor and control-surface tailsitter transitions use the same module. The SITL JSON plant (`ardumorph/sitl.py`) reads servo channels from the exported `SERVOx_FUNCTION` mapping and models each servo as a rate-limited first-order actuator. It rotates rotor thrust and reaction-torque vectors for tricopter yaw servos, bicopter tilts, and tiltrotor nacelles. It computes prop-wash vane loads for SingleCopter and CoaxCopter frames. For fixed-wing surfaces (ailerons, elevator, rudder, elevons, ruddervators), it applies Glauert strip lift and pitching-moment changes with hinge-line drag. A single-rotor helicopter flies on `arducopter-heli` with an H1 swashplate (`SERVO1` roll, `SERVO2` pitch, `SERVO3` collective), a tail pitch servo and a governed head speed. The plant has first-order blade flapping behind the body rate, hub stiffness, thrust tilt above the CG, heave damping and a tail rotor. Tandem helicopters are not in the SITL plant.
 
 ### The parameter file without the Lua adapter
 
@@ -637,7 +661,7 @@ Without this channel, the dial is 1.
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `AMRF_ENABLE` | 1 | 0 stops all parameter changes. The mixer stays loaded. A change to 1 in flight gives no takeoff factor. |
+| `AMRF_ENABLE` | 1 | 0 stops all parameter changes. The mixer stays loaded. A change to 1 in flight gives no takeoff factor. The script saves 0 when armed in AUTOTUNE or QAUTOTUNE. |
 | `AMRF_OSC` | 5 | Lowest slew rate limit of the oscillation guard. The limit is also 3 times the slew rate level in normal flight. Compare with `SRate` in the PID log messages. |
 | `AMRF_CG` | 1 | 1 enables CG trim. |
 

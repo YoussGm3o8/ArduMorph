@@ -133,13 +133,16 @@ public partial class MainView : UserControl
 
     JsonObject spec = new();
     string? model, lastReport, lastSummary;
-    bool loading, darkMode, explicitMotors, showingReport;
+    bool loading, darkMode, explicitMotors, showingReport, calibratedFromLog;
     readonly bool autoCheck;
     int round, edits, selected = -1;
     CancellationTokenSource stopping = new();
     CancellationTokenSource? checkCts;
 
-    readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    // the motor catalog (ardumorph/data/motors.json): read from the tuner when the list first opens
+    readonly ComboBox motorCatalog = new() { PlaceholderText = "Motor from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
+    JsonArray? catalog;
+    readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
@@ -152,6 +155,7 @@ public partial class MainView : UserControl
     readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
     readonly CheckBox hasWing = new() { Content = "Enable wings", FontSize = 12 };
+    readonly CheckBox sport = new() { Content = "Sport", IsChecked = false, IsVisible = false, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly CheckBox firstFlight = new() { Content = "Gentle first flight", [ToolTip.TipProperty] = "On: the tune lowers the bandwidth (how fast the loops respond) to 70% for calmer gains on the first flight. Off: full bandwidth.", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly List<MotorRow> rows = [];
     readonly List<OverrideRow> overrideRows = [];
@@ -237,6 +241,7 @@ public partial class MainView : UserControl
             var lbl = new TextBlock { Text = "Frame", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
             const string frameTip = "ArduPilot FRAME_CLASS / FRAME_TYPE layout, Helicopter, Fixed-Wing Plane, or Custom layout (uses Lua mixer).";
             ToolTip.SetTip(lbl, frameTip); ToolTip.SetTip(frame, frameTip);
+            Avalonia.Automation.AutomationProperties.SetName(frame, "Frame");
             frame.Margin = new Thickness(0, 0, 0, 8);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, frame } };  // the dropdown does not widen the field column
             Grid.SetColumn(frame, 1); Grid.SetColumnSpan(row, 3);
@@ -248,6 +253,7 @@ public partial class MainView : UserControl
             var lbl = new TextBlock { Text = "Head type", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
             const string headTip = "Main rotor head type used when hub stiffness is blank: 'fbl' (semi-rigid flybarless) or 'teetering'.";
             ToolTip.SetTip(lbl, headTip); ToolTip.SetTip(heliHead, headTip);
+            Avalonia.Automation.AutomationProperties.SetName(heliHead, "Head type");
             heliHead.Margin = new Thickness(0, 0, 0, 8);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, heliHead } };  // the dropdown does not widen the field column
             Grid.SetColumn(heliHead, 1); Grid.SetColumnSpan(row, 3);
@@ -262,6 +268,7 @@ public partial class MainView : UserControl
             {
                 var lbl = new TextBlock { Text = Fields[i].Label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
                 ToolTip.SetTip(lbl, Fields[i].Tip); ToolTip.SetTip(boxes[i][0], Fields[i].Tip);
+                Avalonia.Automation.AutomationProperties.SetName(boxes[i][0], $"{Fields[i].Label} ({Fields[i].Unit})".Replace(" ()", ""));
                 boxes[i][0].Margin = new Thickness(0, 0, 0, 8);
                 boxes[i][0].HorizontalAlignment = HorizontalAlignment.Right;  // every form: the fields end on one line, next to the units
                 var unit = new TextBlock { Classes = { "muted" }, Text = Fields[i].Unit, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 8) };
@@ -275,6 +282,7 @@ public partial class MainView : UserControl
                 for (var j = 0; j < 3; j++)
                 {
                     boxes[i][j].PlaceholderText = ph[j];
+                    Avalonia.Automation.AutomationProperties.SetName(boxes[i][j], $"{Fields[i].Label} {ph[j]} ({Fields[i].Unit})");
                     ToolTip.SetTip(boxes[i][j], Fields[i].Tip);
                     Grid.SetColumn(boxes[i][j], j * 2);
                     vec.Children.Add(boxes[i][j]);
@@ -295,6 +303,7 @@ public partial class MainView : UserControl
         ToolTip.SetTip(fastRate, "Enables ArduCopter 4.7 high-rate PID loop (FSTRATE_ENABLE = 1). Not supported on ArduPlane/VTOL or ArduCopter-Heli.");
         ToolTip.SetTip(telemetry, "Enable if ESCs report live RPM via bidirectional DShot or ESC telemetry (uses INS_HNTCH_MODE = 3).");
         ToolTip.SetTip(hasWing, "Include lifting surfaces for ArduPlane 4.7 planes, QuadPlanes, tiltrotors, or tailsitters.");
+        ToolTip.SetTip(sport, "Calibrated multirotors: 35 deg and 4.5 dB of margin (standard 45 deg, 6 dB) and less motor-noise weight. Faster disturbance rejection; the motors run hotter.");
         ToolTip.SetTip(firstFlight, "Conservative lower bandwidth (0.70×) for maiden flights. Uncheck for a full-bandwidth tune after verifying the model or log calibration.");
         // Top toolbar
         var leftTools = new StackPanel
@@ -315,6 +324,7 @@ public partial class MainView : UserControl
             {
                 calibrateBtn,
                 firstFlight,
+                sport,
                 stop,
                 tune,
                 themeBtn,
@@ -386,6 +396,7 @@ public partial class MainView : UserControl
         propSection.Children.AddRange([
             Divider(),
             UiTheme.SectionLabel("Propulsion and battery"),
+            motorCatalog,
             BuildForm("prop"),
             UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
         ]);
@@ -591,13 +602,31 @@ public partial class MainView : UserControl
         };
     }
 
-    void UpdateModelOnlyBanner() =>
-        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 6 or 11 or 7 or 8 or 9 or 10 or -2 || VtolKind() != null || fastRate.IsChecked == true;
+    static int StarterIndex(int cls) => Array.FindIndex(Presets, p => p.Name == cls switch
+    {
+        6 => "Helicopter 500 (Example)", 11 => "Tandem helicopter", 8 => "SingleCopter", 9 => "CoaxCopter", 10 => "Bicopter", -2 => "Fixed-wing plane", _ => "",
+    });
+
+    static bool CanCalibrate(int cls) => cls is not (-2 or 11);  // planes have no hover; the tandem helicopter calibration is not flown in SITL
+
+    void UpdateModelOnlyBanner() =>  // helicopters, tricopters, SingleCopters, CoaxCopters, Bicopters and planes fly the SITL test flight
+        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 11 || VtolKind() != null || fastRate.IsChecked == true;
+
+    bool HasField(string path)
+    {
+        var i = Array.FindIndex(Fields, f => f.Path == path);
+        return i >= 0 && boxes[i].All(b => Number(b.Text, Fields[i].Scale) is > 0);
+    }
 
     // With a current tune on the Tune tab the button is a plain "Tune again": Export is the next step, and a grey bold button looked disabled.
     void UpdateTuneButtonLabel()
     {
-        tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : "Final tune";
+        var cls = Frames[FrameIdx].Class;
+        // the calibration of a matrix multirotor or a Tricopter gives these three: predict refuses sport without them
+        sport.IsVisible = Get(spec, "motor.tau_s") != null && HasField("prop.thrust_max_n") && HasField("mass.inertia_kgm2")
+            && hasWing.IsChecked != true && cls is not (6 or 8 or 9 or 10 or 11 or -2);
+        if (!sport.IsVisible || firstFlight.IsChecked == true) sport.IsChecked = false;
+        tune.Content = renderTune != null ? "Tune again" : firstFlight.IsChecked == true ? "First-flight tune" : sport.IsChecked == true ? "Sport tune" : "Final tune";
         tune.FontWeight = renderTune != null ? FontWeight.Normal : FontWeight.SemiBold;
     }
 
@@ -619,7 +648,7 @@ public partial class MainView : UserControl
         heliDualPanel.IsVisible = GroupShown("heli_dual");
         hasWing.IsEnabled = !isPlane && !isHeli && cls is not (8 or 9);  // spec.py rejects [heli] and QuadPlane 8/9 with wings
         if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
-        if (isHeli && hasWing.IsChecked == true) hasWing.IsChecked = false;
+        if ((isHeli || cls is 8 or 9) && hasWing.IsChecked == true) hasWing.IsChecked = false;
         wingCard.IsVisible = !isHeli;
         drawing.IsVisible = !isPlane;  // the 2D view shows rotors; a plane has the 3D wing view only
         viewBorder.BorderThickness = new Thickness(isPlane ? 0 : 1, 0, 0, 0);
@@ -630,12 +659,13 @@ public partial class MainView : UserControl
         fastRate.IsEnabled = !wingsActive && !isHeli;
         if (!fastRate.IsEnabled && fastRate.IsChecked == true) fastRate.IsChecked = false;
         fastRatePanel.IsVisible = GroupShown("fstrate");
-        var canCalibrate = !isPlane;
+        var canCalibrate = CanCalibrate(cls);
         calibrateBtn.IsEnabled = canCalibrate;
         ToolTip.SetTip(calibrateBtn, canCalibrate
             ? "Calibrate hover thrust, inertia, and motor lag from an ArduPilot DataFlash (.bin) hover log."
-            : "Flight-log calibration (.bin) needs a rotorcraft hover log, not a fixed-wing plane.");
+            : "Flight-log calibration (.bin) is not supported for fixed-wing planes and tandem helicopters.");
         UpdateModelOnlyBanner();
+        UpdateTuneButtonLabel();
         if (isHeli) Redraw();  // the rotor discs follow the frame, not the check
     }
 
@@ -659,6 +689,15 @@ public partial class MainView : UserControl
         {
             if (!loading) explicitMotors = false;
             var cls = Frames[FrameIdx].Class;
+            // a helicopter, a vane or tilt frame and a plane need values a quad has not: start from the example of the class
+            if (!loading && StarterIndex(cls) is var starter && starter >= 0)
+            {
+                Load(JsonNode.Parse(Presets[starter].Json)!.AsObject());
+                loading = true;
+                preset.SelectedIndex = starter;
+                loading = false;
+                return;
+            }
             if (cls == 0 && !loading)
             {
                 var (ovs, _) = ReadOverrides();
@@ -707,7 +746,20 @@ public partial class MainView : UserControl
             Changed();
         };
         heliHead.SelectionChanged += (_, _) => Changed();
+        Avalonia.Automation.AutomationProperties.SetName(motorCatalog, "Motor from the catalog");
+        ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
+        motorCatalog.DropDownOpened += async (_, _) => await Safe(LoadCatalog);
+        motorCatalog.SelectionChanged += (_, _) =>
+        {
+            if (!loading && catalog != null && motorCatalog.SelectedIndex >= 0)
+                ApplyMotor(catalog[motorCatalog.SelectedIndex]!.AsObject());
+        };
         firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
+        sport.IsCheckedChanged += (_, _) =>
+        {
+            if (sport.IsChecked == true) firstFlight.IsChecked = false;
+            UpdateTuneButtonLabel();
+        };
         for (var i = 0; i < Fields.Length; i++)
         {
             var path = Fields[i].Path;

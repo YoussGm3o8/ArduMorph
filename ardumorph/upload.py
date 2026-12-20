@@ -1,0 +1,163 @@
+"""Load ardumorph.param and ardumorph.lua into a flight controller over MAVLink (USB, telemetry radio or network)."""
+
+import re
+import time
+from pathlib import Path
+
+SCRIPT_DIRS = ("/APM/scripts", "scripts")  # ChibiOS boards (SD card), then SITL
+REBOOTS = 3  # parameters such as SCR_ENABLE, INS_HNTCH_ENABLE and Q_ENABLE add more parameters after a reboot
+
+
+def read_param_file(path) -> dict:
+    """NAME,value lines (Mission Planner); text after # is a comment."""
+    values = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.split("#")[0].strip()
+        if line:
+            name, value = re.split(r"\s*,\s*|\s+", line)[:2]
+            values[name] = float(value)
+    return values
+
+
+def _connect(device, baud, timeout=60.0):
+    from pymavlink import mavutil
+
+    end = time.time() + timeout
+    while True:
+        try:
+            m = mavutil.mavlink_connection(device, baud=baud, source_system=254)
+            if _autopilot_heartbeat(m, 10.0):
+                return m
+            m.close()
+        except OSError:
+            pass
+        if time.time() > end:
+            raise RuntimeError(f"no heartbeat from {device}")
+        time.sleep(2)
+
+
+def _autopilot_heartbeat(m, timeout) -> bool:
+    """Wait for the heartbeat of the flight controller and target it. A ground station or a companion computer on the same
+    link also sends heartbeats with MAV_AUTOPILOT_INVALID (8), a gimbal or a camera with GENERIC (0): only ArduPilot (3) is the target."""
+    end = time.time() + timeout
+    while time.time() < end:
+        hb = m.recv_match(type="HEARTBEAT", blocking=True, timeout=max(0.1, end - time.time()))
+        if hb is not None and hb.autopilot == 3:
+            m.target_system, m.target_component = hb.get_srcSystem(), hb.get_srcComponent()
+            return True
+    return False
+
+
+def _ours(m, msg) -> bool:
+    """The message is from the flight controller that the link targets, not from another system or component on the link."""
+    return (msg.get_srcSystem(), msg.get_srcComponent()) == (m.target_system, m.target_component)
+
+
+def _same(a, b) -> bool:
+    return abs(a - b) <= 1e-5 * max(1.0, abs(b))  # PARAM_VALUE is a float32
+
+
+def _set(m, name, value, tries=3, wait=1.5):
+    """The value that the vehicle answers, or None: an unknown name gets no answer. A PARAM_VALUE with the old value (sent
+    before the set and still in the buffer) or from another system is not the answer: the answer is the first value that
+    matches, else the last value from the vehicle in the wait (the value that it keeps)."""
+    for _ in range(tries):
+        m.param_set_send(name, value)
+        seen, end = None, time.time() + wait
+        while time.time() < end:
+            ack = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True,
+                               timeout=max(0.05, end - time.time()))
+            if ack is None:
+                break
+            if _ours(m, ack):
+                if _same(ack.param_value, value):
+                    return ack.param_value
+                seen = ack.param_value
+        if seen is not None:
+            return seen
+    return None
+
+
+def _param_names(m, timeout=60.0, quiet=3.0):
+    """The names of the parameters that the firmware has now (PARAM_REQUEST_LIST), or None when the list is not complete."""
+    m.param_fetch_all()
+    names, count, end, last = set(), None, time.time() + timeout, time.time()
+    while time.time() < end and time.time() - last < quiet:
+        msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
+        if msg is None or not _ours(m, msg):
+            continue
+        last = time.time()
+        names.add(msg.param_id)
+        count = msg.param_count
+        if len(names) >= count:
+            return names
+    return None
+
+
+def _reboot(m, device, baud):
+    from pymavlink import mavutil
+
+    m.mav.command_long_send(m.target_system, m.target_component, mavutil.mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 0, 1, 0, 0, 0, 0, 0, 0)
+    time.sleep(1)
+    m.close()
+    time.sleep(3)
+    return _connect(device, baud)
+
+
+def _put_script(m, text: str, log) -> str:
+    """Write ardumorph.lua with MAVFTP. Returns the remote path."""
+    import tempfile
+
+    from pymavlink import mavftp
+
+    with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False, encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    try:
+        for folder in SCRIPT_DIRS:
+            ftp = mavftp.MAVFTP(m, m.target_system, m.target_component)
+            ftp.cmd_mkdir([folder])
+            ftp.process_ftp_reply("CreateDirectory", timeout=6)  # an existing folder gives an error: no problem
+            ftp.cmd_put([f.name, f"{folder}/ardumorph.lua"])
+            if ftp.process_ftp_reply("CreateFile", timeout=30).return_code == 0:
+                return f"{folder}/ardumorph.lua"
+            log(f"no write to {folder}, next folder")
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+    raise RuntimeError("the script was not written: put ardumorph.lua on the SD card in APM/scripts by hand")
+
+
+def upload(out_dir, device, baud=115200, log=print) -> dict:
+    """Set every parameter of out_dir/ardumorph.param, write out_dir/ardumorph.lua, and reboot. The vehicle must be disarmed.
+    Returns {"set": n, "script": remote path or None}."""
+    out = Path(out_dir)
+    values = read_param_file(out / "ardumorph.param")
+    script = out / "ardumorph.lua"
+    m = _connect(device, baud)
+    try:
+        if m.motors_armed():
+            raise RuntimeError("the vehicle is armed: disarm before the upload")
+        missing, wrong = list(values), {}
+        for attempt in range(REBOOTS + 1):
+            # a name that the firmware does not have yet gets no answer: the list skips the 3 waits for each before the reboot
+            names = _param_names(m) if hasattr(m, "param_fetch_all") else None
+            answers = {name: _set(m, name, values[name]) if names is None or name in names else None for name in missing}
+            missing = [name for name, a in answers.items() if a is None]
+            wrong |= {name: a for name, a in answers.items() if a is not None and not _same(a, values[name])}
+            log(f"set {len(values) - len(missing)} of {len(values)} parameters")
+            if not missing or attempt == REBOOTS:
+                break
+            log(f"{len(missing)} parameters need a reboot first ({', '.join(missing[:4])}{', ...' if len(missing) > 4 else ''})")
+            m = _reboot(m, device, baud)
+        if missing or wrong:
+            raise RuntimeError(f"the firmware does not have {len(missing)} parameters ({', '.join(missing)}); "
+                               f"{len(wrong)} have another value ({', '.join(f'{n} = {a:g}' for n, a in wrong.items())})")
+        remote = None
+        if script.is_file():
+            remote = _put_script(m, script.read_text(encoding="utf-8"), log)
+            log(f"wrote {remote}")
+        _reboot(m, device, baud).close()  # the script and the reboot-only parameters start
+        log("rebooted: the vehicle is ready")
+        return {"set": len(values), "script": remote}
+    except BaseException:
+        m.close()  # the current link (a reboot makes a new one): the serial port is free for the next try
+        raise
