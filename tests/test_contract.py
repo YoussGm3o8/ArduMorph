@@ -250,6 +250,6 @@ def test_bicopter_tiltrotor_sitl_servo_is_linear_from_full_forward_to_back():
 def test_bicopter_warnings_name_the_firmware_thrust_cut_and_an_off_centre_cg():
     d = raw("bicopter_tiltrotor")
     ws = physics.warnings(analyze(parse_spec(d)))
-    assert any("cuts the forward thrust" in w for w in ws) and not any("CG is not under the rotors" in w for w in ws)
+    assert any("cut the forward thrust" in w for w in ws) and not any("CG is not under the rotors" in w for w in ws)
     d["battery"]["position_m"] = [-0.05, 0.0, -0.08]  # 13 cm aft: about 30 deg of trim tilt for a 30 deg range
     assert any("CG is not under the rotors" in w for w in physics.warnings(analyze(parse_spec(d))))
