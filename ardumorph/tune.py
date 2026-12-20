@@ -200,7 +200,11 @@ def margins(loop, soft=None, signed=False):
     # Low-gain non-integrating loops (e.g. yaw damper) start in Quadrant I with |L| <= 1 and must not wrap by -2*pi.
     one = 1 + loop
     start = xp.angle(one[:, 0])
-    start = xp.where((start > 0) & (size[:, 0] > 1), start - 2 * math.pi, start)
+    # Wrap only Quadrant-II loops or integrating loops (|L| falls as frequency rises). A non-integrating
+    # Quadrant-I loop (fixed-wing yaw damper: L ~ +j w) must keep its +90 deg start even when |L(0.01 Hz)| > 1.
+    integrating = size[:, 0] > size[:, 1]
+    wrap = (start > 0) & (size[:, 0] > 1) & ((loop.real[:, 0] < 0) | integrating)
+    start = xp.where(wrap, start - 2 * math.pi, start)
     end = start + xp.angle(one[:, 1:] * one[:, :-1].conj()).sum(1)
     return pm, gm, abs(end) < math.pi / 2
 

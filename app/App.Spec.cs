@@ -58,6 +58,9 @@ public partial class MainView
 
     static JsonNode? Get(JsonObject d, string path) => path.Split('.').Aggregate((JsonNode?)d, (node, key) => node is JsonObject o ? o[key] : null);
 
+    static bool IsCalibrated(JsonObject d) => Measured.Any(p => Get(d, p) != null)
+        || (d["motors"] is JsonArray m && m.OfType<JsonObject>().Any(e => e["tau_s"] != null || e["thrust_max_n"] != null));
+
     static void Set(JsonObject d, string path, JsonNode? value)
     {
         var keys = path.Split('.');
@@ -104,7 +107,7 @@ public partial class MainView
         }
         else
             d.Remove("heli");
-        if (isHeli || isPlane) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }
+        if (isHeli) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }
         foreach (var k in new[] { "yaw_servo", "tilt", "vanes", "heli" })
             if (d[k] is JsonObject { Count: 0 }) d.Remove(k);
         d.Remove("wing");
@@ -152,7 +155,15 @@ public partial class MainView
                         vtol.Remove(k);
             }
         }
-        else { d.Remove("wings"); d.Remove("surfaces"); d.Remove("aero"); d.Remove("vtol"); }
+        else
+        {
+            d.Remove("wings"); d.Remove("surfaces"); d.Remove("vtol");
+            if (d["aero"] is JsonObject aero)
+            {
+                foreach (var k in aero.Select(kv => kv.Key).Where(k => k != "body_drag_area_m2").ToArray()) aero.Remove(k);
+                if (aero.Count == 0) d.Remove("aero");
+            }
+        }
 
         Set(d, "esc.telemetry", telemetry.IsChecked == true ? JsonValue.Create(true) : null);
         var fastActive = GroupShown("fstrate");
@@ -360,7 +371,7 @@ public partial class MainView
         telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
         hasWing.IsChecked = d["wings"] != null;
         UpdateFrameVisibility();
-        firstFlight.IsChecked = Get(d, "motor.tau_s") == null;
+        firstFlight.IsChecked = !IsCalibrated(d);
         UpdateTuneButtonLabel();
         result.Text = "";
         lastReport = lastSummary = null;
@@ -369,6 +380,7 @@ public partial class MainView
         ClearTune();
         loading = false;
         if (Custom || explicitMotors) DrawTable();
+        RefreshOverrideCant();
         if (autoCheck) { timer.Stop(); timer.Start(); }
         return true;
     }
@@ -397,7 +409,7 @@ public partial class MainView
         showingReport = false;
         outputDrawer.IsVisible = false;
         ClearTune();
-        var hasCalibration = Get(spec, "motor.tau_s") != null
+        var hasCalibration = IsCalibrated(spec)
             || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null || e["thrust_max_n"] != null);
         if (clearsCalibration && hasCalibration)
         {
@@ -445,8 +457,22 @@ public partial class MainView
     // A positive cant tilts a motor outward: to the right on the right side, to the left on the left side.
     double OutSign(int number)
     {
-        var i = Array.FindIndex(shown, g => (g.Number > 0 ? g.Number : Array.IndexOf(shown, g) + 1) == number);
-        return i >= 0 && shown[i].Y < -1e-6 ? -1.0 : 1.0;
+        var i = number - 1;
+        return i >= 0 && i < shown.Length && shown[i].Y < -1e-6 ? -1.0 : 1.0;
+    }
+
+    void RefreshOverrideCant()
+    {
+        var wasLoading = loading;
+        loading = true;
+        foreach (var r in overrideRows)
+        {
+            if (r.CantEdited || r.Extra["axis"] is not JsonArray { Count: 3 } ax
+                || AsDouble(ax[1]) is not double ay || AsDouble(ax[2]) is not double az) continue;
+            var idx = (int)(AsDouble(r.Extra["index"]) ?? Number(r.Index.Text) ?? 0);
+            r.CantDeg.Text = Show(Math.Round(Math.Atan2(OutSign(idx) * ay, -az) * 180.0 / Math.PI, 1));
+        }
+        loading = wasLoading;
     }
 
     void AddOverrideRow(JsonObject? m = null)

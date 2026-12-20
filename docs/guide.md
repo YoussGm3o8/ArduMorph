@@ -38,7 +38,7 @@ Review `out/report.md` for warnings, estimated parameters, and stability margins
 
 ## 4. Calibrate from a flight log
 
-For matrix multirotors, Tricopters, and VTOL hover frames (not fixed-wing planes, helicopters, SingleCopter, CoaxCopter, or Bicopter), hover **30 s (minimum 25 s airborne)** in AltHold or QLoiter without payload, applying four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
+For all rotorcraft and VTOL hover frames (not fixed-wing planes), hover **30 s (minimum 25 s airborne)** in AltHold or QLoiter without payload, applying four crisp roll, pitch, and yaw stick doublets. Download the `.bin` log and run:
 
 ```sh
 uv run ardumorph calibrate my_drone.toml flight.bin

@@ -99,6 +99,7 @@ public partial class MainView
                         ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
                         : "auto";  // a blank field: ArduMorph uses its own value
             Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
+            RefreshOverrideCant();
         }
         finally
         {
@@ -130,7 +131,8 @@ public partial class MainView
         var isHeli = cls is 6 or 11;
         var isPlane = cls == -2;
         var hasMultirotorMotors = !isHeli && !isPlane;
-        var canCalibrate = hasMultirotorMotors && cls is not (8 or 9 or 10);
+        var canCalibrate = !isPlane;
+        var calibrated = IsCalibrated(d);
         var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
         var first = firstFlight.IsChecked == true;
         var mine = edits;
@@ -150,7 +152,7 @@ public partial class MainView
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"{gentle} at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
                 ? (wing && VtolKind() == null ? $"{gentle} at {factor:0%} hover bandwidth." : $"{gentle} at {factor:0%} bandwidth.")
-                : Get(d, "motor.tau_s") != null ? "final calibrated tune." : "full-bandwidth tune ready."));
+                : calibrated ? "final calibrated tune." : "full-bandwidth tune ready."));
         var hasSurfaces = d["surfaces"] is JsonArray { Count: > 0 };
         var benchExtra = hasSurfaces && isTiltrotor
             ? " Also check the control-surface directions and throws and the tilt-servo directions on the bench."
@@ -173,7 +175,7 @@ public partial class MainView
                 "1. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
                 hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"." : null,
                 $"{step3} With the blades off, check on the bench the swashplate directions for cyclic and collective, the pitch range, the tail rotor direction and the head-speed governor.",
-                $"{step4} Hover with care. Hover log calibration is not available for helicopters.",
+                $"{step4} Hover with care, then calibrate from the log to refine the tune.",
             ]
             : [
                 headline,
@@ -203,6 +205,7 @@ public partial class MainView
         var steps = kept.Where(s => s.Length > 2 && char.IsDigit(s[0]) && s[1] == '.').ToArray();
         ShowTune(r, d, headline, [.. kept.Skip(1).Except(steps)], [.. steps.Select(s => s[2..].TrimStart())], outFiles);
         Draw(Motors(r), (double)r["prop_m"]!, true, (bool)r["lua_mixer"]!);
+        RefreshOverrideCant();
     }
 
     async Task ExportAll(JsonObject outFiles)

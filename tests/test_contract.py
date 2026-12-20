@@ -1,0 +1,161 @@
+"""Contract tests on exported behavior: what the vehicle flies, and what the firmware accepts."""
+
+import copy
+import math
+import tomllib
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from ardumorph import aero, coupled, fixedwing, flight, physics, predict, tune
+from ardumorph.physics import analyze
+from ardumorph.spec import SpecError, load_spec, parse_spec
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def raw(name):
+    return tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8"))
+
+
+# Firmware validity of the specification
+
+
+def test_fast_rate_is_refused_on_a_helicopter():
+    d = raw("heli500")
+    d["controller"] = {"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 4000}
+    with pytest.raises(SpecError, match="fast_rate"):
+        parse_spec(d)
+
+
+@pytest.mark.parametrize("cls", [8, 9])
+def test_quadplane_refuses_single_and_coax_copter(cls):
+    d = raw("quadplane")
+    d["frame"]["class"] = cls
+    d["frame"].pop("type", None)
+    with pytest.raises(SpecError):
+        parse_spec(d)
+
+
+def test_frame_class_10_with_wings_needs_a_tailsitter():
+    d = raw("quadplane")
+    d["frame"]["class"] = 10
+    d["frame"].pop("type", None)
+    with pytest.raises(SpecError):
+        parse_spec(d)
+
+
+@pytest.mark.parametrize("blades", [0, 1, 17])
+def test_heli_blades_out_of_range(blades):
+    d = raw("heli500")
+    d["heli"]["blades"] = blades
+    with pytest.raises(SpecError, match="heli.blades"):
+        parse_spec(d)
+
+
+@pytest.mark.parametrize("name", [".", "..", "a..b"])
+def test_name_cannot_leave_the_output_directory(name):
+    d = raw("quad5")
+    d["name"] = name
+    with pytest.raises(SpecError, match="name"):
+        parse_spec(d)
+
+
+def test_motor_tau_in_milliseconds_is_refused():
+    d = raw("quad5")
+    d.setdefault("motor", {})["tau_s"] = 40.0
+    with pytest.raises(SpecError, match="tau_s"):
+        parse_spec(d)
+
+
+# Model
+
+
+@pytest.mark.parametrize("name", ["plane", "quadplane", "tricopter_tiltrotor"])
+def test_straight_cruise_without_sideslip_has_no_side_force(name):
+    v = analyze(load_spec(EXAMPLES / f"{name}.toml"))
+    _, cg, _ = physics.mass_properties(v.spec, 0.0)
+    force, moment = aero.loads(v, cg, np.array([18.0, 0.0, 1.0]), np.zeros(3), np.zeros(len(v.spec.rotors)))
+    assert abs(force[1]) < 1e-6 and abs(moment[0]) < 1e-6 and abs(moment[2]) < 1e-6
+
+
+@pytest.mark.parametrize("hz", [50, 200])
+def test_coupled_cost_matches_tune_performance_at_other_loop_rates(hz):
+    d = raw("wing45")
+    d["controller"] = {"loop_hz": hz}
+    v = analyze(parse_spec(d))
+    points = [(case, flight.trim(v, speed, payload)) for case, payload in ((v.min, 0.0), (v.max, v.spec.mass_max - v.spec.mass_min))
+              for speed in (0.0, 14.0)]
+    c = coupled.Coupling(v, points, pair=[2, 3, 0, 1])
+    q = c.problem()
+    params = tune.initial_guess(c.plant, v.dt)
+    assert np.allclose(np.asarray(tune.check(c.plant, params, q=q).cost), np.asarray(tune.performance(q, params)), rtol=1e-6)
+
+
+def test_non_integrating_yaw_damper_with_high_low_frequency_gain_is_stable():
+    # L = K ka s / (s^2 + c s + k): +90 deg at low frequency, |L(0.01 Hz)| > 1, all closed-loop poles in the left half plane
+    w = 2 * math.pi * np.logspace(-2, 2, 400)
+    s = 1j * w
+    loop = (0.5 * 80.0 * s / (s**2 + 0.8 * s + 2.25))[None, :]
+    assert abs(loop[0, 0]) > 1 and loop[0, 0].real > 0
+    assert bool(tune.margins(loop)[2][0])
+
+
+def test_override_rotor_does_not_inherit_the_measured_thrust_of_another_prop():
+    d = raw("tricopter_tiltrotor")
+    plain = analyze(parse_spec(copy.deepcopy(d)))
+    d.setdefault("prop", {})["thrust_max_n"] = float(plain.prop.k_t * plain.prop.omega(1.0) ** 2)
+    v = analyze(parse_spec(d))
+    big = [i for i, r in enumerate(v.spec.rotors) if r.prop_diameter is not None]
+    assert big
+    for i in big:
+        assert v.props[i].k_t == pytest.approx(plain.props[i].k_t, rel=1e-6)
+
+
+def test_per_motor_time_constant_sets_its_rotor_inertia_only():
+    d = raw("quad5")
+    plain = analyze(parse_spec(copy.deepcopy(d)))
+    hover = plain.min.hover * plain.factors[:, 3]
+    tau0 = float(plain.prop.tau(float(plain.prop.omega(plain.prop.duty(hover[0])))))
+    d["motor"]["tau_s"] = 1.2 * tau0
+    d["motors"][0]["tau_s"] = 0.8 * tau0
+    v = analyze(parse_spec(d))
+    j = [pr.rotor_inertia for pr in v.props]
+    assert j[0] == pytest.approx(plain.prop.rotor_inertia * 0.8, rel=0.05)
+    assert j[1] == pytest.approx(plain.prop.rotor_inertia * 1.2, rel=0.05)
+
+
+# Exported tunes
+
+
+def test_helicopter_flies_one_gain_set_that_meets_the_full_limits_at_every_mass():
+    d = raw("heli500")
+    d["mass"]["max_kg"] = 3.2
+    p = predict.predict(parse_spec(d), iters=40)
+    assert np.array_equal(p.tuned["min"], p.tuned["max"])
+    assert p.low == p.high
+    for name in ("minimum mass", "middle mass", "maximum mass"):
+        pm, gm = p.checks[name]
+        assert (np.asarray(pm) >= tune.PM_LIMIT).all() and (np.asarray(gm) >= tune.GM_LIMIT).all(), name
+
+
+def test_tailsitter_airspeed_min_is_above_the_stall_speed_at_maximum_mass():
+    spec = load_spec(EXAMPLES / "wing45.toml")
+    p = predict.predict(spec, iters=30, first_flight=True)
+    v = p.vehicle
+    stall = aero.stall_speed(spec, v.max.mass)
+    assert p.values["AIRSPEED_MIN"] >= 1.2 * stall - 1e-9
+    assert p.values["Q_ASSIST_SPEED"] >= stall
+
+
+def test_fixed_wing_checks_six_variants_with_flex_below_nyquist():
+    v = analyze(load_spec(EXAMPLES / "plane.toml"))
+    assert v.dt == pytest.approx(1 / 50)
+    soft, stiff = fixedwing._flex_modes(v.dt)
+    assert stiff < 0.5 / v.dt and soft < stiff
+    quad = analyze(load_spec(EXAMPLES / "quad5.toml"))
+    base = tune.axis_plants(quad, quad.min)
+    out = fixedwing._robust_variants(lambda: base, [()], v.dt)
+    assert len(out) == 6 * len(base)
+

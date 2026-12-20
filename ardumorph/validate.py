@@ -217,8 +217,7 @@ def adapter_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> 
         # a plant that is not the modelled one: 10 times less inertia, so 10 times the loop gain (20 dB)
         rates = []
         s.on_tick = lambda: rates.append(float(np.degrees(np.linalg.norm(s.airframe.omega))))
-        s.airframe.inertia = s.airframe.inertia / 10
-        s.airframe.inertia_inv = s.airframe.inertia_inv * 10
+        s.airframe.scale_inertia(10)
         for pwm in (1600, 1500):  # a small stick step starts the oscillation
             s.rc[0] = pwm
             s.pump(0.5)

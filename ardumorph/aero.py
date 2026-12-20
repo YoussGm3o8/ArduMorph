@@ -332,8 +332,13 @@ def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, w
         downwash = [0.0] * len(spec.wings)
         if len(spec.wings) > 1:  # each wing gets the downwash of the wings ahead of it in the airflow
             wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
-            downwash = [sum(np.where(v_body @ (w.position - other.position) < 0, wake, 0.0) for other, wake in zip(spec.wings, wakes) if other is not w)
-                        for w in spec.wings]
+            normals = [wing_frame(w)[2] for w in spec.wings]
+            # Downwash is a velocity along the upstream wing normal. Project it onto the downstream normal: a
+            # horizontal tail sees all of it, a vertical fin none, and a V-tail panel cos(dihedral).
+            downwash = [sum(np.where(v_body @ (w.position - other.position) < 0,
+                                     wake * float(np.dot(normals[j], normals[i])), 0.0)
+                            for j, (other, wake) in enumerate(zip(spec.wings, wakes)) if other is not w)
+                        for i, w in enumerate(spec.wings)]
         wing_force, wing_moment = 0.0, 0.0
         for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
             sd = None if wing_deltas is None else wing_deltas[idx]

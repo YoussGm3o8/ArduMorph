@@ -15,7 +15,7 @@
 
 ---
 
-ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transition parameters, and an onboard Lua adapter directly from an airframe specification. Every output meets `>= 45 deg` phase margin and `>= 6 dB` gain margin across payload extremes, frame flex, and loop delay.
+ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transition parameters, and an onboard Lua adapter directly from an airframe specification. In the model, the gains that the vehicle flies meet `>= 45 deg` phase margin and `>= 6 dB` gain margin at both payload extremes, with frame flex, a slow motor, and extra loop delay.
 
 <div align="center">
   <img src="docs/images/app-tune.png" alt="ArduMorph Tune tab with stability margins against their limits, the predicted step response, the gains and the pre-flight checklist" width="880" />

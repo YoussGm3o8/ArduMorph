@@ -13,6 +13,8 @@ set to 180 deg about X and `gazeboXYZToNED` set to 180 deg X, 90 deg Z.
 from __future__ import annotations
 
 import math
+import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -299,7 +301,6 @@ def _wing_lift_drag_xml(
 def _surface_plan(spec: Spec) -> list[dict]:
     """Assign ArduPlane servo channels and control-surface joint specs for all spec.surfaces."""
     plan = []
-    ruddervator_idx = 0
     for si, surf in enumerate(spec.surfaces):
         w = spec.wings[surf.wing]
         aspect = w.span**2 / w.area
@@ -349,15 +350,24 @@ def _surface_plan(spec: Spec) -> list[dict]:
             })
         elif surf.kind == "ruddervator":
             # Left V-tail (y_flu > 0 or first): channel 1 (fn 79 VTailLeft); Right V-tail: channel 3 (fn 80 VTailRight).
-            is_left = (float(_flu(w.position)[1]) > 0.0) if abs(float(w.position[1])) > 1e-3 else (ruddervator_idx == 0)
-            ruddervator_idx += 1
-            ch, fn = (1, 79) if is_left else (3, 80)
-            plan.append({
-                "name": f"ruddervator_{si}", "wing": surf.wing, "side": 0.0,
-                "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
-                "offset": -0.5, "rad_to_cl": cl_delta,
-            })
+            # A centered single-panel V-tail is split into left (fn 79) and right (fn 80) panels.
+            if abs(float(w.position[1])) <= 1e-3:
+                for side, label, ch, fn in ((1.0, "left", 1, 79), (-1.0, "right", 3, 80)):
+                    plan.append({
+                        "name": f"ruddervator_{si}_{label}", "wing": surf.wing, "side": side,
+                        "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
+                        "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                        "offset": -0.5, "rad_to_cl": cl_delta,
+                    })
+            else:
+                is_left = float(_flu(w.position)[1]) > 0.0
+                ch, fn = (1, 79) if is_left else (3, 80)
+                plan.append({
+                    "name": f"ruddervator_{si}", "wing": surf.wing, "side": 0.0,
+                    "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
+                    "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                    "offset": -0.5, "rad_to_cl": cl_delta,
+                })
     return plan
 
 
@@ -672,6 +682,23 @@ def _add_vane_elements(
         params[f"SERVO{ch + 1}_TRIM"] = 1500
 
 
+def _tilt_rotor_functions(spec: Spec, channels: list[int]) -> dict[int, int]:
+    """ArduPlane tilt servo function for each rotor channel in tilt_mask (0-based channel -> function)."""
+    tilted = [(ch, spec.rotors[i]) for i, ch in enumerate(channels) if spec.vtol.tilt_mask & (1 << ch)]
+    front_lr = any(r.position[0] >= 0 and abs(r.position[1]) > 1e-3 for _, r in tilted)
+    rear_lr = any(r.position[0] < 0 and abs(r.position[1]) > 1e-3 for _, r in tilted)
+    out = {}
+    for ch, r in tilted:
+        if abs(r.position[1]) <= 1e-3:
+            fn = 45  # TiltMotorRear
+        elif front_lr and rear_lr and r.position[0] < 0:
+            fn = 46 if r.position[1] < 0 else 47  # TiltMotorRearLeft / Right
+        else:
+            fn = 75 if r.position[1] < 0 else 76  # TiltMotorFrontLeft / Right
+        out[ch] = fn
+    return out
+
+
 def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[str, dict, float]:
     """Build model.sdf text, setup parameter dict, and ground-clearance spawn height (m)."""
     spec = vehicle.spec
@@ -724,14 +751,22 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     rotor_channel_offset = 0 if kind == "multirotor" else 4
     channels = motor_channels(spec.frame_class, len(spec.rotors)) if spec.rotors else []
     tilt_mask = spec.vtol.tilt_mask if (spec.vtol and spec.vtol.kind == "tiltrotor") else 0
-    tilt_channels: dict[str, tuple[int, int]] = {}  # key -> (0-based channel, SERVOx_FUNCTION)
+    tilt_channels: dict[int, tuple[int, int]] = {}  # function -> (0-based channel, SERVOx_FUNCTION)
+    tilt_fn_by_ch: dict[int, int] = {}
     if kind == "tiltrotor":
         next_ch = rotor_channel_offset + (max(channels) + 1 if channels else 0)
         if spec.vtol.tilt_type == 2:
-            tilt_channels["left"] = (next_ch, 75)   # TiltMotorsFrontLeft
-            tilt_channels["right"] = (next_ch + 1, 76)  # TiltMotorsFrontRight
+            tilt_fn_by_ch = _tilt_rotor_functions(spec, channels)
+            for fn in (75, 76, 45, 46, 47):
+                if fn in tilt_fn_by_ch.values():
+                    if next_ch > 15:
+                        raise ValueError("VTOL needs more than 16 ArduPilot servo channels")
+                    tilt_channels[fn] = (next_ch, fn)  # TiltMotorsFrontLeft/FrontRight/Rear/RearLeft/RearRight
+                    next_ch += 1
         else:
-            tilt_channels["all"] = (next_ch, 41)    # MotorTilt
+            if next_ch > 15:
+                raise ValueError("VTOL needs more than 16 ArduPilot servo channels")
+            tilt_channels[41] = (next_ch, 41)  # MotorTilt
 
     arm_radius = 0.04 * spec.prop_diameter
     nac_mass = min(_NACELLE_MASS, 0.02 * total_mass)
@@ -781,13 +816,12 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             )
             plugins_xml.append(_apply_joint_force_xml(tilt_joint))
             if spec.vtol.tilt_type == 2:
-                side_key = "left" if p_flu[1] >= 0.0 else "right"
-                t_ch, t_fn = tilt_channels[side_key]
+                t_ch, t_fn = tilt_channels[tilt_fn_by_ch[ch]]
                 yaw_ang = spec.vtol.tilt_yaw_angle_deg if spec.vtol.tilt_yaw_angle_deg is not None else 30.0
                 total_ang = 90.0 + yaw_ang
                 tilt_mult, tilt_off = math.radians(total_ang), -yaw_ang / total_ang
             else:
-                t_ch, t_fn = tilt_channels["all"]
+                t_ch, t_fn = tilt_channels[41]
                 tilt_mult, tilt_off = math.pi / 2.0, 0.0
             controls_xml.append(
                 _position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=15.0, d_gain=0.25, cmd_max=10.0)
@@ -901,6 +935,11 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     if kind in ("plane", "quadplane"):
         prop_c = vehicle.prop
         diam_c = spec.prop_diameter
+        if spec.vtol is not None and spec.vtol.cruise_motor_thrust is not None:
+            w_max = float(prop_c.omega(1.0))
+            t_now = prop_c.k_t * w_max**2
+            if t_now > 0:
+                prop_c = replace(prop_c, k_t=prop_c.k_t * (spec.vtol.cruise_motor_thrust / t_now))
         p_cruise = np.array([0.5 * spec.body_size[0] + 0.03, 0.0, 0.0])
         rot_c = _rot_z_to(np.array([1.0, 0.0, 0.0]))
         rpy_c = _rot_to_rpy(rot_c)
@@ -1365,6 +1404,11 @@ def _readme(spec: Spec, kind: str, payload: float) -> str:
             "\nNote: helicopter swashplate uses H1 non-CCPM mixing (H_SW_TYPE = 1) with an effective-height\n"
             "cyclic gimbal and variable-pitch LiftDrag main and tail rotors as a physics approximation.\n"
         )
+    elif kind == "multirotor" and spec.frame_class in (8, 9):
+        extra = (
+            "\nNote: SingleCopter/CoaxCopter vanes use LiftDrag without rotor slipstream, so hover attitude\n"
+            "control is not modeled in Gazebo.\n"
+        )
     return (
         f"ArduMorph Gazebo Harmonic export: {name} ({kind}, payload {payload:.3f} kg)\n"
         "====================================================================\n\n"
@@ -1395,6 +1439,11 @@ def export(spec: Spec, out_dir: str | Path, payload: float = 0.0) -> dict[str, P
     if payload < 0:
         raise ValueError(f"payload must be >= 0, got {payload}")
     kind = _vehicle_kind(spec)
+    if kind == "heli" and (spec.frame_class == 11 or (spec.heli is not None and spec.heli.dual_separation)):
+        raise ValueError("Gazebo export does not support tandem helicopters (frame.class 11 or heli.dual_separation_m)")
+    if kind == "multirotor" and spec.frame_class in (8, 9):
+        warnings.warn("Gazebo LiftDrag vanes have no rotor slipstream: hover attitude control is not modeled",
+                      RuntimeWarning, stacklevel=2)
     vehicle = physics.analyze(spec)
     model_sdf, params, spawn_z = _build_model_and_params(vehicle, payload)
 

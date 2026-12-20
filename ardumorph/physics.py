@@ -165,7 +165,13 @@ def _rotor_props(spec: Spec, base_prop: Propulsion) -> list[Propulsion] | None:
         if all(getattr(r, f) is None for f in fields):
             out.append(base_prop)
             continue
-        sub = replace(spec, **{f: getattr(r, f) if getattr(r, f) is not None else getattr(spec, f) for f in fields})
+        sizing = ("kv", "resistance", "no_load_current", "motor_mass", "stator_diameter", "stator_height",
+                  "prop_diameter", "prop_pitch", "prop_blades", "prop_mass")
+        values = {f: getattr(r, f) if getattr(r, f) is not None else getattr(spec, f) for f in fields}
+        # A measured top-level thrust belongs to the top-level propeller, not to a differently sized rotor.
+        if r.thrust_max is None and any(getattr(r, f) is not None for f in sizing):
+            values["thrust_max"] = None
+        sub = replace(spec, **values)
         ratio = sub.prop_pitch / sub.prop_diameter
         if not 0.25 <= ratio <= 1.0:
             raise SpecError(f"motor prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
@@ -692,6 +698,30 @@ def free_rotor_tau(spec: Spec, prop: Propulsion, props, x) -> float | None:
     return float(np.mean(taus)) if taus else None
 
 
+def _match_rotor_taus(spec: Spec, prop: Propulsion, props, factors, hover):
+    """(prop, props) with the rotor inertia matched to the measured time constants in hover.
+
+    motor.tau_s scales the rotors without their own tau_s by one factor (their mean model time constant becomes the measured
+    one): the rotor inertia of the model has the largest error. A rotor with its own motors[i].tau_s gets its own factor."""
+    x = hover * factors[:, 3]
+    if spec.tau_motor is not None:
+        base_tau = free_rotor_tau(spec, prop, props, x)
+        if base_tau is not None:
+            scale = spec.tau_motor / max(base_tau, 1e-6)
+            if props is not None:
+                props = [pr if r.tau_motor is not None else replace(pr, rotor_inertia=pr.rotor_inertia * scale)
+                         for r, pr in zip(spec.rotors, props)]
+            prop = replace(prop, rotor_inertia=prop.rotor_inertia * scale)
+    if any(r.tau_motor is not None for r in spec.rotors):
+        plist = [prop] * len(spec.rotors) if props is None else list(props)
+        for i, (r, pr, xi) in enumerate(zip(spec.rotors, plist, x)):
+            if r.tau_motor is not None:
+                tau = float(pr.tau(float(pr.omega(pr.duty(xi)))))
+                plist[i] = replace(pr, rotor_inertia=pr.rotor_inertia * r.tau_motor / max(tau, 1e-6))
+        props = plist
+    return prop, props
+
+
 def analyze(spec: Spec) -> Vehicle:
     dt = 1.0 / spec.controller.loop_hz
     if spec.heli is not None:
@@ -717,12 +747,7 @@ def analyze(spec: Spec) -> Vehicle:
     is_non_matrix = spec.frame_class in NON_MATRIX_FRAMES
     case_fn = _non_matrix_mass_case if is_non_matrix else _mass_case
     lo = case_fn(spec, prop, factors, derate, 0.0, GYRO_FILTER_MIN, props, dt)
-    base_tau = free_rotor_tau(spec, prop, props, lo.hover * factors[:, 3])
-    if spec.tau_motor is not None and base_tau is not None:  # measured in hover: the rotor inertia of the model has the largest error
-        scale = spec.tau_motor / max(base_tau, 1e-6)
-        plist = [prop] * len(spec.rotors) if props is None else props
-        for pr in {id(p): p for p in [prop, *plist]}.values():
-            pr.rotor_inertia *= scale
+    prop, props = _match_rotor_taus(spec, prop, props, factors, lo.hover)
     # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
     gyro_filter_hz = float(min(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)), GYRO_FILTER_MAX))
     lo = case_fn(spec, prop, factors, derate, 0.0, gyro_filter_hz, props, dt)

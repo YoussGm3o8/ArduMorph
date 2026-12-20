@@ -251,7 +251,8 @@ tail rotor yaw      ka_y      = T_tail * l_tail / I_z,   T_tail = 3 * Q_main / l
 A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw.
 The tuner uses the bounds of `AC_AttitudeControl_Heli` (`tune.heli_bounds`) and no surrogate start: it starts from the analytic gains.
 The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero yaw FF, as the firmware default.
-The calibration from a hover log does not apply to helicopters.
+The calibration from a hover log applies to helicopters too: it fits the roll and pitch response and damping together (refer to `calibrate.py`).
+The Lua script does not schedule the mass on a helicopter (it stays at lambda = 0). So the tuner finds one gain set, and that set meets the full margin limits at minimum, middle and maximum mass.
 
 ## Layer 2: meta-tuner
 

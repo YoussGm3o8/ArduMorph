@@ -121,7 +121,7 @@ def axis_data(path, axis: str, window=None) -> AxisData:
     right = np.searchsorted(pid["t"], rate["t"]).clip(max=len(pid["t"]) - 1)
     left = np.maximum(right - 1, 0)
     same_loop = np.where(np.abs(pid["t"][left] - rate["t"]) < np.abs(pid["t"][right] - rate["t"]), left, right)
-    pid_sum = (pid["P"] + pid["I"] + pid["D"])[same_loop]
+    pid_sum = (pid["P"] + pid["I"] + pid["D"] + (pid["FF"] if "FF" in pid else 0.0))[same_loop]
     k = slice(None) if window is None else (rate["t"] >= window[0]) & (rate["t"] <= window[1])
     return AxisData(rate["t"][k], np.radians(rate[des])[k], np.radians(rate[act])[k], pid_sum[k], rate[out][k])
 

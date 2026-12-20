@@ -205,6 +205,12 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     return float(v_min), float(cruise), float(v_max)
 
 
+def _flex_modes(dt: float) -> tuple[float, float]:
+    """Soft and stiff bending-mode frequencies (Hz), kept below Nyquist for loop period dt."""
+    stiff = min(100.0, 0.45 / dt)
+    return 0.5 * stiff, stiff
+
+
 def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v: float, v_cruise: float) -> tune.Plant:
     scaler = v_cruise / v
     notch = float(np.clip(vehicle.min.hover_hz, 10.0, 495.0)) if vehicle.spec.rotors else 0.0
@@ -214,19 +220,23 @@ def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, tau_rp, ff_rp, v:
         ka=ka_rp * FW_SCALE * scaler**2, tau_m=np.asarray(tau_rp, float), tau_z=np.zeros(2),
         delay=np.full(2, tune.NOMINAL_DELAY), sat=np.full(2, 0.35), gyro_hz=np.full(2, vehicle.gyro_filter_hz),
         notch_hz=np.full(2, notch), fltt_hz=np.array([5.0, 5.0]), acc_max=np.minimum(0.5 * ka_rp, ACC_MAX_RANGE[:2]),
-        flex_hz=np.full(2, 50.0), flex_gain=np.zeros(2), yaw=np.array([False, False]),
+        flex_hz=np.full(2, _flex_modes(vehicle.dt)[0]), flex_gain=np.zeros(2), yaw=np.array([False, False]),
         damping=damp_rp, stiffness=stiff_rp, ff=np.asarray(ff_rp, float) / scaler,
     )
 
 
 def _robust_variants(make_fn, items: list, dt: float) -> tune.Plant:
-    """Each plant, with flex, with flex at 100 Hz, and with extra delay."""
+    """Each plant in six variants: nominal, soft flex, stiff flex, extra delay, slow motor, high authority with delay."""
+    soft_hz, stiff_hz = _flex_modes(dt)
     out = []
     for item in items:
         b = make_fn(*item)
         full = lambda x: np.full(len(b), x)
-        out += [b, b.replace(flex_gain=full(tune.sim.FLEX_GAIN)), b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(100.0)),
-                b.replace(delay=full(tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY)))]
+        out += [b, b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(soft_hz)),
+                b.replace(flex_gain=full(tune.sim.FLEX_GAIN), flex_hz=full(stiff_hz)),
+                b.replace(delay=full(tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY))),
+                b.replace(tau_m=b.tau_m * tune.SLOW_MOTOR),
+                b.replace(ka=b.ka * tune.HIGH_GAIN, delay=full(tune.NOMINAL_DELAY + max(dt, tune.EXTRA_DELAY)))]
     return tune.Plant.cat(out)
 
 
@@ -243,7 +253,7 @@ def _tune_yaw_damper(vehicle: Vehicle, conds: list, v_cruise: float, z: np.ndarr
             ka=np.array([ka_y * FW_SCALE * scaler**2]), tau_m=np.array([tau_y]), tau_z=np.array([0.0]),
             delay=np.array([tune.NOMINAL_DELAY]), sat=np.array([1.0]), gyro_hz=np.array([vehicle.gyro_filter_hz]),
             notch_hz=np.array([notch]), fltt_hz=np.array([5.0]), acc_max=np.array([ACC_MAX_RANGE[2]]),
-            flex_hz=np.array([50.0]), flex_gain=np.array([0.0]), yaw=np.array([True]),
+            flex_hz=np.array([_flex_modes(dt)[0]]), flex_gain=np.array([0.0]), yaw=np.array([True]),
             damping=np.array([damp_y]), stiffness=np.array([stiff_y]),
         )
 
@@ -261,6 +271,9 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
     """Tune ArduPlane RLL_RATE_*, PTCH_RATE_*, TCONST, and YAW2SRV_DAMP across flight envelope."""
     spec, dt = vehicle.spec, vehicle.dt
     v_min, v_cruise, v_max = _airspeed_bounds(vehicle)
+    # Check the integer speeds that the firmware actually flies (AP_Int16 AIRSPEED_MIN / AIRSPEED_MAX).
+    v_min = max(1, min(math.ceil(v_min - 1e-6), round(v_cruise) - 1))  # rounded up: stays >= 1.2 x stall
+    v_max = max(round(v_cruise) + 1, round(v_max))
     conds = []
     for label, payload in (("min", 0.0), ("max", spec.mass_max - spec.mass_min)):
         mass, cg, inertia = mass_properties(spec, payload)
@@ -322,7 +335,7 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
         "PTCH2SRV_TCONST": float(1.0 / params[1, 5]),
         "YAW2SRV_DAMP": yaw_damp, "YAW2SRV_RLL": 1.0, "YAW2SRV_INT": 0.0,
         # AIRSPEED_MIN and AIRSPEED_MAX are integers in the firmware (AP_Int16); AIRSPEED_CRUISE is a float
-        "AIRSPEED_MIN": max(1, min(round(v_min), round(v_cruise) - 1)), "AIRSPEED_CRUISE": round(v_cruise, 1),
+        "AIRSPEED_MIN": max(1, min(math.ceil(v_min - 1e-6), round(v_cruise) - 1)), "AIRSPEED_CRUISE": round(v_cruise, 1),
         "AIRSPEED_MAX": max(round(v_cruise) + 1, round(v_max)),
         "SCALING_SPEED": round(v_cruise, 1), "PTCH_TRIM_DEG": round(float(np.clip(ptch_trim, -10.0, 10.0)), 2),
     }

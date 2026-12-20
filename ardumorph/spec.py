@@ -662,9 +662,12 @@ def _parse_heli(d: dict) -> HeliSpec | None:
     head_type = h.get("head_type", "fbl")
     if head_type not in ("fbl", "teetering"):
         raise SpecError(f"heli.head_type must be 'fbl' or 'teetering', got {head_type!r}")
+    blades = _num(h, "blades", "heli", default=2, integer=True)
+    if not 2 <= blades <= 16:
+        raise SpecError("heli.blades must be from 2 to 16")
     return HeliSpec(
         rotor_diameter=_positive(_num(h, "rotor_diameter_m", "heli"), "heli.rotor_diameter_m"),
-        blades=_num(h, "blades", "heli", default=2, integer=True),
+        blades=blades,
         blade_chord=_positive(_num(h, "blade_chord_m", "heli"), "heli.blade_chord_m"),
         blade_mass=_positive(_num(h, "blade_mass_kg", "heli"), "heli.blade_mass_kg"),
         head_rpm=_positive(_num(h, "head_rpm", "heli"), "heli.head_rpm"),
@@ -712,13 +715,13 @@ def _parse_aux_actuators(d: dict):
     return vanes, yaw_servo, tilt
 
 
-def _parse_controller(d: dict, has_wings: bool = False, is_pure_plane: bool = False) -> ControllerSpec:
+def _parse_controller(d: dict, has_wings: bool = False, is_pure_plane: bool = False, has_heli: bool = False) -> ControllerSpec:
     ctrl_tbl = d.get("controller", {})
     fast_rate = ctrl_tbl.get("fast_rate", False)
     if not isinstance(fast_rate, bool):
         raise SpecError("controller.fast_rate must be true or false")
-    if fast_rate and has_wings:
-        raise SpecError("controller.fast_rate is supported on ArduCopter only, not ArduPlane or VTOL")
+    if fast_rate and (has_wings or has_heli):
+        raise SpecError("controller.fast_rate is supported on ArduCopter only, not ArduPlane, VTOL or ArduCopter-Heli")
     default_hz = 50.0 if is_pure_plane else 400.0
     ctrl = ControllerSpec(
         loop_hz=_positive(_num(ctrl_tbl, "loop_hz", "controller", default=default_hz), "controller.loop_hz"),
@@ -764,8 +767,13 @@ def _validate_spec(spec: Spec, frame: dict):
         raise SpecError("battery.cells must be from 1 to 14")
     if not 0 < spec.cell_v_min < spec.cell_v_max:
         raise SpecError("battery.cell_v_min must be > 0 and < battery.cell_v_max")
-    if not (isinstance(spec.name, str) and re.fullmatch(r"[\w.-]+", spec.name)):
-        raise SpecError("name can have only letters, digits, '_', '.' and '-'")
+    if not (isinstance(spec.name, str) and re.fullmatch(r"[\w.-]+", spec.name)
+            and spec.name not in (".", "..") and ".." not in spec.name):
+        raise SpecError("name can have only letters, digits, '_', '.' and '-', and cannot contain '..'")
+    taus = [("motor.tau_s", spec.tau_motor)] + [(f"motors[{i}].tau_s", r.tau_motor) for i, r in enumerate(spec.rotors) if r.tau_motor is not None]
+    for name, tau in taus:
+        if tau is not None and not 0.001 <= tau <= 1.0:
+            raise SpecError(f"{name} must be a time constant from 0.001 to 1.0 s, got {tau:g}")
     for key in ("class", "type"):
         if key in frame and not (_is_number(frame[key]) and frame[key] == int(frame[key])):
             raise SpecError(f"frame.{key} must be an integer")
@@ -794,6 +802,13 @@ def _validate_spec(spec: Spec, frame: dict):
     if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.frame_class in NON_MATRIX_FRAMES:
         raise SpecError(f"a motor-only tailsitter needs a matrix frame (frame.class {spec.frame_class} uses servos or vanes): "
                         "use a matrix frame, frame.class 17 with [[motors]], or add [[surfaces]] and [vtol] type = \"tailsitter\"")
+    if spec.vtol is not None and spec.rotors:
+        if spec.frame_class in (8, 9):
+            raise SpecError(f"ArduPlane QuadPlane does not support frame.class {spec.frame_class} (SingleCopter/CoaxCopter): "
+                            "use a matrix frame or a tailsitter")
+        if spec.frame_class == 10 and spec.vtol.kind != "tailsitter":
+            raise SpecError("frame.class 10 (tailsitter/bicopter) needs [vtol] type = \"tailsitter\"; "
+                            "bicopter tiltrotors with Q_TILT_TYPE = 3 are not supported")
     if spec.vtol and spec.vtol.assist_speed is not None and spec.airspeed_min is not None and spec.vtol.assist_speed >= spec.airspeed_min:
         raise SpecError(f"vtol.assist_speed_ms ({spec.vtol.assist_speed:g}) must be < aero.airspeed_min_ms ({spec.airspeed_min:g})")
     if spec.vtol and spec.vtol.kind == "tiltrotor":
@@ -849,7 +864,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     vanes, yaw_servo, tilt = _parse_aux_actuators(d)
     if yaw_servo is not None and not 0 <= yaw_servo.motor_index < len(rotors):
         raise SpecError(f"yaw_servo.motor_index must be from 0 to {len(rotors) - 1} (0 is the first motor), got {yaw_servo.motor_index}")
-    controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors)
+    controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors,
+                                   has_heli=heli is not None)
 
     body_size = _vec(mass, "body_size_m", "mass")
     battery_size = _vec(batt, "size_m", "battery")

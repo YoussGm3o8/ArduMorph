@@ -182,6 +182,37 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void PlanePropulsionAndMultirotorBodyDragSurviveRead()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            // A powered plane keeps [motor], [prop] and [battery]: the top speed and AIRSPEED_MAX use them.
+            var plane = LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"));
+            var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
+            foreach (var k in new[] { "motor", "prop", "battery" })
+                plane[k] = quad[k]!.DeepClone();
+            Assert.True(view.Load(plane));
+            var (d, error) = view.Read();
+            Assert.Null(error);
+            foreach (var k in new[] { "motor", "prop", "battery" })
+                Assert.NotNull(d![k]);
+
+            // A multirotor without wings keeps aero.body_drag_area_m2 (level speed and wind hold).
+            quad["aero"] = new JsonObject { ["body_drag_area_m2"] = 0.04 };
+            Assert.True(view.Load(quad));
+            (d, error) = view.Read();
+            Assert.Null(error);
+            Assert.Equal(0.04, AsDouble(d!["aero"]!["body_drag_area_m2"]), 6);
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
     public void MotorOnlyTailsitterDropsSurfacesAddedByAnotherVtolType()
     {
         var root = RepoRoot();
@@ -729,7 +760,8 @@ public class SpecRoundTripTests
             }
             """)!.AsObject();
             Assert.True(view.Load(heli));
-            Assert.False(view.CalibrateEnabledForTest);
+            Assert.True(view.CalibrateEnabledForTest);  // calibrate.py supports helicopter hover logs
+            Assert.False(view.FastRateEnabledForTest);  // arducopter-heli has no FSTRATE_* parameters
             Assert.True(view.FirstFlightCheckedForTest);
             Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
 
@@ -749,11 +781,12 @@ public class SpecRoundTripTests
             Assert.False(view.FastRateEnabledForTest);
             Assert.False(view.HasWingEnabledForTest);
 
-            // SingleCopter / CoaxCopter / Bicopter disable Calibrate from log; Tricopter & Quad X enable it.
+            // Every rotorcraft frame enables Calibrate from log; SingleCopter / CoaxCopter cannot have wings (no QuadPlane support).
             foreach (var cls in new[] { 8, 9, 10 })
             {
                 view.SetFrameByClassForTest(cls);
-                Assert.False(view.CalibrateEnabledForTest);
+                Assert.True(view.CalibrateEnabledForTest);
+                Assert.Equal(cls == 10, view.HasWingEnabledForTest);
             }
             view.SetFrameByClassForTest(7);
             Assert.True(view.CalibrateEnabledForTest);

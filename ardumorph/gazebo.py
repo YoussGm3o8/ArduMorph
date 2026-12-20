@@ -339,18 +339,21 @@ def _fly_course(s, together, me, out):
     s.pump(until=lambda: together.go("arm", me), timeout=180)
     s.arm()
     s.pump(until=lambda: together.go("takeoff", me), timeout=60)
-    link.command_long_send(mav.target_system, mav.target_component, mavutil.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, 0, ALTITUDE)
+    with s.mav_lock:
+        link.command_long_send(mav.target_system, mav.target_component, mavutil.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, 0, ALTITUDE)
     s.pump(until=lambda: s.alt > ALTITUDE - 0.5, timeout=40)
     s.rc[2] = 1500
     # Time is the plant time. The telemetry time (s.sim_time) can be late: two simulations and the viewer share this process.
     clock = lambda: s.airframe.time
-    link.request_data_stream_send(mav.target_system, mav.target_component, mavutil.mavlink.MAV_DATA_STREAM_ALL, 10, 1)  # less telemetry to read
+    with s.mav_lock:
+        link.request_data_stream_send(mav.target_system, mav.target_component, mavutil.mavlink.MAV_DATA_STREAM_ALL, 10, 1)  # less telemetry to read
+    lock = s.mav_lock
     step = time_s[1] - time_s[0]
     state = {"start": None, "hover": False, "down": 0.0, "descend": False, "last": clock()}
     rows = []  # time, altitude, body rate (deg/s), distance to the side of the course line (m), tilt (deg)
     out["marks"], out["clock"] = {}, -math.inf
 
-    def tick():
+    def tick_unlocked():
         now = clock()
         out["clock"] = max(out["clock"], s.sim_time - now)  # log time minus plant time; a late telemetry sample gives less
         if state["start"] is None and state["hover"] and together.go("course", me):
@@ -371,6 +374,10 @@ def _fly_course(s, together, me, out):
         tilt = math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (x * x + y * y)))))
         rows.append((now, s.alt, float(np.degrees(np.linalg.norm(a.omega))), float(np.linalg.norm(near - a.pos[:2], axis=1).min()), tilt))
 
+    def tick():
+        with lock:
+            tick_unlocked()
+
     # The targets go out from their own thread at 20 Hz. The telemetry thread can be late for seconds,
     # and the firmware flies straight on when it gets no new target.
     stop = threading.Event()
@@ -386,16 +393,22 @@ def _fly_course(s, together, me, out):
         end = clock() + seconds
         s.pump(until=lambda: clock() >= end, timeout=seconds + 60)
 
+    def started():
+        with lock:
+            return state["start"] is not None
+
     try:
         wait(4)
         name = "ATC_RAT_RLL_P"
         out["gain"] = [s.get_param(name)]
-        state["hover"] = True  # the course starts when the other vehicle is in hover too
-        s.pump(until=lambda: state["start"] is not None, timeout=60)
+        with lock:
+            state["hover"] = True  # the course starts when the other vehicle is in hover too
+        s.pump(until=lambda: started(), timeout=60)
         wait(time_s[-1] + 4)
-        out["marks"]["end"] = clock()
         out["gain"].append(s.get_param(name))
-        state["descend"] = True
+        with lock:
+            out["marks"]["end"] = clock()
+            state["descend"] = True
         s.pump(until=lambda: s.alt < 0.4, timeout=60)
     finally:
         stop.set()
