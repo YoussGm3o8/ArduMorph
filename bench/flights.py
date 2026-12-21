@@ -6,7 +6,8 @@
 
 Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/results.md section 1), random100 (the 100 random
 multirotors of section 1, generator seed 12345). Plants: calm (gust 0) and gust (default gust 0.05). Methods: ardumorph,
-quicktune, autotune (the firmware tuners start from the prop-size rules and tune at maximum mass).
+quicktune, autotune, qt_at (QuickTune then AutoTune, as docs/results.md section 1). The firmware tuners start from the
+prop-size rules and tune at maximum mass.
 A flight is done when its row is in OUT/flights.jsonl: a rerun skips it. A row with an error that is not a refusal runs again.
 Needs ARDUMORPH_SITL_BIN and a Linux shell (WSL on Windows). Each job uses its own SITL instance: INSTANCE + job number.
 """
@@ -148,7 +149,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=("smoke", "scorecard", "random100"))
     ap.add_argument("--plant", default="calm", help="calm, gust or both separated by commas")
-    ap.add_argument("--method", default="ardumorph", help="ardumorph, quicktune, autotune, separated by commas")
+    ap.add_argument("--method", default="ardumorph", help="ardumorph, quicktune, autotune, qt_at, separated by commas")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--vehicles", help="only these vehicles of the set, separated by commas")
     ap.add_argument("--out", type=Path)

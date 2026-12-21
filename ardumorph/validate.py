@@ -108,7 +108,7 @@ def crossover(vehicle, rate_p) -> list:
     return [float(p * ka) / (2 * math.pi) for p, ka in zip(rate_p, vehicle.max.ka)]
 
 
-MODES = ("ardumorph", "fixed", "amc", "quicktune", "quicktune_min", "autotune", "autotune_min")
+MODES = ("ardumorph", "fixed", "amc", "quicktune", "quicktune_min", "autotune", "autotune_min", "qt_at", "qt_at_min")
 
 
 def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=None, rough=None) -> dict:
@@ -148,10 +148,13 @@ def parameter_set(prediction: Prediction, mode: str, run_dir, instance=0, plane=
     if mode != "ardumorph":
         mid = export.scheduled(vehicle, vehicle.at_payload(0.5), 0.5 * (prediction.tuned["min"] + prediction.tuned["max"]))
         values |= mid if mode == "fixed" else baselines.amc(vehicle)
-        if mode.startswith(("quicktune", "autotune")):
+        if mode.startswith(("quicktune", "autotune", "qt_at")):
             values["INS_HNTCH_ENABLE"] = 1  # the Methodic Configurator sets the notch before the in-flight tune: here it has the ArduMorph values
-            tuner = quicktune.quicktune if mode.startswith("quicktune") else quicktune.autotune
-            values |= tuner(vehicle, values, Path(run_dir) / "tune", instance, 0.0 if mode.endswith("_min") else None, rough)
+            # qt_at: the Methodic Configurator sequence, QuickTune and then AutoTune from the QuickTune gains
+            tuners = {"quicktune": [quicktune.quicktune], "autotune": [quicktune.autotune],
+                      "qt_at": [quicktune.quicktune, quicktune.autotune]}[mode.removesuffix("_min")]
+            for i, tuner in enumerate(tuners):
+                values |= tuner(vehicle, values, Path(run_dir) / f"tune{i or ''}", instance, 0.0 if mode.endswith("_min") else None, rough)
         rate_p = [values[f"ATC_RAT_{axis}_P"] for axis in export.AXES]  # the chirp band follows the gains that fly
         # a custom frame needs the mixer part of the script in every mode
         script = lua.mixer_only(script) if vehicle.spec.frame_class is None else None
