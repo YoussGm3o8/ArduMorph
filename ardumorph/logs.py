@@ -136,11 +136,18 @@ def surface_data(path, axis: str, window=None) -> AxisData:
     if not all(name in log for name in ("SIDD", "SIDP")):
         raise ValueError("the log has no SIDD and SIDP messages: fly a chirp with SID_AXIS 22 (roll) or 23 (pitch)")
     d, p = log["SIDD"], log["SIDP"]
-    n = min(len(d["t"]), len(p["t"])) - 1
-    t, chirp, out = d["t"][:n], d["Targ"][:n], p["Aile" if axis == "roll" else "Elev"][1:n + 1]
-    k = slice(None) if window is None else (t >= window[0]) & (t <= window[1])
-    t, chirp, out = t[k], chirp[k], out[k]
-    rate = np.radians(d["Gx" if axis == "roll" else "Gy"][:n][k])
+    if len(d["t"]) < 3 or len(p["t"]) < 3:
+        raise ValueError("the log has too few SIDD or SIDP rows for a chirp")
+    # Match by time, not by row: a dropped row (a full log buffer) must not shift the rows after it. The command of
+    # the loop of SIDD row i is in the SIDP row of the next loop, at the time of SIDD row i + 1.
+    dt = float(np.median(np.diff(d["t"])))
+    j = np.clip(np.searchsorted(p["t"], d["t"][1:] - dt / 2), 0, len(p["t"]) - 1)
+    keep = np.abs(p["t"][j] - d["t"][1:]) < dt / 2
+    keep &= np.diff(d["t"]) < 1.5 * dt  # SIDD row i + 1 is the next loop
+    if window is not None:
+        keep &= (d["t"][:-1] >= window[0]) & (d["t"][:-1] <= window[1])
+    t, chirp, out = d["t"][:-1][keep], d["Targ"][:-1][keep], p["Aile" if axis == "roll" else "Elev"][j[keep]]
+    rate = np.radians(d["Gx" if axis == "roll" else "Gy"][:-1][keep])
     return AxisData(t, np.zeros(len(t)), rate, out - chirp, out)
 
 
