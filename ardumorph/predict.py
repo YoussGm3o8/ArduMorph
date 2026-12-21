@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import coupled, export, flight, lua, params as param_table, surrogate, tune
+from . import coupled, export, flight, lua, params as param_table, slew, surrogate, tune
 from .physics import Vehicle, analyze
 from .spec import Spec, TuneError
 
@@ -156,7 +156,7 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     case_min, case_max = vehicle.min, vehicle.max
     low = export.scheduled(vehicle, case_min, params[:3])
     high = export.scheduled(vehicle, case_max, params[3:])
-    values = export.fixed(vehicle) | low
+    values = export.fixed(vehicle) | low | slew.smax(vehicle, params[:3], params[3:])
     script_low, script_high = (low, high) if takeoff == 1 else (export.scheduled(vehicle, case_min, script_params[:3]), export.scheduled(vehicle, case_max, script_params[3:]))
     script = lua.render(vehicle, script_low, script_high, GENTLE, takeoff=takeoff)
     tuned = {"min": params[:3], "max": params[3:]}
@@ -440,7 +440,7 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     airspeed_params = {"AIRSPEED_MIN": v_min, "AIRSPEED_CRUISE": v_cruise, "AIRSPEED_MAX": v_max}
     # QHOVER and QLOITER use the maximum mix, QSTABILIZE and QACRO the manual mix (QuadPlane::update_throttle_mix)
     mix = {"ATC_THR_MIX_MAX": THR_MIX_MAX, "ATC_THR_MIX_MAN": THR_MIX_MAX}
-    values = export.fixed(vehicle) | low | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | mix | airspeed_params | trans
+    values = export.fixed(vehicle) | low | slew.smax(vehicle, grid[0, 0], grid[1, 0]) | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | mix | airspeed_params | trans
     hover_limit = None if hover_good == n else speed[hover_good - 1].sensor
     script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]], hover_limit=hover_limit)
     tuned = {"min": grid[0, 0], "max": grid[1, 0]}

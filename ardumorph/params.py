@@ -80,6 +80,7 @@ for _axis, _yaw in (("RLL", False), ("PIT", False), ("YAW", True)):
         f"ATC_RAT_{_axis}_FLTT": (1.0, 50.0) if _yaw else (5.0, 100.0),  # Hz
         f"ATC_RAT_{_axis}_FLTE": (0.0, 20.0) if _yaw else (0.0, 100.0),
         f"ATC_RAT_{_axis}_FLTD": (5.0, 50.0) if _yaw else (5.0, 100.0),
+        f"ATC_RAT_{_axis}_SMAX": (0.0, 200.0),
         f"ATC_ANG_{_axis}_P": (3.0, 12.0),
     }
 for _fw in ("RLL", "PTCH"):

@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from . import aero, export, lua, surrogate, transition, tune
+from . import aero, export, lua, slew, surrogate, transition, tune
 from .frames import motor_channels
 from .physics import ACC_MAX_RANGE, G, RHO, Vehicle, mass_properties
 from .spec import SpecError, TuneError
@@ -458,7 +458,7 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
         raise TuneError(f"{spec.name}: VTOL margin limits not met for {', '.join(failed)}")
 
     low, high = export.scheduled(vehicle, vehicle.min, v_params[:3]), export.scheduled(vehicle, vehicle.max, v_params[3:])
-    values = export.fixed(vehicle) | low | fw_values | _vtol_setup(vehicle, fw_values)
+    values = export.fixed(vehicle) | low | slew.smax(vehicle, v_params[:3], v_params[3:]) | fw_values | _vtol_setup(vehicle, fw_values)
     checks = vtol_checks | fw_checks
     script = lua.render(vehicle, low, high, pred_mod.GENTLE, plane=True)
     tuned = {"min": v_params[:3], "max": v_params[3:], "fixed_wing": (fw_params, fw_values["YAW2SRV_DAMP"])}
