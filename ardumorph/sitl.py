@@ -33,7 +33,7 @@ def _mavutil():
     return mavutil
 
 LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
-COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "AUTOTUNE": 15, "SYSTEMID": 25}
+COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "FLIP": 14, "AUTOTUNE": 15, "SYSTEMID": 25}
 PLANE_MODES = {"MANUAL": 0, "FBWA": 5, "FBWB": 6, "CRUISE": 7, "AUTO": 10, "RTL": 11, "LOITER": 12, "TAKEOFF": 13, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
 IMU_HZ = 1000.0  # gyro sample rate of SITL
 SENSOR_HZ = 400.0  # a vibration above this frequency would alias in the SITL gyro. A real gyro removes it.
