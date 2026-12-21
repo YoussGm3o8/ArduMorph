@@ -113,7 +113,7 @@ class AxisData:
 def axis_data(path, axis: str, window=None) -> AxisData:
     """window: (start, end) in seconds since boot, default the whole log."""
     log = read(path, ("RATE", *_PID.values(), *_PID_PLANE.values()))  # all axes: one pass through the file
-    pid_name = _PID_PLANE[axis] if _PID_PLANE[axis] in log else _PID[axis]
+    pid_name = (_PID_PLANE if any(name in log for name in _PID_PLANE.values()) else _PID)[axis]
     if "RATE" not in log or pid_name not in log:
         raise ValueError(f"the log has no RATE or {pid_name} messages; set LOG_BITMASK bits 0 and 12 (Copter) or 0, 1 and 20 (Plane)")
     rate, pid = log["RATE"], log[pid_name]

@@ -79,7 +79,7 @@ def _analyze(args):
         events = [f"{names.get(a, a)} {'back' if f >= 1 else 'cut'} to {f:.2f} at {t:.1f} s ({w})"
                   for t, a, w, f in zip(g["t"], g["Axis"], g["Why"], g["Fac"])]
         print("guard: " + "; ".join(events))
-    pids = [found.get(name) for name in (vtol if "PIQR" in found else ("PIDR", "PIDP", "PIDY"))]
+    pids = [found.get(name) for name in (vtol if any(name in found for name in vtol) else ("PIDR", "PIDP", "PIDY"))]
     dmod = [f"{axis} {p['Dmod'].min():.2f}" for axis, p in zip(logs.AXES, pids) if p is not None and len(p.get("Dmod", ())) > 0]
     if dmod:  # Dmod < 1: the slew rate went above ATC_RAT_x_SMAX. An axis with no rate controller has no rows.
         print("slew limiter: lowest Dmod " + ", ".join(dmod))
@@ -111,6 +111,9 @@ def _analyze(args):
     if len(surfaces) and len(surfaces) == len(settings["Ax"]):
         return
     for index, axis in enumerate(logs.AXES):
+        if pids[index] is None and any(p is not None for p in pids):  # a flying wing has no yaw rate controller
+            print(f"{axis}: the log has no rate controller messages")
+            continue
         data = logs.axis_data(args.log, axis)
         line = ", ".join(f"{k} {v:.4g}" for k, v in logs.tracking(data).items())
         rows = [] if settings is None else np.flatnonzero(settings["Ax"] == 10 + index)  # mixer axes are 10, 11, 12

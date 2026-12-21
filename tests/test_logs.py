@@ -243,9 +243,10 @@ def test_analyze_shows_the_guard_events_and_the_slew_limiter(tmp_path, capsys, p
     assert "slew limiter: lowest Dmod roll 0.42, pitch 1.00, yaw 0.90" in out
 
 
-def test_analyze_shows_the_dmod_of_each_axis_in_the_log(tmp_path, capsys):
-    """A log with no PIDY rows (a flying wing has no yaw rate controller): roll and pitch Dmod still show, before the
-    tracking part stops on the missing yaw rows."""
+@pytest.mark.parametrize("names, other", [(("PIDR", "PIDP"), None), (("PIQR", "PIQP"), "PIDY")])
+def test_analyze_reports_the_axes_that_the_log_has(tmp_path, capsys, names, other):
+    """A log with no yaw rate controller (a flying wing). Before, the missing yaw rows stopped the command with an error.
+    other: a QuadPlane log with the fixed-wing PIDY only: these rows are not the VTOL yaw controller."""
     from ardumorph import cli
 
     def pack(num, name, cols, codes, rows):
@@ -259,8 +260,12 @@ def test_analyze_shows_the_dmod_of_each_axis_in_the_log(tmp_path, capsys):
         pack(51, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], "Qfffffffff",
              [(int(u), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for u in t_us])
         + b"".join(pack(52 + i, name, ["TimeUS", "P", "I", "D", "FF", "Dmod"], "Qfffff",
-                        [(int(u), 0.0, 0.0, 0.0, 0.0, 0.5 if name == "PIDP" else 1.0) for u in t_us])
-                   for i, name in enumerate(("PIDR", "PIDP"))))
-    with pytest.raises(SystemExit):
-        cli.main(["analyze", str(p)])
-    assert "slew limiter: lowest Dmod roll 1.00, pitch 0.50" in capsys.readouterr().out
+                        [(int(u), 0.0, 0.0, 0.0, 0.0, 0.5 if name == names[1] else 1.0) for u in t_us])
+                   for i, name in enumerate(names + ((other,) if other else ()))))
+    cli.main(["analyze", str(p)])
+    out = capsys.readouterr().out
+    assert "slew limiter: lowest Dmod roll 1.00, pitch 0.50" in out
+    assert "roll: rate_error_rms_deg_s 0" in out and "pitch: rate_error_rms_deg_s 0" in out
+    assert "yaw: the log has no rate controller messages" in out
+    with pytest.raises(ValueError, match="no RATE or P"):
+        logs.axis_data(p, "yaw")
