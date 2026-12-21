@@ -24,6 +24,9 @@ MIN_POINTS = 8  # frequencies with sufficient coherence on an axis
 MIN_RATE_HZ = 90.0  # log rate
 TAU_SCALES = np.geomspace(0.4, 2.5, 90)
 INERTIA_SCALES = np.geomspace(0.4, 2.5, 181)
+BATTERY_MIN_SAMPLES = 100  # BAT rows (10 s at 10 Hz) in the hover window
+BATTERY_MIN_SWING = 0.1  # standard deviation of the current over its mean, and at least 0.5 A: a steady hover does not show the resistance
+BATTERY_OHM = (0.5e-3, 0.5)  # plausible resistance of a whole pack
 LIMIT = (0.5, 2.0)  # a measured value over the model value outside this range is an error in the specification or the log
 
 
@@ -37,6 +40,7 @@ class Measured:
     ka: np.ndarray  # measured authority over the model authority: roll, pitch, yaw
     tau: float  # measured thrust time constant over the model value
     warnings: tuple[str, ...] = ()
+    battery_ohm: float | None = None  # internal resistance of the pack from BAT.Volt against BAT.Curr; None when the log does not show it
 
 
 _PROP_OVERRIDE_KEYS = frozenset({
@@ -91,6 +95,33 @@ def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
             if att_dt > 0.0 and (1.0 / att_dt) >= 25.0 and "DesRoll" in att and "DesPitch" in att:
                 att_des = {k: np.interp(flight["t"], att["t"], att[k]) for k in ("DesRoll", "DesPitch")}
     return flight, float(np.median(flight["AOut"][level])), att_des
+
+
+def _battery_resistance(log, start: float, end: float) -> float | None:
+    """Ohm, the slope of -BAT.Volt over BAT.Curr in the hover window, or None when the data does not identify it. A quadratic time
+    trend is removed from both first (the pack drains: the open-circuit voltage falls slowly), then the slope is fitted to the
+    rest. BAT.Res of the firmware is not used: it is a filtered guess that depends on the current steps and has a cap from the
+    first samples. Only the first battery instance."""
+    bat = logs.read(log, ("BAT",)).get("BAT")
+    if bat is None or not {"Inst", "Volt", "Curr"} <= bat.keys():
+        return None
+    take = (bat["Inst"] == bat["Inst"].min()) & (bat["t"] >= start) & (bat["t"] <= end)
+    t, volt, amp = bat["t"][take], bat["Volt"][take].astype(float), bat["Curr"][take].astype(float)
+    if len(t) < BATTERY_MIN_SAMPLES or np.ptp(t) <= 0:
+        return None
+    x = (t - t.mean()) / np.ptp(t)
+    trend = np.column_stack([np.ones_like(x), x, x**2])
+    detrend = lambda y: y - trend @ np.linalg.lstsq(trend, y, rcond=None)[0]
+    di, dv = detrend(amp), detrend(volt)
+    power = float(di @ di)
+    if amp.mean() <= 0 or math.sqrt(power / len(t)) < max(BATTERY_MIN_SWING * amp.mean(), 0.5):
+        return None
+    resistance = -float(di @ dv) / power
+    miss = dv + resistance * di
+    error = math.sqrt(float(miss @ miss) / (len(t) - 4) / power)  # standard error of the slope
+    if not BATTERY_OHM[0] < resistance < BATTERY_OHM[1] or error > 0.25 * resistance or resistance * amp.mean() > 0.3 * volt.mean():
+        return None
+    return resistance
 
 
 def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) -> tuple[sim.Plant, float, tuple[str, ...]]:
@@ -192,6 +223,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
     at = lambda name: np.interp(grid, flight["t"], flight[name])
 
     plant, plant_dt, warn = _logged_plant(vehicle, logged, hover, dt)
+    battery = _battery_resistance(log, flight["t"][0], flight["t"][-1])
     fit_tau = _fits_motor_tau(vehicle.spec)
     # a helicopter rotor gives rate damping as well as authority, and both are moments over the inertia: below the flap
     # frequency the rate response is ka / damping and does not show the inertia. The fit scales the two together
@@ -230,9 +262,9 @@ def measure(vehicle: Vehicle, log) -> Measured:
             fit = np.argmin((ratio.real**2 + ratio.imag**2) @ weight)
             ka[:, axis] = scales[fit] * np.exp(gain[fit])
     if fit_inertia:
-        return Measured(hover, ka[int(np.argmin(np.abs(np.log(scales))))], 1.0, warn)  # yaw: the gain error of the model as given
+        return Measured(hover, ka[int(np.argmin(np.abs(np.log(scales))))], 1.0, warn, battery)  # yaw: the gain error of the model as given
     best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
-    return Measured(hover, ka[best], float(scales[best]), warn)
+    return Measured(hover, ka[best], float(scales[best]), warn, battery)
 
 
 def calibrate(d: dict, log) -> tuple[dict, Measured]:
@@ -278,6 +310,8 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
         for mot in out.get("motors", []):  # a per-motor time constant overrides motor.tau_s, so it takes the same scale
             if "tau_s" in mot:
                 mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
+    if m.battery_ohm is not None and spec.battery_resistance is None:  # a resistance that the user gave stays: the CLI reports both
+        out["battery"]["resistance_mohm"] = float(f"{1e3 * m.battery_ohm:.3g}")
     case = analyze(parse_spec(out)).min
     target_ka = m.ka * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]

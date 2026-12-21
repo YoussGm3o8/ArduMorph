@@ -34,13 +34,17 @@ def _calibrate(args):
     from . import calibrate, spec
 
     path = Path(args.spec)
-    out, m = calibrate.calibrate(tomllib.loads(path.read_text(encoding="utf-8")), args.log)
+    given = tomllib.loads(path.read_text(encoding="utf-8"))
+    out, m = calibrate.calibrate(given, args.log)
     new = Path(args.out or path.with_name(f"{path.stem}_calibrated.toml"))
     new.write_text(spec.to_toml(out), encoding="utf-8")
     print(f"hover throttle {m.hover:.3f}")
     for axis, ka in zip(("roll", "pitch", "yaw"), m.ka):
         print(f"{axis} response {ka:.2f} x the model")
     print(f"motor time constant {m.tau:.2f} x the model")
+    if m.battery_ohm is not None:
+        kept = given["battery"].get("resistance_mohm")
+        print(f"battery resistance {1e3 * m.battery_ohm:.1f} mohm" + ("" if kept is None else f" (the specification gives {kept:g} mohm: kept)"))
     for w in m.warnings:
         print(f"warning: {w}")
     print(f"Wrote {new}. Make the final tune: ardumorph predict {new}")

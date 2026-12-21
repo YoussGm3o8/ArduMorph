@@ -43,6 +43,8 @@ ardumorph calibrate SPEC LOG [-o OUT_SPEC]
 - `LOG`: Dataflash `.bin` file with `RATE` messages at 90 Hz or faster (`ATT` at 25 Hz or faster is used for roll/pitch desired-angle regression when present; otherwise falls back to `RATE.RDes/PDes` above 1 Hz).
 - `-o`, `--out`: Output `.toml` path (default: `<spec>_calibrated.toml`).
 
+If the log has `BAT` messages, `calibrate` also fits the pack resistance: `BAT.Volt` against `BAT.Curr` in the hover window, with a slow trend removed (the pack drains). It writes `battery.resistance_mohm` only when the current varies enough and the fit is good. A value that you gave stays, and the command prints the measured value next to it. The resistance changes the report (sag, hover time), not the gains. The command does not use `BAT.Res` of the firmware: it is a filtered estimate with a cap from the first samples.
+
 Supports all rotorcraft, VTOLs, tailsitters, and helicopters. The tandem helicopter (class 11) calibration is not checked in SITL, so the app does not offer it. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
 
 ## `analyze`

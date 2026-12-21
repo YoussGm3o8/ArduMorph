@@ -582,3 +582,60 @@ def test_a_canted_frame_calibrates_the_yaw_error_in_izz_not_in_torque_scale(tmp_
     out, _ = calibrate.calibrate(d, tmp_path / "vtail.bin")
     assert out.get("prop", {}).get("torque_scale", 1.0) == pytest.approx(1.0, abs=0.02)
     assert analyze(parse_spec(out)).min.ka[2] == pytest.approx(1.15 * analyze(parse_spec(d)).min.ka[2], rel=0.05)
+
+
+def _add_bat(path, resistance, steady=False, seed=3):
+    """BAT rows at 10 Hz after the RATE rows: a pack with a drifting open-circuit voltage, the sag R I and sensor noise.
+    steady: a hover with no current variation."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(0.0, 41.0, 0.1)
+    current = 20.0 + (0.05 * rng.normal(size=len(t)) if steady else 4 * np.sin(2 * np.pi * 0.7 * t) + 3 * np.sin(2 * np.pi * 1.9 * t + 1) + 0.3 * rng.normal(size=len(t)))
+    volt = 16.0 - 0.01 * t - resistance * current + 0.02 * rng.normal(size=len(t))  # 0.01 V/s: the pack drains while it hovers
+    rows = [(int(a * 1e6), 0, v, v + 0.1, i) for a, v, i in zip(t, volt, current)]
+    path.write_bytes(path.read_bytes() + _pack_message(51, "BAT", "QBfff", ["TimeUS", "Inst", "Volt", "VoltR", "Curr"], rows))
+
+
+def test_calibration_finds_the_battery_resistance(tmp_path):
+    """Volt against Curr with a time trend: the drift of the open-circuit voltage does not bias the slope."""
+    d = tomllib.loads(SPEC.read_text())
+    hover_log(tmp_path / "hover.bin", d)
+    _add_bat(tmp_path / "hover.bin", 0.012)
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    assert m.battery_ohm == pytest.approx(0.012, rel=0.15)
+    assert out["battery"]["resistance_mohm"] == pytest.approx(12.0, rel=0.15)
+
+
+def test_a_steady_hover_does_not_identify_the_battery_resistance(tmp_path):
+    d = tomllib.loads(SPEC.read_text())
+    hover_log(tmp_path / "hover.bin", d)
+    _add_bat(tmp_path / "hover.bin", 0.012, steady=True)
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    assert m.battery_ohm is None and "resistance_mohm" not in out["battery"]
+
+
+def test_a_log_without_battery_rows_changes_nothing_about_the_battery(tmp_path):
+    d = tomllib.loads(SPEC.read_text())
+    hover_log(tmp_path / "hover.bin", d)
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    assert m.battery_ohm is None and out["battery"] == d["battery"]
+
+
+def test_a_resistance_that_the_user_gave_stays_and_the_measured_one_is_reported(tmp_path, capsys):
+    from ardumorph import cli, spec
+
+    d = tomllib.loads(SPEC.read_text())
+    d["battery"]["resistance_mohm"] = 30.0
+    hover_log(tmp_path / "hover.bin", d)
+    _add_bat(tmp_path / "hover.bin", 0.012)
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    assert out["battery"]["resistance_mohm"] == 30.0 and m.battery_ohm == pytest.approx(0.012, rel=0.15)
+    (tmp_path / "in.toml").write_text(spec.to_toml(d), encoding="utf-8")
+    cli.main(["calibrate", str(tmp_path / "in.toml"), str(tmp_path / "hover.bin"), "-o", str(tmp_path / "new.toml")])
+    assert "battery resistance 12" in capsys.readouterr().out
+    assert tomllib.loads((tmp_path / "new.toml").read_text())["battery"]["resistance_mohm"] == 30.0
+
+
+def test_the_battery_resistance_changes_the_report_and_not_the_gains():
+    d = tomllib.loads(SPEC.read_text())
+    low, high = (predict(parse_spec(d | {"battery": d["battery"] | {"resistance_mohm": r}}), iters=20) for r in (5.0, 40.0))
+    assert low.values == high.values and low.report != high.report
