@@ -166,3 +166,13 @@ def test_surface_chirp_of_a_plane_gives_the_margins(tmp_path, capsys, drop):
     assert pm == pytest.approx(pm_true, abs=1.0) and gm == pytest.approx(gm_true, abs=0.3)
     cli.main(["analyze", str(p)])
     assert f"roll surfaces: phase margin {pm:.1f} deg, gain margin {gm:.1f} dB" in capsys.readouterr().out
+
+
+def test_a_chirp_that_noise_hides_is_not_measured():
+    # A gust that is larger than the chirp leaves gaps in the response, and the lowest crossing of the bins that are left
+    # reads the margin low (here 56 deg against 77). The SITL check reports such an axis as not measured, not as failed.
+    from ardumorph import validate
+    pm, gm = validate.chirp_margins(chirp_flight(noise=0.05), (2.0, 100.0))
+    pm_true, _ = logs.margins(true_loop(np.geomspace(3.0, 90.0, 4000)))
+    assert pm == pytest.approx(pm_true, abs=3.0) and gm > 6
+    assert all(np.isnan(validate.chirp_margins(chirp_flight(noise=n), (2.0, 100.0))).all() for n in (0.2, 0.5))

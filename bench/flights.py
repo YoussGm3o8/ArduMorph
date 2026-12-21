@@ -79,8 +79,10 @@ def fly(job: dict, instance: int, out: Path) -> dict:
         pm = {a: [m[f"pm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         gm = {a: [m[f"gm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         flat_pm, flat_gm = [x for v in pm.values() for x in v], [x for v in gm.values() for x in v]
-        row |= {"pm": pm, "gm": gm, "pm_min": min(flat_pm, default=math.nan), "gm_min": min(flat_gm, default=math.nan),
-                "met": all(x >= PM_LIMIT for x in flat_pm) and all(x >= GM_LIMIT for x in flat_gm), "settle_s": m["drop_settle_s"]}
+        low_pm, low_gm = (min((x for x in v if not math.isnan(x)), default=math.nan) for v in (flat_pm, flat_gm))
+        unmeasured = sum(math.isnan(x) for x in flat_pm + flat_gm)  # an axis that noise hides: no verdict on it
+        row |= {"pm": pm, "gm": gm, "pm_min": low_pm, "gm_min": low_gm, "unmeasured": unmeasured,
+                "met": not unmeasured and low_pm >= PM_LIMIT and low_gm >= GM_LIMIT, "settle_s": m["drop_settle_s"]}
     except (TuneError, SpecError) as e:  # a refusal is a result
         row |= {"met": False, "error": f"refused {type(e).__name__}: {e}"[:300]}
     except Exception as e:
@@ -128,13 +130,15 @@ def table(out: Path, exclude=()):
         groups[r["plant"], r["method"]].append(r)
         if "error" not in r:
             spread[r["vehicle"], r["plant"], r["method"]].append(r)
-    print("| Plant | Method | Flights | Completed | Both limits met | Lowest PM worst / median (deg) | Lowest GM worst / median (dB) |")
-    print("|---|---|---:|---:|---:|---:|---:|")
+    print("| Plant | Method | Flights | Completed | Both limits met | Met where measured, an axis not measured "
+          "| Lowest PM worst / median (deg) | Lowest GM worst / median (dB) |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|")
     for (plant, method), rs in sorted(groups.items()):
         ok = [r for r in rs if "error" not in r and not math.isnan(r["pm_min"])]
         pm, gm = [r["pm_min"] for r in ok], [r["gm_min"] for r in ok]
         stats = f"{min(pm):.1f} / {statistics.median(pm):.1f} | {min(gm):.1f} / {statistics.median(gm):.1f}" if ok else "- | -"
-        print(f"| {plant} | {method} | {len(rs)} | {len(ok)} | {sum(r['met'] for r in rs)} / {len(rs)} | {stats} |")
+        partial = sum(bool(r.get("unmeasured")) and r["pm_min"] >= PM_LIMIT and r["gm_min"] >= GM_LIMIT for r in ok)
+        print(f"| {plant} | {method} | {len(rs)} | {len(ok)} | {sum(r['met'] for r in rs)} / {len(rs)} | {partial} | {stats} |")
     print("\nSeed spread of the lowest margin (max - min over the seeds of a vehicle). FLAKY: the seeds cross a limit.\n")
     print("| Vehicle | Plant | Method | Seeds | PM spread (deg) | GM spread (dB) | |")
     print("|---|---|---|---:|---:|---:|---|")

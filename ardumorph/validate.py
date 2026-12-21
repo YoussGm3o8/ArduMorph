@@ -74,6 +74,24 @@ def chirp_magnitude(values: dict, case, axis: int) -> float:
     return min(0.15 * float(case.sat[axis]), 0.15 * values[f"ATC_RAT_{name}_P"] * values[f"ATC_ANG_{name}_P"])
 
 
+MIN_VALID = 0.95  # fraction of the chirp band with coherent bins. Calm SITL flights have all; a gust above the chirp leaves 0.8
+
+
+def chirp_margins(data, band) -> tuple[float, float]:
+    """Phase and gain margin of one chirp, or NaN (not measured) when noise hides part of the band.
+
+    The lowest crossing of the bins that are left reads the margin low: a gust in the yaw of a coaxial frame gave
+    21 deg against 65 deg with the same gains in calm air, and 59 deg with four times the chirp.
+    """
+    loop = logs.open_loop(data, band)[1]
+    if np.isfinite(loop).mean() < MIN_VALID:
+        return math.nan, math.nan
+    try:
+        return logs.margins(loop)
+    except logs.NoCrossover:  # crossover below the 0.2 Hz chirp floor: the result shows this axis as not measured
+        return math.nan, math.nan
+
+
 def measure(flight: dict) -> dict:
     """Margins from the chirps, tracking from the doublets, recovery from the payload drop."""
     log, marks = flight["log"], flight["marks"]
@@ -81,11 +99,7 @@ def measure(flight: dict) -> dict:
     for case in ("max", "min"):
         for axis in logs.AXES:
             start, end, f_start, f_stop = marks[f"chirp_{case}_{axis}"]
-            data = logs.axis_data(log, axis, (start, end))
-            try:
-                pm, gm = logs.margins(logs.open_loop(data, (f_start, f_stop))[1])
-            except logs.NoCrossover:  # crossover below the 0.2 Hz chirp floor: the result shows this axis as not measured
-                pm = gm = math.nan
+            pm, gm = chirp_margins(logs.axis_data(log, axis, (start, end)), (f_start, f_stop))
             out[f"pm_{case}_{axis}"], out[f"gm_{case}_{axis}"] = pm, gm
         for axis in logs.AXES[:2]:
             track = logs.tracking(logs.axis_data(log, axis, marks[f"doublet_{case}"]))
