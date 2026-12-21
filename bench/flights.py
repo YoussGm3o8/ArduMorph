@@ -5,7 +5,8 @@
     python bench/flights.py --table runs/smoke
 
 Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/results.md section 1), random100 (the 100 random
-multirotors of section 1, generator seed 12345). Plants: calm (gust 0) and gust (default gust 0.05). Methods: ardumorph,
+multirotors of section 1, generator seed 12345). Plants: calm (gust 0), gust (default gust 0.05) and quiet (the same airframe
+errors with no gust, gyro noise or vibration: the chirps read the true margins of the gust and calm flights). Methods: ardumorph,
 quicktune, autotune, qt_at (QuickTune then AutoTune, as docs/results.md section 1). The firmware tuners start from the
 prop-size rules and tune at maximum mass.
 A flight is done when its row is in OUT/flights.jsonl: a rerun skips it. A row with an error that is not a refusal runs again.
@@ -27,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("quad5", "quad10", "hexa15", "x8_coax", "deadcat7")  # the order sets the plant seeds: do not change it
 SETS = {"smoke": NAMES[:3], "scorecard": NAMES}
+PLANTS = {"calm": {"gust": 0.0}, "gust": {}, "quiet": {"gust": 0.0, "noise": 0.0, "vibration": 0.0}}  # changes to sitl.Rough
 PM_LIMIT, GM_LIMIT = 45.0, 6.0  # deg, dB: the target of docs/results.md
 AXES = ("roll", "pitch", "yaw")
 
@@ -74,7 +76,7 @@ def fly(job: dict, instance: int, out: Path) -> dict:
     t, run = time.time(), out / "run" / f"{job['vehicle']}_{job['seed']}_{job['plant']}_{job['method']}"
     try:
         prediction = predict(job["make"]())
-        rough = sitl.Rough(seed=job["plant_seed"], gust=0.0 if job["plant"] == "calm" else sitl.Rough.gust)
+        rough = sitl.Rough(seed=job["plant_seed"], **PLANTS[job["plant"]])
         m = validate.run(prediction, run, job["method"], instance, rough=rough)
         pm = {a: [m[f"pm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         gm = {a: [m[f"gm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
@@ -82,7 +84,8 @@ def fly(job: dict, instance: int, out: Path) -> dict:
         low_pm, low_gm = (min((x for x in v if not math.isnan(x)), default=math.nan) for v in (flat_pm, flat_gm))
         unmeasured = sum(math.isnan(x) for x in flat_pm + flat_gm)  # an axis that noise hides: no verdict on it
         row |= {"pm": pm, "gm": gm, "pm_min": low_pm, "gm_min": low_gm, "unmeasured": unmeasured,
-                "met": not unmeasured and low_pm >= PM_LIMIT and low_gm >= GM_LIMIT, "settle_s": m["drop_settle_s"]}
+                "met": not unmeasured and low_pm >= PM_LIMIT and low_gm >= GM_LIMIT, "settle_s": m["drop_settle_s"],
+                "attitude": {c: m[f"attitude_{c}"] for c in ("max", "min")}}
     except (TuneError, SpecError) as e:  # a refusal is a result
         row |= {"met": False, "error": f"refused {type(e).__name__}: {e}"[:300]}
     except Exception as e:
@@ -166,7 +169,7 @@ def table(out: Path, exclude=()):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=("smoke", "scorecard", "random100"))
-    ap.add_argument("--plant", default="calm", help="calm, gust or both separated by commas")
+    ap.add_argument("--plant", default="calm", help="calm, gust, quiet, separated by commas")
     ap.add_argument("--method", default="ardumorph", help="ardumorph, quicktune, autotune, qt_at, separated by commas")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--vehicles", help="only these vehicles of the set, separated by commas")

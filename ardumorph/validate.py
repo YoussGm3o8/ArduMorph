@@ -10,8 +10,11 @@ from . import baselines, coupled, export, fixedwing, flight, logs, lua, quicktun
 from .predict import GENTLE, Prediction
 
 
+HOVER = 30.0  # s of steady hover before the chirps of each mass: the attitude error in the gust
+
+
 def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz, instance=0, speedup=8.0, plane=None, rough=None) -> dict:
-    """Fly with the payload: chirps and doublets. Drop the payload. Fly chirps and doublets again.
+    """Fly with the payload: steady hover, chirps and doublets. Drop the payload. Fly the same again.
 
     crossover_hz: expected crossover of roll, pitch, yaw; it sets the chirp band. rough: sitl.Rough, a plant with noise and model errors.
     Returns the log path and the time marks (seconds since boot).
@@ -20,6 +23,9 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
 
     def segment(name):
         case = vehicle.max if name == "max" else vehicle.min
+        start = s.sim_time
+        s.pump(HOVER)
+        marks[f"hover_{name}"] = (start, s.sim_time)
         for axis, fc in enumerate(crossover_hz):
             f_start, f_stop, seconds = chirp_band(fc)
             start = s.sim_time
@@ -92,11 +98,20 @@ def chirp_margins(data, band) -> tuple[float, float]:
         return math.nan, math.nan
 
 
+def attitude_error(log, window) -> list:
+    """RMS attitude error (deg) of roll, pitch and yaw in a time window of a Copter log."""
+    att = logs.read(log, ["ATT"])["ATT"]
+    w = (att["t"] >= window[0]) & (att["t"] <= window[1])
+    errors = [att["Des" + name][w] - att[name][w] for name in ("Roll", "Pitch", "Yaw")]
+    return [float(np.sqrt(np.mean(((e + 180) % 360 - 180) ** 2))) for e in errors]  # the yaw wraps at 360 deg
+
+
 def measure(flight: dict) -> dict:
-    """Margins from the chirps, tracking from the doublets, recovery from the payload drop."""
+    """Attitude error in the hover, margins from the chirps, tracking from the doublets, recovery from the payload drop."""
     log, marks = flight["log"], flight["marks"]
     out = {"drop_climb_m": marks["drop_climb_m"]}
     for case in ("max", "min"):
+        out[f"attitude_{case}"] = attitude_error(log, marks[f"hover_{case}"])
         for axis in logs.AXES:
             start, end, f_start, f_stop = marks[f"chirp_{case}_{axis}"]
             pm, gm = chirp_margins(logs.axis_data(log, axis, (start, end)), (f_start, f_stop))
