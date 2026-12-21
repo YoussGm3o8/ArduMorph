@@ -98,13 +98,13 @@ def snapshot(names=None, full=False):
 def same(a, b):
     """Exact comparison. Returns the number of cases that differ."""
     bad = 0
-    for name in a:
-        if name not in b:
-            print(f"{name}: missing")
+    for name in [*a, *(n for n in b if n not in a)]:
+        if name not in a or name not in b:
+            print(f"{name}: missing from {'the first' if name not in a else 'the second'} snapshot")
             bad += 1
             continue
         x, y = a[name], b[name]
-        diff = [k for k in x if k != "seconds" and x[k] != y.get(k)]
+        diff = [k for k in sorted({*x, *y} - {"seconds"}) if k not in x or k not in y or x[k] != y[k]]  # a key on one side only differs
         bad += bool(diff)
         ratio = x.get("seconds", 0) / max(y.get("seconds", 0), 1e-9)
         print(f"{name}: {x.get('seconds', 0):.2f}s -> {y.get('seconds', 0):.2f}s ({ratio:.2f}x)", "IDENTICAL" if not diff else f"DIFFERENT {diff}")

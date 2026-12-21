@@ -45,3 +45,11 @@ def test_predict_matches_the_golden_snapshot(name):
 
 def test_the_snapshot_has_every_example():
     assert {p.stem for p in (ROOT / "examples").glob("*.toml")} <= set(GOLDEN)
+
+
+def test_same_flags_a_key_or_a_case_that_only_the_second_snapshot_has(capsys):
+    a = {"quad5": {"kp": 1.0, "seconds": 1.0}}
+    assert bench.same(a, {"quad5": {"kp": 1.0, "seconds": 2.0}}) == 0
+    assert bench.same(a, {"quad5": {"kp": 1.0, "floor": 3.0}}) == 1
+    assert bench.same(a, {"quad5": {"kp": 1.0}, "quad10": {"kp": 2.0}}) == 1
+    assert "DIFFERENT ['floor']" in capsys.readouterr().out
