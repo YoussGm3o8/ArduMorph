@@ -610,7 +610,7 @@ public partial class MainView : UserControl
     static bool CanCalibrate(int cls) => cls is not (-2 or 11);  // planes have no hover; the tandem helicopter calibration is not flown in SITL
 
     void UpdateModelOnlyBanner() =>  // helicopters, tricopters, SingleCopters, CoaxCopters, Bicopters and planes fly the SITL test flight
-        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 11 || VtolKind() != null || fastRate.IsChecked == true;
+        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 11 || !string.IsNullOrEmpty(VtolKind()) || fastRate.IsChecked == true;  // "": a plane
 
     bool HasField(string path)
     {

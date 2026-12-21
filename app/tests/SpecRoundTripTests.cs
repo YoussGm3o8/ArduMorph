@@ -260,6 +260,24 @@ public class SpecRoundTripTests
         Assert.False(view.ModelOnlyBannerVisibleForTest);  // a motor-only tailsitter is flown in SITL
     }
 
+    [AvaloniaTheory]
+    [InlineData("plane.toml")]
+    [InlineData("flying_wing.toml")]
+    public void APlaneDoesNotShowTheModelOnlyBanner(string example)
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", example))));
+            Assert.False(view.ModelOnlyBannerVisibleForTest);  // planes fly the SITL test flight
+        }
+        finally
+        {
+            view.StopTimers();
+        }
+    }
+
     [AvaloniaFact]
     public void HiddenVtolFieldsDoNotStayAfterAVtolTypeChange()
     {
