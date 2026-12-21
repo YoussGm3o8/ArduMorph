@@ -57,6 +57,47 @@ public partial class MainView
         result.Text = $"Motor: {name}. Values from {(string?)m["source"]}." + (m["notes"] is JsonNode n ? $"\nNote: {(string?)n}" : "") + range;
     }
 
+    async Task LoadPart(ComboBox box, string kind)
+    {
+        if (parts.ContainsKey(box)) return;
+        var (r, error) = await Call("parts", [JsonValue.Create(kind)]);
+        if (r is not JsonArray list) throw new InvalidOperationException(error ?? $"The {kind} catalog did not load.");  // the next opening tries again
+        parts[box] = list;
+        loading = true;
+        box.ItemsSource = list.Select(m => (string)m!["name"]!).ToArray();
+        loading = false;
+    }
+
+    // A propeller or battery from the catalog: its values replace the keys of one table, the keys in clear go (a calibration
+    // of the old part, or voltages that the chemistry sets), and the rest of the table (the battery position) stays.
+    void WirePart(ComboBox box, string kind, string table, string[] keys, string[] clear, string tip)
+    {
+        Avalonia.Automation.AutomationProperties.SetName(box, box.PlaceholderText!.Replace(" (optional)", ""));
+        ToolTip.SetTip(box, tip);
+        box.DropDownOpened += async (_, _) => await Safe(() => LoadPart(box, kind));
+        box.SelectionChanged += (_, _) =>
+        {
+            if (loading || !parts.TryGetValue(box, out var list) || box.SelectedIndex < 0) return;
+            var m = list[box.SelectedIndex]!.AsObject();
+            var (d, error) = Read();
+            if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
+            var t = d[table] as JsonObject ?? new JsonObject();
+            d[table] = t;
+            foreach (var key in keys.Concat(clear)) t.Remove(key);
+            foreach (var key in keys)
+                if (m[key] is JsonNode v) t[key] = v.DeepClone();
+            if (table == "prop" && d["motors"] is JsonArray rows)
+                foreach (var e in rows.OfType<JsonObject>()) e.Remove("thrust_max_n");  // measured with the old propeller
+            var name = (string?)m["name"];
+            Load(d);
+            loading = true;  // show the name without a second pick
+            box.SelectedItem = name;
+            loading = false;
+            outputDrawer.IsVisible = true;
+            result.Text = $"{Capitalize(table == "prop" ? "propeller" : table)}: {name}. Values from {(string?)m["source"]} (FPV-DB, CC BY 4.0).";
+        };
+    }
+
     void ShowBanner(string? text, bool isError)
     {
         factsIsError = isError;

@@ -770,6 +770,43 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task APropellerAndABatteryFromTheCatalogFillTheirTables()
+    {
+        var prevTuner = App.Tuner;
+        JsonObject? checkedSpec = null;
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name == "parts")
+                return Task.FromResult((string)JsonNode.Parse(args)!.AsArray()[0]! == "props"
+                    ? """{"result":[{"name":"Maker 5x4.3x3","diameter_in":5,"pitch_in":4.3,"blades":3,"mass_kg":0.004,"source":"https://example.com/p"}]}"""
+                    : """{"result":[{"name":"Maker 6S 1300","chemistry":"lihv","cells":6,"capacity_mah":1300,"c_rating":100,"mass_kg":0.21,"source":"https://example.com/b"}]}""");
+            if (name == "check") checkedSpec = JsonNode.Parse(args)!.AsArray()[0]!.AsObject();
+            return Task.FromResult("""{"result":null,"error":"stub"}""");
+        };
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view, prevTuner);
+        var root = RepoRoot();
+        var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"));
+        quad["battery"]!["cell_v_min"] = 3.5;  // a LiPo landing voltage: the LiHV pack takes the voltages of its chemistry
+        quad["prop"]!["thrust_max_n"] = 9.0;  // measured with the old propeller
+        Assert.True(view.Load(quad));
+        await view.PickPartForTest(false, 0);
+        Assert.Contains("Values from https://example.com/p", view.ResultTextForTest);
+        await view.PickPartForTest(true, 0);
+        await view.InvokeCheckForTest();
+        var p = checkedSpec!["prop"]!;
+        Assert.Equal(4.3, AsDouble(p["pitch_in"]), 6);
+        Assert.Equal(3, AsDouble(p["blades"]), 6);
+        Assert.Null(p["thrust_max_n"]);
+        var b = checkedSpec["battery"]!;
+        Assert.Equal("lihv", (string?)b["chemistry"]);
+        Assert.Equal(6, AsDouble(b["cells"]), 6);
+        Assert.Equal(1300, AsDouble(b["capacity_mah"]), 6);
+        Assert.Null(b["cell_v_min"]);
+        Assert.NotNull(b["position_m"]);  // the rest of the table stays
+    }
+
+    [AvaloniaFact]
     public async Task UploadSendsTheFilesAndTheDeviceAndShowsTheResult()
     {
         var prevTuner = App.Tuner;

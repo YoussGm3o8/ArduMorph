@@ -262,3 +262,18 @@ def test_the_motor_catalog_gives_usable_sourced_motors():
         d = json.loads(json.dumps(SHORT))
         d["motor"] = {k: m[k] for k in ("kv", "stator_diameter_mm", "stator_height_mm", "resistance_ohm", "no_load_current_a", "mass_kg") if k in m}
         spec.parse_spec(d)  # no missing field
+
+
+def test_the_propeller_and_battery_catalogs_give_valid_tables():
+    """Each catalog entry has a source and the values the app writes: a battery table that the spec accepts (chemistry,
+    cells in the firmware voltage range), and a propeller with a mass near the estimate (a shop pack mass is dropped)."""
+    props, packs = call("parts", "props")["result"], call("parts", "batteries")["result"]
+    assert len(props) > 100 and len(packs) > 100
+    for p in props:
+        assert p["source"].startswith("https://") and p["diameter_in"] > 0 and p["pitch_in"] > 0 and p["blades"] >= 2
+        assert "mass_kg" not in p or 1 / 3 < p["mass_kg"] / spec.prop_mass(p["diameter_in"], p["blades"]) < 3
+    for b in packs:
+        assert b["source"].startswith("https://") and b["chemistry"] in spec.CHEMISTRIES
+        v_max, v_min = spec.CHEMISTRIES[b["chemistry"]][:2]
+        assert b["cells"] * v_min >= 2.0 and b["cells"] * v_max <= 63.0 and b["capacity_mah"] > 0 and b["mass_kg"] > 0
+    assert "error" in call("parts", "motors")

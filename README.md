@@ -119,3 +119,7 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 5. Create and push a `v<version>` tag (for example, `git tag v0.1.0 && git push origin v0.1.0`).
 6. Wait for the `release` workflow to finish. It builds the Python package, desktop archives, and browser archive. It then creates a draft GitHub release with the changelog notes.
 7. Review and publish the draft release on GitHub.
+
+## Credits
+
+The propeller and battery catalogs (`ardumorph/data/props.json`, `batteries.json`) come from [FPV-DB](https://fpv-db.com) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Rebuild them with `python bench/parts.py`.

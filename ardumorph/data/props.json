@@ -1,0 +1,1563 @@
+{
+ "credit": "FPV-DB (https://fpv-db.com), CC BY 4.0",
+ "revision": "6505182bba2e3ed8eb307f0c3902c0bf3043f0e8",
+ "items": [
+  {
+   "name": "APC 7x4 SF-B4 2-Blade",
+   "diameter_in": 7.0,
+   "pitch_in": 4.0,
+   "blades": 2,
+   "mass_kg": 0.0051,
+   "source": "https://www.racedayquads.com/products/apc-7x4-sf-b4-2-blade-propellers-set-of-4"
+  },
+  {
+   "name": "Axisflying BB39 4926 Tri-Blade 5\" Prop - Choose Version",
+   "diameter_in": 4.9,
+   "pitch_in": 2.6,
+   "blades": 3,
+   "mass_kg": 0.0037,
+   "source": "https://www.racedayquads.com/products/draft-axis-flying-bb39-propeller-choose-your-color"
+  },
+  {
+   "name": "EMAX Scimitar 3.5x2.8x3 Tri-Blade 3.5\" Prop (1.5mm)",
+   "diameter_in": 3.5,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0019,
+   "source": "https://www.racedayquads.com/products/emax-scimitar-3-5x2-8x3-tri-blade-3-prop-4-pack-1-5mm"
+  },
+  {
+   "name": "Flywoo 1611 3-Blade - 1.5mm",
+   "diameter_in": 1.6,
+   "pitch_in": 1.1,
+   "blades": 3,
+   "source": "https://www.racedayquads.com/products/flywoo-1611-3-blade-propeller-set-of-8-1-5mm"
+  },
+  {
+   "name": "Foxeer DAL Cyclone T5045C Pro Tri-Blade 5\" Prop 20 Pack",
+   "diameter_in": 5.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0054,
+   "source": "https://www.racedayquads.com/products/dal-cyclone-t5045c-pro-tri-blade-5-prop-20-pack-choose-your-color"
+  },
+  {
+   "name": "Foxeer DAL Foldable F6 V3 CNC Hub 6048 Tri-Blade 6\" Prop",
+   "diameter_in": 6.0,
+   "pitch_in": 4.8,
+   "blades": 3,
+   "mass_kg": 0.0063,
+   "source": "https://www.racedayquads.com/products/dal-foldable-f6-v3-cnc-hub-6048-tri-blade-6-prop-4-pack-crystal-grey"
+  },
+  {
+   "name": "Foxeer DAL New Cyclone T2530 Tri-Blade 2.5\" Prop - Choose",
+   "diameter_in": 2.5,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.0014,
+   "source": "https://www.racedayquads.com/products/dal-new-cyclone-t2530-tri-blade-3-prop-8-pack-choose-color"
+  },
+  {
+   "name": "Foxeer DAL New Cyclone T3018 Tri-Blade 3\" Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 1.8,
+   "blades": 3,
+   "mass_kg": 0.0013,
+   "source": "https://www.racedayquads.com/products/dal-prop-new-cyclone-t3018-tri-blade-3-prop-8-pack-choose-color"
+  },
+  {
+   "name": "Foxeer DAL New Cyclone T3528 Tri-Blade 3.5\" Prop",
+   "diameter_in": 3.5,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0024,
+   "source": "https://www.racedayquads.com/products/dal-new-cyclone-t3528-tri-blade-3-5-prop-8-pack-crystal-black"
+  },
+  {
+   "name": "Foxeer DAL New Cyclone T5146.5 V2 Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 4.65,
+   "blades": 3,
+   "mass_kg": 0.0045,
+   "source": "https://www.racedayquads.com/products/dal-cyclone-t5146-5-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan 1051F Folding 3-Blade w/ Aluminum Hub",
+   "diameter_in": 10.0,
+   "pitch_in": 5.1,
+   "blades": 3,
+   "mass_kg": 0.0176,
+   "source": "https://www.racedayquads.com/products/gemfan-1051f-folding-3-blade-propeller-w-aluminum-hub-black"
+  },
+  {
+   "name": "Gemfan 1170 Reinforced Glass Fiber Nylon Tri-Blade 11\" Prop",
+   "diameter_in": 11.0,
+   "pitch_in": 7.0,
+   "blades": 3,
+   "mass_kg": 0.0277,
+   "source": "https://www.racedayquads.com/products/gemfan-1170-3-glass-fiber-nylon-black"
+  },
+  {
+   "name": "Gemfan 1307F Folding 3-Blade w/ Aluminum Hub",
+   "diameter_in": 13.0,
+   "pitch_in": 7.0,
+   "blades": 3,
+   "mass_kg": 0.0433,
+   "source": "https://www.racedayquads.com/products/gemfan-1307f-folding-3-blade-propeller-w-aluminum-hub-black"
+  },
+  {
+   "name": "Gemfan 13x12x3 Glass Fiber Nylon 3-Blade",
+   "diameter_in": 13.0,
+   "pitch_in": 12.0,
+   "blades": 3,
+   "mass_kg": 0.0443,
+   "source": "https://www.racedayquads.com/products/gemfan-13x12x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "Gemfan 15x10x3 Glass Fiber Nylon 3-Blade",
+   "diameter_in": 15.0,
+   "pitch_in": 10.0,
+   "blades": 3,
+   "mass_kg": 0.07,
+   "source": "https://www.racedayquads.com/products/gemfan-15x10x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "Gemfan 16X8X3 Glass Fiber Nylon 3-Blade",
+   "diameter_in": 16.0,
+   "pitch_in": 8.0,
+   "blades": 3,
+   "mass_kg": 0.0849,
+   "source": "https://www.racedayquads.com/products/gemfan-16x8x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "Gemfan 17X8X3 Glass Fiber Nylon 3-Blade",
+   "diameter_in": 17.0,
+   "pitch_in": 8.0,
+   "blades": 3,
+   "mass_kg": 0.1005,
+   "source": "https://www.racedayquads.com/products/gemfan-17x8x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "Gemfan 18X10X3 Glass Fiber Nylon 3-Blade",
+   "diameter_in": 18.0,
+   "pitch_in": 10.0,
+   "blades": 3,
+   "mass_kg": 0.118,
+   "source": "https://www.racedayquads.com/products/gemfan-18x10x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "Gemfan 2216 3-Blade - 1.5mm",
+   "diameter_in": 2.2,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.0007,
+   "source": "https://www.racedayquads.com/products/gemfan-2216-3-blade-propeller-set-of-8-1-5mm"
+  },
+  {
+   "name": "Gemfan 2216S PC 3-Blade",
+   "diameter_in": 2.2,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.0008,
+   "source": "https://www.racedayquads.com/products/gemfan-2216s-pc-3-blade-propeller"
+  },
+  {
+   "name": "Gemfan 3032 3-Blade for DJI AVATA 2",
+   "diameter_in": 3.0,
+   "pitch_in": 3.2,
+   "blades": 3,
+   "mass_kg": 0.0018,
+   "source": "https://www.racedayquads.com/products/gemfan-3032-3-blade-propeller-for-dji-avata-2-set-of-4"
+  },
+  {
+   "name": "Gemfan 3525 Hurricane 3-Blade - 1.5mm",
+   "diameter_in": 3.5,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00183,
+   "source": "https://www.racedayquads.com/products/gemfan-3525-hurricane-3-blade-propeller-set-of-4-1-5mm"
+  },
+  {
+   "name": "Gemfan 353D 3D 3-Blade",
+   "diameter_in": 3.5,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.0024,
+   "source": "https://www.racedayquads.com/products/gemfan-353d-3d-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "Gemfan 35MMS 3-Blade - 1.5mm",
+   "diameter_in": 1.4,
+   "pitch_in": 0.96,
+   "blades": 3,
+   "mass_kg": 0.00024,
+   "source": "https://www.racedayquads.com/products/gemfan-35mms-3-blade-propeller-set-of-8-1-5mm-clear-black"
+  },
+  {
+   "name": "Gemfan 4022F 2-Blade - DJI Flip Drone",
+   "diameter_in": 4.0,
+   "pitch_in": 2.2,
+   "blades": 2,
+   "source": "https://www.racedayquads.com/products/gemfan-4022f-2-blade-propellers-set-of-8-dji-flip-drone"
+  },
+  {
+   "name": "Gemfan 40mm 1608 3-Blade - 1.2mm",
+   "diameter_in": 1.6,
+   "pitch_in": 0.8,
+   "blades": 3,
+   "mass_kg": 0.00042,
+   "source": "https://www.racedayquads.com/products/gemfan-40mm-1608-3-blade-propeller-set-of-8-1-2mm-clear-blue"
+  },
+  {
+   "name": "Gemfan 4935 Sbang 3-Blade",
+   "diameter_in": 4.9,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.00345,
+   "source": "https://www.racedayquads.com/products/gemfan-4935-sbang-3-blade-propeller"
+  },
+  {
+   "name": "Gemfan 493D 3D 3-Blade",
+   "diameter_in": 4.9,
+   "pitch_in": 3.2,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.racedayquads.com/products/gemfan-493d-3d-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "Gemfan 5129.2 Minjae 3-Blade",
+   "diameter_in": 5.1,
+   "pitch_in": 2.92,
+   "blades": 3,
+   "mass_kg": 0.00412,
+   "source": "https://www.racedayquads.com/products/gemfan-5129-2-minjae-3-blade-propeller"
+  },
+  {
+   "name": "Gemfan 7035 Reinforced Carbon Or Glass Nylon Tri-Blade 7\" Prop - Choose Version",
+   "diameter_in": 7.0,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0069,
+   "source": "https://www.racedayquads.com/products/gemfan-7035-reinforced-carbon-or-glass-nylon-tri-blade-7-prop-4-pack-choose-version"
+  },
+  {
+   "name": "Gemfan 7140 3-Blade",
+   "diameter_in": 7.1,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0098,
+   "source": "https://www.racedayquads.com/products/gemfan-7140-3-blade-propeller-set-of-4-black"
+  },
+  {
+   "name": "Gemfan 9046F Folding 3-Blade w/ Aluminum Hub",
+   "diameter_in": 9.0,
+   "pitch_in": 4.6,
+   "blades": 3,
+   "mass_kg": 0.0145,
+   "source": "https://www.racedayquads.com/products/gemfan-9046f-folding-3-blade-propeller-w-aluminum-hub-black"
+  },
+  {
+   "name": "Gemfan Cinelifter 7035 7x3.5x3 Tri-Blade 7\" Prop - Choose Your",
+   "diameter_in": 7.0,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0065,
+   "source": "https://www.racedayquads.com/products/gemfan-cinelifter-7035-3-7x3-5x3-bi-blade-7-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Cinelifter 8040 Tri-Blade 8.1\" Prop",
+   "diameter_in": 8.0,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0105,
+   "source": "https://www.racedayquads.com/products/gemfan-cinelifter-8040-tri-blade-8-1-prop-2-pack-black"
+  },
+  {
+   "name": "Gemfan D2.5 Ducted 3-Blade - 1.5mm",
+   "diameter_in": 2.5,
+   "pitch_in": 2.4,
+   "blades": 3,
+   "mass_kg": 0.0012,
+   "source": "https://www.racedayquads.com/products/gemfan-d2-5-ducted-3-blade-propeller-set-of-8-1-5mm"
+  },
+  {
+   "name": "Gemfan D4-5 Penta-Blade 4\" Prop - Macho",
+   "diameter_in": 4.0,
+   "pitch_in": 3.8,
+   "blades": 5,
+   "mass_kg": 0.0055,
+   "source": "https://www.racedayquads.com/products/gemfan-d4-5-penta-blade-4-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan D51-5 1.5mm T-Mount Penta-Blade 2\" Prop - Choose Your",
+   "diameter_in": 2.0,
+   "pitch_in": 1.9,
+   "blades": 5,
+   "mass_kg": 0.001,
+   "source": "https://www.racedayquads.com/products/gemfan-d51-5-1-5mm-t-mount-penta-blade-4-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan D63 Ducted Durable Tri-Blade 2.5\" Cinewhoop Prop",
+   "diameter_in": 2.5,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.00136,
+   "source": "https://www.racedayquads.com/products/gemfan-d63-ducted-durable-tri-blade-63mm-prop-8-pack"
+  },
+  {
+   "name": "Gemfan D76 Ducted Durable 5-Blade 3\" Prop (5mm & 1.5mm Mounting) - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 3.0,
+   "blades": 5,
+   "mass_kg": 0.00303,
+   "source": "https://www.racedayquads.com/products/gemfan-d76-ducted-durable-5-blade-76mm-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan DYH 3026 3-Blade",
+   "diameter_in": 3.0,
+   "pitch_in": 2.6,
+   "blades": 3,
+   "mass_kg": 0.0018,
+   "source": "https://www.racedayquads.com/products/gemfan-dyh-3026-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "Gemfan Durable 5536 Tri-Blade 5.5\" Prop - Choose Your",
+   "diameter_in": 5.5,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.005,
+   "source": "https://www.racedayquads.com/products/gemfan-durable-5536-tri-blade-5-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Flash 4052 Tri-Blade 4\" Prop - Choose Your",
+   "diameter_in": 4.0,
+   "pitch_in": 5.2,
+   "blades": 3,
+   "mass_kg": 0.00385,
+   "source": "https://www.racedayquads.com/products/gemfan-4052-flash-4-tri-blade-prop-choose-your-color"
+  },
+  {
+   "name": "Gemfan Flash 5149 Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 4.9,
+   "blades": 3,
+   "mass_kg": 0.0045,
+   "source": "https://www.racedayquads.com/products/gemfan-5149-5-tri-blade-propeller-choose-your-color"
+  },
+  {
+   "name": "Gemfan Flash 6042 Bi-Blade 6\" Prop - Choose Your",
+   "diameter_in": 6.0,
+   "pitch_in": 4.2,
+   "blades": 2,
+   "mass_kg": 0.00482,
+   "source": "https://www.racedayquads.com/products/gemfan-6042-6-2-blade-propellers-choose-your-color"
+  },
+  {
+   "name": "Gemfan Flash 6042 Tri-Blade 6\" Prop - Choose Your",
+   "diameter_in": 6.0,
+   "pitch_in": 4.2,
+   "blades": 3,
+   "mass_kg": 0.00645,
+   "source": "https://www.racedayquads.com/products/gemfan-6042-flash-6-tri-blade-prop-choose-your-color"
+  },
+  {
+   "name": "Gemfan Flash 7040 Tri-Blade 7\" Prop - Choose Your",
+   "diameter_in": 7.0,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0079,
+   "source": "https://www.racedayquads.com/products/gemfan-flash-7040-tri-blade-7-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Freestyle 5226 Durable Tri-Blade 5.2\" Prop - Choose Your",
+   "diameter_in": 5.2,
+   "pitch_in": 2.6,
+   "blades": 3,
+   "mass_kg": 0.004,
+   "source": "https://www.racedayquads.com/products/gemfan-freestyle-5226-durable-tri-blade-5-2-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Freestyle 6030 Tri-Blade 6\" Prop - Choose Your",
+   "diameter_in": 6.0,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.00445,
+   "source": "https://www.racedayquads.com/products/gemfan-freestyle-6030-tri-blade-6-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Freestyle4 5.1\" 3-Blade - Mango",
+   "diameter_in": 5.1,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0036,
+   "source": "https://www.racedayquads.com/products/gemfan-freestyle4-5-1-3-blade-propeller-set-of-4-mango-yellow"
+  },
+  {
+   "name": "Gemfan Fury 5128.0 Tri-Blade 5\" Prop - Choose your",
+   "diameter_in": 5.1,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0043,
+   "source": "https://www.racedayquads.com/products/gemfan-fury-5128-0-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Fury 5131.0 Tri-Blade 5\" Prop",
+   "diameter_in": 5.1,
+   "pitch_in": 3.1,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.racedayquads.com/products/gemfan-fury-5131-0-tri-blade-clear-gray"
+  },
+  {
+   "name": "Gemfan Hurricane 2023 Tri-Blade 2\" Prop (1.5mm) - Choose Your",
+   "diameter_in": 2.0,
+   "pitch_in": 2.3,
+   "blades": 3,
+   "mass_kg": 0.00087,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-2023-tri-blade-2-prop-8-pack-1-5mm-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 2512 Tri-Blade 2.5\" Prop - Choose Your",
+   "diameter_in": 2.5,
+   "pitch_in": 1.2,
+   "blades": 3,
+   "mass_kg": 0.0008,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-2512-tri-blade-2-5-prop-8-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3016 Durable Tri-Blade 3\" Prop (1.5mm) - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.00118,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3016-durable-tri-blade-3-prop-4-pack-1-5mm-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3016 Durable Tri-Blade 3\" Prop (2mm) - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.00118,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3016-durable-tri-blade-3-prop-4-pack-2mm-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3018 Durable Bi-Blade 3\" Prop (1.5mm) - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 1.8,
+   "blades": 2,
+   "mass_kg": 0.00075,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3018-durable-bi-blade-3-prop-8-pack-1-5mm-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3018 Durable Bi-Blade 3\" Prop (2mm) - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 1.8,
+   "blades": 2,
+   "mass_kg": 0.00075,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3018-durable-bi-blade-3-prop-8-pack-2mm-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3020 Durable Tri-Blade Prop - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 2.0,
+   "blades": 3,
+   "mass_kg": 0.0013,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3020-durable-tri-blade-3-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3520 Durable 3-Blade - 1.5mm",
+   "diameter_in": 3.5,
+   "pitch_in": 2.0,
+   "blades": 3,
+   "mass_kg": 0.0018,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3520-durable-3-blade-propeller-set-of-4-1-5mm"
+  },
+  {
+   "name": "Gemfan Hurricane 3520 Durable Tri-Blade 3.5\" Prop - Choose Your",
+   "diameter_in": 3.5,
+   "pitch_in": 2.0,
+   "blades": 3,
+   "mass_kg": 0.0017,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3520-durable-tri-blade-3-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3630 3-Blade -1.5mm",
+   "diameter_in": 3.6,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.0023,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-3630-3-blade-propeller-set-of-4-1-5mm"
+  },
+  {
+   "name": "Gemfan Hurricane 4023 Durable 3-Blade - 1.5mm",
+   "diameter_in": 4.0,
+   "pitch_in": 2.3,
+   "blades": 3,
+   "mass_kg": 0.00205,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-4023-durable-3-blade-propeller-set-of-4-1-5mm"
+  },
+  {
+   "name": "Gemfan Hurricane 4024 Durable Bi-Blade 4\" Prop - Choose Your",
+   "diameter_in": 4.0,
+   "pitch_in": 2.4,
+   "blades": 2,
+   "mass_kg": 0.00161,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-4024-durable-bi-blade-4-prop-8-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 4937 Tri-Blade 5\" Prop - Choose",
+   "diameter_in": 4.9,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-4937-tri-blade-5-prop-4-pack-choose-color"
+  },
+  {
+   "name": "Gemfan Hurricane 51433 Durable Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-51433-durable-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 5236 Durable Tri-Blade 5.2\" Prop - Choose Your",
+   "diameter_in": 5.2,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0039,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-5236-durable-tri-blade-5-2-prop-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 6038-4 Quad-Blade 6\" Prop - Choose Your",
+   "diameter_in": 6.0,
+   "pitch_in": 3.8,
+   "blades": 4,
+   "mass_kg": 0.0082,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-6038-4-quad-blade-6-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 7050 Durable Tri-Blade 7″ Prop – Choose Your",
+   "diameter_in": 7.0,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0089,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-7050-durable-tri-blade-7-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane LR 6026-2 Bi-Blade 6\" Prop (5mm) - Choose Your",
+   "diameter_in": 6.0,
+   "pitch_in": 2.6,
+   "blades": 2,
+   "mass_kg": 0.003,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-sl-6026-bi-blade-6-prop-4-pack-1-5mm-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane MCK 51466-3 V2 Tri-Blade 5.1\" Prop - Choose",
+   "diameter_in": 5.1,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-mck-51466-3-v2-tri-blade-5-1-prop-4-pack-choose-color"
+  },
+  {
+   "name": "Gemfan Hurricane X 51455 Durable Quad-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 4.55,
+   "blades": 4,
+   "mass_kg": 0.0053,
+   "source": "https://www.racedayquads.com/products/gemfan-hurricane-x-51455-durabe-quad-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Long Range 5126-2 Durable Bi-Blade 5\" Prop 1.5mm T-Mount - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 2.7,
+   "blades": 2,
+   "mass_kg": 0.0026,
+   "source": "https://www.racedayquads.com/products/gemfan-long-range-5126-2-durable-bi-blade-5-prop-4-pack-1-5mm-t-mount-choose-your-color"
+  },
+  {
+   "name": "Gemfan MCK ReV3 51366-3 Durable Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.racedayquads.com/products/gemfan-mck-rev3-51366-durable-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Proxy 5127.5 3-Blade",
+   "diameter_in": 5.1,
+   "pitch_in": 2.75,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.racedayquads.com/products/gemfan-proxy-5127-5-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "Gemfan Sbang 4934 Tri-Blade 5\" Prop - Choose Version",
+   "diameter_in": 4.9,
+   "pitch_in": 3.4,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.racedayquads.com/products/gemfan-sbang-4943-tri-blade-5-prop-4-pack-choose-version"
+  },
+  {
+   "name": "Gemfan Vannystyle 5136 Tri-Blade 5\" Prop - Choose",
+   "diameter_in": 5.15,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0043,
+   "source": "https://www.racedayquads.com/products/gemfan-vannystyle-5136-tri-blade-5-prop-4-pack-choose-color"
+  },
+  {
+   "name": "Gemfan WinDancer 5043S POPO Compatible Tri-Blade 5\" Prop - Skitzo Galaxy Limited",
+   "diameter_in": 5.0,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0041,
+   "source": "https://www.racedayquads.com/products/gemfan-windancer-5043s-popo-compatible-tri-blade-5-prop-4-pack-skitzo-galaxy-limited-edition"
+  },
+  {
+   "name": "HQProp 13x6.5x3 3-Blade",
+   "diameter_in": 13.0,
+   "pitch_in": 6.5,
+   "blades": 3,
+   "mass_kg": 0.0488,
+   "source": "https://www.racedayquads.com/products/hqprop-13x6-5x3-3-blade-propeller-set-of-2-black"
+  },
+  {
+   "name": "HQProp 13x8x3 3-Blade",
+   "diameter_in": 13.0,
+   "pitch_in": 8.0,
+   "blades": 3,
+   "mass_kg": 0.0386,
+   "source": "https://www.racedayquads.com/products/hqprop-13x8x3-3-blade-propeller-set-of-2-black"
+  },
+  {
+   "name": "HQProp 16X8X3 3-Blade",
+   "diameter_in": 16.0,
+   "pitch_in": 8.0,
+   "blades": 3,
+   "mass_kg": 0.0665,
+   "source": "https://www.racedayquads.com/products/hqprop-16x8x3-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "HQProp 17x8x3 3-Blade",
+   "diameter_in": 17.0,
+   "pitch_in": 8.0,
+   "blades": 3,
+   "mass_kg": 0.07,
+   "source": "https://www.racedayquads.com/products/hqprop-17x8x3-3-blade-propeller-set-of-2-black"
+  },
+  {
+   "name": "HQProp 40mm Ultralight 3-Blade - 1mm",
+   "diameter_in": 1.6,
+   "pitch_in": 1.0,
+   "blades": 3,
+   "mass_kg": 0.00025,
+   "source": "https://www.racedayquads.com/products/hqprop-40mm-ultralight-3-blade-propeller-set-of-4-1mm-gray"
+  },
+  {
+   "name": "HQProp 5x4.3x3 V1S",
+   "diameter_in": 5,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.00381,
+   "source": "https://www.hqprop.com/hq-durable-prop-5x43x3v1s-2cw2ccw-poly-carbonate-p0048.html"
+  },
+  {
+   "name": "HQProp 8x3.7x3 3-Blade",
+   "diameter_in": 8.0,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.012,
+   "source": "https://www.racedayquads.com/products/hqprop-8x3-7x3-3-blade-propeller-set-of-4-gray"
+  },
+  {
+   "name": "HQProp 8x4x3 3-Blade",
+   "diameter_in": 8.0,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.013,
+   "source": "https://www.racedayquads.com/products/hqprop-8x4x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp Cine8 8x4.5x3 3-Blade",
+   "diameter_in": 8.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.013,
+   "source": "https://www.racedayquads.com/products/hqprop-cine8-8x4-5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp DP 6x3x3 V1S",
+   "diameter_in": 6.0,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.006,
+   "source": "https://www.racedayquads.com/products/hqprop-dp-6x3x3-v1s-propeller-set-of-4-light-blue"
+  },
+  {
+   "name": "HQProp Duct T63MMX6 Hexa-Blade 2.5\" Cinewhoop Prop",
+   "diameter_in": 2.5,
+   "pitch_in": 1.5,
+   "blades": 6,
+   "mass_kg": 0.00185,
+   "source": "https://www.racedayquads.com/products/hqprop-durable-t63mmx6-hexa-blade-63mm-cinewhoop-prop-4-pack-light-gray"
+  },
+  {
+   "name": "HQProp Ethix P2 Pickle 5.1\" 3-Blade",
+   "diameter_in": 5.1,
+   "pitch_in": 2.9,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.racedayquads.com/products/hqprop-ethix-p2-pickle-5-1-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp FlowerPig R29V3 3-Blade",
+   "diameter_in": 5.1,
+   "pitch_in": 2.9,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.racedayquads.com/products/hqprop-flowerpig-r29v3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp FlowerPig R29V4 3-Blade",
+   "diameter_in": 5.1,
+   "pitch_in": 2.9,
+   "blades": 3,
+   "mass_kg": 0.0043,
+   "source": "https://www.racedayquads.com/products/hqprop-flowerpig-r29v4-3-blade-propeller-set-of-4-pink"
+  },
+  {
+   "name": "HQProp HQ Prop 3.5x2.2x3 Tri-Blade 3.5\" Prop",
+   "diameter_in": 3.5,
+   "pitch_in": 2.2,
+   "blades": 3,
+   "mass_kg": 0.0016,
+   "source": "https://www.racedayquads.com/products/hq-prop-3528-3-5x2-8x3-tri-blade-3-5-prop-4-pack-grey-1"
+  },
+  {
+   "name": "HQProp HQ Prop 3.5x2.8x3 Tri-Blade 3.5\" Prop",
+   "diameter_in": 3.5,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0017,
+   "source": "https://www.racedayquads.com/products/hq-prop-3528-3-5x2-8x3-tri-blade-3-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 40MMX2 Ultralight Bi-Blade 40mm Micro/Whoop Prop",
+   "diameter_in": 1.6,
+   "pitch_in": 1.2,
+   "blades": 2,
+   "mass_kg": 0.0002,
+   "source": "https://www.racedayquads.com/products/hq-40mmx2-ultralight-bi-blade-40mm-micro-whoop-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 4x3x3 Tri-Blade 4\" Prop Pack",
+   "diameter_in": 4.0,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.0022,
+   "source": "https://www.racedayquads.com/products/hqprop-4x3x3-tri-blade-durable-prop-light-purple"
+  },
+  {
+   "name": "HQProp HQ Prop 5.2x3.2x3 Tri-Blade 5\" Prop",
+   "diameter_in": 5.2,
+   "pitch_in": 3.2,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.racedayquads.com/products/hq-prop-5232-5-2x3-2x3-tri-blade-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 5.5X2.2X3 Tri-Blade 5.5\" Prop",
+   "diameter_in": 5.5,
+   "pitch_in": 2.2,
+   "blades": 3,
+   "mass_kg": 0.0046,
+   "source": "https://www.racedayquads.com/products/hq-prop-5-5x2-2x3-tri-blade-5-5-prop"
+  },
+  {
+   "name": "HQProp HQ Prop 5135 V2（R35 V2）5.1x3.5x3 Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.racedayquads.com/products/hq-prop-5135v2-r35v2-5-1x3-5x3-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop 51MMX2 Ultralight Bi-Blade 2\" (51mm) Micro/Whoop Prop",
+   "diameter_in": 2.0,
+   "pitch_in": 0.9,
+   "blades": 2,
+   "mass_kg": 0.00023,
+   "source": "https://www.racedayquads.com/products/draft-hq-ultralight-prop-51mmx2-1mm-shaft-bi-blade-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 5535 5.5x3.5x3 V2 Tri-Blade 5\" Prop",
+   "diameter_in": 5.5,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0046,
+   "source": "https://www.racedayquads.com/products/hq-prop-5535-5-5x3-5x3-v2-tri-blade-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 5x4.5x3 V1S Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.00419,
+   "source": "https://www.racedayquads.com/products/hq-v1s-5x4-5x3-5-prop-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop 5x4x6 Hex-Blade 5\" Prop",
+   "diameter_in": 5.0,
+   "pitch_in": 4.0,
+   "blades": 6,
+   "mass_kg": 0.00945,
+   "source": "https://www.racedayquads.com/products/hq-prop-5x4x6-hex-blade-5-prop-4-pack-light-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 6x3x3 Tri-Blade 6\" Prop - Choose Your",
+   "diameter_in": 6.0,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.0054,
+   "source": "https://www.racedayquads.com/products/hq-prop-6x3x3-tri-blade-6-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop 6x4.3x2 Bi-Blade 6\" Prop",
+   "diameter_in": 6.0,
+   "pitch_in": 4.3,
+   "blades": 2,
+   "mass_kg": 0.0047,
+   "source": "https://www.racedayquads.com/products/hq-prop-6043-6x4-3x2-bi-blade-6-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 6x4.5x3 Tri-Blade 6\" Prop",
+   "diameter_in": 6.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0075,
+   "source": "https://www.racedayquads.com/products/hq-prop-6x4-5x3-tri-blade-6-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop 7.5x3.7x3 Tri-Blade 7.5\" Prop",
+   "diameter_in": 7.5,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0094,
+   "source": "https://www.racedayquads.com/products/hq-prop-7-5x3-7x3-tri-blade-7-5-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop 75mm Cinewhoop 2.95x3.6x3 Tri-Blade 3\" Prop",
+   "diameter_in": 2.95,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.00195,
+   "source": "https://www.racedayquads.com/products/hq-prop-75mm-cinewhoop-2-95x3-6x3-tri-blade-3-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 7x4.5x2 Durable Bi-Blade 7\" Prop",
+   "diameter_in": 7.0,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0066,
+   "source": "https://www.racedayquads.com/products/hq-prop-7x4-5x2-durable-bi-blade-7-prop-4-pack-grey-1"
+  },
+  {
+   "name": "HQProp HQ Prop 7x5.5x2 Bi-Blade 7\" Prop",
+   "diameter_in": 7.0,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.0064,
+   "source": "https://www.racedayquads.com/products/hq-prop-7x5-5x2-bi-blade-7-prop-4-pack-light-grey"
+  },
+  {
+   "name": "HQProp HQ Prop 8x5 Bi-Blade 8\" Prop",
+   "diameter_in": 8.0,
+   "pitch_in": 5.0,
+   "blades": 2,
+   "mass_kg": 0.01,
+   "source": "https://www.racedayquads.com/products/hq-prop-8x5-bi-blade-8-prop-4-pack-light-gray"
+  },
+  {
+   "name": "HQProp HQ Prop D4x5x3 Tri-Blade 4\" Cinewhoop Prop",
+   "diameter_in": 4.0,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0046,
+   "source": "https://www.racedayquads.com/products/hq-prop-d4x5x3-tri-blade-4-cinewhoop-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop D5.1x5x3 Tri-Blade 5\" Prop for Cinequads",
+   "diameter_in": 5.1,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.005,
+   "source": "https://www.racedayquads.com/products/hq-prop-d5-1x5x3-tri-blade-5-prop-for-cinequads-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop D76MM Tri-Blade 3\" Cinewhoop Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.002,
+   "source": "https://www.racedayquads.com/products/hq-prop-d76mm-3-cinewhoop-tri-blade-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop DP 5.1x2.5x3 Tri-Blade 5\" Prop",
+   "diameter_in": 5.1,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.0031,
+   "source": "https://www.racedayquads.com/products/hq-prop-dp-5-1x2-5x3-tri-blade-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop DT2.9x2.5x4 Quad-Blade 2.9\" Prop for the DJI Avata - Choose Your",
+   "diameter_in": 2.9,
+   "pitch_in": 2.5,
+   "blades": 4,
+   "mass_kg": 0.00215,
+   "source": "https://www.racedayquads.com/products/hq-prop-dt2-9x2-5x4-quad-blade-2-9-prop-4-pack-for-the-dji-avata-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop DT2.9x2.7x3 Tri-Blade 2.9\" Prop for the DJI Avata - Choose Your",
+   "diameter_in": 2.9,
+   "pitch_in": 2.7,
+   "blades": 3,
+   "mass_kg": 0.0017,
+   "source": "https://www.racedayquads.com/products/hq-prop-dt2-9x2-7x3-tri-blade-2-9-prop-4-pack-for-the-dji-avata-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop DT90MMX3 Tri-Blade 3.5\" Cinewhoop Prop",
+   "diameter_in": 3.5,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.00235,
+   "source": "https://www.racedayquads.com/products/hq-prop-dt90mmx3-tri-blade-3-cinewhoop-prop-4-pack-blue"
+  },
+  {
+   "name": "HQProp HQ Prop DT90MMX4 Quad-Blade 3.5\" Cinewhoop Prop - Choose Your",
+   "diameter_in": 3.5,
+   "pitch_in": 3.0,
+   "blades": 4,
+   "mass_kg": 0.0029,
+   "source": "https://www.racedayquads.com/products/hq-prop-dt90mmx4-quad-blade-3-5-cinewhoop-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop Duct 75mm Cinewhoop Hexa-Blade 3\" Prop",
+   "diameter_in": 2.95,
+   "pitch_in": 3.0,
+   "blades": 6,
+   "mass_kg": 0.0026,
+   "source": "https://www.racedayquads.com/products/hq-prop-duct-75mm-cinewhoop-hexa-blade-3-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop Duct 75mm Cinewhoop Penta-Blade 3\" Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 3.0,
+   "blades": 5,
+   "mass_kg": 0.00235,
+   "source": "https://www.racedayquads.com/products/hq-prop-duct-75mm-cinewhoop-penta-blade-3-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop Duct 76MMX8 Octa-Blade 3\" Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 3.0,
+   "blades": 8,
+   "mass_kg": 0.0031,
+   "source": "https://www.racedayquads.com/products/hq-prop-duct-76mmx8-octa-blade-76mm-cinewhoop-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop Duct 89MMX8 Octa-Blade 3.5\" Cinewhoop Prop",
+   "diameter_in": 3.5,
+   "pitch_in": 3.0,
+   "blades": 8,
+   "mass_kg": 0.0039,
+   "source": "https://www.racedayquads.com/products/hq-prop-duct-89mmx8-octa-blade-3-5-cinewhoop-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop Duct T63MMX3 Tri-Blade 2.5\" Cinewhoop Prop",
+   "diameter_in": 2.5,
+   "pitch_in": 1.5,
+   "blades": 3,
+   "mass_kg": 0.0014,
+   "source": "https://www.racedayquads.com/products/hqprop-durable-t63mmx3-tri-blade-63mm-cinewhoop-prop-4-pack-light-gray"
+  },
+  {
+   "name": "HQProp HQ Prop Durable 2.9x2.9x4 Quad-Blade 3\" Prop",
+   "diameter_in": 2.9,
+   "pitch_in": 2.9,
+   "blades": 4,
+   "mass_kg": 0.00177,
+   "source": "https://www.racedayquads.com/products/hq-prop-durable-2-9x2-9x4-quad-blade-3-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop Durable 4x2.5 Bi-Blade 4\" Prop",
+   "diameter_in": 4.0,
+   "pitch_in": 2.5,
+   "blades": 2,
+   "mass_kg": 0.0017,
+   "source": "https://www.racedayquads.com/products/hq-prop-durable-4x2-5-bi-blade-4-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop Durable 5.1x3.6x3 Tri-Blade 5\" Prop",
+   "diameter_in": 5.1,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0046,
+   "source": "https://pyrodrone.com/products/hq-prop-5-1x3-6x3-tri-blade-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop Durable 7X3.5X3 Tri-Blade 7\" Prop",
+   "diameter_in": 7.0,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0088,
+   "source": "https://www.racedayquads.com/products/hq-prop-durable-7x3-5x3-tri-blade-7-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop Durable 7x4x3 Tri-Blade 7\" Prop",
+   "diameter_in": 7.0,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0091,
+   "source": "https://pyrodrone.com/products/hq-7x4x3-2cw-2ccw"
+  },
+  {
+   "name": "HQProp HQ Prop Durable Prop 4X4.3X3 V1S Tri-Blade 4\" Prop - Choose Your",
+   "diameter_in": 4.0,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.00224,
+   "source": "https://www.racedayquads.com/products/hq-prop-durable-prop-4x4-3x3-v1s-tri-blade-4-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop Durable T2x2x4 Quad-Blade 2\" Prop",
+   "diameter_in": 2.0,
+   "pitch_in": 2.0,
+   "blades": 4,
+   "mass_kg": 0.0008,
+   "source": "https://www.racedayquads.com/products/hq-prop-durable-t2x2x4-quad-blade-2-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop Durable T4x2.5 Bi-Blade 4\" Prop",
+   "diameter_in": 4.0,
+   "pitch_in": 2.5,
+   "blades": 2,
+   "mass_kg": 0.00145,
+   "source": "https://www.racedayquads.com/products/hq-prop-durable-t4x2-5-bi-blade-4-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop Durable T4x2x3 Tri-Blade 4\" Prop",
+   "diameter_in": 4.0,
+   "pitch_in": 2.0,
+   "blades": 3,
+   "mass_kg": 0.002,
+   "source": "https://www.racedayquads.com/products/hq-prop-durable-t4x2x3-bi-blade-4-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop ETHIX K2 6x4x2 Durable Bi-Blade 6\" Prop - Bubble Gum",
+   "diameter_in": 6.0,
+   "pitch_in": 4.0,
+   "blades": 2,
+   "mass_kg": 0.0051,
+   "source": "https://www.racedayquads.com/products/hq-prop-ethix-k2-6x4x2-durable-bi-blade-6-prop-4-pack-bubble-gum"
+  },
+  {
+   "name": "HQProp HQ Prop ETHIX P3.3 5.1x3.3x3 Tri-Blade 5\" Prop - Mango Lassi",
+   "diameter_in": 5.1,
+   "pitch_in": 3.3,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.racedayquads.com/products/hq-prop-ethix-5-1x3-3x3-tri-blade-5-prop-4-pack-mango-lassi"
+  },
+  {
+   "name": "HQProp HQ Prop ETHIX P3.5 5.1x3.5x3 Tri-Blade 5\" Prop - RAD Berry",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.racedayquads.com/products/hq-prop-ethix-rad-berry-5-1x3-5x3-tri-blade-5-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop ETHIX P4 5.1x4x3 Tri-Blade 5\" Prop - Candy Cane",
+   "diameter_in": 5.1,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.racedayquads.com/products/hq-prop-ethix-p4-5-1x4x3-tri-blade-5-prop-4-pack-candy-cane"
+  },
+  {
+   "name": "HQProp HQ Prop ETHIX S3 5x3.1x3 Tri-Blade 5\" Prop - Watermelon",
+   "diameter_in": 5.0,
+   "pitch_in": 3.1,
+   "blades": 3,
+   "mass_kg": 0.0036,
+   "source": "https://www.racedayquads.com/products/hq-ethix-s3-watermelon-props"
+  },
+  {
+   "name": "HQProp HQ Prop ETHIX S4 5x3.7x3 Tri-Blade 5\" Prop - Lemon",
+   "diameter_in": 5.0,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0036,
+   "source": "https://www.racedayquads.com/products/hq-prop-ethix-s4-5x3-7x3-tri-blade-5-prop-4-pack-lemon-lime"
+  },
+  {
+   "name": "HQProp HQ Prop ETHIX S5 5x4x3 Tri-Blade 5\" Prop",
+   "diameter_in": 5.0,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0037,
+   "source": "https://www.racedayquads.com/products/hq-prop-ethix-s5-5x4x3-tri-blade-5-prop-4-pack-light-grey"
+  },
+  {
+   "name": "HQProp HQ Prop HeadsUp Racing R38C Tri-Blade 4.9\" Prop",
+   "diameter_in": 4.9,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.racedayquads.com/products/hq-prop-headsup-racing-r38c-tri-blade-4-9-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop J75 7x5x3 Tri-Blade 7\" Prop",
+   "diameter_in": 7.0,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0088,
+   "source": "https://www.racedayquads.com/products/hq-prop-j75-7x5x3-tri-blade-7-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop Juicy Prop J37 4.9\" Prop - Choose Your",
+   "diameter_in": 4.9,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0034,
+   "source": "https://www.racedayquads.com/products/hq-prop-juicy-prop-j37-4-9-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop Juicy Prop J40 5.1\" Tri-Blade Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0034,
+   "source": "https://www.racedayquads.com/products/hq-prop-juicy-prop-j40-5-1-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop MacroQuad 7x4.5 Bi-Blade 7\" Glass Fiber Nylon Prop - CCW",
+   "diameter_in": 7.0,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0068,
+   "source": "https://www.racedayquads.com/products/hq-prop-macroquad-7x4-5-bi-blade-7-glass-fiber-nylon-prop-ccw-1pc"
+  },
+  {
+   "name": "HQProp HQ Prop MacroQuad 7x4.5x3 Tri-Blade 7\" Glass Reinforced Prop - CCW",
+   "diameter_in": 7.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.009,
+   "source": "https://www.racedayquads.com/products/hq-prop-macroquad-7x4-5x3-tri-blade-7-glass-reinforced-prop-ccw-1pc"
+  },
+  {
+   "name": "HQProp HQ Prop MacroQuad 8x4.5x3 Tri-Blade 8\" Carbon or Glass Reinforced Prop - CCW",
+   "diameter_in": 8.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0155,
+   "source": "https://www.racedayquads.com/products/hq-prop-macroquad-8x4-5x3-tri-blade-8-carbon-reinforced-prop-ccw"
+  },
+  {
+   "name": "HQProp HQ Prop PizzaCutters 5x3.7x3 Tri-Blade 5\" Prop - Choose",
+   "diameter_in": 5.0,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.004,
+   "source": "https://www.racedayquads.com/products/hq-prop-pizzacutters-5037-5x3-7x3-tri-blade-5-prop-4-pack-choose-color"
+  },
+  {
+   "name": "HQProp HQ Prop R35 5.1x3.5x3 Tri-Blade 5\" Prop - Choose",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.00418,
+   "source": "https://www.racedayquads.com/products/hq-prop-r35-5-1x3-5x3-tri-blade-5-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop R36 5.1x3.6x3 Tri-Blade 5.1\" Racing Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0041,
+   "source": "https://www.racedayquads.com/products/hq-prop-r36-racing-propeller-5-1x3-6x3-tri-blade-5-1-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop R37 5.1x3.7x3 Tri-Blade 5.1\" Racing Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0041,
+   "source": "https://www.racedayquads.com/products/hq-prop-r37-5-1x3-7x3-tri-blade-5-1-racing-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop R38 HeadsUp Racing 5.1x3.8x3 Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.1,
+   "pitch_in": 3.8,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.racedayquads.com/products/hq-prop-r38-headsup-racing-5-1x3-8x3-tri-blade-5-prop-4-pack"
+  },
+  {
+   "name": "HQProp HQ Prop R42 5.1x4.2x3 5\" Tri-Blade Prop",
+   "diameter_in": 5.1,
+   "pitch_in": 4.2,
+   "blades": 3,
+   "mass_kg": 0.0049,
+   "source": "https://www.racedayquads.com/products/hq-prop-r42-5-1x4-2x3-5-tri-blade-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop T3.5x2.2x2 Bi-Blade 3.5\" Prop",
+   "diameter_in": 3.5,
+   "pitch_in": 2.2,
+   "blades": 2,
+   "mass_kg": 0.0011,
+   "source": "https://www.racedayquads.com/products/hq-prop-t3-5x2-2x2-bi-blade-3-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop T3.5x2.5x3 Tri-Blade 3.5\" Prop",
+   "diameter_in": 3.5,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00155,
+   "source": "https://www.racedayquads.com/products/hq-prop-t3-5x2-5x3-tri-blade-3-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop T3x1.5 Durable Bi-Blade 3\" Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 1.5,
+   "blades": 2,
+   "mass_kg": 0.00078,
+   "source": "https://www.racedayquads.com/products/hq-prop-t3x1-5-durable-bi-blade-3-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop T3x1.5x3 Durable Tri-Blade 3\" Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 1.5,
+   "blades": 3,
+   "mass_kg": 0.00113,
+   "source": "https://www.racedayquads.com/products/hq-prop-t3x1-5x3-durable-tri-blade-3-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop T3x2.5x3 Durable Tri-Blade 3\" Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00135,
+   "source": "https://www.racedayquads.com/products/hq-prop-t3x2-5x3-durable-tri-blade-3-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop T3x3 Bi-Blade 3\" Prop - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 3.0,
+   "blades": 2,
+   "mass_kg": 0.00125,
+   "source": "https://www.racedayquads.com/products/hq-t3x3-bi-blade-prop-for-3"
+  },
+  {
+   "name": "HQProp HQ Prop T3x3x3 PC Durable Tri-Blade 3\" Prop (3 Hole) - Choose Your",
+   "diameter_in": 3.0,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.00148,
+   "source": "https://www.racedayquads.com/products/hq-t3x3x3-pc-dp-durable-prop-for-3-three-hole-mount"
+  },
+  {
+   "name": "HQProp HQ Prop T51MMX6 Hexa-Blade 2\" Cinewhoop Prop",
+   "diameter_in": 2.0,
+   "pitch_in": 1.5,
+   "blades": 6,
+   "mass_kg": 0.00094,
+   "source": "https://www.racedayquads.com/products/hq-prop-duct-t51mmx6-hexa-blade-51mm-cinewhoop-prop-4-pack-light-gray"
+  },
+  {
+   "name": "HQProp HQ Prop T63MMX8 Octo-Blade 2.5\" T-Mount Prop",
+   "diameter_in": 2.5,
+   "pitch_in": 1.5,
+   "blades": 8,
+   "mass_kg": 0.0021,
+   "source": "https://www.racedayquads.com/products/hq-prop-t63mmx8-octo-blade-t-mount-props-4pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop T76MM Tri-Blade 3\" Cinewhoop Prop",
+   "diameter_in": 3.0,
+   "pitch_in": 3.0,
+   "blades": 3,
+   "mass_kg": 0.002,
+   "source": "https://www.racedayquads.com/products/hq-prop-t76mm-3-cinewhoop-tri-blade-prop-4-pack-gray"
+  },
+  {
+   "name": "HQProp HQ Prop Ultralight 31MMX3 Tri-Blade 31mm Micro/Whoop Prop",
+   "diameter_in": 1.22,
+   "pitch_in": 1.0,
+   "blades": 3,
+   "mass_kg": 0.00027,
+   "source": "https://www.racedayquads.com/products/hq-ultralight-whoop-prop-31mmx3-1mm-shaft-tri-blade-4-pack-grey"
+  },
+  {
+   "name": "HQProp HQ Prop Ummagawd 4Play 4.8x3.6x4 Quad-Blade 5\" Prop - Gulf",
+   "diameter_in": 4.8,
+   "pitch_in": 3.6,
+   "blades": 4,
+   "mass_kg": 0.00405,
+   "source": "https://www.racedayquads.com/products/hq-prop-ummagawd-4play-4-8x3-6x4-quad-blade-5-prop-4-pack-gulf"
+  },
+  {
+   "name": "HQProp HQ Prop V2S Freestyle 5x4.3x3 Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.0,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.racedayquads.com/products/hq-prop-v2s-freestyle-5x4-3x3-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "HQProp HQ Prop V2S T2.5x2x3 Durable Tri-Blade 2.5\" Prop",
+   "diameter_in": 2.5,
+   "pitch_in": 2.0,
+   "blades": 3,
+   "mass_kg": 0.0012,
+   "source": "https://www.racedayquads.com/products/hq-prop-v2s-t2-5x2x3-durable-tri-blade-2-5-prop-4-pack-grey"
+  },
+  {
+   "name": "HQProp Juicy J33 4.9\" 3-Blade",
+   "diameter_in": 4.9,
+   "pitch_in": 3.3,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.racedayquads.com/products/hqprop-juicy-j33-4-9-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp Juicy Prop J35 3-Blade",
+   "diameter_in": 4.9,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0036,
+   "source": "https://www.racedayquads.com/products/hqprop-juicy-prop-j35-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp LR10x5x3 3-Blade",
+   "diameter_in": 10.0,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0181,
+   "source": "https://www.racedayquads.com/products/hqprop-lr10x5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp LR10x6x3 3-Blade",
+   "diameter_in": 10.0,
+   "pitch_in": 6.0,
+   "blades": 3,
+   "mass_kg": 0.0193,
+   "source": "https://www.racedayquads.com/products/hqprop-lr10x6x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 10x4.5x3 3-Blade",
+   "diameter_in": 10.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0238,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-10x4-5x3-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "HQProp MacroQuad 10x5 2-Blade",
+   "diameter_in": 10.0,
+   "pitch_in": 5.0,
+   "blades": 2,
+   "mass_kg": 0.016,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-10x5-2-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 10x5.5x3 3-Blade",
+   "diameter_in": 10.0,
+   "pitch_in": 5.5,
+   "blades": 3,
+   "mass_kg": 0.027,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-10x5-5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 10x5x3 3-Blade",
+   "diameter_in": 10.0,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0233,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-10x5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 11x4.5x3 3-Blade",
+   "diameter_in": 11.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.032,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-11x4-5x3-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "HQProp MacroQuad 12x7.5x3 3-Blade",
+   "diameter_in": 12.0,
+   "pitch_in": 7.5,
+   "blades": 3,
+   "mass_kg": 0.036,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-12x7-5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 8.5x4x3 3-Blade",
+   "diameter_in": 8.5,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.015,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-8-5x4x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 8x4.3x3 3-Blade",
+   "diameter_in": 8.0,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0135,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-8x4-3x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 8x4x3 3-Blade",
+   "diameter_in": 8.0,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0128,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-8x4x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 8x6x3 3-Blade",
+   "diameter_in": 8.0,
+   "pitch_in": 6.0,
+   "blades": 3,
+   "mass_kg": 0.0135,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-8x6x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 9X4X3 3-Blade",
+   "diameter_in": 9.0,
+   "pitch_in": 4.0,
+   "blades": 3,
+   "mass_kg": 0.0185,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-9x4x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 9x4.5x3 3-Blade",
+   "diameter_in": 9.0,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0184,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-9x4-5x3-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "HQProp MacroQuad 9x5x3 3-Blade",
+   "diameter_in": 9.0,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0174,
+   "source": "https://www.racedayquads.com/products/hqprop-macroquad-9x5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp X-Class 13X9X3 V2 Glass Fiber Nylon",
+   "diameter_in": 13.0,
+   "pitch_in": 9.0,
+   "blades": 3,
+   "mass_kg": 0.046,
+   "source": "https://www.racedayquads.com/products/hqprop-x-class-13x9x3-v2-glass-fiber-nylon-propeller-set-of-2"
+  },
+  {
+   "name": "Happymodel Gemfan 1610 Bi-Blade 40mm Micro/Whoop Prop",
+   "diameter_in": 1.6,
+   "pitch_in": 1.0,
+   "blades": 2,
+   "source": "https://www.racedayquads.com/products/happymodel-gemfan-1610-bi-blade-40mm-micro-whoop-prop-4-pack-grey"
+  },
+  {
+   "name": "T-Motor C10.5x5x3 Cinematic Macro Prop",
+   "diameter_in": 10.5,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0265,
+   "source": "https://www.racedayquads.com/products/t-motor-c10-5x5x3-cinematic-macro-prop-2-pack-black"
+  },
+  {
+   "name": "T-Motor C7.5x4.6x3 Cine Tri-Blade 7.5\" Prop",
+   "diameter_in": 7.5,
+   "pitch_in": 4.6,
+   "blades": 3,
+   "mass_kg": 0.012,
+   "source": "https://pyrodrone.com/products/t-motor-c7-5x4-6x3-cinematic-tri-blade-carbon-fiber-nylon-propellers-1cw-1ccw"
+  },
+  {
+   "name": "T-Motor C8.5x5x3 Cinematic Macro Prop",
+   "diameter_in": 8.5,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0148,
+   "source": "https://www.racedayquads.com/products/t-motor-c8-5x5x3-cinematic-macro-prop-2-pack-black"
+  },
+  {
+   "name": "T-Motor C9.5x5x3 Cinematic Macro Prop",
+   "diameter_in": 9.5,
+   "pitch_in": 5.0,
+   "blades": 3,
+   "mass_kg": 0.0213,
+   "source": "https://www.racedayquads.com/products/t-motor-c9-5x5x3-cinematic-macro-prop-2-pack-black"
+  },
+  {
+   "name": "T-Motor F5146 Tri-Blade 5\" Prop - Choose",
+   "diameter_in": 5.1,
+   "pitch_in": 4.6,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.racedayquads.com/products/t-motor-f5146-tri-blade-5-prop-4-pack-choose-color"
+  },
+  {
+   "name": "T-Motor Pacer P49436 Tri-Blade 5\" Prop - Choose",
+   "diameter_in": 4.9,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.racedayquads.com/products/t-motor-pacer-p49436-tri-blade-5-prop-4-pack-choose-color"
+  },
+  {
+   "name": "T-Motor T5146 POPO Compatible Tri-Blade 5\" Prop - Choose Your",
+   "diameter_in": 5.0,
+   "pitch_in": 4.6,
+   "blades": 3,
+   "mass_kg": 0.005,
+   "source": "https://www.racedayquads.com/products/t-motor-t5146-popo-compatible-tri-blade-5-prop-4-pack-clear-red"
+  },
+  {
+   "name": "iFlight Defender 25 2525-3 2.5\" Prop",
+   "diameter_in": 2.5,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.0011,
+   "source": "https://www.racedayquads.com/products/iflight-defender-25-2525-3-2-5-prop-4-pack"
+  },
+  {
+   "name": "iFlight Nazgul F5 Tri-Blade 5\" Prop - Choose",
+   "diameter_in": 5.0,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0039,
+   "source": "https://www.racedayquads.com/products/iflight-nazgul-f5-tri-blade-5-prop-4-pack-choose-color"
+  },
+  {
+   "name": "weBLEEDfpv HQ Ultralight Whoop Prop 31MM",
+   "diameter_in": 1.22,
+   "pitch_in": 1.0,
+   "blades": 3,
+   "mass_kg": 0.00016,
+   "source": "https://www.racedayquads.com/products/hq-ultralight-whoop-prop-31mm"
+  }
+ ]
+}

@@ -211,6 +211,15 @@ def motors() -> list[dict]:
     return sorted((m for m in data if "kv" in m and usable(m)), key=lambda m: m["name"])
 
 
+def parts(kind: str) -> list[dict]:
+    """The propeller or battery catalog (data/props.json, data/batteries.json, from FPV-DB, CC BY 4.0). Sorted by name."""
+    from pathlib import Path
+
+    if kind not in ("props", "batteries"):
+        raise ValueError(f"no catalog {kind!r}")
+    return json.loads((Path(__file__).parent / "data" / f"{kind}.json").read_text(encoding="utf-8"))["items"]
+
+
 def ports() -> list[str]:
     """The serial ports of this computer (flight controllers on USB), or [] without pyserial."""
     try:
@@ -239,7 +248,7 @@ def upload(files: dict, device: str) -> dict:
 
 
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "train": train, "read": tomllib.loads, "write": spec.to_toml,
-             "ports": ports, "upload": upload, "motors": motors}
+             "ports": ports, "upload": upload, "motors": motors, "parts": parts}
 
 
 def call(name: str, arguments: str, progress=None) -> str:

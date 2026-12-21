@@ -145,6 +145,10 @@ public partial class MainView : UserControl
     // the motor catalog (ardumorph/data/motors.json): read from the tuner when the list first opens
     readonly ComboBox motorCatalog = new() { PlaceholderText = "Motor from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
     JsonArray? catalog;
+    // the propeller and battery catalogs (ardumorph/data/props.json, batteries.json, from FPV-DB): read when a list first opens
+    readonly ComboBox propCatalog = new() { PlaceholderText = "Propeller from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
+    readonly ComboBox batteryCatalog = new() { PlaceholderText = "Battery from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
+    readonly Dictionary<ComboBox, JsonArray> parts = [];
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
@@ -413,6 +417,8 @@ public partial class MainView : UserControl
             Divider(),
             UiTheme.SectionLabel("Propulsion and battery"),
             motorCatalog,
+            propCatalog,
+            batteryCatalog,
             BuildForm("prop"),
             UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
         ]);
@@ -771,6 +777,10 @@ public partial class MainView : UserControl
             if (!loading && catalog != null && motorCatalog.SelectedIndex >= 0)
                 ApplyMotor(catalog[motorCatalog.SelectedIndex]!.AsObject());
         };
+        WirePart(propCatalog, "props", "prop", ["diameter_in", "pitch_in", "blades", "mass_kg"], ["thrust_max_n", "torque_scale"],
+            "Fills diameter, pitch, blades and mass. Data from FPV-DB (fpv-db.com), CC BY 4.0.");
+        WirePart(batteryCatalog, "batteries", "battery", ["chemistry", "cells", "capacity_mah", "c_rating", "mass_kg", "size_m"], ["cell_v_max", "cell_v_min", "resistance_mohm"],
+            "Fills chemistry, cells, capacity, rating, mass and size. Data from FPV-DB (fpv-db.com), CC BY 4.0. A LiPo C rating from a shop is often a burst rate.");
         firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
         sport.IsCheckedChanged += (_, _) =>
         {
