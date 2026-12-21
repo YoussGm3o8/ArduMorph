@@ -67,11 +67,9 @@ BLOCK = 1 << 25  # bytes of the log in memory at one time
 
 def _sync_places(data: bytes) -> np.ndarray:
     """Positions of the two sync bytes with a message number after them."""
-    if len(data) < 3:
-        return np.zeros(0, int)
-    word = int.from_bytes(_SYNC, "little")  # two compares of 16 bits are faster than two of 8 bits at each byte
-    even, odd = (2 * np.flatnonzero(np.frombuffer(data, "<u2", (len(data) - 1 - k) // 2, k) == word) + k for k in (0, 1))
-    return np.sort(np.concatenate([even, odd]), kind="stable")
+    raw = np.frombuffer(data, "u1")
+    at = np.flatnonzero(raw[:-2] == _SYNC[0])
+    return at[raw[at + 1] == _SYNC[1]]
 
 
 def _messages(data: bytes, at: np.ndarray, size: np.ndarray, last: bool) -> tuple[np.ndarray, int]:

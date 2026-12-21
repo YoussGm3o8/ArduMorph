@@ -182,6 +182,20 @@ def test_a_wrong_gyro_filter_gets_its_correction(tmp_path, cutoff, word):
     assert word in result["wrong"] and result["changes"] == [["INS_GYRO_FILTER", cutoff, 40.0]]
 
 
+def test_a_notch_with_esc_telemetry_needs_its_logged_frequency(tmp_path):
+    """INS_HNTCH_MODE 3: INS_HNTCH_FREQ is only the lowest frequency. The firmware logs the frequency of the filter in FCNS."""
+    params = {"INS_HNTCH_MODE": 3, "INS_HNTCH_REF": 1, "INS_HNTCH_FREQ": 40, "INS_HNTCH_BW": 20}
+    result = noise.analyse(hover_log(tmp_path / "a.bin", params=params))
+    assert result["wrong"] == "" and result["changes"] == [] and "FCNS" in result["unsure"]
+    assert any(x.startswith("filter verdict: cannot tell") for x in noise.text(result))
+    t = np.arange(0, 40e6, 1e5)
+    for centre, right in ((79.5, True), (120.0, False)):
+        rows = message(60, "FCNS", "QBf", {"TimeUS": t, "I": 0 * t, "CF": 0 * t + centre})
+        result = noise.analyse(hover_log(tmp_path / f"{centre}.bin", params=params, extra=rows))
+        assert result["unsure"] == "" and (result["wrong"] == "") == right and result["changes"] == []
+        assert right or "SERVO_BLH_POLES" in result["wrong"]
+
+
 def test_a_quadplane_log_uses_the_qtun_throttle(tmp_path):
     result = noise.analyse(hover_log(tmp_path / "a.bin", plane=True, mode=MODE))
     assert near(result["motors"], (76.0, 78.0, 81.0, 83.0)) and result["mode"] == pytest.approx(44.0, rel=0.05)

@@ -154,7 +154,7 @@ def lowpass_response(f, hz, cutoff):
 
 
 def _notches(log, params, hover, window) -> list[dict]:
-    """The enabled harmonic notches with their centres (Hz) in the hover."""
+    """The enabled harmonic notches with their centres (Hz) in the hover. No centres: the log does not show them."""
     out = []
     for number, name in enumerate(("INS_HNTCH", "INS_HNTC2")):
         if not params.get(name + "_ENABLE", 0):
@@ -168,7 +168,7 @@ def _notches(log, params, hover, window) -> list[dict]:
                 rows = log[table]
                 here = (rows["I"] == number) & (rows["t"] >= window[0]) & (rows["t"] <= window[1])
                 centres += [float(np.median(rows[k][here])) for k in fields if here.any() and k in rows and np.median(rows[k][here]) > 0]
-        if not centres:
+        if not centres and notch["mode"] in (0, 1):  # the other modes follow the motor speed: only the log knows it
             moves = notch["mode"] == 1 and notch["ref"] > 0
             centres = [notch["freq"] * max(math.sqrt(max(hover, 1e-3) / notch["ref"]), float(params.get(name + "_FM_RAT", 1.0))) if moves else notch["freq"]]
         out.append(notch | {"centres": centres})
@@ -519,7 +519,7 @@ def _round(x):
 
 
 def _corrected(flight, motors) -> tuple[str, dict]:
-    """What is wrong with the filters of a flight, and the parameters that correct it."""
+    """What is wrong with the filters of a flight, and the parameters that correct it. All notches have centres."""
     params, slow, fast = flight.params, motors[0]["hz"], motors[-1]["hz"]
     hz = 0.5 * (slow + fast)
     band = min(max(0.5 * slow + (fast - slow), 0.5 * hz, 5.0), 250.0)  # as export.notch
@@ -537,7 +537,7 @@ def _corrected(flight, motors) -> tuple[str, dict]:
             wrong = f"the notch is at {notch['centres'][0]:.0f} Hz and takes only {-taken:.0f} dB off the motor noise at {hz:.0f} Hz"
             if notch["mode"] in (0, 1):
                 new = {"INS_HNTCH_FREQ": hz, "INS_HNTCH_BW": band} | ({"INS_HNTCH_REF": flight.hover} if notch["mode"] == 1 else {})
-            elif min(notch["centres"]) > hz:  # the notch stays at its lowest frequency
+            elif notch["freq"] > hz:  # the lowest frequency of the notch
                 new = {"INS_HNTCH_FREQ": 0.5 * hz, "INS_HNTCH_BW": 0.5 * hz}
             else:
                 wrong += ". Its speed source is wrong: check the motor poles (SERVO_BLH_POLES) and the RPM sensor"
@@ -556,7 +556,7 @@ def analyse(path) -> dict:
     params = logs.read_params(path)
     more = [[name, params.get(name), value] for name, value in RAW_LOG.items() if params.get(name) != value]
     flight = load(path)
-    out = {"source": "", "motors": [], "motor_db": None, "mode": None, "mode_db": None, "why": "", "wrong": "", "changes": [], "next": more,
+    out = {"source": "", "motors": [], "motor_db": None, "mode": None, "mode_db": None, "why": "", "wrong": "", "unsure": "", "changes": [], "next": more,
            "before": None, "after": None, "delay_ms": None, "crossover": None, "axis": "", "phase": None}
     if flight is None:
         return out
@@ -574,7 +574,9 @@ def analyse(path) -> dict:
     busy = flight.middle[np.argmax(np.convolve(np.minimum(flight.sticks, 20.0), np.ones(21), "same"))]  # the part with the most stick movement
     if at := crossover(path, params, (busy - 60, busy + 60)):
         out |= {"crossover": _round(at[0]), "axis": at[1], "phase": _round(-math.degrees(float(np.angle(gain(flight, np.array([at[0]])))[0])))}
-    if motors:
+    if not all(k["centres"] for k in flight.notches):
+        out["unsure"] = "the log has no FCNS message with the frequency of the notch"
+    elif motors:
         wrong, new = _corrected(flight, motors)
         old = {name: _round(params[name]) if name in params else None for name in new}  # the log has 32-bit values: 0.3 reads 0.30000001
         out |= {"wrong": wrong, "changes": [[name, old[name], _round(value)] for name, value in new.items() if old[name] != _round(value)]}
@@ -596,7 +598,9 @@ def text(result) -> list[str]:
     out.append(f"bending mode: {result['mode']:.1f} Hz, {result['mode_db']:.0f} dB over the noise" if result["mode"] else f"bending mode: not found ({result['why']})")
     phase = f": {result['phase']:.0f} deg of phase at the {result['axis']} crossover of about {result['crossover']:.0f} Hz" if result["crossover"] else ""
     out.append(f"filters: gyro noise {result['before']:.3g} -> {result['after']:.3g} deg/s, delay {result['delay_ms']:.1f} ms{phase}")
-    if result["motors"]:
+    if result["unsure"]:
+        out.append(f"filter verdict: cannot tell, {result['unsure']}")
+    elif result["motors"]:
         out.append(f"filter verdict: {result['wrong'] or 'the notch and the gyro filter agree with the motor lines'}")
     if result["changes"]:
         out.append("change: " + show(result["changes"]))
