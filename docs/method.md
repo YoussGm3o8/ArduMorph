@@ -633,7 +633,7 @@ It moves the throttle factors until the steady roll and pitch demand is zero.
 ```
 demand_lp = low-pass (2 s) of the roll or pitch mixer demand
 c        += dt * demand_lp / (2 * throttle * 5 s)          limit: -0.3 to 0.3
-raw_i     = max(0, T_i * (1 + 2 * c_roll * R_i + 2 * c_pitch * P_i))
+raw_i     = max(0, T_i + 2 * c_roll * R_i + 2 * c_pitch * P_i)
 norm      = (sum T_i / sum raw_i), capped so max_i(raw_i * norm) <= 1.0
 th_scale  = (sum raw_i * norm) / sum T_i
 throttle_factor_i = raw_i * norm

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 from conftest import example
 
@@ -422,6 +423,27 @@ def test_lua_cg_trim_bounds_throttle_factors_below_one_and_keeps_mass_unbiased()
     assert out["mot_hov"] == pytest.approx(min(max(u_min / max(out["scale"], 0.5), 0.125), 0.6875), abs=0.015)
     assert out["lam"] < 0.05  # unbiased: remains at minimum mass
     assert out["ops"] >= 6
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_cg_trim_adds_only_roll_and_pitch_to_unequal_throttle_factors():
+    """A CG offset is held by a steady pitch command: throttle factor T + c * P, not T * (1 + c * P). With unequal
+    throttle factors (tquad: 0.75, 0.75, 1, 0.5) the product adds a yaw torque, and the trim fights the yaw loop."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "tquad.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = f"""
+    local before = {{}}
+    for i, v in ipairs(state.loaded_factors.th) do before[i] = v end
+    state.armed, state.flying, state.pitch_cmd, state.throttle = true, true, 0.05, {p.vehicle.min.hover:.6f}
+    for _ = 1, 200 do update() end
+    print('{{"before":[' .. table.concat(before, ",") .. '],"after":[' .. table.concat(state.loaded_factors.th, ",") .. ']}}')
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    f = p.vehicle.factors
+    after, columns = np.array(out["after"]), np.column_stack([out["before"], f[:, 0], f[:, 1]])
+    assert np.abs(after - np.array(out["before"])).max() > 0.01  # the trim moved
+    fit = np.linalg.lstsq(columns, after, rcond=None)[0]
+    assert np.abs(columns @ fit - after).max() < 1e-4  # only throttle, roll and pitch: no yaw
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")

@@ -50,7 +50,7 @@ local function load_factors()
     local orig_sum, new_sum, th = 0, 0, {}
     for i, f in ipairs(DATA.factors) do
         orig_sum = orig_sum + f[4]
-        th[i] = math.max(0, f[4] * (1 + 2 * cg[1] * f[1] + 2 * cg[2] * f[2]))
+        th[i] = math.max(0, f[4] + 2 * cg[1] * f[1] + 2 * cg[2] * f[2])  -- a steady roll and pitch command: no yaw
         new_sum = new_sum + th[i]
     end
     local norm = new_sum > 1e-6 and (orig_sum / new_sum) or 1
