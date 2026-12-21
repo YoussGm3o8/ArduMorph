@@ -311,11 +311,11 @@ public partial class MainView
     async Task Log()
     {
         if (!tune.IsEnabled) { outputDrawer.IsVisible = true; result.Text = "Wait until the current operation ends."; return; }
+        var mine = edits;  // before Read: an edit while the file picker is open must not pass as the airframe that was read
         var (d, error) = Read();
         var picked = d == null ? [] : await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [new("Flight log") { Patterns = ["*.bin", "*.BIN"] }] });
         if (d == null || picked.Count == 0) { if (error != null) { outputDrawer.IsVisible = true; result.Text = error; } return; }
         outputDrawer.IsVisible = true;
-        var mine = edits;
         (JsonNode? r, string? problem) reply;
         if (Desktop && picked[0].TryGetLocalPath() is string localPath && File.Exists(localPath))
         {
@@ -324,15 +324,19 @@ public partial class MainView
         }
         else
         {
+            const long limit = 80L * 1024 * 1024;
+            const string tooBig = "This flight log is larger than 80 MB. Use the Desktop app or CLI (`ardumorph calibrate`) to avoid browser memory limits.";
             var props = await picked[0].GetBasicPropertiesAsync();
-            if (props.Size > 80UL * 1024 * 1024)
-            {
-                result.Text = "This flight log is larger than 80 MB. Use the Desktop app or CLI (`ardumorph calibrate`) to avoid browser memory limits.";
-                return;
-            }
+            if (props.Size > (ulong)limit) { result.Text = tooBig; return; }
             await using var stream = await picked[0].OpenReadAsync();
             using var bytes = new MemoryStream();
-            await stream.CopyToAsync(bytes);
+            var chunk = new byte[1 << 16];
+            int got;
+            while ((got = await stream.ReadAsync(chunk)) > 0)  // the size can be missing: the limit holds while reading
+            {
+                if (bytes.Length + got > limit) { result.Text = tooBig; return; }
+                bytes.Write(chunk, 0, got);
+            }
             result.Text = "Analyzing flight log…";
             reply = await Long("calibrate", [d], steps: false, log: bytes.ToArray());
         }
