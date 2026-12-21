@@ -70,8 +70,11 @@ The **Log** tab of the app shows the same results.
 Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate (`--extra torch` required):
 
 ```sh
-ardumorph train [--vehicles 5000] [--seed 0] [--chunk 84] [--device cuda]
+ardumorph train [--vehicles 5000] [--seed 0] [--chunk 84] [--device cuda] [--work local/train] [--model MODEL.npz]
 ```
+
+- `--work`: The folder of the dataset. A second run with the same `--vehicles` and `--seed` uses the dataset again.
+- `--model`: The output file. The default replaces the model of the installed package.
 
 ## `sitl`
 
