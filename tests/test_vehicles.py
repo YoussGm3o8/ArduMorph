@@ -869,17 +869,26 @@ def test_the_level_speed_uses_the_full_thrust_of_the_model():
     import math
 
     from ardumorph import aero, export
-    from ardumorph.physics import RHO, G
+    from ardumorph.physics import G
 
-    v = physics.analyze(load_spec(EXAMPLES / "quad5.toml"))
-    c = v.min
+    v = physics.analyze(load_spec(EXAMPLES / "x8_coax.toml"))
+    c = v.max
     speed = export.level_speed(v, c, 89.0)
-    weight = c.mass * G
-    drag = 0.5 * RHO * v.spec.body_drag_area * speed**2
-    lean = math.atan2(drag, weight)
+    lean, thrust = export.level_trim(v, c, speed)
     v_zero = aero.ZERO_THRUST_ADVANCE * v.prop.pitch * float(v.prop.omega(1.0)) / (2 * math.pi)
-    available = export.LEAN_THROTTLE * c.twr * weight * (1 - speed * math.sin(lean) / v_zero)
-    assert math.hypot(weight, drag) == pytest.approx(available, rel=1e-3)
+    available = export.LEAN_THROTTLE * c.twr * c.mass * G * (1 - speed * math.sin(lean) / v_zero)
+    assert thrust == pytest.approx(available, rel=1e-3)
+
+
+def test_the_level_speed_has_the_drag_of_the_rotors():
+    """DJI Mavic 2 Pro (907 g, 8.7 x 3.8 in propellers, 354 mm diagonal): 72 km/h at 35 deg of tilt, from its data sheet.
+    Before, the model had body drag only and gave 31 m/s."""
+    from ardumorph import export
+
+    v = physics.analyze(parse_spec({
+        "frame": {"class": 1, "type": 1, "size_m": 0.354}, "mass": {"min_kg": 0.907, "max_kg": 0.95}, "battery": {"cells": 4},
+        "motor": {"kv": 1400, "stator_diameter_mm": 20, "stator_height_mm": 8}, "prop": {"diameter_in": 8.7, "pitch_in": 3.8}}))
+    assert export.level_speed(v, v.min, 35.0) == pytest.approx(20.0, rel=0.15)
 
 
 def test_a_motor_with_only_its_own_tau_keeps_its_rotor_inertia():

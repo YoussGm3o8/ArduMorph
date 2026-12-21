@@ -34,6 +34,28 @@ ZERO_THRUST_ADVANCE = 1.1  # the rotor thrust is zero at this axial speed / (pit
 # ponytail: the propeller torque falls linearly with the advance ratio, to 1 - TORQUE_DROP of the static torque where the thrust is zero
 #   (about 0.3 to 0.4 for usual propellers in published propeller data).
 TORQUE_DROP = 0.65
+BLADE_WIDTH = 0.17  # mean blade chord over the rotor radius of usual propellers: the specification has no chord (rotor_drag)
+
+
+def rotor_drag(spec, prop, thrust, v, lean):
+    """N, the drag (H-force) of one rotor in the plane of its disc, in level flight at v m/s with the disc leaned forward by lean rad.
+
+    Blade elements of a rigid rotor: C_H = mu (sigma Cd / 4 + sigma a lambda theta / 4), theta the mean blade angle. The hover torque
+    gives the profile part, C_Q = sigma Cd / 8 + 1.15 lambda C_T, and the thrust gives the blade angle: C_T = sigma a (theta / 3 - lambda / 2) / 2."""
+    radius = 0.5 * spec.prop_diameter
+    q_area = RHO * math.pi * radius**2
+    c_t0, c_q0 = prop.k_t / (q_area * radius**2), prop.k_q / (q_area * radius**3)
+    lambda_0 = math.sqrt(0.5 * c_t0)
+    profile = 2 * max(c_q0 - 1.15 * lambda_0 * c_t0, 0.0)
+    axial = v * math.sin(lean)
+    half = math.pi * axial / (ZERO_THRUST_ADVANCE * (prop.pitch or spec.prop_pitch))  # k_t w^2 (1 - axial / zero-thrust speed) = thrust
+    tip = radius * (half + math.sqrt(half**2 + max(thrust, 0.0) / prop.k_t))
+    if tip <= 0.0:
+        return 0.0
+    mu, c_t = v * math.cos(lean) / tip, thrust / (q_area * tip**2)
+    lam = axial / tip + 0.5 * c_t / math.hypot(mu, lambda_0)
+    lift = 5.7 * spec.prop_blades * BLADE_WIDTH / math.pi  # sigma a
+    return q_area * tip**2 * mu * (profile + lam * (1.5 * c_t + 0.375 * lift * lam))
 
 
 def inflow_torque(k_q, rotor, axial, pitch):

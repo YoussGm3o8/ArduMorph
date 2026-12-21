@@ -135,19 +135,26 @@ For `quad10` (1.1 kg, 4S), the battery gives 8.4 g of thrust per watt in hover. 
 
 ### Level speed and wind (multirotors)
 
-ArduMorph calculates the maximum steady level speed of a multirotor. Two forces set the speed:
+ArduMorph calculates the maximum steady level speed of a multirotor. Three forces set the speed:
 
-- Body drag: `D = 0.5 * rho * CdA * V^2`. The lean that balances it is `theta = atan(D / (m * g))`.
-- Rotor thrust: the rotors give at most 0.8 of the full thrust, as in the firmware lean limit. The full thrust falls with the inflow `V * sin(theta)` through the tilted rotors. It is zero at `1.1 * pitch * rotation frequency`, as in `aero.py`.
+- Body drag: `D = 0.5 * rho * (CdA + A_top * sin(theta)) * V^2`. `theta` is the lean. `A_top` is the top area of the body box (`body_x * body_y`): the airflow meets it when the vehicle leans.
+- Rotor drag (H-force): the drag `H` of each rotor in the plane of its disc. The next paragraph gives the equation.
+- Rotor thrust: `T = m * g * cos(theta) + D * sin(theta)`. The rotors give at most 0.8 of the full thrust, as in the firmware lean limit. The full thrust falls with the inflow `V * sin(theta)` through the tilted rotors. It is zero at `1.1 * pitch * rotation frequency`, as in `aero.py`.
 
-The speed is the highest `V` where `sqrt((m * g)^2 + D^2)` is not more than the available thrust and `theta` is not more than the lean limit.
+The lean solves `m * g * sin(theta) = D * cos(theta) + sum(H)`.
+The speed is the highest `V` where `T` is not more than the available thrust and `theta` is not more than the lean limit.
+
+The rotor drag is that of a rigid rotor from blade element theory: `C_H = mu * (sigma * C_d / 4 + lambda * (1.5 * C_T + 0.375 * sigma * a * lambda))`.
+`mu` is the airspeed along the disc and `lambda` is the airspeed through the disc, both divided by the tip speed.
+The propeller data gives the profile part: `sigma * C_d / 8 = C_Q - 1.15 * lambda_hover * C_T`.
+The specification has no blade width, so the solidity `sigma` uses a mean blade width of 0.17 times the rotor radius.
 This speed is also the strongest steady wind that the vehicle can hold.
 The report gives two values for each mass case:
 
 - **Default lean:** a lean of at most `min(30 deg, acos(hover throttle / 0.8))`. This is the firmware limit with the default `ATC_ANGLE_MAX` (30 deg).
 - **Any lean:** only the thrust limits the speed. A higher `ATC_ANGLE_MAX` allows this speed.
 
-If you give `[aero] body_drag_area_m2`, ArduMorph uses that value as `CdA`.
+If you give `[aero] body_drag_area_m2`, ArduMorph uses that value as `CdA` at all lean angles (`A_top = 0`).
 Otherwise, ArduMorph estimates `CdA` with `Cd = 1`:
 
 ```
@@ -155,7 +162,17 @@ CdA = body_y * body_z + battery_y * battery_z + sum_motors(0.5 * d_stator^2) + s
 ```
 
 The arm term is the arm length seen from the front times an arm depth of 0.05 times the propeller diameter.
-The model has no rotor drag (H-force). The true speeds are lower, mostly at low airspeed.
+
+Check against DJI data sheets (maximum speed at a given tilt), with the estimated body:
+
+| Vehicle | Tilt (deg) | Data sheet (m/s) | Model (m/s) |
+|---|---:|---:|---:|
+| Mavic 2 Pro | 35 | 20.0 | 21.5 |
+| Phantom 4 Pro | 25 | 13.9 | 21.9 |
+| Phantom 4 Pro | 35 | 16.1 | 22.2 |
+| Phantom 4 Pro | 42 | 20.0 | 22.2 |
+
+The estimated body box of the Phantom 4 Pro is smaller than its shell, camera and landing gear, so the model is too fast. Measure your vehicle or give `body_drag_area_m2` for a better value.
 If the default-lean speed is below the ArduCopter 4.7 `WP_SPD` default (10 m/s), the report adds a warning with a safe `WP_SPD` value.
 
 ### Filter seeds

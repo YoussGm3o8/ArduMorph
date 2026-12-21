@@ -56,7 +56,7 @@ _PLAIN = {
 
 def _figures(v) -> list[dict]:
     """The pre-build figures of the report for the Airframe tab: [{"label", "value", "note"}]. A range goes over the payload."""
-    from . import aero, physics
+    from . import aero, export, physics
 
     s, out = v.spec, []
 
@@ -72,6 +72,8 @@ def _figures(v) -> list[dict]:
         add("Full throttle current", [ends[-1].full_current], " A", f"{ends[-1].motor_current_max:.0f} A in the largest motor")
         add("Lean limit, empty pack", [ends[-1].lean_empty], "°", "Full payload, below 30° is low")
         add("Motor heat in hover", [ends[-1].hover_loss], " W", "Hottest motor, full payload")
+        if not s.wings:
+            add("Level speed", [export.level_speed(v, v.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v.max)))], " m/s", "Lean of 30° or less, full payload")
     if s.wings:
         add("Stall speed", [aero.stall_speed(s, v.max.mass)], " m/s", "Full payload", 1)
         top = aero.max_level_speed(v)

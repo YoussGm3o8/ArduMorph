@@ -128,7 +128,7 @@ def test_report_level_speed_falls_with_drag_and_with_the_thrust_at_speed():
     v_min_1 = export.level_speed(v1, v1.min, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.min)))
     v_max_1 = export.level_speed(v1, v1.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v1.max)))
     assert f"| Max level speed / steady wind at default lean (m/s) | {v_min_1:.1f} | {v_max_1:.1f} |" in text1
-    assert "given in `[aero] body_drag_area_m2`" in text1 and "rotor drag (H-force)" in text1
+    assert "given in `[aero] body_drag_area_m2`" in text1 and "drag of the rotors" in text1
     assert "estimated from body, battery, motors and arms" in text_est
     # Heli and winged reports do not include multirotor level speed rows
     assert "| Max level speed / steady wind" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "heli500.toml"))))

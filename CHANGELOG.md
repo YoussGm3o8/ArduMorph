@@ -9,6 +9,8 @@
 - Part catalogs: propellers and batteries from [FPV-DB](https://fpv-db.com) (CC BY 4.0) in the app.
 - Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.
 - Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
+- Level speed (fix): the report includes the drag of the rotors and of the leaned body. Before, the speed at 30 deg of lean was up to 1.6 times too high (`quad5`: 20 m/s, before 33 m/s).
+- App: the **Airframe** tab shows the hover time, the currents, the lean limit, the motor heat and the speeds before a tune.
 - Report of a plane (fix): it has no authority and no invariants of the placeholder rotors, it does not ask for `mass.arm_kg`, it says that `battery.mass_kg` is an estimate, and the gain table has the rate FF.
 - Log analysis (fix): `ardumorph analyze` reads a log with no rate controller on one axis (yaw of a flying wing). Before, it stopped. `PIDY` of a QuadPlane is no longer the VTOL yaw loop.
 - Upload (fix): every upload to ArduPlane with the Lua script failed with "the firmware does not have 1 parameters (SCR_HEAP_SIZE)". Just after a reboot, ArduPlane lists only some of its parameters, so the upload did not send `SCR_HEAP_SIZE`. Now the parameter list is used only before the first reboot.

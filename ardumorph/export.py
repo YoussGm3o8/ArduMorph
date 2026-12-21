@@ -331,26 +331,43 @@ def lean_limit(case: MassCase) -> float:
     return math.degrees(math.acos(min(case.hover / LEAN_THROTTLE, 1.0)))
 
 
-def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
-    """m/s, the highest steady level speed (or steady wind held) with a lean of at most lean_deg.
+def level_trim(vehicle: Vehicle, case: MassCase, v: float) -> tuple[float, float]:
+    """(lean in rad, total rotor thrust in N) of steady level flight at v m/s. In the plane of the rotors, the weight pulls forward with
+    W sin(lean); the body drag and the rotor drag (aero.rotor_drag) hold it. The body shows its top area when it leans, unless the
+    specification gives the drag area."""
+    spec, weight = vehicle.spec, case.mass * G
+    plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
+    top = 0.0 if spec.body_drag_area_given else float(spec.body_size[0] * spec.body_size[1])
 
-    Body drag 0.5 * RHO * CdA * V^2; the rotors give at most 0.8 of the full thrust (the firmware lean limit), and the full thrust
-    falls with the axial inflow V sin(lean) as in aero.py (zero at ZERO_THRUST_ADVANCE * pitch * rotation frequency)."""
-    weight = case.mass * G
-    thrust_full = weight * max(case.twr, 1e-6)  # full static thrust; hover = weight / twr (MOT_SPIN_MIN adds thrust at x = 0)
-    n = len(vehicle.spec.rotors)
-    plist = [vehicle.prop] if not n else ([vehicle.prop] * n if vehicle.props is None else vehicle.props)
+    def balance(lean):
+        drag = 0.5 * RHO * (spec.body_drag_area + top * math.sin(lean)) * v * v
+        thrust = weight * math.cos(lean) + drag * math.sin(lean)
+        rotors = sum(aero.rotor_drag(spec, p, thrust / len(plist), v, lean) for p in plist)
+        return weight * math.sin(lean) - drag * math.cos(lean) - rotors, thrust
+
+    lo, hi = 0.0, 0.5 * math.pi
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if balance(mid)[0] < 0 else (lo, mid)
+    return hi, balance(hi)[1]
+
+
+def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
+    """m/s, the highest steady level speed (or steady wind held) with a lean of at most lean_deg (level_trim).
+
+    The rotors give at most 0.8 of the full thrust (the firmware lean limit), and the full thrust falls with the axial inflow
+    V sin(lean) as in aero.py (zero at ZERO_THRUST_ADVANCE * pitch * rotation frequency)."""
+    thrust_full = case.mass * G * max(case.twr, 1e-6)  # full static thrust; hover = weight / twr (MOT_SPIN_MIN adds thrust at x = 0)
+    plist = [vehicle.prop] if vehicle.props is None else vehicle.props
     v_zero = max(min(aero.ZERO_THRUST_ADVANCE * (p.pitch or vehicle.spec.prop_pitch) * float(p.omega(1.0)) / (2 * math.pi)
                      for p in plist), 1e-6)
-    lean_max = math.radians(lean_deg)
 
     def holds(v):
-        drag = 0.5 * RHO * vehicle.spec.body_drag_area * v * v
-        lean = math.atan2(drag, weight)
-        return lean <= lean_max and math.hypot(weight, drag) <= LEAN_THROTTLE * thrust_full * max(1 - v * math.sin(lean) / v_zero, 0.0)
+        lean, thrust = level_trim(vehicle, case, v)
+        return lean <= math.radians(lean_deg) and thrust <= LEAN_THROTTLE * thrust_full * max(1 - v * math.sin(lean) / v_zero, 0.0)
 
-    lo, hi = 0.0, 300.0
-    for _ in range(60):
+    lo, hi = 0.0, 100.0
+    for _ in range(40):
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if holds(mid) else (lo, mid)
     return lo
@@ -440,8 +457,8 @@ def _report_model(vehicle: Vehicle) -> list[str]:
                   f"The hover throttle limit of {HOVER_MAX} keeps it above {lean_floor:.0f} deg.", ""]
         drag_src = "given in `[aero] body_drag_area_m2`" if spec.body_drag_area_given else "estimated from body, battery, motors and arms"
         lines += [
-            f"Level speed and wind: body drag (`CdA = {spec.body_drag_area:.3g} m^2`, {drag_src}) against 0.8 of the full thrust, "
-            "which falls with the inflow through the tilted rotors. The model has no rotor drag (H-force), so the true speeds are lower. "
+            f"Level speed and wind: the drag of the rotors and of the body (`CdA = {spec.body_drag_area:.3g} m^2`, {drag_src}) against 0.8 of the full thrust, "
+            "which falls with the inflow through the tilted rotors. The drag of the rotors in the airflow (H-force) comes from the propeller data and an estimated blade width. "
             "The speed at the default lean is also the strongest steady wind that the vehicle can hold. "
             "The speed at any lean is what a higher `ATC_ANGLE_MAX` allows.",
             "",
