@@ -254,3 +254,28 @@ def test_bicopter_warnings_name_the_firmware_thrust_cut_and_an_off_centre_cg():
     assert any("cut the forward thrust" in w for w in ws) and not any("CG is not under the rotors" in w for w in ws)
     d["battery"]["position_m"] = [-0.05, 0.0, -0.08]  # 13 cm aft: about 30 deg of trim tilt for a 30 deg range
     assert any("CG is not under the rotors" in w for w in physics.warnings(analyze(parse_spec(d))))
+
+
+# Ranges that params.check enforces later are refused when the spec is read
+
+
+@pytest.mark.parametrize("name, edit, match", [
+    ("plane", lambda d: d["aero"].update(airspeed_min_ms=110.0, cruise_ms=130.0), "AIRSPEED_MIN"),
+    ("plane", lambda d: d["aero"].update(airspeed_max_ms=500.0), "AIRSPEED_MAX"),
+])
+def test_airspeed_limits_past_the_firmware_range_are_refused(name, edit, match):
+    d = example(name)
+    edit(d)
+    with pytest.raises(SpecError, match=match):
+        parse_spec(d)
+
+
+def test_an_automatic_airspeed_range_stays_inside_the_firmware_range():
+    from ardumorph import fixedwing
+
+    d = example("plane")
+    for key in ("airspeed_min_ms", "airspeed_max_ms"):
+        d["aero"].pop(key)
+    d["aero"]["cruise_ms"] = 150.0
+    v_min, _, v_max = fixedwing._airspeed_bounds(analyze(parse_spec(d)))
+    assert v_min <= 100 and v_max <= 200

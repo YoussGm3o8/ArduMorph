@@ -225,7 +225,7 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
         v_level = aero.max_level_speed(vehicle)
         if v_level is not None:
             v_max = max(cruise + 1.0, min(v_max, 0.95 * v_level))
-    return float(v_min), float(cruise), float(v_max)
+    return float(min(v_min, 100.0)), float(cruise), float(min(v_max, 200.0))  # the AIRSPEED_MIN and AIRSPEED_MAX ranges
 
 
 def _make_rp_plant(vehicle: Vehicle, ka_rp, damp_rp, stiff_rp, path_rp, tau_rp, ff_rp, v: float, v_cruise: float) -> tune.Plant:

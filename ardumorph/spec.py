@@ -529,6 +529,9 @@ def _wings(d, allow_low_incidence=False):
         raise SpecError(f"{a_where}.airspeed_min_ms must be < cruise_ms")
     if aero["airspeed_max"] is not None and aero["airspeed_max"] <= aero["cruise"]:
         raise SpecError(f"{a_where}.airspeed_max_ms must be > cruise_ms")
+    for key, limit in (("airspeed_min", 100), ("airspeed_max", 200)):  # AIRSPEED_MIN and AIRSPEED_MAX ranges
+        if aero[key] is not None and aero[key] > limit:
+            raise SpecError(f"{a_where}.{key}_ms must be at most {limit} m/s (the firmware range of AIRSPEED_{key[-3:].upper()})")
     return wings, aero
 
 
