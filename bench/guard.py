@@ -12,7 +12,8 @@ Dmod of the firmware slew limiter (PIDR PIDP PIDY), the peak body rate, the time
 (body rate RMS over 1 s below 10 deg/s, or below twice its level in the 5 s before the injection on a rough plant) after
 the injection. Plants: calm (gust 0), rough (sitl.Rough without gust) and gust (sitl.Rough with its default gust, same seeds).
 guard_final is the lowest factor of the three axes at the end of the watch; recoveries counts the "recovered" messages of
-the guard (phase 3). Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py. A case in OUT/guard.jsonl is not flown again.
+the guard (old guard only). warmup_trips counts the trips before the start (take-off and warm-up). The time to stable starts
+SETTLE (1.5 s) after the start, after the excitation doublet. Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py. A case in OUT/guard.jsonl is not flown again.
 """
 import argparse
 import json
@@ -33,6 +34,7 @@ CASES = ("aggressive", "smooth", "gain6", "gain12", "gain20", "flex15", "flex25"
 STABLE = 10.0  # deg/s RMS body rate over 1 s; a rough plant vibrates more: twice its level before the injection
 FALSE = ("aggressive", "smooth")  # cases where every trip is false
 WATCH = 20.0  # s of flight after an injection
+SETTLE = 1.5  # s after the start: the excitation doublet (1 s) and its ring do not count for the time to stable
 
 
 def trips(texts) -> int:
@@ -67,13 +69,13 @@ def smooth(s, seconds=8.0, hz=0.3, amplitude=250):
     s.pump(4.0)
 
 
-def measure(log, texts, start, crashed, end=np.inf) -> dict:
+def measure(log, texts, start, crashed, end=np.inf, warmup_texts=()) -> dict:
     """The guard, the slew limiter and the body rate from `start` to `end` (seconds since boot): not the fall after the
     disarm in the air that ends a flight."""
     from ardumorph import logs
 
     m = logs.read(log, ["AMRF", "RATE", "PIDR", "PIDP", "PIDY"])
-    row = {"trips": trips(texts), "recoveries": sum("recovered, factor" in t for t in texts), "crashed": crashed}
+    row = {"trips": trips(texts), "warmup_trips": trips(warmup_texts), "recoveries": sum("recovered, factor" in t for t in texts), "crashed": crashed}
     if "AMRF" in m:
         a = m["AMRF"]
         after = (a["t"] >= start) & (a["t"] <= end)
@@ -95,8 +97,9 @@ def measure(log, texts, start, crashed, end=np.inf) -> dict:
     row["rate_peak_deg_s"] = float(w.max()) if len(w) else None
     n = max(int(1.0 / max(float(np.median(np.diff(t))), 1e-3)), 1) if len(t) > 2 else 1
     rms = np.sqrt(np.convolve(w**2, np.ones(n) / n, "valid")) if len(w) >= n else np.array([])
-    # stable from the start of the first 1 s window after which every window is under the limit; None: never
-    unstable = np.flatnonzero(rms >= limit)
+    # stable from the start of the first 1 s window after which every window is under the limit; None: never.
+    # Only the windows that start SETTLE after the start count: a benign flight has stable_s = 0.
+    unstable = np.flatnonzero((rms >= limit) & (t[: len(rms)] >= start + SETTLE))
     row["stable_s"] = 0.0 if not len(unstable) else (float(t[unstable[-1] + 1] - start) if unstable[-1] + 1 < len(rms) else None)
     return row
 
@@ -116,7 +119,7 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                        instance=instance, speedup=8.0, rough=rough) as s:
             s.takeoff(20)
             s.pump(10)  # the guard learns the level of normal flight
-            start, crashed, seen = s.sim_time, False, len(s.texts)  # the trips of the warmup do not count
+            start, crashed, seen = s.sim_time, False, len(s.texts)  # the trips of the warmup are in warmup_trips, not in trips
             if flex:
                 with s.airframe._lock:
                     s.airframe.flex_hz, s.airframe._flex_dt = flex, None
@@ -135,10 +138,10 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                 crashed = bool(s.alt < 0.5)
             except RuntimeError as e:  # the plant fell: the log so far still counts
                 crashed, row["note"] = True, str(e)[:200]
-            texts, end = list(s.texts)[seen:], s.sim_time
+            texts, end, warmup = list(s.texts)[seen:], s.sim_time, list(s.texts)[:seen]
             s.land()
             log = s.log_path()
-        row |= measure(log, texts, start, crashed, end)
+        row |= measure(log, texts, start, crashed, end, warmup)
     except Exception as e:
         row["error"] = f"{type(e).__name__}: {e}"[:300]
     shutil.rmtree(run, ignore_errors=True)
@@ -160,14 +163,14 @@ def key(r):
 def table(out: Path):
     rows = {key(r): r for r in (json.loads(x) for x in (out / "guard.jsonl").read_text().splitlines() if x.strip())}
     fmt = lambda v, f="{:.2f}": "-" if v is None or (isinstance(v, float) and math.isnan(v)) else f.format(v)
-    print("| Vehicle | Plant | Case | Trips | Guard min | Dmod min | Peak rate (deg/s) | First trip (s) | Stable (s) | Final factor | Recoveries | Crashed |")
-    print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+    print("| Vehicle | Plant | Case | Trips | Warm-up trips | Guard min | Dmod min | Peak rate (deg/s) | First trip (s) | Stable (s) | Final factor | Recoveries | Crashed |")
+    print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     for k in sorted(rows):
         r = rows[k]
         if "error" in r:
-            print(f"| {k[0]} | {k[1]} | {k[2]} | error: {r['error'][:80]} |||||||||")
+            print(f"| {k[0]} | {k[1]} | {k[2]} | error: {r['error'][:80]} ||||||||||")
             continue
-        print(f"| {k[0]} | {k[1]} | {k[2]} | {r['trips']} | {fmt(r.get('guard_min'))} | {fmt(r.get('dmod_min'))} | "
+        print(f"| {k[0]} | {k[1]} | {k[2]} | {r['trips']} | {r.get('warmup_trips', '-')} | {fmt(r.get('guard_min'))} | {fmt(r.get('dmod_min'))} | "
               f"{fmt(r.get('rate_peak_deg_s'), '{:.0f}')} | {fmt(r.get('first_trip_s'), '{:.1f}')} | "
               f"{fmt(r.get('stable_s'), '{:.1f}')} | {fmt(r.get('guard_final'))} | {r.get('recoveries', '-')} | {'yes' if r['crashed'] else ''} |")
     flown = [r for r in rows.values() if "error" not in r]

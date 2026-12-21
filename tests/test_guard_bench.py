@@ -55,3 +55,13 @@ def test_the_fall_after_the_disarm_is_not_measured(tmp_path):
     log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), float(r), 0.0, 0.0) for x, r in zip(t, roll)]))
     row = guard.measure(log, [], 10.0, False, end=17.99)
     assert row["stable_s"] == 0.0 and row["rate_peak_deg_s"] == pytest.approx(2.0)
+
+
+def test_a_benign_flight_is_stable_at_once_and_the_warmup_trips_are_counted(tmp_path):
+    # The doublet at the start rings for 1 s at 60 deg/s. After start + 1.5 s the flight is quiet: stable_s = 0.
+    t = 10 + np.arange(4000) / 400
+    roll = np.where(t < 11.2, 60 * np.sin(2 * np.pi * 5 * t), 1.0)
+    log = tmp_path / "benign.bin"
+    log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), float(r), 0.0, 0.0) for x, r in zip(t, roll)]))
+    row = guard.measure(log, [], 10.0, False, warmup_texts=["ArduMorph: PIT osc, factor 0.80, land and disarm"])
+    assert row["stable_s"] == 0.0 and row["trips"] == 0 and row["warmup_trips"] == 1
