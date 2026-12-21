@@ -44,11 +44,13 @@ def inflow_torque(k_q, rotor, axial, pitch):
 
 def full_throttle_omega(pr, pitch: float, v_axial: float) -> float:
     """rad/s, the steady rotor speed at full ESC duty with an axial inflow v_axial (m/s). The propeller torque
-    k_q w^2 (1 - TORQUE_DROP J) falls with the inflow (J = v_axial / zero-thrust speed), so the motor speeds up."""
+    k_q w^2 (1 - TORQUE_DROP J) falls with the inflow (J = v_axial / zero-thrust speed, at most 1: inflow_torque), so the motor speeds up."""
     a = pr.resistance * pr.kv * pr.k_q
     b = 1 / pr.kv - a * TORQUE_DROP * 2 * math.pi * max(v_axial, 0.0) / (ZERO_THRUST_ADVANCE * pitch)
     c = max(pr.volts - pr.resistance * pr.no_load_current, 0.0)
-    return (-b + math.sqrt(b * b + 4 * a * c)) / (2 * a)
+    w = (-b + math.sqrt(b * b + 4 * a * c)) / (2 * a)
+    a *= 1 - TORQUE_DROP  # the torque never falls below this share of the static torque: that speed is the limit
+    return min(w, (-1 / pr.kv + math.sqrt(1 / pr.kv**2 + 4 * a * c)) / (2 * a))
 
 
 def cross(a, b):

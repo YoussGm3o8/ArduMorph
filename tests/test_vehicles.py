@@ -1020,3 +1020,17 @@ def test_the_left_motors_of_the_app_are_those_of_the_frames():
     for key in set(STANDARD_FRAMES) | set(table):
         motors = spec.complete(base | {"frame": {"class": key[0], "type": key[1], "size_m": 1.0}})[0]["motors"]
         assert [i + 1 for i, m in enumerate(motors) if m["position_m"][1] < -1e-6] == table.get(key, []), key
+
+
+@pytest.mark.parametrize("v_axial", [50.0, 80.0, 200.0])
+def test_rotor_speed_beyond_the_zero_thrust_speed_balances_the_clamped_propeller_torque(v_axial):
+    """Past J = 1 the propeller torque stays at 1 - TORQUE_DROP of the static torque (aero.inflow_torque). Before,
+    full_throttle_omega solved the unclamped torque: +20 % at 50 m/s, and above the no-load speed at 80 m/s."""
+    from ardumorph import aero
+
+    pr = physics.Propulsion(k_t=1e-5, k_q=1e-6, volts=16.8, kv=100.0, resistance=0.1, no_load_current=0.5, rotor_inertia=1e-5)
+    pitch = 0.15
+    w = aero.full_throttle_omega(pr, pitch, v_axial)
+    assert w < pr.kv * (pr.volts - pr.resistance * pr.no_load_current)  # below the no-load speed
+    motor = ((pr.volts - w / pr.kv) / pr.resistance - pr.no_load_current) / pr.kv
+    assert motor == pytest.approx(float(aero.inflow_torque(pr.k_q, w, v_axial, pitch)), rel=1e-9)
