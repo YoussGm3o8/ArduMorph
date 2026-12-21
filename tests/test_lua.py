@@ -195,7 +195,7 @@ def _lua(code: str) -> dict:
     """Run the code in a new Lua 5.3 state, the version of the ArduPilot scripting. The last line that it prints is JSON."""
     runtime = lupa.lua53.LuaRuntime(unpack_returned_tuples=True)
     lines = []
-    runtime.globals().print = lines.append
+    runtime.globals().print = lambda *a: lines.append("\t".join(map(str, a)))
     runtime.execute(code)
     return json.loads(lines[-1])
 

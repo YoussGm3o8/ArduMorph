@@ -40,7 +40,7 @@ dotnet test app/tests
 
 - **Journey**: from a parts list to an uploaded tune. The test has a budget of clicks and keys. It fails when a control is hidden, covered or disabled.
 - **Speed**: the time from an edit to the new figures. The limit is 1 s.
-- **Audit**: each tab and each type of row in two window sizes, light and dark. The audit finds small targets, low contrast, cut text, controls that touch, controls without a name and controls that the Tab key does not reach.
+- **Audit**: each tab, each type of row and six types of vehicle in two window sizes, light and dark. The audit finds small targets, low contrast, cut text, controls that touch or leave their panel, controls without a name and controls that the Tab key does not reach.
 
 Set `ARDUMORPH_SHOTS` to a folder to get an image of each screen and the numbers in `ease-of-use.txt`. Look at the images after a change of the app: the audit does not find a wrong value or a bad layout.
 

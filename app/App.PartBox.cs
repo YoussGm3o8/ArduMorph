@@ -45,22 +45,26 @@ sealed class PartBox : AutoCompleteBox
         LostFocus += (_, _) => Dispatcher.UIThread.Post(() => { if (!IsDropDownOpen && !IsKeyboardFocusWithin) ShowPicked(); });
         AddHandler(PointerReleasedEvent, async (_, e) =>  // the events of the drop-down come here too
         {
-            if (box == null || e.Source is not Visual source || !box.IsVisualAncestorOf(source)) return;
+            if (box == null || e.InitialPressMouseButton != MouseButton.Left || e.Source is not Visual source || !box.IsVisualAncestorOf(source)) return;
+            if (string.IsNullOrEmpty(Text) || IsPickedName(Text)) box.SelectAll();  // the next key starts a search; a click in a search only moves the caret
             await Fill();
-            box.SelectAll();
-            IsDropDownOpen = true;
+            if (IsKeyboardFocusWithin && names.Length > 0) IsDropDownOpen = true;  // the person can leave during a slow load
         }, RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(KeyDownEvent, (_, e) =>
+        AddHandler(KeyDownEvent, async (_, e) =>
         {
-            if (e.Key != Key.Enter || (index >= 0 && Text == names[index])) return;
+            if (e.Key != Key.Enter || IsPickedName(Text) || (string.IsNullOrWhiteSpace(Text) && SelectedItem == null)) return;
             e.Handled = true;
+            if (names.Length == 0) await Fill();
+            if (names.Length == 0) return;  // Fill told the error
             if ((SelectedItem as string ?? names.FirstOrDefault(n => Matches(Text, n))) is { } name) Pick(name);
             else NotFound?.Invoke(Text!);
         }, RoutingStrategies.Tunnel);
     }
 
+    bool IsPickedName(string? text) => index >= 0 && text == names[index];
+
     // The name of the picked part in the box is not a search: the list then shows all the parts.
-    bool Matches(string? search, string name) => string.IsNullOrWhiteSpace(search) || (index >= 0 && search == names[index])
+    bool Matches(string? search, string name) => string.IsNullOrWhiteSpace(search) || IsPickedName(search)
         || search.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
 
     public string[] Names
@@ -96,5 +100,10 @@ sealed class PartBox : AutoCompleteBox
         base.OnApplyTemplate(e);
         box = e.NameScope.Find<TextBox>("PART_TextBox");
         if (box != null) AutomationProperties.SetName(box, AutomationProperties.GetName(this));
+        // A press on the part that the arrow keys selected changes no selection, so SelectionChanged does not pick it.
+        e.NameScope.Find<SelectingItemsControl>("PART_SelectingItemsControl")?.AddHandler(PointerPressedEvent, (_, press) =>
+        {
+            if ((press.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item) Pick(item.DataContext as string);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 }

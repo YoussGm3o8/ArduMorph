@@ -147,14 +147,10 @@ public partial class MainView : UserControl
     CancellationTokenSource stopping = new();
     CancellationTokenSource? checkCts;
 
-    // the motor catalog (ardumorph/data/motors.json): read from the tuner when the box first gets the focus
-    readonly PartBox motorCatalog = new("Motor");
-    JsonArray? catalog;
-    // the propeller and battery catalogs (ardumorph/data/props.json, batteries.json, from FPV-DB): read when a box first gets the focus
-    readonly PartBox propCatalog = new("Propeller");
-    readonly PartBox batteryCatalog = new("Battery");
+    // the catalogs (ardumorph/data/motors.json; props.json and batteries.json from FPV-DB): read from the tuner when a box first gets the focus
+    readonly PartBox motorCatalog = new("Motor"), propCatalog = new("Propeller"), batteryCatalog = new("Battery");
     readonly Dictionary<string, JsonArray> parts = [];
-    readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 196, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox chemistry = new() { ItemsSource = Chemistries.Select(c => c.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
@@ -250,7 +246,7 @@ public partial class MainView : UserControl
 
     Grid BuildForm(string group)
     {
-        var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,52") };  // 52: room for "rpm/V"
+        var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,56") };  // 56: room for "N·m/rad"
         if (group == "frame")
         {
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -785,8 +781,8 @@ public partial class MainView : UserControl
             Changed();
         };
         ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
-        motorCatalog.Fill = () => Safe(() => LoadCatalog(motorCatalog));
-        motorCatalog.Picked += i => ApplyMotor(catalog![i]!.AsObject());
+        motorCatalog.Fill = () => Safe(() => LoadPart(motorCatalog, "motors"));
+        motorCatalog.Picked += i => ApplyMotor(parts["motors"][i]!.AsObject());
         WirePart(propCatalog, "props", "prop", ["diameter_in", "pitch_in", "blades", "mass_kg"], ["thrust_max_n", "torque_scale"],
             "Fills diameter, pitch, blades and mass. Data from FPV-DB (fpv-db.com), CC BY 4.0.");
         WirePart(batteryCatalog, "batteries", "battery", ["chemistry", "cells", "capacity_mah", "c_rating", "mass_kg", "size_m"], ["cell_v_max", "cell_v_min", "resistance_mohm"],

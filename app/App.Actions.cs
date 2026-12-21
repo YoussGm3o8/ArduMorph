@@ -22,17 +22,6 @@ public partial class MainView
 
     static string[] NamesOf(JsonArray list) => [.. list.Select(m => (string)m!["name"]!)];
 
-    async Task LoadCatalog(PartBox box)
-    {
-        if (catalog == null)
-        {
-            var (r, error) = await Call("motors", []);
-            if (r is not JsonArray list) throw new InvalidOperationException(error ?? "The motor catalog did not load.");  // the next opening tries again
-            catalog = list;
-        }
-        if (box.Names.Length == 0) box.Names = NamesOf(catalog);
-    }
-
     void TellMisses(PartBox box, string part) => box.NotFound += words =>
     {
         outputDrawer.IsVisible = true;
@@ -85,7 +74,7 @@ public partial class MainView
     {
         if (!parts.ContainsKey(kind))
         {
-            var (r, error) = await Call("parts", [JsonValue.Create(kind)]);
+            var (r, error) = await (kind == "motors" ? Call("motors", []) : Call("parts", [JsonValue.Create(kind)]));
             if (r is not JsonArray list) throw new InvalidOperationException(error ?? $"The {kind} catalog did not load.");  // the next opening tries again
             parts[kind] = list;
         }
@@ -155,13 +144,13 @@ public partial class MainView
                     Changed();
                 };
         }
-        r.Motor.Fill = () => Safe(() => LoadCatalog(r.Motor));
+        r.Motor.Fill = () => Safe(() => LoadPart(r.Motor, "motors"));
         r.Prop.Fill = () => Safe(() => LoadPart(r.Prop, "props"));
-        if (catalog != null) r.Motor.Names = NamesOf(catalog);
+        if (parts.TryGetValue("motors", out var motors)) r.Motor.Names = NamesOf(motors);
         if (parts.TryGetValue("props", out var props)) r.Prop.Names = NamesOf(props);
         TellMisses(r.Motor, "motor");
         TellMisses(r.Prop, "propeller");
-        Wire(r.Motor, () => catalog!, [(r.Kv, "kv"), (r.StatorD, "stator_diameter_mm"), (r.StatorH, "stator_height_mm")], hiddenMotor,
+        Wire(r.Motor, () => parts["motors"], [(r.Kv, "kv"), (r.StatorD, "stator_diameter_mm"), (r.StatorH, "stator_height_mm")], hiddenMotor,
             m => TellMotor(m, Read().Item1 is { } d ? AsDouble(Get(d, "battery.cells")) : null));
         Wire(r.Prop, () => parts["props"], [(r.PropIn, "diameter_in"), (r.PitchIn, "pitch_in"), (r.Blades, "blades")], hiddenProp, m => TellPart("Propeller", m));
     }

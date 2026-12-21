@@ -575,7 +575,7 @@ public partial class MainView
         head.Children.Add(new TextBlock { Text = "Motor override", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
-        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,8,*,8,*,8,*") };
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("64,8,*,8,*,8,*") };
         var i1 = LabeledInput("Motor #", idx, "1-based spec motor index (on Tricopter, index 3 is the rear motor; ArduPilot AP_MotorsTri maps it to MOT_4 / SERVOx_FUNCTION = 36).");
         var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
         var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
@@ -584,7 +584,7 @@ public partial class MainView
         Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(i4, 6);
         r1.Children.AddRange([i1, i2, i3, i4]);
 
-        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,8,*,8,*,8,*") };
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("64,8,*,8,*,8,*") };
         var j1 = LabeledInput("KV", kv, "Override motor KV (RPM/V) for this motor.");
         var j2 = LabeledInput("Stator D", sd, "Override motor stator diameter (mm). Used to estimate resistance and motor mass.");
         var j3 = LabeledInput("Stator H", sh, "Override motor stator height (mm). Used to estimate resistance and motor mass.");
@@ -798,7 +798,7 @@ public partial class MainView
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
-    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(motorCatalog); motorCatalog.Pick(motorCatalog.Names[i]); }
+    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadPart(motorCatalog, "motors"); motorCatalog.Pick(motorCatalog.Names[i]); }
     internal int CatalogSelectedForTest => motorCatalog.Index;
     internal async System.Threading.Tasks.Task PickPartForTest(bool battery, int i)
     {

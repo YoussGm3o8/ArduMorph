@@ -43,7 +43,7 @@ sealed class Pilot(Window window)
                 var inside = v switch
                 {
                     Popup { IsOpen: true } p => p.Child,
-                    SplitButton { Flyout: MenuFlyout { IsOpen: true } m } => m.Items.OfType<Control>().First(),
+                    SplitButton { Flyout: MenuFlyout { IsOpen: true } m } => m.Items.OfType<Control>().FirstOrDefault(),
                     _ => null,
                 };
                 if (inside != null && TopLevel.GetTopLevel(inside) is { } top && !roots.Contains(top)) roots.Add(top);
@@ -141,23 +141,38 @@ public class EaseOfUseTests
     }
 
     // The real Python worker; only the flight controller is not real.
-    static Tuner RealWorker(List<string> sent) => (name, arguments, log, progress, stop) =>
+    // finished: each answered check, with the specification that it had. A test waits for the check of its last edit.
+    static Tuner RealWorker(List<string>? sent = null, List<string>? finished = null) => async (name, arguments, log, progress, stop) =>
     {
-        if (name == "ports") return Task.FromResult("""{"result":["COM3"]}""");
-        if (name != "upload") return DesktopTuner.Run(name, arguments, log, progress, stop);
+        if (name == "ports") return """{"result":["COM3"]}""";
+        if (name != "upload")
+        {
+            var reply = await DesktopTuner.Run(name, arguments, log, progress, stop);
+            finished?.Add($"{name} {arguments}");
+            return reply;
+        }
         var dry = arguments.EndsWith("true]", StringComparison.Ordinal);
-        sent.Add(dry ? "compare" : "upload");
-        return Task.FromResult(dry
+        sent?.Add(dry ? "compare" : "upload");
+        return dry
             ? """{"result":{"set":0,"script":"ardumorph.lua","backup":"b.param","warnings":[],"changes":[["ATC_RAT_RLL_P",0.135,0.11]]}}"""
-            : """{"result":{"set":50,"script":"ardumorph.lua","backup":"b.param","warnings":[]}}""");
+            : """{"result":{"set":50,"script":"ardumorph.lua","backup":"b.param","warnings":[]}}""";
     };
+
+    // Wait for the figures of a specification that has all these values.
+    static async Task<double> Figures(Pilot me, List<string> finished, params string[] values)
+    {
+        var seconds = await me.Until(() => finished.ToArray().Any(c => c.StartsWith("check ") && values.All(c.Contains)), 20, $"check with {string.Join(", ", values)}");
+        await Pilot.Settle();
+        Assert.False(me.Sees("—"), "The figures are not on the screen");
+        return seconds;
+    }
 
     /// <summary>The main task of the app: from the parts list of a new quad to a tune on the flight controller.</summary>
     [AvaloniaFact(Timeout = 180_000)]
     public async Task FromAPartsListToAnUploadedTune()
     {
-        var (before, sent) = (App.Tuner, new List<string>());
-        App.Tuner = RealWorker(sent);
+        var (before, sent, finished) = (App.Tuner, new List<string>(), new List<string>());
+        App.Tuner = RealWorker(sent, finished);
         var (window, view, me) = Start();
         try
         {
@@ -166,7 +181,8 @@ public class EaseOfUseTests
             await PickPart(me, "Motor from the catalog", "velox 2207", window);
             await PickPart(me, "Propeller from the catalog", "5.1");
             await PickPart(me, "Battery from the catalog", "1300");
-            await me.Until(() => !me.Sees("19–39%"), 10, "figures of the new parts");
+            await Figures(me, finished, "\"kv\":1950", "\"diameter_in\":5.1", "\"capacity_mah\":1300");
+            Assert.False(me.Sees("19–39%"));  // the hover throttle of the first preset
             Shot(window, "parts");
             Assert.Equal("1950", me.Find<TextBox>("Motor KV").Text);  // the parts are in the fields, and all three names stay
             Assert.Equal("5.1", me.Find<TextBox>("Propeller diameter").Text);
@@ -199,8 +215,8 @@ public class EaseOfUseTests
     [AvaloniaFact(Timeout = 120_000)]
     public async Task AMotorOverrideTakesItsPartsFromTheCatalog()
     {
-        var before = App.Tuner;
-        App.Tuner = RealWorker([]);
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
         var (window, view, me) = Start();
         try
         {
@@ -214,7 +230,8 @@ public class EaseOfUseTests
             Assert.Equal("1300", me.Find<TextBox>("KV").Text);
             Assert.Equal("3", me.Find<TextBox>("Blades").Text);
             Assert.True(Row()["resistance_ohm"] != null && Row()["no_load_current_a"] != null && Row()["motor_mass_kg"] != null);
-            await me.Until(() => view.HudTextForTest != figures && !me.Sees("—"), 20, "figures with the override");
+            await Figures(me, finished, "\"kv\":1300", "\"diameter_in\":5.1");
+            Assert.NotEqual(figures, view.HudTextForTest);
             Shot(window, "override");
             Assert.Empty(Audit(window, me));
 
@@ -281,12 +298,72 @@ public class EaseOfUseTests
         window.Close();
     }
 
+    /// <summary>The box never shows a part that it did not pick, and never picks a part that the person did not ask for.</summary>
+    [AvaloniaFact]
+    public async Task TheCatalogBoxAgreesWithItsPick()
+    {
+        string[] all = ["Maker A 2207 1800KV", "Maker B 2207 2400KV", "Maker B 2806 1300KV"];
+        var (picks, misses, reads, loaded) = (new List<int>(), new List<string>(), 0, new TaskCompletionSource());
+        var box = new PartBox("Motor");
+        box.Fill = async () => { reads++; await loaded.Task; if (box.Names.Length == 0) box.Names = all; };
+        box.Picked += picks.Add;
+        box.NotFound += misses.Add;
+        var window = new Window { Width = 400, Height = 300, Content = new StackPanel { Children = { box, new TextBox { Name = "other" } } } };
+        window.Show();
+        await Pilot.Settle();
+        var me = new Pilot(window);
+        var other = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "other");
+
+        await me.Click(box);  // the catalog is slow: the person types, or goes to another field
+        await me.Type("b 28");
+        loaded.SetResult();
+        await me.Until(() => me.All<ListBoxItem>().Any(), 5, "the list");
+        await me.Type("06");
+        Assert.Equal("b 2806", box.Text);  // the late catalog did not select the typed text
+
+        box.IsDropDownOpen = false;
+        await Task.Delay(600);  // not a double click, which selects a word
+        await Pilot.Settle();
+        await me.Click(box);  // a click in a search puts the caret there: the search stays
+        await me.Type("0");
+        Assert.Equal("b 28060", box.Text);
+        await me.Press(PhysicalKey.Escape);
+        await me.Click(other);
+        Assert.Equal("", box.Text);
+
+        await me.Click(box);
+        await me.Press(PhysicalKey.Escape);
+        await me.Press(PhysicalKey.Enter);  // no search: no part and no message
+        Assert.Empty(picks);
+        Assert.Empty(misses);
+
+        await me.Click(box);
+        await me.Press(PhysicalKey.ArrowDown);
+        await me.Click(me.All<ListBoxItem>().Single(i => i.IsSelected));  // a click on the part that the arrow key selected
+        Assert.Equal(box.Text, all[Assert.Single(picks)]);
+        window.Close();
+
+        (loaded, box) = (new TaskCompletionSource(), new PartBox("Motor"));
+        box.Fill = async () => { await loaded.Task; box.Names = all; };
+        box.Picked += picks.Add;
+        window = new Window { Width = 400, Height = 300, Content = new StackPanel { Children = { box, new TextBox { Name = "other" } } } };
+        window.Show();
+        await Pilot.Settle();
+        me = new Pilot(window);
+        await me.Click(box);
+        await me.Click(window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "other"));
+        loaded.SetResult();
+        await Pilot.Settle();
+        Assert.False(box.IsDropDownOpen);  // the person left: no list opens behind them
+        window.Close();
+    }
+
     /// <summary>An edit shows its result fast: a person who tries parts must not wait.</summary>
     [AvaloniaFact(Timeout = 120_000)]
     public async Task AnEditShowsNewFiguresWithinASecond()
     {
-        var before = App.Tuner;
-        App.Tuner = RealWorker([]);
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
         var (window, view, me) = Start();
         try
         {
@@ -296,7 +373,8 @@ public class EaseOfUseTests
             {
                 var old = view.HudTextForTest;
                 await me.Fill("Propeller pitch", pitch);
-                times.Add(await me.Until(() => view.HudTextForTest != old, 10, "new figures"));
+                times.Add(await Figures(me, finished, $"\"pitch_in\":{pitch}"));
+                Assert.NotEqual(old, view.HudTextForTest);
             }
             Note($"edit to new figures: {string.Join(", ", times.Select(t => $"{t:0.00}"))} s");
             Assert.True(times.Order().ElementAt(1) < 1.0, $"median {times.Order().ElementAt(1):0.00} s from the last key to the new figures");
@@ -309,10 +387,11 @@ public class EaseOfUseTests
     [InlineData(1220, 820, false)]
     [InlineData(960, 600, false)]
     [InlineData(1220, 820, true)]
+    [InlineData(960, 600, true)]
     public async Task EachScreenIsReadableAndReachable(int width, int height, bool dark)
     {
-        var before = App.Tuner;
-        App.Tuner = RealWorker([]);
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
         var (window, view, me) = Start(width, height);
         var problems = new SortedSet<string>();
         try
@@ -346,6 +425,15 @@ public class EaseOfUseTests
             await Screen("Tune");
             await me.Click(me.Find<TabItem>("Log"));
             await Screen("Log");
+            await me.Click(me.Find<TabItem>("Airframe"));
+            foreach (var (cls, name) in new[] { (6, "Helicopter"), (7, "Tricopter"), (9, "Coaxial"), (-2, "Plane") })
+            {
+                finished.Clear();
+                view.SetFrameByClassForTest(cls);
+                await me.Until(() => finished.Any(c => c.StartsWith("check ")), 20, $"figures of the {name}");
+                await Pilot.Settle();
+                await Screen(name);
+            }
             Note($"{size}: {problems.Count} problems");
             foreach (var p in problems) Note("  " + p);
             Assert.True(problems.Count == 0, $"{size}:\n{string.Join("\n", problems)}");
@@ -367,22 +455,33 @@ public class EaseOfUseTests
             if (c is not Expander && c.TranslatePoint(new Point(c.Bounds.Width, 0), window) is Point p && p.X > window.Width + 0.5) yield return $"\"{name}\" goes over the right side of the window";
         }
         Rect Place(Control c) => c.TranslatePoint(default, window) is Point p ? new Rect(p, c.Bounds.Size) : default;
-        foreach (var siblings in me.All<Control>().Where(Interactive).GroupBy(c => c.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("subpanel"))).Where(g => g.Key != null))
+        // The buttons of a WrapPanel are one control of joined parts (Roll, Pitch, Yaw).
+        foreach (var siblings in me.All<Control>().Where(c => Interactive(c) && c is not (Expander or TabItem)).GroupBy(c => c.GetVisualAncestors().FirstOrDefault(a => a is ScrollViewer { TemplatedParent: null } || a is Border b && b.Classes.Contains("subpanel"))))
         {
-            var inner = Place(siblings.Key!).Deflate(siblings.Key!.Padding.Left - 1);
-            foreach (var c in siblings.Where(c => Place(c).Right > inner.Right)) yield return $"\"{Pilot.Name(c)}\" goes over the side of its panel";
+            if (siblings.Key is Border panel)
+            {
+                var inner = Place(panel).Deflate(panel.Padding).Inflate(1);
+                foreach (var c in siblings.Where(c => !inner.Contains(Place(c)))) yield return $"\"{Pilot.Name(c)}\" goes over the side of its panel ({Place(c)} in {inner})";
+            }
             var row = siblings.ToArray();
-            for (var i = 1; i < row.Length; i++)
-                if (Place(row[i]).Inflate(1).Intersects(Place(row[i - 1]))) yield return $"\"{Pilot.Name(row[i])}\" touches \"{Pilot.Name(row[i - 1])}\"";
+            for (var i = 0; i < row.Length; i++)
+                for (var j = 0; j < i; j++)
+                    if (!row[j].IsVisualAncestorOf(row[i]) && !(row[i] is Button && row[i].Parent is WrapPanel strip && row[j].Parent == strip) && Place(row[i]).Inflate(1).Intersects(Place(row[j]))) yield return $"\"{Pilot.Name(row[i])}\" touches \"{Pilot.Name(row[j])}\" ({Place(row[i])}, {Place(row[j])})";
         }
         foreach (var c in me.All<ContentControl>())
             if (c.Content is string s && s.Replace("__", "").Contains('_')) yield return $"\"{s}\" loses its underscore: the button reads it as an access key";
         foreach (var t in me.All<TextBlock>().Where(t => t.IsEffectivelyEnabled && !string.IsNullOrWhiteSpace(Said(t))))
         {
             if (t.FontSize < 11) yield return $"text of {t.FontSize} px: \"{Said(t)}\"";
-            var free = new TextBlock { Text = t.Text, FontSize = t.FontSize, FontFamily = t.FontFamily, FontWeight = t.FontWeight, FontFeatures = t.FontFeatures };
-            free.Measure(Size.Infinity);
-            if (t.TextWrapping == TextWrapping.NoWrap && t.Text != null && free.DesiredSize.Width > t.Bounds.Width + 1.5) yield return $"cut text ({free.DesiredSize.Width:0} px in {t.Bounds.Width:0}): \"{Said(t)}\"";
+            var wraps = t.TextWrapping != TextWrapping.NoWrap;
+            var free = new TextBlock
+            {
+                Text = t is AccessText ? t.Text?.Replace("__", "_") : string.IsNullOrEmpty(t.Text) ? t.Inlines?.Text : t.Text, Padding = t.Padding, TextWrapping = t.TextWrapping, LineHeight = t.LineHeight,
+                FontSize = t.FontSize, FontFamily = t.FontFamily, FontWeight = t.FontWeight, FontStyle = t.FontStyle, FontFeatures = t.FontFeatures,
+            };
+            free.Measure(new Size(wraps ? t.Bounds.Width + 0.5 : double.PositiveInfinity, double.PositiveInfinity));
+            if (free.DesiredSize.Width > t.Bounds.Width + 1.5) yield return $"cut text ({free.DesiredSize.Width:0} px in {t.Bounds.Width:0}): \"{Said(t)}\"";
+            if (free.DesiredSize.Height > t.Bounds.Height + 1.5) yield return $"cut text ({free.DesiredSize.Height:0} px high in {t.Bounds.Height:0}): \"{Said(t)}\"";
             if (t.Foreground is ISolidColorBrush ink && Paper(t) is Color paper)
             {
                 var faded = t.GetVisualAncestors().Prepend(t).Aggregate(1.0, (o, v) => o * v.Opacity);
@@ -445,16 +544,33 @@ public class EaseOfUseTests
                 new Button { Content = "SOME_PARAM" },
                 new Button { Content = "too wide", Width = 500 },
                 new Button { Content = "no tab", IsTabStop = false },
+                new TextBlock { Text = "words that need more than one line", TextWrapping = TextWrapping.Wrap, Width = 80, Height = 16 },
+                new TextBlock { Text = "padded", Padding = new Thickness(20, 0), Width = 50 },
+                new Expander { Header = "closed off", Focusable = false, IsTabStop = false },
+                new Border
+                {
+                    Classes = { "subpanel" }, Padding = new Thickness(8), Width = 200, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                    Child = new StackPanel
+                    {
+                        Children =
+                        {
+                            new Button { Content = "above" }, new CheckBox { Content = "between", Margin = new Thickness(0, 8), IsVisible = false },
+                            new Button { Content = "below" }, new Button { Content = "out of the panel", Width = 190, Margin = new Thickness(0, 8, -20, 0) },
+                        },
+                    },
+                },
             },
         };
-        var window = new Window { Width = 300, Height = 400, Content = panel };
+        var window = new Window { Width = 300, Height = 700, Content = panel };
         window.Show();
         await Pilot.Settle();
         var me = new Pilot(window);
+        me.Find<Expander>("closed off").GetVisualDescendants().OfType<ToggleButton>().Single().IsTabStop = false;
         var found = string.Join("\n", Audit(window, me).Concat(await NotOnTheTabKey(window, me)));
         window.Close();
         foreach (var part in new[] { "contrast 1.5 of 4.5: \"faint\"", "of 4.5: \"faded\"", "text of 8 px", "cut text", "TextBox has no name", "\"x\" is 12x12 px",
-                     "loses its underscore", "\"too wide\" goes over", "does not reach \"no tab\"" })
+                     "loses its underscore", "\"too wide\" goes over", "does not reach \"no tab\"", "px high in 16", "\"padded\"",
+                     "does not reach \"closed off\"", "\"below\" touches \"above\"", "\"out of the panel\" goes over the side of its panel" })
             Assert.Contains(part, found);
         Assert.DoesNotContain("reach \"too wide\"", found);
     }
@@ -472,13 +588,12 @@ public class EaseOfUseTests
         var seen = new HashSet<Control>();
         for (var i = 0; i < 400; i++)
         {
-            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-            await Pilot.Settle();
+            await me.Press(PhysicalKey.Tab);
             if (window.FocusManager?.GetFocusedElement() is not Control c) continue;
             if (!seen.Add(c)) break;
         }
         var reached = seen.SelectMany(c => c.GetVisualAncestors().OfType<Control>().Prepend(c)).ToHashSet();
-        return [.. me.All<Control>().Where(c => Interactive(c) && c.IsEffectivelyEnabled && c is not (TabItem or Expander) && !reached.Contains(c))
+        return [.. me.All<Control>().Where(c => Interactive(c) && c.IsEffectivelyEnabled && c is not TabItem && !reached.Contains(c))
             .Select(c => $"the Tab key does not reach \"{Pilot.Name(c)}\" ({c.GetType().Name})")];
     }
 }

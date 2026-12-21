@@ -343,7 +343,10 @@ def test_each_motor_of_the_data_file_is_in_the_catalog_with_a_stator_size():
     size = lambda name: (motors[name]["stator_diameter_mm"], motors[name]["stator_height_mm"])
     assert size("T-Motor Velox V2207 V3 1950KV") == (22, 7)
     assert size("MAD POLAR XC5000 380KV") == (42, 19)  # the size that Team BlackSheep states
-    assert size("MAD M6C12 IPE 150KV") == (62, 12)
+    assert size("MAD M6C12 IPE 150KV") == (64, 12) and size("MAD M10 IPE V1.0 90KV") == (108, 10)  # MAD publishes these two
+    assert size("MAD M20 IPE 80KV") == (108, 20)  # the case of the M10 and the M30, the height of the name
+    assert all("kv" in m for m in motors.values())
+    assert all(m.get("cells_min", 0) > 14 for m in motors.values() if m["kv"] <= 10)  # 400 V motors: the app warns
 
 
 def test_the_stator_of_a_mad_motor_fits_in_its_case():
