@@ -571,3 +571,14 @@ def test_a_steady_hover_lean_above_5_degrees_still_gives_the_hover_throttle(tmp_
     log_path.write_bytes((tmp_path / "base.bin").read_bytes() + _pack_message(52, "ATT", "Qffff", ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch"], att_rows))
     _, hover, _ = calibrate._flight(log_path, use_att=True)
     assert hover == pytest.approx(analyze(parse_spec(d)).min.hover, abs=0.01)
+
+
+def test_a_canted_frame_calibrates_the_yaw_error_in_izz_not_in_torque_scale(tmp_path):
+    """A V-tail quad makes about 90 percent of its yaw moment with canted thrust: prop.torque_scale must stay 1."""
+    d = example("quad5")
+    d["frame"] |= {"type": 4, "size_m": 0.45}
+    d.pop("motors")
+    hover_log(tmp_path / "vtail.bin", d, ka=np.array([1.0, 1.0, 1.15]), tau=1.0)  # Izz 13 percent below the model
+    out, _ = calibrate.calibrate(d, tmp_path / "vtail.bin")
+    assert out.get("prop", {}).get("torque_scale", 1.0) == pytest.approx(1.0, abs=0.02)
+    assert analyze(parse_spec(out)).min.ka[2] == pytest.approx(1.15 * analyze(parse_spec(d)).min.ka[2], rel=0.05)

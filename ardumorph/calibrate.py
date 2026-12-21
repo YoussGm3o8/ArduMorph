@@ -165,13 +165,18 @@ def _fits_motor_tau(spec: Spec) -> bool:
     return spec.heli is None and spec.frame_class not in (8, 9, 10)
 
 
-def _yaw_from_motor_torque(spec: Spec) -> bool:
-    """True when yaw authority comes from differential motor reaction torque (prop.torque_scale)."""
+def _yaw_from_motor_torque(vehicle: Vehicle) -> bool:
+    """True when yaw authority comes mostly from differential motor reaction torque (prop.torque_scale)."""
+    spec = vehicle.spec
     if spec.heli is not None or spec.frame_class in (7, 8, 10):
         return False
     if spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2:
         return False
-    return True
+    # canted rotors (V-tail, A-tail, a custom frame): the yaw moment of the canted thrust is the larger part
+    mixer = vehicle.factors[:, 2]
+    total = effectiveness(spec, vehicle.prop, vehicle.min.cg, vehicle.derate, vehicle.props)[2] @ mixer
+    reaction = sum(-r.spin * (p.k_q / p.k_t) * r.axis[2] * f for r, p, f in zip(spec.rotors, vehicle.props or [vehicle.prop] * len(spec.rotors), mixer))
+    return float(reaction) > 0.5 * float(total)
 
 
 def measure(vehicle: Vehicle, log) -> Measured:
@@ -196,7 +201,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
         many = sim.Plant.cat([plant.replace(ka=plant.ka * s, damping=plant.damping * s) for s in scales])
     else:
         scales = TAU_SCALES if fit_tau else np.array([1.0])
-        servo_yaw = not _yaw_from_motor_torque(vehicle.spec) and vehicle.spec.heli is None  # a yaw servo keeps its own lag
+        servo_yaw = not _yaw_from_motor_torque(vehicle) and vehicle.spec.heli is None  # a yaw servo keeps its own lag
         lag = lambda s: np.array([s, s, 1.0 if servo_yaw else s])
         many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * lag(s), tau_z=plant.tau_z * s) for s in scales])
     model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(scales), 3, -1)
@@ -240,7 +245,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
 
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
-    yaw_torque = _yaw_from_motor_torque(spec)
+    yaw_torque = _yaw_from_motor_torque(vehicle)
     checks: list[tuple[str, float]] = list(zip(("roll response", "pitch response", "yaw response"), m.ka))
     if fit_tau:
         checks.append(("motor time constant", m.tau))
