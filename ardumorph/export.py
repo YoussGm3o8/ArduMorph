@@ -369,12 +369,12 @@ def _report_model(vehicle: Vehicle) -> list[str]:
         ]
     if spec.rotors and spec.heli is None:
         ends = {id(c): pack_ends(vehicle, c) for c in (vehicle.min, vehicle.max)}
+        lean = {id(c): min(lean_limit(c), ends[id(c)].lean_full) for c in (vehicle.min, vehicle.max)}  # the firmware limit does not know the sag
         rows += [
-            ("Lean limit that holds altitude (deg)", lambda c: f"{lean_limit(c):.0f}"),
-            ("Level acceleration at that lean (m/s^2)", lambda c: f"{G * math.tan(math.radians(lean_limit(c))):.1f}"),
+            ("Lean limit that holds altitude, full / empty pack (deg)", lambda c: f"{lean[id(c)]:.0f} / {min(lean_limit(c), ends[id(c)].lean_empty):.0f}"),
+            ("Level acceleration at that lean, full pack (m/s^2)", lambda c: f"{G * math.tan(math.radians(lean[id(c)])):.1f}"),
             ("Thrust to weight with battery sag, full / empty pack", lambda c: f"{ends[id(c)].twr_full:.2f} / {ends[id(c)].twr_empty:.2f}"),
             ("Hover ESC duty, full / empty pack", lambda c: f"{ends[id(c)].hover_duty_full:.2f} / {ends[id(c)].hover_duty_empty:.2f}"),
-            ("Lean limit that holds altitude, empty pack (deg)", lambda c: f"{ends[id(c)].lean_empty:.0f}"),
             ("Hover current, full / empty pack (A)", lambda c: f"{ends[id(c)].hover_current_full:.1f} / {ends[id(c)].hover_current_empty:.1f}"),
             (f"Hover time on {100 * USABLE:.0f} % of the pack (min)", lambda c: f"{hover_minutes(vehicle, c):.1f}"),
             ("Battery current at full throttle (A)", lambda c: f"{ends[id(c)].full_current:.0f}"),
@@ -388,11 +388,12 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             ("Max level speed at any lean (m/s)",
              lambda c: f"{level_speed(vehicle, c, 89.0):.1f}"),
         ]
-    rows += [
-        ("Inertia Ixx, Iyy, Izz (kg m^2)", lambda c: ", ".join(f"{x:.4g}" for x in c.inertia)),
-        ("Authority roll, pitch, yaw (rad/s^2 per unit command)", lambda c: ", ".join(f"{x:.4g}" for x in c.ka)),
-        ("Morphology invariants", lambda c: ", ".join(f"{x:.3g}" for x in c.invariants)),
-    ]
+    rows += [("Inertia Ixx, Iyy, Izz (kg m^2)", lambda c: ", ".join(f"{x:.4g}" for x in c.inertia))]
+    if spec.rotors or spec.heli is not None:  # the hover case of a plane without rotors is a placeholder
+        rows += [
+            ("Authority roll, pitch, yaw (rad/s^2 per unit command)", lambda c: ", ".join(f"{x:.4g}" for x in c.ka)),
+            ("Morphology invariants", lambda c: ", ".join(f"{x:.3g}" for x in c.invariants)),
+        ]
     lines += [f"| {name} | {f(vehicle.min)} | {f(vehicle.max)} |" for name, f in rows]
     if spec.heli is not None:
         lines += ["", f"Main rotor head speed: {spec.heli.head_rpm:.0f} RPM, {spec.heli.blades} blades ({spec.heli.head_type} head). "
@@ -461,17 +462,17 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     return lines
 
 
-def _fixed_wing_gains(rows, yaw_damp: float) -> list[str]:
+def _fixed_wing_gains(rows, yaw_damp: float, ff) -> list[str]:
     """The roll and pitch rows of the fixed-wing tuner, and the yaw damper, which has one gain."""
-    lines = ["## Tuned gains (ArduPlane fixed-wing)", "", "| Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P (1/TCONST) |", "|---|---|---|---|---|---|---|"]
-    for axis, row in zip(("roll", "pitch"), np.asarray(rows).tolist()):
-        lines.append(f"| {axis} | " + " | ".join(f"{x:.4g}" for x in row) + " |")
-    return [*lines, f"| yaw damper (YAW2SRV_DAMP) | {yaw_damp:.4g} | | | | | |"]
+    lines = ["## Tuned gains (ArduPlane fixed-wing)", "", "| Axis | Rate P | Rate I | Rate D | Rate FF | FLTD (Hz) | FLTE (Hz) | Angle P (1/TCONST) |", "|---|---|---|---|---|---|---|---|"]
+    for axis, row, f in zip(("roll", "pitch"), np.asarray(rows).tolist(), ff):
+        lines.append(f"| {axis} | " + " | ".join(f"{x:.4g}" for x in (*row[:3], f, *row[3:])) + " |")
+    return [*lines, f"| yaw damper (YAW2SRV_DAMP) | {yaw_damp:.4g} | | | | | | |"]
 
 
 def _report_gains(spec, tuned: dict) -> list[str]:
     if not spec.rotors and spec.wings:
-        return _fixed_wing_gains(tuned["min"][:2], float(tuned["min"][2, 0]))
+        return _fixed_wing_gains(*tuned["fixed_wing"])
     lines = ["## Tuned gains", "", "| Case | Axis | Rate P | Rate I | Rate D | FLTD (Hz) | FLTE (Hz) | Angle P |", "|---|---|---|---|---|---|---|---|"]
     for case, label in (("min", "Minimum mass"), ("max", "Maximum mass")):
         for axis, row in zip(("roll", "pitch", "yaw"), tuned[case].tolist()):
@@ -522,7 +523,7 @@ def _report_forward_flight(vehicle: Vehicle, speed, hover_limit) -> list[str]:
 
 def _report_margins(spec, checks: dict, speed) -> list[str]:
     lines = ["", "## Stability margins", "",
-             "Worst case over six plant variants: nominal, soft arm mode, stiff arm mode, extra output delay, slow motor, high authority with extra delay.",
+             "Worst case over six plant variants: nominal, soft flexible mode, stiff flexible mode, extra output delay, slow motor or servo, high authority with extra delay.",
              f"Limits: phase margin {tune.PM_LIMIT:g} deg, gain margin {tune.GM_LIMIT:g} dB.",
              f"Cross-case limits: {tune.PM_CROSS_LIMIT:.0f} deg, {tune.GM_CROSS_LIMIT:.0f} dB.", "",
              "| Case | Phase margin roll, pitch, yaw (deg) | Gain margin roll, pitch, yaw (dB) |", "|---|---|---|"]

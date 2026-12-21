@@ -120,7 +120,7 @@ The thrust margin does not stay constant. The report gives, for each mass case:
 
 - **Thrust to weight with battery sag, full and empty pack.** Full throttle draws a large current. The internal resistance of the pack lowers the bus voltage: `V = V_open - R * I`. The empty pack is `cell_v_min` per cell under the load of hover, the voltage at which you land.
 - **Hover ESC duty, full and empty pack.**
-- **Lean limit that holds altitude, empty pack:** `acos(1 / (0.8 * thrust to weight))`.
+- **Lean limit that holds altitude, full and empty pack:** `acos(1 / (0.8 * thrust to weight))` with the sag of the pack, and not more than the firmware limit `acos(hover throttle / 0.8)`.
 
 `battery.resistance_mohm` gives the internal resistance of the whole pack. Without it, ArduMorph estimates it from the cell mass: `R_cell = 0.27 mohm kg / m_cell` (6 mohm for a 45 g cell of 1300 mAh).
 The report warns if the vehicle cannot hover at the end of the pack at maximum mass, or if it holds less than 30 deg of lean there.

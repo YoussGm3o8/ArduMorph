@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
+- Report of a plane (fix): it has no authority and no invariants of the placeholder rotors, it does not ask for `mass.arm_kg`, it says that `battery.mass_kg` is an estimate, and the gain table has the rate FF.
+- Log analysis (fix): `ardumorph analyze` reads a log with no rate controller on one axis (yaw of a flying wing). Before, it stopped. `PIDY` of a QuadPlane is no longer the VTOL yaw loop.
 - Upload (fix): every upload to ArduPlane with the Lua script failed with "the firmware does not have 1 parameters (SCR_HEAP_SIZE)". Just after a reboot, ArduPlane lists only some of its parameters, so the upload did not send `SCR_HEAP_SIZE`. Now the parameter list is used only before the first reboot.
 - Upload (fix): a bicopter tiltrotor on a new ArduPlane stopped with a config error after the upload. `Q_FRAME_CLASS = 10` was set one boot before `Q_TILT_TYPE = 3`, and at that boot ArduPlane saved `Q_TAILSIT_ENABLE = 1`. Now `Q_FRAME_CLASS` is set in the same pass as `Q_TILT_TYPE`. If an earlier upload already saved `Q_TAILSIT_ENABLE = 1`, set it to 0, then upload again.
 - Tiltrotors (fix): `Q_TILT_RATE_UP` and `Q_TILT_RATE_DN` are whole numbers. The firmware keeps only whole numbers, so the upload reported another value.

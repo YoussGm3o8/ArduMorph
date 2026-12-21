@@ -487,7 +487,8 @@ class PackEnd:
     twr_empty: float  # thrust to weight at full throttle, empty pack: the hover voltage under load is battery.cell_v_min
     hover_duty_full: float  # ESC duty in hover, full pack
     hover_duty_empty: float  # ESC duty in hover, empty pack
-    lean_empty: float  # deg, the largest lean that holds altitude at the end of the pack (0.8 of the full thrust)
+    lean_full: float  # deg, the largest lean that holds altitude on the full pack (0.8 of the full thrust with sag)
+    lean_empty: float  # deg, the same at the end of the pack
     hover_current_full: float  # A from the battery in hover, full pack
     hover_current_empty: float  # A from the battery in hover, empty pack
     full_current: float  # A from the battery at full throttle, full pack
@@ -551,13 +552,13 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
     v_open_empty = v_hover_empty + resistance * at(v_hover_empty, x_empty)[1]
     lift_empty = at(loaded(v_open_empty, 1.0), 1.0)[0]
     twr_empty = lift_empty / weight
-    lean = math.degrees(math.acos(min(1.0 / (LEAN_THROTTLE * twr_empty), 1.0)))
+    lean_full, lean_empty = (math.degrees(math.acos(min(weight / (LEAN_THROTTLE * lift), 1.0))) for lift in (lift_full, lift_empty))
     hover_full, hover_empty = at(loaded(v_full, x_full), x_full), at(v_hover_empty, x_empty)
     full = at(loaded(v_full, 1.0), 1.0)
     v_hover = loaded(v_full, x_full)  # the no-load loss is I0 times the back-EMF: the terminal voltage less I R
     loss = max(i * i * pr.resistance + pr.no_load_current * (d * pr.volts * v_hover / nominal - i * pr.resistance)
                for pr, i, d in zip(plist, hover_full[3], hover_full[2]))
-    return PackEnd(lift_full / weight, twr_empty, float(hover_full[2].max()), float(hover_empty[2].max()), lean,
+    return PackEnd(lift_full / weight, twr_empty, float(hover_full[2].max()), float(hover_empty[2].max()), lean_full, lean_empty,
                    hover_full[1], hover_empty[1], full[1], float(full[3].max()), float(loss))
 
 

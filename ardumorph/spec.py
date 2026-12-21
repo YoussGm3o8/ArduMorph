@@ -400,7 +400,10 @@ def complete(d: dict) -> tuple[dict, list]:
             d[section][key] = value
             estimated.append(f"{section}.{key}")
 
+    given = isinstance(d.get("battery"), dict) and "mass_kg" in d["battery"]
     _default_non_multirotor(d, low, has_heli, is_plane)
+    if not given and isinstance(d.get("battery"), dict) and "mass_kg" in d["battery"]:
+        estimated.append("battery.mass_kg")  # a default mass: it is in the CG and the inertia
     prop, motor, batt = (_get(d, k, "spec") for k in ("prop", "motor", "battery"))
     diameter = _positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in")
     prop.setdefault("blades", 2)
@@ -421,7 +424,10 @@ def complete(d: dict) -> tuple[dict, list]:
 
     arm = _reference_arm(d, motors, diameter, has_heli, is_plane, frame_class)
     _estimate_motor_and_prop(prop, motor, diameter, estimate)
-    estimate("mass", "arm_kg", 0.1 * low / max(len(motors), 1) if motors else 0.0)
+    if motors:
+        estimate("mass", "arm_kg", 0.1 * low / len(motors))
+    else:
+        mass.setdefault("arm_kg", 0.0)
     wing_mass = _positive(_num(d["wing"], "mass_kg", "wing"), "wing.mass_kg") if "wing" in d and "mass_kg" in d["wing"] else 0.0
     wings = d.get("wings") if isinstance(d.get("wings"), list) else []
     wing_mass += sum(_positive(_num(w, "mass_kg", f"wings[{i}]"), f"wings[{i}].mass_kg") for i, w in enumerate(wings) if isinstance(w, dict) and "mass_kg" in w)

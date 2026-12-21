@@ -94,8 +94,11 @@ def test_the_first_flight_report_offers_calibration_only_where_it_works():
 def test_the_report_gives_the_lean_limit_that_holds_altitude():
     v = analyze(load_spec(EXAMPLES / "quad10.toml"))
     text = "\n".join(export._report_model(v))
-    lean = math.degrees(math.acos(v.max.hover / 0.8))
-    assert f"| Lean limit that holds altitude (deg) | {math.degrees(math.acos(v.min.hover / 0.8)):.0f} | {lean:.0f} |" in text
+    ends = [physics.pack_ends(v, c) for c in (v.min, v.max)]
+    full = [min(export.lean_limit(c), e.lean_full) for c, e in zip((v.min, v.max), ends)]
+    lean = full[1]
+    assert (f"| Lean limit that holds altitude, full / empty pack (deg) | {full[0]:.0f} / {ends[0].lean_empty:.0f} "
+            f"| {full[1]:.0f} / {ends[1].lean_empty:.0f} |") in text
     assert f"{9.80665 * math.tan(math.radians(lean)):.1f} |" in text and "ATC_ANGLE_MAX" in text
 
 
@@ -167,3 +170,29 @@ def test_an_arduplane_vtol_gets_the_loop_rate_of_the_tune():
     for name in ("quadplane", "tiltrotor", "wing45"):
         v = analyze(load_spec(EXAMPLES / f"{name}.toml"))
         assert export.fixed(v).get("SCHED_LOOP_RATE") == 400, name
+
+
+def test_the_report_of_a_plane_has_no_rotor_placeholders():
+    """A plane without rotors has a placeholder hover case (authority 10, thrust to weight 2). Before, the report printed it as
+    data, asked for the arm mass, did not say that the battery mass is an estimate, named the variants of a multirotor and
+    left out the rate FF."""
+    from ardumorph.predict import predict
+
+    p = predict(load_spec(EXAMPLES / "plane.toml"), iters=30)
+    assert "Authority" not in p.report and "Morphology" not in p.report
+    assert "mass.arm_kg" not in p.report and "`battery.mass_kg`" in p.report
+    assert "slow motor or servo" in p.report and "arm mode" not in p.report
+    assert "| Axis | Rate P | Rate I | Rate D | Rate FF |" in p.report
+    row = next(line for line in p.report.splitlines() if line.startswith("| pitch |"))
+    assert float(row.split("|")[5]) == pytest.approx(p.values["PTCH_RATE_FF"], rel=1e-3)
+
+
+def test_the_lean_limit_of_the_full_pack_includes_the_battery_sag():
+    """quad5 has thrust to weight 9.6 at the full voltage and 6.8 with the sag of the pack. Before, the report gave the firmware
+    limit acos(hover / 0.8) = 85 deg, where 0.8 of the thrust that the pack can give holds only 0.47 of the weight."""
+    v = analyze(load_spec(EXAMPLES / "quad5.toml"))
+    text = "\n".join(export._report_model(v))
+    ends = physics.pack_ends(v, v.min)
+    lean = float(re.search(r"\| Lean limit that holds altitude, full / empty pack \(deg\) \| (\d+) / (\d+) \|", text)[1])
+    assert lean < math.degrees(math.acos(v.min.hover / 0.8)) - 3
+    assert 0.8 * ends.twr_full * math.cos(math.radians(lean)) == pytest.approx(1.0, abs=0.06)

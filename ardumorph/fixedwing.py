@@ -250,7 +250,7 @@ def loop(prediction, payload: float, airspeed: float) -> tuple[np.ndarray, np.nd
     plant = _make_rp_plant(vehicle, ka[:2], *(x[:2] for x in aero_terms), tau[:2], [values["RLL_RATE_FF"], values["PTCH_RATE_FF"]],
                            airspeed, _airspeed_bounds(vehicle)[1])
     tuned = prediction.tuned
-    params = np.asarray(tuned["fixed_wing"][0] if "fixed_wing" in tuned else tuned["min"])[:2]
+    params = np.asarray(tuned["fixed_wing"][0])[:2]
     f, z, *_ = tune._grid(vehicle.dt)
     response = tune.sim.plant_response(tune.sim.discretize(plant, vehicle.dt), z)
     return f, tune.sim.loop_gain(plant, params, response, z, dt=vehicle.dt, angle_delay_steps=0)
@@ -410,12 +410,17 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
     return setup
 
 
+def _report_rows(fw_params, fw_values: dict) -> tuple:
+    """Roll and pitch rows, yaw damper, and rate FF of roll and pitch."""
+    return fw_params, fw_values["YAW2SRV_DAMP"], (fw_values["RLL_RATE_FF"], fw_values["PTCH_RATE_FF"])
+
+
 def _predict_pure_plane(vehicle: Vehicle, fw_values: dict, fw_checks: dict, fw_params, fw_result, factor: float, fw_start):
     from . import predict as pred_mod
     spec = vehicle.spec
     values = {"INS_GYRO_FILTER": int(vehicle.gyro_filter_hz), "SCHED_LOOP_RATE": int(round(spec.controller.loop_hz))} | fw_values
     tuned_arr = np.vstack([fw_params, np.array([[fw_values["YAW2SRV_DAMP"], 0.0, 0.0, 5.0, 5.0, 3.0]])])
-    tuned = {"min": tuned_arr, "max": tuned_arr}
+    tuned = {"min": tuned_arr, "max": tuned_arr, "fixed_wing": _report_rows(fw_params, fw_values)}
     report = export.report(vehicle, tuned, fw_checks, False, fw_start, fw_result, factor=factor)
     return pred_mod.Prediction(vehicle, tuned, fw_checks, False, values, {}, {}, "", report, factor=factor)
 
@@ -458,6 +463,6 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
     values = export.fixed(vehicle) | low | slew.smax(vehicle, v_params[:3], v_params[3:]) | fw_values | _vtol_setup(vehicle, fw_values)
     checks = vtol_checks | fw_checks
     script = lua.render(vehicle, low, high, pred_mod.GENTLE, plane=True)
-    tuned = {"min": v_params[:3], "max": v_params[3:], "fixed_wing": (fw_params, fw_values["YAW2SRV_DAMP"])}
+    tuned = {"min": v_params[:3], "max": v_params[3:], "fixed_wing": _report_rows(fw_params, fw_values)}
     report = export.report(vehicle, tuned, checks, maiden, start, vtol_res, factor=min(factor, v_factor))
     return pred_mod.Prediction(vehicle, tuned, checks, maiden, values, low, high, script, report, factor=min(factor, v_factor))
