@@ -81,6 +81,30 @@ CASES = {
     "deadcat7_high25": case("deadcat7", 48, notch=1.25, db=None),
     "x8_off": case("x8_coax", 49, notch=0, db=None),
     "quad10_low25_rate": case("quad10", 50, notch=0.75, log="none", db=None),
+    # a mode near the limit of 6 dB
+    "quad10_weak8": case("quad10", 61, mode=0.8, db=8),
+    "hexa15_weak8": case("hexa15", 62, mode=1.3, db=8),
+    "y6_weak7": case("y6", 63, mode=0.8, db=7),
+    "quad5_weak3": case("quad5", 64, mode=0.7, db=3),
+    # holdout: flown after the limits of ardumorph/noise.py were set with the cases above
+    "new_tricopter_mode": case("tricopter", 71, mode=0.7, db=14),
+    "new_tricopter_rigid": case("tricopter", 72, mode=0, db=14),
+    "new_tricopter_low25": case("tricopter", 73, notch=0.75, db=None),
+    "new_quad10_payload": case("quad10", 74, mode=0.8, db=12, payload=1.0),
+    "new_quad10_default": case("quad10", 75, noise=0.03, db=None),
+    "new_quad5_mode": case("quad5", 76, mode=0.55, db=12, blade=1.0),
+    "new_quad5_high25": case("quad5", 77, notch=1.25, noise=0.03, db=None),
+    "new_hexa15_mode": case("hexa15", 78, mode=0.9, db=10, vibration=0.4),
+    "new_hexa15_low25": case("hexa15", 79, notch=0.75, mode=0, db=14),
+    "new_x8_mode": case("x8_coax", 80, mode=1.15, db=12),
+    "new_x8_high25": case("x8_coax", 81, notch=1.25, db=None),
+    "new_y6_rigid": case("y6", 82, mode=0, db=14, vibration=0.1),
+    "new_y6_off": case("y6", 83, notch=0, db=None),
+    "new_deadcat7_mode": case("deadcat7", 84, mode=0.65, db=12),
+    "new_tquad_mode": case("tquad", 85, mode=0.65, db=12, blade=0.3),
+    "new_quadplane_mode": case("quadplane", 86, mode=1.0, db=12),
+    "new_quadplane_low25": case("quadplane", 87, notch=0.75, db=None),
+    "new_wing45_mode": case("wing45", 88, mode=0.8, db=12),
 }
 
 
@@ -220,7 +244,33 @@ def main(argv):
 
 
 def score(out, names):
-    raise NotImplementedError
+    """The result of ardumorph/noise.py on each log, and the exit criteria: rotor speeds within 3%, the mode within 5% where it is 6 dB
+    above the rest of the signal and "not found" elsewhere, and each wrong notch corrected (within 5% of the motors) with no change of a right one."""
+    from ardumorph import noise
+
+    bad = []
+    print("case                  rotors (Hz)    error %   mode true (dB) -> found         notch  verdict")
+    for name in names:
+        file = out / name / "truth.json"
+        if not file.exists():
+            continue
+        truth = json.loads(file.read_text())
+        result, rotors = noise.analyse(out / name / "log.bin"), np.array(truth["rotor_hz"])
+        lines = np.array(result["motors"] or [math.nan])
+        error = 100 * max(np.abs(lines - x).min() / x for x in rotors)  # of the rotor that is farthest from a line
+        ghost = 100 * max(np.abs(rotors - x).min() / x for x in lines)
+        over, true, found = max(truth.get("mode_db") or [-99]), truth["mode_hz"], result["mode"]
+        shows = true > 0 and over >= 6
+        mode_ok = found is not None and abs(found / true - 1) < 0.05 if shows else found is None or (true > 0 and over > 2 and abs(found / true - 1) < 0.05)
+        new, factor = {n: x for n, _, x in result["changes"]}, truth["case"]["notch"]
+        middle = 0.5 * (rotors.min() + rotors.max())
+        notch_ok = not result["wrong"] and not new if factor == 1 else abs(new.get("INS_HNTCH_FREQ", 0) / middle - 1) < 0.05
+        fails = [n for n, ok in (("MOTOR", error < 3 and ghost < 3), ("MODE", mode_ok), ("NOTCH", notch_ok)) if not ok]
+        bad += [f"{name}: {', '.join(fails)}"] if fails else []
+        mode = (f"{true:6.1f} ({over:5.1f})" if true else "  none        ") + f" -> {f'{found:.1f}' if found else '-':6s}"
+        change = f"{new['INS_HNTCH_FREQ']:.1f} Hz, true {middle:.1f}" if "INS_HNTCH_FREQ" in new else result["wrong"] or "right"
+        print(f"{name:20s} {rotors.min():6.1f} {rotors.max():6.1f}  {error:6.1f}    {mode}      {factor:4.2f}  {change}  {' '.join(fails)}", flush=True)
+    print(f"{len(bad)} logs with an error: {'; '.join(bad)}" if bad else "all criteria met")
 
 
 if __name__ == "__main__":

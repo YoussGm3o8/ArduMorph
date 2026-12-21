@@ -425,8 +425,13 @@ def _rotors(flight, spectra) -> list[dict]:
             if loss is None or loss > STAYS or np.ptp(at[low]) > 0.06 * at[low].mean():  # not one wide peak: a mode at 1/k of the speed
                 best = int(low)
                 break
-    width = max(0.01 * float(at[best].mean()), f[1])
-    return sorted(({"hz": float(x), "db": float(y), "width": width} for x, y in zip(at[best], teeth[best])), key=lambda p: p["hz"])
+    out, width = [], max(0.01 * float(at[best].mean()), f[1])
+    for hz, h in zip(at[best], height):  # motors are not equal: up to 4% from the common scale, 1% costs 1 dB and 3% cost 9 dB
+        off = np.linspace(-0.04, 0.04, 81)
+        level = np.interp(hz * (1 + off), f, np.nan_to_num(h, nan=-20.0))
+        k = int(np.argmax(level - (100 * off) ** 2))
+        out.append({"hz": float(hz * (1 + off[k])), "db": float(level[k]), "width": width})
+    return sorted(out, key=lambda p: p["hz"])
 
 
 def lines(flight) -> dict:
@@ -437,7 +442,7 @@ def lines(flight) -> dict:
     def peaks(spectra, axes):  # the median over the windows: a line of one stick movement is not in it
         level = db(np.median(spectra[steady], 0))
         error = 5.4 / math.sqrt(0.6 * steady.sum() * axes)  # of the median (dB), with half overlap
-        need = max(MIN_DB, 5 * error)
+        need = max(MIN_DB if axes == 3 else MIN_DB + 1, 5 * error)
         return [p | {"loss": _loss(flight, spectra, p["hz"]), "over": p["db"] - need} for p in _peaks(f, level, _floor(f, level), need)]
 
     mean = flight.before.mean(1)
@@ -447,10 +452,14 @@ def lines(flight) -> dict:
 
     def of_motor(p):
         """p is a motor line, or a harmonic: one above half the sample rate shows at a lower place."""
+        if flight.source == RATE_ONLY and db(np.abs(_notch_gain(flight.notches, np.array([p["hz"]]), flight.gyro_hz)) ** 2)[0] < -15:
+            return True  # the notch took too much for a judgement
         folded = [abs((k * m["hz"] + flight.hz / 2) % flight.hz - flight.hz / 2) for m in motors for k in range(1, 7) if k < 5 or 2 * k * m["hz"] < flight.hz]
-        if flight.source != RAW and (uneven := abs(flight.params.get("SIM_RATE_HZ", flight.gyro_hz) - flight.gyro_hz)) > 1:
-            # SITL samples its gyro steps of 1/1200 s at 1 kHz: a line has copies, and only the raw log has the sample times to remove them
-            folded += [abs(n * uneven + sign * k * m["hz"]) for m in motors for k in (1, 2, 3, 4) for n in (1, 2, 3) for sign in (1, -1)]
+        if (uneven := abs(flight.params.get("SIM_RATE_HZ", flight.gyro_hz) - flight.gyro_hz)) > 1:
+            # SITL samples its gyro steps of 1/1200 s at 1 kHz: a line has copies. Only the raw log has the sample times, and _fill removes
+            # the copies of the lines below 0.35 of the rate
+            real = [q["hz"] for q in every if q["hz"] > 0.35 * flight.hz] if flight.source == RAW else [k * m["hz"] for m in motors for k in (1, 2, 3)]
+            folded += [abs(n * uneven + sign * x) for x in real for n in (1, 2, 3) for sign in (1, -1)]
         return any(abs(x - p["hz"]) < max(0.03 * p["hz"], 2.5 * f[1]) for x in folded)
 
     for axis in (None, 0, 1, 2):
