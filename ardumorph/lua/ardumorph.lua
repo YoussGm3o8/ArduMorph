@@ -382,7 +382,8 @@ local function update_guard(flying)
                     osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
                 end
                 -- a gyro oscillation under the body-rate gate of quiet flight does not become the level
-                if calm and ogs.power[axis] < ac_limit then
+                -- the first value starts the level (as osc_level), whatever its size: hover vibration of 4.5 deg/s RMS is above the floor
+                if calm and (ogs.level[axis] == nil or ogs.power[axis] < ac_limit) then
                     ogs.level[axis] = (ogs.level[axis] or ogs.power[axis]) * (1 - DT / OSC_TC) + ogs.power[axis] * DT / OSC_TC
                 end
             end

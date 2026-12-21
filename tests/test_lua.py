@@ -1066,3 +1066,21 @@ def test_lua_guard_gyro_count_needs_an_oscillation_not_a_smooth_turn():
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["gr"] == pytest.approx(1.0)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_learns_the_gyro_level_of_a_vehicle_with_4_5_deg_s_of_hover_vibration():
+    """The level started only under the 3 deg/s floor: a vehicle with 4.5 deg/s RMS of hover vibration never got a level and tripped."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_len = 0.082  -- 4.5 deg/s RMS on one axis (the 1 Hz high-pass keeps 97%), a change of sign on every update
+    for _ = 1, 25 * 12 do update() end
+    print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr"] == pytest.approx(1.0)
