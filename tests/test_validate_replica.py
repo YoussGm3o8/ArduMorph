@@ -11,11 +11,12 @@ from ardumorph.predict import predict
 from ardumorph.spec import parse_spec
 
 
-@pytest.mark.parametrize("loop_hz", [400, 200])
-def test_the_replica_of_a_model_flight_has_no_error(monkeypatch, loop_hz):
-    """Before, replica_error used the 400 Hz controller for the model: at 200 Hz it gave an error with a perfect replica."""
+@pytest.mark.parametrize("loop_hz, fast, every", [(400, False, 1), (200, False, 1), (800, True, 2)])
+def test_the_replica_of_a_model_flight_has_no_error(monkeypatch, loop_hz, fast, every):
+    """Before, replica_error used the 400 Hz controller for the model: at 200 Hz it gave an error with a perfect replica.
+    With controller.fast_rate the rate loop runs faster than the log (SCHED_LOOP_RATE): every is the loop steps per log row."""
     d = example("quad10")
-    d["controller"] = {"loop_hz": loop_hz}
+    d["controller"] = {"loop_hz": loop_hz, "fast_rate": fast, "gyro_rate_hz": 4000.0}
     p = predict(parse_spec(d), iters=20)
     v, dt = p.vehicle, p.vehicle.dt
     n = int(4.0 / dt)
@@ -30,7 +31,8 @@ def test_the_replica_of_a_model_flight_has_no_error(monkeypatch, loop_hz):
         params[:, 5] = 1e-6
         zero = np.zeros((1, n))
         gyro = sim.rollout(plant, sim.discretize(plant, dt), params, zero, target[None], zero, zero, dt=dt)[3][0]
-        return logs.AxisData(t, target, gyro, 0 * t, 0 * t)
+        k = slice(None, None, every)
+        return logs.AxisData(t[k], target[k], gyro[k], 0 * t[k], 0 * t[k])
 
     def open_loop(data, band):  # the measured response is the model response at the vehicle loop rate
         case, axis = data.t[0], int(data.t[1])
@@ -55,7 +57,7 @@ def test_the_replica_of_a_model_flight_has_no_error(monkeypatch, loop_hz):
     monkeypatch.setattr(logs, "axis_data", any_axis_data)
     monkeypatch.setattr(logs, "open_loop", open_loop)
     out = validate.replica_error(p, {"log": None, "marks": marks})
-    assert out["replica_step_error"] < 1e-6
+    assert out["replica_step_error"] < (1e-6 if every == 1 else 1e-3)  # a coarser log is interpolated onto the loop steps
     assert out["replica_gain_error_db"] < 1e-6 and out["replica_phase_error_deg"] < 1e-6
 
 
@@ -84,7 +86,7 @@ def test_the_heli_replica_check_uses_the_gains_that_fly(monkeypatch):
     p = predict(parse_spec(example("heli500")), iters=40)
     used = []
     t = np.arange(0, 2, 0.0025)
-    monkeypatch.setattr(logs, "axis_data", lambda *a: SimpleNamespace(rate_target=np.sin(t), rate=np.sin(t)))
+    monkeypatch.setattr(logs, "axis_data", lambda *a: SimpleNamespace(t=t, rate_target=np.sin(t), rate=np.sin(t)))
     monkeypatch.setattr(logs, "open_loop", lambda *a: (np.array([1.0, 2.0]), np.array([1 + 0j, 1 + 0j])))
     monkeypatch.setattr(sim, "rollout", lambda one, d, params, *a, **k: (used.append(params[0].copy()), None, None, np.zeros((1, len(t))))[-1:] * 4)
     monkeypatch.setattr(sim, "loop_gain", lambda one, params, *a, **k: (used.append(params[0].copy()), np.ones((1, 2)))[1])

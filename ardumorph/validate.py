@@ -188,19 +188,22 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
     as a fraction of the RMS rate.
     """
     vehicle = prediction.vehicle
-    dt = vehicle.dt  # the loop rate of the firmware (SCHED_LOOP_RATE): the rate of the log and of the controller
+    dt = vehicle.dt  # the rate loop of the firmware; with controller.fast_rate the log is slower (SCHED_LOOP_RATE)
     worst_db = worst_deg = worst_step = 0.0
     for case, mass_case in (("max", vehicle.max), ("min", vehicle.min)):
         plant = tune.axis_plants(vehicle, mass_case, delay=SITL_DELAY)
         flown = "min" if vehicle.spec.heli is not None else case  # the adapter holds a helicopter at lambda = 0: minimum-mass gains
         for axis, name in enumerate(logs.AXES[:2]):
             data = logs.axis_data(flight["log"], name, flight["marks"][f"doublet_{case}"])
-            target = data.rate_target[None]
+            grid = np.arange(data.t[0], data.t[-1] + 0.5 * dt, dt)  # the log of a slower rate is held on the steps of the loop
+            slow = abs(np.median(np.diff(data.t)) - dt) > 0.05 * dt
+            target = (np.interp(grid, data.t, data.rate_target) if slow else data.rate_target)[None]
             zero = np.zeros_like(target)
             params = prediction.tuned[flown][axis:axis + 1].copy()
             params[:, 5] = 1e-6  # no angle loop: the logged rate target already holds its output
             one = plant[axis:axis + 1]
             gyro = sim.rollout(one, sim.discretize(one, dt), params, zero, target, zero, zero, dt=dt)[3][0]
+            gyro = np.interp(data.t, grid, gyro) if slow else gyro
             worst_step = max(worst_step, float(np.sqrt(np.mean((gyro - data.rate) ** 2)) / np.sqrt(np.mean(data.rate**2))))
         for axis, name in enumerate(logs.AXES):
             start, end, f_start, f_stop = flight["marks"][f"chirp_{case}_{name}"]
