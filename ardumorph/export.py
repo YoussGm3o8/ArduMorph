@@ -66,8 +66,8 @@ def notch(vehicle: Vehicle, esc_telemetry: bool) -> dict:
         mode = 1
         hzs = hover_frequencies(vehicle)
         hz_lo, hz_hi = float(hzs.min()), float(hzs.max())
-        hz = min(max(hz_lo, 10.0), 495.0)
-        bw = min(max(0.5 * hz_lo + (hz_hi - hz_lo), hz / 2, 5.0), 250.0)
+        hz = min(max(0.5 * (hz_lo + hz_hi), 10.0), 495.0)  # the stopband reaches the slowest and the fastest rotor
+        bw = min(max(0.5 * hz_lo + (hz_hi - hz_lo), hz / 2, 5.0), 250.0, 1.5 * hz)  # ArduPilot sets Q = 0 when hz <= bw / 2
         ref = _round(lo.hover)
     else:
         mode = 3 if esc_telemetry else 1

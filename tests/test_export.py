@@ -149,6 +149,19 @@ def test_the_report_warns_when_the_empty_pack_cannot_hover():
     assert "Cannot hover at the end of the pack" not in "\n".join(export._report_model(analyze(parse_spec(raw))))
 
 
+@pytest.mark.parametrize("kv", [420, 200])
+def test_the_notch_of_unequal_rotors_covers_all_of_them_and_keeps_q_above_zero(kv):
+    """ArduPilot sets Q = 0 when the centre is not above half the bandwidth. The stopband must also reach the fastest rotor."""
+    d = example("tricopter_tiltrotor")
+    d["motors"][0] |= {"diameter_in": 22, "kv": kv}  # a slow rear rotor: a speed ratio of 2 and 3.4
+    v = analyze(parse_spec(d))
+    hzs = physics.hover_frequencies(v)
+    out = export.notch(v, False)
+    hz, bw = out["INS_HNTCH_FREQ"], out["INS_HNTCH_BW"]
+    assert hz > 0.5 * bw
+    assert hz - bw / 2 <= hzs.min() and hz + bw / 2 >= hzs.max()
+
+
 def test_an_arduplane_vtol_gets_the_loop_rate_of_the_tune():
     """ArduPlane defaults SCHED_LOOP_RATE to 300 Hz with Q_ENABLE; the tune runs at controller.loop_hz."""
     for name in ("quadplane", "tiltrotor", "wing45"):
