@@ -215,17 +215,23 @@ def margins(loop, soft=None, signed=False):
     if soft is not None:  # the optimizer does not use the soft margins to find if the loop is stable
         return pm, gm, pm > 0
 
-    # Nyquist: integrating loops start near -270 deg (+90 wrapped) with |L(0.01 Hz)| > 1 and end at 0.
-    # Low-gain non-integrating loops (e.g. yaw damper) start in Quadrant I with |L| <= 1 and must not wrap by -2*pi.
+    return pm, gm, _nyquist_stable(loop, size)
+
+
+def _nyquist_stable(loop, size):
+    """Closed-loop stability from the winding of 1 + L [B, M]; size is |L|^2.
+
+    Integrating loops start near -270 deg (+90 wrapped) with |L(0.01 Hz)| > 1 and end at 0. Wrap only Quadrant-II
+    loops or integrating loops (|L| falls as frequency rises). A non-integrating Quadrant-I loop (fixed-wing yaw
+    damper: L ~ +j w) must keep its +90 deg start even when |L(0.01 Hz)| > 1."""
+    xp = library(loop)
     one = 1 + loop
     start = xp.angle(one[:, 0])
-    # Wrap only Quadrant-II loops or integrating loops (|L| falls as frequency rises). A non-integrating
-    # Quadrant-I loop (fixed-wing yaw damper: L ~ +j w) must keep its +90 deg start even when |L(0.01 Hz)| > 1.
     integrating = size[:, 0] > size[:, 1]
     wrap = (start > 0) & (size[:, 0] > 1) & ((loop.real[:, 0] < 0) | integrating)
     start = xp.where(wrap, start - 2 * math.pi, start)
     end = start + xp.angle(one[:, 1:] * one[:, :-1].conj()).sum(1)
-    return pm, gm, abs(end) < math.pi / 2
+    return abs(end) < math.pi / 2
 
 
 def robust_cases(p: Plant, dt: float = DT):
@@ -535,10 +541,7 @@ def _margins_with_slopes(loop, signed):
     pm_min, soft_pm, w_pm = _soft_sparse(r_pm, pm, rows, size, 180.0)
     gm_min = _soft_sparse(r_gm, np.where(real < 0, abs(db), 60.0), rows, size, 60.0)[0]
     _, soft_gm, w_gm = _soft_sparse(r_gm, np.where(real < 0, sign * db, 60.0), rows, size, 60.0)
-    one = 1 + loop  # Nyquist, as in margins()
-    start = np.angle(one[:, 0])
-    start = np.where((start > 0) & (power_l[:, 0] > 1), start - 2 * math.pi, start)
-    stable = abs(start + np.angle(one[:, 1:] * one[:, :-1].conj()).sum(1)) < math.pi / 2
+    stable = _nyquist_stable(loop, power_l)
     return pm_min, gm_min, stable, soft_pm, soft_gm, (r_pm, m_pm, w_pm * pm_a, w_pm * pm_b), (r_gm, m_gm, w_gm * gm_a, w_gm * gm_b)
 
 

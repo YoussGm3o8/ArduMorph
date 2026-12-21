@@ -100,6 +100,8 @@ def test_non_integrating_yaw_damper_with_high_low_frequency_gain_is_stable():
     loop = (0.5 * 80.0 * s / (s**2 + 0.8 * s + 2.25))[None, :]
     assert abs(loop[0, 0]) > 1 and loop[0, 0].real > 0
     assert bool(tune.margins(loop)[2][0])
+    # the optimizer reads the stability from _margins_with_slopes: it must agree with margins()
+    assert bool(tune._margins_with_slopes(loop, True)[2][0]) and bool(tune._margins_with_slopes(loop, False)[2][0])
 
 
 def test_override_rotor_does_not_inherit_the_measured_thrust_of_another_prop():
