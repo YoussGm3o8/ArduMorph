@@ -241,3 +241,26 @@ def test_analyze_shows_the_guard_events_and_the_slew_limiter(tmp_path, capsys, p
     out = capsys.readouterr().out
     assert "guard: roll cut to 0.80 at 3.0 s (slew); roll back to 1.00 at 21.5 s (recover)" in out
     assert "slew limiter: lowest Dmod roll 0.42, pitch 1.00, yaw 0.90" in out
+
+
+def test_analyze_shows_the_dmod_of_each_axis_in_the_log(tmp_path, capsys):
+    """A log with no PIDY rows (a flying wing has no yaw rate controller): roll and pitch Dmod still show, before the
+    tracking part stops on the missing yaw rows."""
+    from ardumorph import cli
+
+    def pack(num, name, cols, codes, rows):
+        rs = struct.Struct("<" + codes)
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), codes.encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    t_us = np.arange(1, 4001) * 2500
+    p = tmp_path / "wing.bin"
+    p.write_bytes(
+        pack(51, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], "Qfffffffff",
+             [(int(u), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for u in t_us])
+        + b"".join(pack(52 + i, name, ["TimeUS", "P", "I", "D", "FF", "Dmod"], "Qfffff",
+                        [(int(u), 0.0, 0.0, 0.0, 0.0, 0.5 if name == "PIDP" else 1.0) for u in t_us])
+                   for i, name in enumerate(("PIDR", "PIDP"))))
+    with pytest.raises(SystemExit):
+        cli.main(["analyze", str(p)])
+    assert "slew limiter: lowest Dmod roll 1.00, pitch 0.50" in capsys.readouterr().out

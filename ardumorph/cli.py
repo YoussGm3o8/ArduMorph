@@ -80,8 +80,9 @@ def _analyze(args):
                   for t, a, w, f in zip(g["t"], g["Axis"], g["Why"], g["Fac"])]
         print("guard: " + "; ".join(events))
     pids = [found.get(name) for name in (vtol if "PIQR" in found else ("PIDR", "PIDP", "PIDY"))]
-    if all(p is not None and "Dmod" in p for p in pids):  # Dmod < 1: the slew rate went above ATC_RAT_x_SMAX
-        print("slew limiter: lowest Dmod " + ", ".join(f"{axis} {p['Dmod'].min():.2f}" for axis, p in zip(logs.AXES, pids)))
+    dmod = [f"{axis} {p['Dmod'].min():.2f}" for axis, p in zip(logs.AXES, pids) if p is not None and len(p.get("Dmod", ())) > 0]
+    if dmod:  # Dmod < 1: the slew rate went above ATC_RAT_x_SMAX. An axis with no rate controller has no rows.
+        print("slew limiter: lowest Dmod " + ", ".join(dmod))
 
     def window(i):
         """From the start of chirp i to its end: the next chirp, TR (the whole chirp with its fades, after the 1 s wait of
