@@ -114,7 +114,8 @@ class _HeliRotor:
 
     def __init__(self, vehicle: physics.Vehicle, params: dict):
         h = vehicle.spec.heli
-        self.h, self.params = h, params
+        self.h = h
+        self.params = params | {"H_COL_ANG_MAX": round(math.degrees(h.collective_max), 2)}  # the collective limit of the spec
         r_tip = h.rotor_diameter / 2
         self.omega0 = h.head_rpm * 2 * math.pi / 60
         i_blade = h.blade_mass * r_tip**2 / 3
@@ -814,7 +815,7 @@ class Sitl:
             }
         if heli:
             h, middle = self.airframe.heli, physics.mass_properties(spec, 0.5 * self.payload)[0]
-            sim_params |= HELI_PARAMS | {"H_COL_HOVER": round(h.col_hover(middle), 3), "H_YAW_TRIM": round(h.tail_trim(middle), 3),
+            sim_params |= h.params | {"H_COL_HOVER": round(h.col_hover(middle), 3), "H_YAW_TRIM": round(h.tail_trim(middle), 3),
                                          "H_CYC_MAX": round(spec.heli.cyc_max)}
         flight = dict(params)
         if params.get("INS_HNTCH_ENABLE"):

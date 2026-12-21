@@ -421,3 +421,16 @@ def test_a_run_without_a_script_removes_the_script_of_an_earlier_run(tmp_path, m
     assert not (run / "scripts/ardumorph.lua").exists()
     sitl.Sitl(vehicle, run, {}, "-- new")
     assert (run / "scripts/ardumorph.lua").read_text() == "-- new"
+
+
+@pytest.mark.parametrize("deg", [8.0, 15.0])
+def test_heli_plant_collective_range_follows_the_spec(deg):
+    """H_COL_ANG_MAX is the collective limit of the spec: full collective gives the maximum thrust at any collective_max_deg."""
+    from ardumorph import physics
+
+    spec = load_spec(ROOT / "examples" / "heli500.toml")
+    spec = replace(spec, heli=replace(spec.heli, collective_max=math.radians(deg)))
+    af = sitl.Airframe(physics.analyze(spec), payload=0.0)
+    assert af.heli.params["H_COL_ANG_MAX"] == pytest.approx(deg)
+    assert af.heli.thrust(1.0) == pytest.approx(af.heli.t_max)
+    assert 0.2 < af.heli.col_hover(af.mass) < 0.8
