@@ -149,7 +149,7 @@ def test_a_first_flight_tailsitter_scales_the_hover_gains_only():
     assert first.factor < 1.0
     hover_full, hover_first = full.speed[0].low["ATC_RAT_PIT_P"], first.speed[0].low["ATC_RAT_PIT_P"]
     # the exported gains have 4 significant figures
-    assert hover_first == pytest.approx(max(first.factor * hover_full, hover_first), rel=2e-4) and hover_first < hover_full
+    assert hover_first == pytest.approx(max(first.factor * hover_full, tune.BOUNDS_RP[0][0]), rel=2e-4)
     for a, b in zip(full.speed[1:], first.speed[1:]):
         assert b.low["ATC_RAT_PIT_P"] == pytest.approx(a.low["ATC_RAT_PIT_P"], rel=1e-9)
         assert b.high["ATC_RAT_RLL_P"] == pytest.approx(a.high["ATC_RAT_RLL_P"], rel=1e-9)

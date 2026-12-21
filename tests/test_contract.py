@@ -218,7 +218,8 @@ def test_bicopter_tiltrotor_exports_tilt_type_3_with_its_servos():
 
     p = predict.predict(load_spec(EXAMPLES / "bicopter_tiltrotor.toml"), iters=30)
     s = p.vehicle.spec
-    assert p.values["FRAME_CLASS"] == 10 and p.values["Q_TILT_TYPE"] == 3  # Q_FRAME_CLASS in the file (params._PLANE) and p.values["Q_TILT_MASK"] == 3
+    assert p.values["FRAME_CLASS"] == 10 and p.values["Q_TILT_TYPE"] == 3  # Q_FRAME_CLASS in the file (params._PLANE)
+    assert p.values["Q_TILT_MASK"] == 3
     assert p.values["Q_TILT_YAW_ANGLE"] == pytest.approx(math.degrees(s.tilt.max_deflection))
     assert "Q_TAILSIT_ENABLE" not in p.values or p.values["Q_TAILSIT_ENABLE"] == 0
     fns = sorted(export.servo_functions(s).values())
