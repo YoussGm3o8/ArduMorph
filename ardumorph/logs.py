@@ -304,4 +304,6 @@ def summary(path) -> dict:
             row |= chirp(np.flatnonzero(number == 10 + index), axis, axis, axis_data)  # mixer axes are 10, 11, 12
         except ValueError as error:
             row["problem"] = str(error)
+    if not (out["guard"] or out["dmod"] or out["surfaces"]) and all("problem" in row for row in out["axes"]):
+        raise ValueError(out["axes"][0]["problem"])  # nothing in the log is of use
     return out

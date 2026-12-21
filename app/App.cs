@@ -191,6 +191,7 @@ public partial class MainView : UserControl
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
     readonly Button uploadButton = new() { IsVisible = false, FontSize = 12, FontWeight = FontWeight.SemiBold, CornerRadius = UiTheme.Radius };
     Func<Task>? uploadNow;
+    readonly ScrollViewer resultScroll = new() { MaxHeight = 300 };
     readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceMd), IsVisible = false };
     readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
     readonly TextBox seed = UiTheme.NumericBox(NumericKind.UnsignedInt, "0", width: 56);
@@ -492,13 +493,14 @@ public partial class MainView : UserControl
         hudBar.Child = about;
 
         // status strip: progress, errors and calibration results
+        resultScroll.Content = result;
         outputDrawer.Child = new StackPanel
         {
             Spacing = 8,
-            Children = { bar, new ScrollViewer { MaxHeight = 300, Content = result }, uploadButton },
+            Children = { bar, resultScroll, uploadButton },
         };
         uploadButton.Click += async (_, _) => await Safe(() => uploadNow!());
-        result.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) uploadButton.IsVisible = false; };  // the button belongs to the comparison text
+        result.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) (uploadButton.IsVisible, resultScroll.Offset) = (false, default); };  // the button belongs to the comparison text
 
         var airframe = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { stats, canvasCell, hudBar } };
         Grid.SetRow(canvasCell, 1);

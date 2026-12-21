@@ -70,12 +70,14 @@ public partial class MainView
             })));
 
         var tracked = axes.Where(a => a!["tracking"] != null).ToArray();
+        if (tracked.Length == 0)  // a Plane log with chirps on the surfaces only
+            tracked = [.. r["dmod"]!.AsObject().Select(d => new JsonObject { ["axis"] = d.Key })];
         if (tracked.Length > 0)
         {
             Section("Rate controller", "The rate error is the target rate minus the measured rate. If the lowest Dmod is below 1, the firmware lowered P and D because the output changed too fast.", logPanel);
             logPanel.Children.Add(LogTable(["Axis", "Rate error (°/s)", "Target rate (°/s)", "Lowest Dmod"], tracked.Select(a => new[]
             {
-                Text(Title(a!["axis"])), Figure(F((double)a["tracking"]!["rate_error_rms_deg_s"]!, "0.0")), Figure(F((double)a["tracking"]!["rate_target_rms_deg_s"]!, "0.0")),
+                Text(Title(a!["axis"])), Rate(a, "rate_error_rms_deg_s"), Rate(a, "rate_target_rms_deg_s"),
                 r["dmod"]![(string)a["axis"]!] is JsonValue m ? Figure(F((double)m, "0.00"), (double)m < 0.995 ? UiTheme.WarnFg(darkMode) : null) : Figure("–", muted),
             })));
         }
@@ -85,6 +87,8 @@ public partial class MainView
             line.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
             logPanel.Children.Add(line);
         }
+
+        TextBlock Rate(JsonNode a, string key) => a["tracking"]?[key] is JsonValue x ? Figure(F((double)x, "0.0")) : Figure("–", muted);
 
         // null: the response does not cross the limit line in the band of the chirp
         TextBlock Margin(JsonNode? x, double limit, string unit) =>

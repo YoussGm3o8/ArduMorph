@@ -325,10 +325,11 @@ public partial class MainView
     // Pick a flight log and call the tuner function `name` with the arguments and the log. Null: no log was picked.
     async Task<(JsonNode? Result, string? Problem, string File)?> CallWithLog(string name, JsonNode?[] arguments)
     {
-        if (!tune.IsEnabled) { outputDrawer.IsVisible = true; result.Text = "Wait until the current operation ends."; return null; }
+        if (Busy()) return null;
         var picked = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [new("Flight log") { Patterns = ["*.bin", "*.BIN"] }] });
-        if (picked.Count == 0) return null;
+        if (picked.Count == 0 || Busy()) return null;
         outputDrawer.IsVisible = true;
+        result.Text = "Reading flight log…";
         (JsonNode? r, string? problem) reply;
         if (Desktop && picked[0].TryGetLocalPath() is string localPath && File.Exists(localPath))
         {
@@ -350,10 +351,20 @@ public partial class MainView
                 if (bytes.Length + got > limit) return (null, tooBig, picked[0].Name);
                 bytes.Write(chunk, 0, got);
             }
+            if (Busy()) return null;
             result.Text = "Analyzing flight log…";
             reply = await Long(name, arguments, steps: false, log: bytes.ToArray());
         }
         return (reply.r, reply.problem, picked[0].Name);
+
+        // Asked again after each wait: another operation can start while the file picker is open or the file is read.
+        bool Busy()
+        {
+            if (tune.IsEnabled) return false;
+            outputDrawer.IsVisible = true;
+            result.Text = "Wait until the current operation ends.";
+            return true;
+        }
     }
 
     // A helicopter, SingleCopter, CoaxCopter or Bicopter calibration writes the inertia only (no motor.tau_s): the flag marks

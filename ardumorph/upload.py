@@ -62,6 +62,8 @@ def _set(m, name, value, tries=3, wait=1.5):
     before the set and still in the buffer) or from another system is not the answer: the answer is the first value that
     matches, else the last value from the vehicle in the wait (the value that it keeps)."""
     for _ in range(tries):
+        if m.motors_armed():  # the parameter list and the sets take minutes on a radio link
+            raise RuntimeError("the vehicle is armed: disarm it and upload again")
         m.param_set_send(name, value)
         seen, end = None, time.time() + wait
         while time.time() < end:
@@ -80,24 +82,36 @@ def _set(m, name, value, tries=3, wait=1.5):
 
 def _param_values(m, timeout=60.0, quiet=3.0):
     """The parameters that the firmware has now, name -> value (PARAM_REQUEST_LIST), or None when the list is not complete.
-    A radio link can lose messages: a second list fills the gaps of the first."""
-    names = {}
-    return _param_list(m, names, timeout, quiet) or _param_list(m, names, timeout, quiet)
+    A radio link can lose messages: the lost entries are asked for by index. Not with a second full list: the vehicle would still
+    send its old values while the upload sets the new ones."""
+    names, count = {}, None  # index -> (name, value)
 
-
-def _param_list(m, names, timeout, quiet):
-    """Add one PARAM_REQUEST_LIST to names. Returns names when it is complete, else None."""
-    m.param_fetch_all()
-    end, last = time.time() + timeout, time.time()
-    while time.time() < end and time.time() - last < quiet:
-        msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
-        if msg is None or not _ours(m, msg):
-            continue
+    def collect(wait, wanted=None):
+        nonlocal count
         last = time.time()
-        names[msg.param_id] = msg.param_value
-        if len(names) >= msg.param_count:
-            return names
-    return None
+        while time.time() < end and time.time() - last < wait:
+            msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
+            if msg is None or not _ours(m, msg) or msg.param_index >= msg.param_count:  # 65535: the answer to a set
+                continue
+            last, count = time.time(), msg.param_count
+            names[msg.param_index] = (msg.param_id, msg.param_value)
+            if len(names) >= count or (wanted and wanted <= names.keys()):
+                return
+
+    end = time.time() + timeout
+    m.param_fetch_all()
+    collect(quiet)
+    end, silent = time.time() + timeout, 0
+    while time.time() < end and silent < 3:
+        lost = [i for i in range(count or 0) if i not in names][:20]  # the firmware queues 20 requests
+        if not lost:
+            break
+        before = len(names)
+        for i in lost:
+            m.param_fetch_one(i)
+        collect(1.0, set(lost))
+        silent = 0 if len(names) > before else silent + 1
+    return dict(names.values()) if count and len(names) >= count else None
 
 
 def _backup(current, folder, log):

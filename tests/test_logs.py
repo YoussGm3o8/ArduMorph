@@ -271,6 +271,18 @@ def test_analyze_reports_the_axes_that_the_log_has(tmp_path, capsys, names, othe
         logs.axis_data(p, "yaw")
 
 
+def test_a_log_with_no_usable_data_is_an_error(monkeypatch):
+    """Before, the Log tab showed "no gain cuts" for an empty file, and the same problem three times."""
+    monkeypatch.setattr(logs, "read", lambda path, types: {})
+
+    def nothing(path, axis, window=None):
+        raise ValueError("the log has no RATE messages")
+
+    monkeypatch.setattr(logs, "axis_data", nothing)
+    with pytest.raises(ValueError, match="no RATE messages"):
+        logs.summary("x.bin")
+
+
 def test_the_summary_keeps_the_good_axes_when_one_axis_has_a_problem(tmp_path, monkeypatch):
     """`ardumorph analyze` stops at the first problem. The app shows the other axes too."""
     zero = np.zeros(4)

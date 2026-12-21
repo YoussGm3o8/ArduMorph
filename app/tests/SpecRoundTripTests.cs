@@ -640,6 +640,8 @@ public class SpecRoundTripTests
         Assert.Contains("Yaw: the log has 2 chirps on yaw: use one chirp for each axis in a log", texts);
         view.ToggleThemeForTest();  // the tab draws again in the other theme and keeps the log
         Assert.Contains("41.2°", view.LogTextsForTest);
+        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{"roll":0.31},"surfaces":[{"axis":"roll","pm":50,"gm":9}],"axes":[]}""")!, "plane.bin");
+        Assert.Contains("0.31", view.LogTextsForTest);  // a Plane log with chirps on the surfaces only: no tracking rows
         view.ShowLogForTest(null, "bad.bin", "The log has no RATE messages");
         Assert.Contains("The log has no RATE messages", view.LogTextsForTest);
         Assert.DoesNotContain("41.2°", view.LogTextsForTest);

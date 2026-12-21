@@ -83,6 +83,9 @@ class ListingLink(FakeLink):
         self.sent.append(name)
         super().param_set_send(name, value)
 
+    def param_fetch_one(self, index):
+        pass  # lost
+
     def param_fetch_all(self):
         names = sorted(self.known)
         self.listing = [_msg(param_id=n, param_count=len(names), param_index=i, param_value=self.current.get(n, 0.0)) for i, n in enumerate(names)]
@@ -187,6 +190,9 @@ class QueueLink:
     def param_set_send(self, name, value):
         pass
 
+    def motors_armed(self):
+        return False
+
     def recv_match(self, **_):
         return self.queue.pop(0) if self.queue else None
 
@@ -274,18 +280,38 @@ def test_the_upload_returns_its_warnings(monkeypatch, tmp_path):
     assert result["backup"] is None and any("no backup" in w for w in result["warnings"])
 
 
-def test_the_second_parameter_list_fills_the_gaps_of_the_first(monkeypatch, tmp_path):
-    """A radio link that loses 0.2 % of the messages loses about 3 of 1500 parameters each time: two full lists in a row are rare,
-    but the two lists together are complete."""
+def test_lost_parameters_are_asked_for_by_index(monkeypatch, tmp_path):
+    """A radio link that loses 0.2 % of the messages loses about 3 of 1500 parameters. A second full list would fill the gaps, but the
+    vehicle then still sends its old values while the upload sets the new ones: an old value reads as a refused parameter."""
     link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"}, current={"ATC_RAT_RLL_P": 0.135})
     _setup(monkeypatch, tmp_path, link)
-    full, lost = link.param_fetch_all, ["SCR_ENABLE", "ATC_RAT_RLL_P"]
+    full, lists, asked = link.param_fetch_all, [], []
 
     def lossy():
         full()
-        name = lost.pop(0)
-        link.listing = [x for x in link.listing if x.param_id != name]
+        lists.append(1)
+        link.names = [x.param_id for x in link.listing]
+        # the answer to a set of another ground station has the index 65535: it is not an entry of the list
+        link.listing = [_msg(param_id="SCR_ENABLE", param_count=3, param_index=65535, param_value=9.0)] + [x for x in link.listing if x.param_id != "ATC_RAT_RLL_P"]
 
-    link.param_fetch_all = lossy
-    result = upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)
-    assert set(upload.read_param_file(result["backup"])) == {"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"}
+    def one(index):
+        asked.append(index)
+        if len(asked) > 1:  # the first request is lost too
+            link.listing.append(_msg(param_id=link.names[index], param_count=3, param_index=index, param_value=0.135))
+
+    link.param_fetch_all, link.param_fetch_one = lossy, one
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert upload.read_param_file(result["backup"]) == {"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 0.0, "INS_HNTCH_FREQ": 0.0}
+    assert len(lists) == 1 and set(asked) == {0} and result["set"] == 3
+
+
+def test_a_vehicle_that_arms_during_the_parameter_list_is_not_changed(monkeypatch, tmp_path):
+    """The list takes up to 2 minutes on a radio link, and ArduPilot accepts a set while armed."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    full, armed = link.param_fetch_all, []
+    link.motors_armed = lambda: bool(armed)
+    link.param_fetch_all = lambda: (full(), armed.append(1))
+    with pytest.raises(RuntimeError, match="armed"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert link.sent == [] and link.closed
