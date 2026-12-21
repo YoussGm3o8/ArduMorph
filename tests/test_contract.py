@@ -260,7 +260,7 @@ def test_bicopter_warnings_name_the_firmware_thrust_cut_and_an_off_centre_cg():
 
 
 @pytest.mark.parametrize("name, edit, match", [
-    ("plane", lambda d: d["aero"].update(airspeed_min_ms=110.0, cruise_ms=130.0), "AIRSPEED_MIN"),
+    ("plane", lambda d: d["aero"].update(airspeed_min_ms=110.0, cruise_ms=130.0, airspeed_max_ms=150.0), "AIRSPEED_MIN"),
     ("plane", lambda d: d["aero"].update(airspeed_max_ms=500.0), "AIRSPEED_MAX"),
 ])
 def test_airspeed_limits_past_the_firmware_range_are_refused(name, edit, match):
