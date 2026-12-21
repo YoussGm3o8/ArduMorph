@@ -1097,7 +1097,7 @@ def test_lua_guard_fast_trips_a_violent_oscillation_at_1_5_hz():
     for _ = 1, 30 do update() end  -- 1.2 s airborne: past OSC_WARMUP, before OSC_DELAY
     state.srate = {40.0, 0.2, 0.2}
     state.gyro_len = 0
-    for i = 1, 30 do
+    for i = 1, 40 do  -- 1.6 s: the third sign change comes at 1 s, and OSC_DELAY is not over
         state.gyro_dc = 2.09 * math.sin(2 * math.pi * 1.5 * i / 25)
         update()
     end
@@ -1177,14 +1177,32 @@ def test_lua_guard_fast_trip_ignores_a_flip_with_a_short_steady_spin():
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
-def test_lua_guard_fast_trip_ignores_one_hard_stick_reversal():
-    """One reversal from +200 to -200 deg/s with a slew rate of 50 has a single change of the sign of the AC rate: no oscillation."""
+@pytest.mark.parametrize("rate, updates", [(3.49, 15), (5.24, 8), (5.24, 15), (10.5, 15)])
+def test_lua_guard_fast_trip_ignores_one_hard_stick_reversal(rate, updates):
+    """A reversal of 200 to 600 deg/s changes the sign of the AC rate two times: at the reversal and at the stop. It is no oscillation."""
+    g = _guard_gains_after(f"""
+    state.srate = {{50.0, 50.0, 50.0}}
+    state.gyro_dc = {rate}
+    for _ = 1, {updates} do update() end
+    state.gyro_dc = -{rate}
+    for _ = 1, {updates} do update() end
+    state.gyro_dc = 0
+    for _ = 1, 12 do update() end
+    state.srate = {{0.2, 0.2, 0.2}}
+    for _ = 1, 25 * 3 do update() end
+    """)
+    assert g == pytest.approx([1.0, 1.0, 1.0])
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trip_forgets_an_old_sign_of_the_rate():
+    """Roll moves of 30 deg/s, then 5 s of calm, then one move of 300 deg/s. The sign of the AC rate from before the calm must not
+    count as the start of an oscillation."""
     g = _guard_gains_after("""
+    for _, rate in ipairs({0.52, -0.52, 0}) do state.gyro_dc = rate; for _ = 1, 5 do update() end end
+    for _ = 1, 25 * 5 do update() end
     state.srate = {50.0, 50.0, 50.0}
-    state.gyro_dc = 3.49
-    for _ = 1, 15 do update() end
-    state.gyro_dc = -3.49
-    for _ = 1, 15 do update() end
+    for _, rate in ipairs({-5.24, 5.24}) do state.gyro_dc = rate; for _ = 1, 10 do update() end end
     state.gyro_dc = 0
     for _ = 1, 12 do update() end
     state.srate = {0.2, 0.2, 0.2}
@@ -1195,7 +1213,7 @@ def test_lua_guard_fast_trip_ignores_one_hard_stick_reversal():
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trips_a_violent_oscillation_at_1_hz():
-    """A 1 Hz oscillation at 120 deg/s with a slew rate of 40 has two reversals within the window: it trips."""
+    """A 1 Hz oscillation at 120 deg/s with a slew rate of 40 has three sign changes within the window: it trips."""
     g = _guard_gains_after("""
     state.srate = {40.0, 0.2, 0.2}
     state.gyro_len = 0
