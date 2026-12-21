@@ -347,5 +347,5 @@ def test_a_swept_fin_or_offset_panel_leans_aft_from_root_to_tip_not_into_a_chevr
         aft = pts @ -aero.wing_geom(w)[0]
         assert aft[1] == pytest.approx(0.0, abs=1e-9)  # the middle stays
         assert aft[0] * aft[2] < 0  # one end aft, the other forward: not a chevron
-    (m, cg, _), (_, cg0, _) = mass_properties(swept, 0.0), mass_properties(flat, 0.0)
+    (_, cg, _), (_, cg0, _) = mass_properties(swept, 0.0), mass_properties(flat, 0.0)
     assert cg == pytest.approx(cg0, abs=1e-9)
