@@ -505,11 +505,12 @@ def _soft_sparse(row, value, rows, size, constant):
     return low, low - SOFT * np.log(total), e / total[row]
 
 
-def _margins_with_slopes(loop, signed):
+def _margins_with_slopes(loop, signed, stable=True):
     """margins(loop) and margins(loop, SOFT, signed) together, and G of the two soft margins by the loop [R, M].
 
     Only the samples at the crossings have a G: it is (row, column, G at the column, G at the next column) of each crossing.
-    Returns the exact pm, gm (unsigned) and stability, the soft pm, gm, and their G.
+    Returns the exact pm, gm (unsigned) and stability, the soft pm, gm, and their G. stable=False: no stability (None).
+    The stability is found only for rows that meet the cross limits: a row below them fails _inside for its plant.
     """
     rows, size = len(loop), loop.shape[1] - 1
     a, b, power_l = loop[:, :-1], loop[:, 1:], power(loop)
@@ -541,7 +542,12 @@ def _margins_with_slopes(loop, signed):
     pm_min, soft_pm, w_pm = _soft_sparse(r_pm, pm, rows, size, 180.0)
     gm_min = _soft_sparse(r_gm, np.where(real < 0, abs(db), 60.0), rows, size, 60.0)[0]
     _, soft_gm, w_gm = _soft_sparse(r_gm, np.where(real < 0, sign * db, 60.0), rows, size, 60.0)
-    stable = _nyquist_stable(loop, power_l)
+    if stable:
+        rows_ok = np.flatnonzero((pm_min >= PM_CROSS_LIMIT) & (gm_min >= GM_CROSS_LIMIT))
+        stable = np.zeros(rows, bool)
+        stable[rows_ok] = _nyquist_stable(loop[rows_ok], power_l[rows_ok])
+    else:
+        stable = None
     return pm_min, gm_min, stable, soft_pm, soft_gm, (r_pm, m_pm, w_pm * pm_a, w_pm * pm_b), (r_gm, m_gm, w_gm * gm_a, w_gm * gm_b)
 
 
@@ -643,15 +649,15 @@ def _step(q: Problem, fold, params, hi):
     return now, cost + penalty, np.where(hi > 0, gradient, 0.0)
 
 
-def _penalty(loops, signed):
+def _penalty(loops, signed, stable=True):
     """Margins of loops [groups, cases, B, M] (the robust cases, then the cross cases), the margin penalty of the loss, and its G.
 
     Returns the exact pm, gm, pm_cross, gm_cross and stability [B] (as check), the penalty [B] and G by the loops
     as (row of loops.reshape(-1, M), column, G): the entries that are not zero.
     """
     groups, cases, b, m = loops.shape
-    pm, gm, stable, soft_pm, soft_gm, g_pm, g_gm = _margins_with_slopes(loops.reshape(-1, m), signed)
-    pm, gm, stable, soft_pm, soft_gm = (x.reshape(groups, cases, b) for x in (pm, gm, stable, soft_pm, soft_gm))
+    pm, gm, stable, soft_pm, soft_gm, g_pm, g_gm = _margins_with_slopes(loops.reshape(-1, m), signed, stable)
+    pm, gm, soft_pm, soft_gm = (x.reshape(groups, cases, b) for x in (pm, gm, soft_pm, soft_gm))
     pm, gm = pm.min(1), gm.min(1)
     pm_c, gm_c = (pm[1], gm[1]) if groups > 1 else (np.full(b, 180.0), np.full(b, 60.0))
     penalty = np.zeros(b)
@@ -670,7 +676,7 @@ def _penalty(loops, signed):
         rows += [r, r]
         cols += [col, col + 1]
         values += [f * g_a, f * g_b]
-    return pm[0], gm[0], pm_c, gm_c, stable.all((0, 1)), penalty, tuple(np.concatenate(x) for x in (rows, cols, values))
+    return pm[0], gm[0], pm_c, gm_c, None if stable is None else stable.reshape(groups, cases, b).all((0, 1)), penalty, tuple(np.concatenate(x) for x in (rows, cols, values))
 
 
 def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, device=None, progress=None, bounds_override=None) -> Tuned:

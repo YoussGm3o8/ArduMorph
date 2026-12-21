@@ -377,7 +377,7 @@ class Coupling:
             for i in ab:
                 loops[:, :, rows[i]] = 1 / t[i][i] - 1
             saved.append((rows, ab, c, s, t, ua_pz, axes, False))
-        *margins, _, penalty, (row, m, g_l) = tune._penalty(loops, signed=False)
+        *margins, _, penalty, (row, m, g_l) = tune._penalty(loops, signed=False, stable=False)  # the coupled step does not use it
         group, case, r = np.unravel_index(row, loops.shape[:3])  # only these samples have a G
         cond, axis = np.divmod(r, 3)
         for item in saved:
