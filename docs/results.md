@@ -173,6 +173,20 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
 
 - **Payload drop**: Across the 100 random multirotors, median rate-error settle time (< 2 deg/s) is **0.41 s** (90th percentile **1.34 s**); median mass-schedule settle time is **2.2 s**. Motor thrust lag (30–130 ms) sets the physical recovery floor.
 - **Oscillation guard**: When plant inertia drops by 10x in flight (+20 dB loop gain), the guard cuts gains and arrests the oscillation to `0.2–1.2 deg/s` on all five example frames. On a nominal vehicle, a forced cut to the minimum guard factor (`0.25`) retains `35.0–48.5 deg` PM and `>= 8.7 dB` GM.
+- **Guard bench**: 144 flights in ArduCopter SITL at commit `7f93d00`, with `bench/guard.py`. Six frames fly each case on three plants: calm, rough (noise and vibration) and gust (rough with a gust).
+
+  | Case | Flights | Flights with a trip | Crashes | First trip, median (range) | Settled in 20 s |
+  |---|---|---|---|---|---|
+  | Full-stick reversals, punch-out, chop and flip | 18 | 0 | 0 | | 18 |
+  | Smooth S-turns | 18 | 0 | 0 | | 18 |
+  | Loop gain +6 dB | 18 | 0 | 0 | | 18 |
+  | Loop gain +12 dB | 18 | 10 | 0 | 2.7 s (1.7 to 5.9 s) | 18 |
+  | Loop gain +20 dB | 18 | 18 | 0 | 1.6 s (0.9 to 3.1 s) | 11 |
+  | Arm bending mode at 15 Hz | 18 | 1 | 0 | 4.3 s | 18 |
+  | Arm bending mode at 25 Hz | 18 | 0 | 0 | | 18 |
+  | Arm bending mode at 40 Hz | 18 | 0 | 0 | | 18 |
+
+  A trip in one of the first two cases is a false trip: there were none. Seven flights at +20 dB did not settle. Six of them are the six frames in the gust, with the gains at the guard minimum (`0.25`). The other one is `tquad` on the calm plant. In four more flights of that case, it settled 12.8 to 19.9 s after the change.
 
 ## 4. Model accuracy against bench and wind-tunnel data
 
