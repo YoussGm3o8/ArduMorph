@@ -34,6 +34,8 @@ local AC = {
     VIEW_C = math.cos(DATA.view), VIEW_S = math.sin(DATA.view),
     CUTS = {0.80, 0.65},  -- guard factor after the first and the second trip of an axis; the next trips use GUARD_STEP
     RECOVER = 15.0,       -- s of calm flight with no count before the factor of an axis goes back to 1 (after the first trip only)
+    DIFF = 0.3,           -- a gyro-only count needs an oscillation: the power of the change between two updates is this part of the AC power (about 2.3 Hz at 25 Hz). A smooth S-turn has 0.06.
+    OSC_DEFAULT = 5,      -- AMRF_OSC default. The gyro-only floor AC.MIN scales with AMRF_OSC above it.
     LATCH = 2,            -- trips on one axis in a flight after which the factor stays down
 }
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)
@@ -184,6 +186,8 @@ local osc_body = 0       -- (rad/s)^2, 1 s mean square body rate for quiet-level
 local function new_gyro_state()  -- per axis of the attitude controller unless noted
     local function zeros() return {RLL = 0, PIT = 0, YAW = 0} end
     return {hp = zeros(),  -- rad/s, low-pass of the gyro (the DC part)
+            diff = zeros(),  -- (rad/s)^2, mean square change of the AC rate between two updates
+            prev = zeros(),  -- rad/s, the AC rate of the update before
             turn = zeros(),  -- rad/s, slow low-pass of the gyro (the turn rate)
             raw = zeros(),  -- (rad/s)^2, mean square AC body rate
             power = zeros(),  -- (rad/s)^2, raw, but 0 during a manoeuvre and until it ends
@@ -342,6 +346,9 @@ local function update_guard(flying)
         ogs.hp[axis] = ogs.hp[axis] + DT / AC.HP_TC * (g - ogs.hp[axis])
         ogs.turn[axis] = ogs.turn[axis] + DT / AC.TURN_TC * (g - ogs.turn[axis])
         ogs.buf[axis] = g - ogs.hp[axis]  -- the AC part
+        local ac = ogs.buf[axis]
+        ogs.diff[axis] = ogs.diff[axis] + DT / AC.TC * ((ac - ogs.prev[axis]) ^ 2 - ogs.diff[axis])
+        ogs.prev[axis] = ac
         turning = turning or math.abs(ogs.turn[axis]) > AC.TURN
     end
     ogs.turn_time = turning and 0 or ogs.turn_time + DT
@@ -366,7 +373,8 @@ local function update_guard(flying)
         else
             local base = osc_level[axis] or 0
             local limit = math.max(OSC:get(), OSC_RATIO * base)
-            local ac_limit = math.max(AC.MIN * AC.MIN, OSC_RATIO * OSC_RATIO * (ogs.level[axis] or 0))
+            local ac_min = AC.MIN * math.max(1, OSC:get() / AC.OSC_DEFAULT)  -- raise AMRF_OSC for a chirp or a rough vehicle: the gyro count follows
+            local ac_limit = math.max(ac_min * ac_min, OSC_RATIO * OSC_RATIO * (ogs.level[axis] or 0))
             if osc_flying >= OSC_WARMUP and quiet then
                 if osc_level[axis] == nil then
                     osc_level[axis] = value
@@ -383,7 +391,7 @@ local function update_guard(flying)
             if value > 5 * limit and severe_body and not steady and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
                 gstate.why[axis] = "fast"
-            elseif osc_flying > OSC_DELAY and calm and ((value > limit and moving) or ogs.power[axis] > ac_limit) then
+            elseif osc_flying > OSC_DELAY and calm and ((value > limit and moving) or (ogs.power[axis] > ac_limit and ogs.diff[axis] > AC.DIFF * ogs.raw[axis])) then
                 -- the vehicle must move: the firmware slew-rate estimate holds its peak 0.3 s and decays in 1 s after one sharp gust
                 osc_time[axis] = osc_time[axis] + DT
                 gstate.why[axis] = (value > limit and moving) and "slew" or "ac"

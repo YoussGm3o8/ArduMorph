@@ -1034,3 +1034,35 @@ def test_lua_script_keeps_below_the_local_variable_limit():
             count += len([name for name in m.group(1).split(",") if name.strip()])
     assert count <= 92, count
 
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_gyro_count_respects_amrf_osc():
+    """docs/method.md tells the user to raise AMRF_OSC before a SYSID chirp: the gyro count must not trip on a chirp of 8.6 deg/s."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.params["AMRF_OSC"] = 20
+    state.gyro_len = 0.15
+    for _ = 1, 25 * 6 do update() end
+    print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr"] == pytest.approx(1.0)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_gyro_count_needs_an_oscillation_not_a_smooth_turn():
+    """Smooth S-turns at 1 Hz (no stick step above 0.05, no slew rate) give 14 deg/s AC for several seconds: no oscillation."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.gyro_len = 0
+    for i = 1, 25 * 8 do
+        state.gyro_dc = 0.5 * math.sin(2 * math.pi * 1.0 * i / 25)
+        update()
+    end
+    print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr"] == pytest.approx(1.0)
