@@ -492,8 +492,33 @@ local function apply()
     end
 end
 
+-- QuickTune writes the rate gains while its RC switch is at tune (and saves them at save): the applet VTOL-quicktune.lua (QUIK_, option
+-- QUIK_RC_FUNC, default 300 as the dial) and the QWIK_ of ArduPlane (option 181). Another script adds its table after ours loads: bind late, retry every 2 s.
+local quicktune = {tick = 0, {"QUIK_ENABLE", "QUIK_RC_FUNC", 300}, {"QWIK_ENABLE", nil, 181}}
+
+local function quicktune_switch()
+    quicktune.tick = quicktune.tick + 1
+    for _, q in ipairs(quicktune) do
+        if not q.enable and quicktune.tick % (2 * UPDATE_HZ) == 1 then
+            q.enable, q.func = bind_opt(q[1]), q[2] and bind_opt(q[2])
+        end
+        if q.enable and (q.enable:get() or 0) >= 1 and arming:is_armed() and vehicle:get_likely_flying() then
+            local position = rc:get_aux_cached(q.func and q.func:get() or q[3])
+            if position and position > 0 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function update()
     if ENABLE:get() < 1 then
+        return update, 1000
+    end
+    if quicktune_switch() then  -- switch at tune or save: QuickTune owns the gains (and its save would store our scheduled values)
+        ENABLE:set_and_save(0)
+        gcs:send_text(4, "ArduMorph off for QuickTune: AMRF_ENABLE=0")
         return update, 1000
     end
     -- AUTOTUNE (Copter 15) or QAUTOTUNE (Plane 22) while armed owns the gains: the schedule stops and stays off, so the saved AutoTune gains stay

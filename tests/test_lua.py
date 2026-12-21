@@ -141,6 +141,7 @@ rc = {
         end
         return nil
     end,
+    get_aux_cached = function(_, func) return state.aux and state.aux[func] end,
 }
 gcs = {send_text = function(_, sev, text) state.texts[#state.texts + 1] = text end}
 logger = {
@@ -849,6 +850,48 @@ def test_lua_autotune_turns_the_schedule_off_and_keeps_the_autotune_gains(exampl
     assert out["ang"] == pytest.approx(9.9)
     assert out["enable"] == 0 and out["saved"] == 0
     assert "AutoTune" in out["text"]
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+@pytest.mark.parametrize("example, fw_type, table, func_key, func", [("quad10", 2, "QUIK", "QUIK_RC_FUNC", 300), ("quadplane", 3, "QUIK", "QUIK_RC_FUNC", 301),
+                                                                    ("quadplane", 3, "QWIK", None, 181)])
+def test_lua_quicktune_switch_turns_the_schedule_off(example, fw_type, table, func_key, func):
+    """QuickTune (the applet QUIK_ or the built-in QWIK_ of ArduPlane) writes the rate gains while its switch is at tune or save,
+    and a save stores them: the script saves AMRF_ENABLE = 0 and writes nothing. A table that another script adds after ours
+    loads is found later. Switch low, or QuickTune disabled, leaves the schedule on."""
+    plane = fw_type == 3
+    p = predict.predict(spec.load_spec(EXAMPLES / f"{example}.toml"), iters=60)
+    ang = "Q_A_ANG_RLL_P" if plane else "ATC_ANG_RLL_P"
+    init = f"state.fw_type = {fw_type}\nstate.dial_norm = 1.0\n" + _seed_params(p, plane=plane)
+    rc_line = f'state.params["{func_key}"] = {func}' if func_key else ""
+    scenario = f"""
+    state.armed = true
+    state.flying = false
+    update()
+    state.flying = true
+    for _ = 1, 30 do update() end
+    state.params["{table}_ENABLE"] = 1  -- the table appears after the load
+    {rc_line}
+    state.aux = {{[{func}] = 0}}
+    for _ = 1, 120 do update() end
+    assert(state.params["AMRF_ENABLE"] == 1, "switch low turned the schedule off")
+    state.params["{table}_ENABLE"] = 0
+    state.aux[{func}] = 1
+    for _ = 1, 30 do update() end
+    assert(state.params["AMRF_ENABLE"] == 1, "QuickTune disabled turned the schedule off")
+    state.params["{table}_ENABLE"] = 1
+    update()
+    state.params["{ang}"] = 9.9  -- QuickTune writes its own gains
+    state.dial_norm = -1.0       -- a schedule change that the script would write
+    for _ = 1, 30 do update() end
+    local saved = state.saved and state.saved["AMRF_ENABLE"] or -1
+    print(string.format('{{"ang":%.4f,"enable":%d,"saved":%d,"text":"%s"}}', state.params["{ang}"], state.params["AMRF_ENABLE"], saved,
+        state.texts[#state.texts]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["ang"] == pytest.approx(9.9)
+    assert out["enable"] == 0 and out["saved"] == 0
+    assert "QuickTune" in out["text"]
 
 
 def test_fixed_mass_quadplane_enables_hover_learn():

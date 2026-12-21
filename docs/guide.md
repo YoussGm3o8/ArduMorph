@@ -83,6 +83,7 @@ The motor commands were 1.5 times more noisy, so the motors become hotter. ArduM
 - `AMRF_OSC` (default `5`): Sensitivity of the oscillation guard. It is the lowest slew-rate limit (`SRate` in the PID messages). A value above 5 also raises the gyro limit. See [Flight test](flight-test.md) for the counts of the guard. Set to `1000000` during SYSID chirps and restore immediately afterward.
 - `AMRF_CG` (default `1`): Enable (`1`) or disable (`0`) continuous CG throttle-factor trim on custom `FRAME_CLASS = 17` mixers.
 - **Feel dial (`RCx_OPTION = 300`)**: Assign a spare RC knob/switch to Scripting1 (`300`) to blend in flight between gentle (`0`) and full tuned (`1`) attitude response.
+  The applet `VTOL-quicktune.lua` also uses option `300` by default (`QUIK_RC_FUNC`). If you use QuickTune, set `QUIK_RC_FUNC` to another option (for example `301`), or a dial that is not low looks like the tune switch: the script then saves `AMRF_ENABLE = 0`.
 
 ## 6. Desktop and browser app
 

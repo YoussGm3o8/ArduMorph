@@ -104,6 +104,8 @@ In SITL, AutoTune from the ArduMorph gains gave 1.3 to 2.0 times the disturbance
 The settle time after a payload drop increased from 0.3 to 0.8 s to 1.0 to 2.5 s. In three of nine test flights, the vehicle touched the ground in a chirp.
 To use the ArduMorph gains again, set `AMRF_ENABLE` to 1 and restart.
 
+QuickTune (the applet `VTOL-quicktune.lua` with `QUIK_ENABLE`, or the `QWIK_ENABLE` of ArduPlane) also writes the rate gains, and its save stores them. The script saves `AMRF_ENABLE = 0` when you are armed and flying, `QUIK_ENABLE` or `QWIK_ENABLE` is 1 or more, and its RC switch is at the tune or save position. Switch low gives no change. Set `AMRF_ENABLE = 1` after the QuickTune flight. Set `QUIK_RC_FUNC` to an option other than 300: the feel dial uses 300, and a dial that is not low looks like the tune switch.
+
 ## 5. Payload flight
 
 1. Attach the payload.
