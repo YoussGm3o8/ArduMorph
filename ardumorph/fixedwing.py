@@ -51,8 +51,6 @@ def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray
     j = np.diag(r_fw @ inertia @ r_fw.T)
     ka, active = np.zeros(3), np.zeros(3, dtype=bool)
     tau_num = np.zeros(3)
-    y_frac = (np.arange(aero.STRIPS) + 0.5) / aero.STRIPS - 0.5
-    abs_frac = np.abs(y_frac) * 2.0
 
     for s in spec.surfaces:
         w = spec.wings[s.wing]
@@ -67,24 +65,23 @@ def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray
         mix = MIXING_GAIN if s.kind in ("elevon", "ruddervator") else 1.0
         dmoment = mix * ((dm_lift + dm_qc) @ r_fw.T)
 
-        span_coord = (y_frac + 0.5) if s.kind == "rudder" else abs_frac
-        mask = (span_coord >= s.span_fraction[0]) & (span_coord <= s.span_fraction[1])
+        mask = aero.surface_weights(w, s.span_fraction, rudder=s.kind == "rudder")
         if s.kind in ("aileron", "elevon"):
-            roll_m = float(np.sum(np.abs(dmoment[mask, 0])))
+            roll_m = float(np.sum(mask * np.abs(dmoment[:, 0])))
             if roll_m > 0:
                 dk = roll_m / j[0]
                 ka[0] += dk
                 tau_num[0] += dk * s.tau_servo
                 active[0] = True
         if s.kind in ("elevator", "elevon", "ruddervator"):
-            pitch_m = abs(float(np.sum(dmoment[mask, 1])))
+            pitch_m = abs(float(np.sum(mask * dmoment[:, 1])))
             if pitch_m > 0:
                 dk = pitch_m / j[1]
                 ka[1] += dk
                 tau_num[1] += dk * s.tau_servo
                 active[1] = True
         if s.kind in ("rudder", "ruddervator"):
-            yaw_m = float(np.sum(np.abs(dmoment[mask, 2]))) if s.kind == "ruddervator" else abs(float(np.sum(dmoment[mask, 2])))
+            yaw_m = float(np.sum(mask * np.abs(dmoment[:, 2]))) if s.kind == "ruddervator" else abs(float(np.sum(mask * dmoment[:, 2])))
             if yaw_m > 0:
                 dk = yaw_m / j[2]
                 ka[2] += dk

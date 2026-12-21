@@ -66,5 +66,5 @@ def test_a_centered_vtail_moves_its_halves_on_the_two_vtail_channels():
         _, deltas = af._step_actuators(pwm, 1 / 1200)
     d_cl = deltas[1][0]
     item = next(i for i in af._surface_items if i["kind"] == "ruddervator")
-    assert np.abs(d_cl[item["left_mask"]]).min() > 0.01
-    assert np.all(d_cl[item["right_mask"]] == 0)
+    assert np.abs(d_cl[item["left_mask"] > 0]).min() > 0.01
+    assert np.all(d_cl[item["right_mask"] > 0] == 0)

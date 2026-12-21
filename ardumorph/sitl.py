@@ -381,17 +381,15 @@ class Airframe:
         # Fixed-wing control surfaces
         self._surface_items: list[dict] = []
         y_frac = aero._STRIP_FRAC
-        abs_frac = np.abs(y_frac) * 2.0
         for s in spec.surfaces:
             w = spec.wings[s.wing]
             _, _, _, aspect, _, _, normal_s = aero.wing_geom(w)
             cl_alpha = aero.SLOPE * 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
             cl_delta = cl_alpha * fixedwing.glauert_tau_f(s.chord_fraction)
             cm_delta = fixedwing.glauert_cm_delta(s.chord_fraction, cl_alpha)
-            span_coord = (y_frac + 0.5) if s.kind == "rudder" else abs_frac
-            mask = (span_coord >= s.span_fraction[0]) & (span_coord <= s.span_fraction[1])
+            mask = aero.surface_weights(w, s.span_fraction, rudder=s.kind == "rudder")
             item = {"wing": s.wing, "kind": s.kind, "mask": mask, "cl_delta": cl_delta, "cm_delta": cm_delta,
-                    "chord_fraction": s.chord_fraction, "left_mask": mask & (y_frac < 0), "right_mask": mask & (y_frac > 0)}
+                    "chord_fraction": s.chord_fraction, "left_mask": mask * (y_frac < 0), "right_mask": mask * (y_frac > 0)}
             act = lambda fn: _ServoActuator(fn_to_ch[fn], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
             pair = {"elevon": (77, 78), "ruddervator": (79, 80)}.get(s.kind)
             if pair and not (s.kind == "ruddervator" and abs(w.position[1]) > 1e-3) and all(fn in fn_to_ch for fn in pair):
@@ -443,34 +441,34 @@ class Airframe:
                 if kind == "aileron":
                     ang = item["act"].step(pwm, dt)
                     lm, rm = item["left_mask"], item["right_mask"]
-                    d_cl[wi][lm] += cl_d * ang
-                    d_cl[wi][rm] -= cl_d * ang
-                    d_cm[wi][lm] += cm_d * ang
-                    d_cm[wi][rm] -= cm_d * ang
+                    d_cl[wi] += lm * cl_d * ang
+                    d_cl[wi] -= rm * cl_d * ang
+                    d_cm[wi] += lm * cm_d * ang
+                    d_cm[wi] -= rm * cm_d * ang
                     drag_d = 0.9 * cf * math.sin(ang) ** 2
-                    d_cd[wi][item["mask"]] += drag_d
+                    d_cd[wi] += item["mask"] * drag_d
                 elif kind == "elevon" or "act_l" in item:  # elevons and the halves of a centered V-tail
                     ang_l = item["act_l"].step(pwm, dt)
                     ang_r = item["act_r"].step(pwm, dt)
                     lm, rm = item["left_mask"], item["right_mask"]
-                    d_cl[wi][lm] += cl_d * (-ang_l)
-                    d_cl[wi][rm] += cl_d * (-ang_r)
-                    d_cm[wi][lm] += cm_d * (-ang_l)
-                    d_cm[wi][rm] += cm_d * (-ang_r)
-                    d_cd[wi][lm] += 0.9 * cf * math.sin(ang_l) ** 2
-                    d_cd[wi][rm] += 0.9 * cf * math.sin(ang_r) ** 2
+                    d_cl[wi] += lm * cl_d * (-ang_l)
+                    d_cl[wi] += rm * cl_d * (-ang_r)
+                    d_cm[wi] += lm * cm_d * (-ang_l)
+                    d_cm[wi] += rm * cm_d * (-ang_r)
+                    d_cd[wi] += lm * 0.9 * cf * math.sin(ang_l) ** 2
+                    d_cd[wi] += rm * 0.9 * cf * math.sin(ang_r) ** 2
                 elif kind == "rudder":
                     ang = item["act"].step(pwm, dt) * item["sign"]
                     m = item["mask"]
-                    d_cl[wi][m] += cl_d * ang
-                    d_cm[wi][m] += cm_d * ang
-                    d_cd[wi][m] += 0.9 * cf * math.sin(ang) ** 2
+                    d_cl[wi] += m * cl_d * ang
+                    d_cm[wi] += m * cm_d * ang
+                    d_cd[wi] += m * 0.9 * cf * math.sin(ang) ** 2
                 else:  # elevator, ruddervator: positive PWM = trailing edge UP = negative aerodynamic delta
                     ang = item["act"].step(pwm, dt)
                     m = item["mask"]
-                    d_cl[wi][m] += cl_d * (-ang)
-                    d_cm[wi][m] += cm_d * (-ang)
-                    d_cd[wi][m] += 0.9 * cf * math.sin(ang) ** 2
+                    d_cl[wi] += m * cl_d * (-ang)
+                    d_cm[wi] += m * cm_d * (-ang)
+                    d_cd[wi] += m * 0.9 * cf * math.sin(ang) ** 2
             wing_deltas = [(d_cl[i], d_cm[i], d_cd[i]) for i in range(n_w)]
         return axes, wing_deltas
 

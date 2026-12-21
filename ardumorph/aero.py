@@ -256,6 +256,22 @@ def _sweep_arm(f, py: float, dihedral: float):
     return np.abs(f) if _centered(py, dihedral) else _tip_sign(py, dihedral) * np.asarray(f, dtype=float)
 
 
+def panel_coord(w) -> np.ndarray:
+    """Root-to-tip span coordinate [STRIPS] (0 root, 1 tip) of each strip: the |y| of the two halves of a centered wing, the length of a panel."""
+    if _centered(float(w.position[1]), float(w.dihedral)):
+        return 2.0 * np.abs(_STRIP_FRAC)
+    return 0.5 + _tip_sign(float(w.position[1]), float(w.dihedral)) * _STRIP_FRAC
+
+
+def surface_weights(w, span_fraction, rudder: bool = False) -> np.ndarray:
+    """Share [STRIPS] of each strip that a surface over span_fraction (root-to-tip) covers: strips are not all or none.
+    A rudder counts along the signed span from the bottom of its fin."""
+    centered = _centered(float(w.position[1]), float(w.dihedral)) and not rudder
+    u, width = (panel_coord(w) if not rudder else 0.5 + _STRIP_FRAC), (2.0 if centered else 1.0) / STRIPS
+    lo, hi = span_fraction
+    return np.clip(np.minimum(hi, u + 0.5 * width) - np.maximum(lo, u - 0.5 * width), 0.0, width) / width
+
+
 @functools.lru_cache(maxsize=64)
 def _wing_geom(span: float, area: float, incidence: float, dihedral: float, sweep: float, px: float, py: float, pz: float):
     """Cached static strip geometry for one wing.

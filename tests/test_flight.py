@@ -428,3 +428,36 @@ def test_a_vertical_fin_puts_no_downwash_on_the_horizontal_tail():
     with_fin = aero.wings_loads(v.spec, cg, u, np.zeros(3))[1]
     alone = aero.wing_loads(v.spec.wings[fin], cg, u, np.zeros(3), v.spec.cd0)[1]
     assert with_fin[1] - alone[1] == pytest.approx(aero.wings_loads(no_fin, cg, u, np.zeros(3))[1][1], abs=1e-9)
+
+
+def _roll_authority(span_fraction):
+    from ardumorph import fixedwing
+    from ardumorph.physics import mass_properties
+
+    raw = example("plane")
+    raw["surfaces"][0]["span_fraction"] = span_fraction
+    v = analyze(parse_spec(raw))
+    mass, cg, inertia = mass_properties(v.spec, 0.0)
+    return fixedwing._surface_effectiveness(v, cg, inertia, 18.0)[0][0]
+
+
+def test_a_narrow_or_shifted_aileron_has_the_authority_of_its_span_not_of_the_strip_centres():
+    """Strips are 1/6 of a half span wide. Before, an aileron counted the strips with their centre inside it: [0.76, 0.90] held
+    none (SpecError: no roll authority) and moving the edges by 0.01 from [0.59, 0.91] to [0.58, 0.92] tripled the authority."""
+    narrow, outer = _roll_authority([0.76, 0.90]), _roll_authority([0.0, 1.0])
+    assert 0 < narrow < outer
+    assert _roll_authority([0.58, 0.92]) / _roll_authority([0.59, 0.91]) == pytest.approx(1.06, abs=0.05)
+    assert _roll_authority([0.0, 0.5]) + _roll_authority([0.5, 1.0]) == pytest.approx(outer, rel=1e-9)
+
+
+@pytest.mark.parametrize("y, dihedral", [(0.15, 35.0), (-0.15, -35.0)])
+def test_the_span_fraction_of_an_offset_panel_counts_from_its_root_end(y, dihedral):
+    """The inboard half of a V-tail half is span_fraction [0, 0.5], on both sides (the left half has its tip at negative span fraction)."""
+    raw = example("plane")
+    tail = raw["wings"][1]
+    raw["wings"][1] = dict(tail, position_m=[-0.68, y, -0.05], dihedral_deg=dihedral, span_m=0.4, area_m2=0.06)
+    w = parse_spec(raw).wings[1]
+    pos = aero.wing_geom(w)[4]
+    inboard = aero.surface_weights(w, [0.0, 0.5]) > 0.5
+    assert inboard.sum() == aero.STRIPS // 2
+    assert np.abs(pos[inboard, 1]).max() < np.abs(pos[~inboard, 1]).min()
