@@ -10,7 +10,7 @@ from conftest import example
 
 from ardumorph import cli, gazebo_export, physics
 from ardumorph.frames import motor_channels
-from ardumorph.spec import load_spec
+from ardumorph.spec import load_spec, parse_spec
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
@@ -220,7 +220,6 @@ def test_winged_and_tiltrotor_elements(tmp_path):
 
 
 def test_tricopter_heli_tailsitter_and_non_matrix_elements(tmp_path):
-    from ardumorph.spec import parse_spec
 
     # Tricopter: 3 motors on MOT_1/2/4 + tail yaw servo on SERVO7 (fn 39).
     tri_paths = gazebo_export.export(load_spec(EXAMPLES / "tricopter.toml"), tmp_path / "tri")
@@ -287,7 +286,6 @@ def test_frames_that_gazebo_cannot_fly_are_refused(tmp_path, name, extra):
     one head: a tandem helicopter would fly as one rotor. Before, the export wrote these models without a word."""
     import tomllib
 
-    from ardumorph.spec import parse_spec
 
     d = tomllib.loads((EXAMPLES / name).read_text())
     if extra:
@@ -301,7 +299,6 @@ def test_a_centered_vtail_has_a_left_and_a_right_joint():
     """One centered V-tail wing: the left half on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80), as the elevons.
     Before, the whole tail was one joint on 79: no differential, no yaw."""
 
-    from ardumorph.spec import parse_spec
 
     raw = example("plane")
     raw["wings"] = [raw["wings"][0], {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0,
@@ -317,7 +314,6 @@ def test_a_vectored_tiltrotor_with_a_tilting_rear_motor_has_the_firmware_tilt_fu
     export.servo_functions. Before, Gazebo put every tilt joint on 75 or 76, so the rear joint followed the front left."""
 
     from ardumorph import export
-    from ardumorph.spec import parse_spec
 
     d = example("tricopter_tiltrotor")
     d["vtol"]["tilt_mask"] = 11
@@ -335,7 +331,6 @@ def test_a_centered_wing_with_dihedral_has_inward_lift_normals(tmp_path, main_wi
     """Positive dihedral raises both tips, so each half-wing normal leans in toward the centre line, as in aero.py. Before,
     the aileron panels leaned out (anhedral roll coupling) and a wing without surfaces was one plate leaned to one side."""
 
-    from ardumorph.spec import parse_spec
 
     raw = example("plane")
     raw["wings"][0]["dihedral_deg"] = 8.0
@@ -413,7 +408,6 @@ def test_an_inertia_that_the_child_links_do_not_fit_in_is_refused(tmp_path, monk
     its model inertia (the spec allows 0.5) had a base link that is not positive definite, with the heavy nacelles: Gazebo
     flew it as nonsense, with no error. Now it exports, and a base link that is not positive definite is refused."""
 
-    from ardumorph.spec import parse_spec
 
     d = example("bicopter")
     j = physics.analyze(parse_spec(d)).min.inertia
@@ -430,7 +424,6 @@ def test_a_tricopter_vtol_has_its_tail_yaw_servo(tmp_path, vtol):
     Before, only a multirotor tricopter got the tail joint: in Gazebo the VTOL had no hover yaw and spun."""
 
     from ardumorph import export
-    from ardumorph.spec import parse_spec
 
     d = example("tricopter_tiltrotor")
     d["vtol"] = vtol
@@ -449,7 +442,6 @@ def test_the_gazebo_heli_tail_and_the_quadplane_pusher_are_those_of_the_sitl_pla
     before, Gazebo flew the hover propeller."""
 
     from ardumorph import aero, physics, sitl
-    from ardumorph.spec import parse_spec
 
     seen = {}
     real = gazebo_export._blade_lift_drag_xml
@@ -511,7 +503,6 @@ def _plane_raw():
 
 
 def _joint_names(raw, tmp_path):
-    from ardumorph.spec import parse_spec
 
     root = ET.parse(gazebo_export.export(parse_spec(raw), tmp_path / "m")["model"]).getroot()
     return root, [j.attrib["name"] for j in root.findall("./model/joint")]
@@ -548,7 +539,6 @@ def test_the_gazebo_bicopter_tailsitter_has_the_servos_of_the_param_file(tmp_pat
     the nacelles (export.servo_functions). Before, the rotors were on functions 33/34 and there were no tilt joints."""
 
     from ardumorph import export
-    from ardumorph.spec import parse_spec
 
     b = example("bicopter")
     d = example("wing45")
@@ -571,3 +561,18 @@ def test_the_gazebo_bicopter_tailsitter_has_the_servos_of_the_param_file(tmp_pat
         left = rotor.position[1] < 0
         assert int(controls[f"rotor_{i}_joint"].attrib["channel"]) + 1 == by_fn[73 if left else 74]
         assert int(controls[f"tilt_{i}_joint"].attrib["channel"]) + 1 == by_fn[75 if left else 76]
+
+
+def test_a_one_piece_surface_moves_only_its_span(tmp_path):
+    # An elevator on half the stabilizer span: half the stabilizer area moves, the other half is fixed. Before, the
+    # elevator plugin took the whole area, twice the authority of the model of fixedwing.py.
+    raw = example("plane")
+    elevator = next(s for s in raw["surfaces"] if s["type"] == "elevator")
+    elevator["span_fraction"] = [0.0, 0.5]
+    plane = parse_spec(raw)
+    root = ET.parse(gazebo_export.export(plane, tmp_path / "plane")["model"]).getroot()
+    lift = [p for p in root.findall("./model/plugin")
+            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
+    moving = [float(p.findtext("area")) for p in lift if "elevator" in (p.findtext("control_joint_name") or "")]
+    assert moving == pytest.approx([0.5 * plane.wings[1].area], rel=1e-3)
+    assert sum(float(p.findtext("area")) for p in lift) == pytest.approx(sum(w.area for w in plane.wings), rel=1e-3)

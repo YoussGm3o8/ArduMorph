@@ -1046,12 +1046,13 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 )
                 controls_xml.append(_position_control_xml(s["channel"], jname, s["multiplier"], s["offset"]))
                 _servo(params, s["channel"], s["function"])
-        if not paired:
-            unpaired_surface(wing_surfs[0], wing.area)
-        else:
-            for s in wing_surfs:
-                if s["side"] == 0.0:  # after the paired panels; its area is the piece of the centre panel that it hinges
-                    unpaired_surface(s, wing.area * (s["span_fraction"][1] - s["span_fraction"][0]))
+        else:  # one-piece surfaces only: the rest of the span is fixed
+            fixed_frac = 1.0 - sum(s["span_fraction"][1] - s["span_fraction"][0] for s in wing_surfs)
+            if fixed_frac > 0.01:
+                plugins_xml += fixed_part(wing.area * fixed_frac, 0.5 * wing.span)
+        for s in wing_surfs:
+            if s["side"] == 0.0:  # its area is the piece of the span that it hinges
+                unpaired_surface(s, wing.area * (s["span_fraction"][1] - s["span_fraction"][0]))
 
     # Add small wingtip vertical fin stabilizer for tailless flying wings without a vertical fin in spec.wings.
     if kind == "plane" and spec.wings and all(abs(w.dihedral) < 0.7 for w in spec.wings):
