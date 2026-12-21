@@ -256,3 +256,14 @@ def test_a_sport_tune_is_not_scaled_down_as_a_maiden(monkeypatch, prediction):
     d["prop"]["thrust_max_n"] = float(v.prop.k_t * v.prop.omega(1.0) ** 2)
     assert pr.predict(parse_spec(d), iters=40).factor < 1.0  # the standard tune keeps the maiden factor
     assert pr.predict(parse_spec(d), iters=40, profile="sport").factor == 1.0
+
+
+def test_a_servo_yaw_tilt_vehicle_does_not_start_from_the_surrogate(monkeypatch):
+    """The surrogate has yaw D = 0; a vectored-yaw tiltrotor tunes yaw D, so it starts from the initial guess."""
+    from ardumorph import surrogate
+
+    def refuse(*_a, **_k):
+        raise AssertionError("the surrogate start is used with servo yaw")
+
+    monkeypatch.setattr(surrogate, "predict", refuse)
+    predict(parse_spec(example("tiltrotor")), iters=20, first_flight=True)

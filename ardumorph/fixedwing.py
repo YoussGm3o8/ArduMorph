@@ -437,7 +437,7 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
     q, mid_plant = tune.problem(plant, pair, dt=vehicle.dt), tune.axis_plants(vehicle, vehicle.at_payload(0.5))
     mid_q = tune.problem(mid_plant, dt=vehicle.dt)
     start, maiden = tune.initial_guess(plant, vehicle.dt), False
-    if spec.frame_class not in (7, 8, 9, 10):
+    if spec.frame_class not in (7, 8, 9, 10) and not tune._yaw_d(plant).any():  # the surrogate has no yaw D
         try:
             start, outside = surrogate.predict(model or surrogate.load(), surrogate.invariants_of([vehicle]), plant)
             maiden = bool(outside.any())
