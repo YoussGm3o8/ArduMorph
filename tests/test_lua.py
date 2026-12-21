@@ -1093,6 +1093,28 @@ def test_lua_guard_fast_trips_a_violent_oscillation_at_1_5_hz():
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_learns_the_gyro_level_after_stick_moves_during_lift_off():
+    """The power is 0 while the pilot moves the sticks: the first calm update gave the level a tiny start value, and the 4.5 deg/s
+    hover vibration then never became the level (power above 3 x level) and tripped the gyro count."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = STICKS_MOVE + """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_len = 0.02  -- quiet while the pilot lifts off
+    moving_sticks(35)  -- 1.4 s of input after lift-off
+    for _ = 1, 14 do update() end  -- the stick returns to 0 (an input) at update 36: calm from update 49
+    state.gyro_len = 0.082  -- hover vibration of 4.5 deg/s RMS (a change of sign on every update) from the first calm update on
+    for _ = 1, 25 * 12 do update() end
+    print(string.format('{"gr":%.3f,"n":%d}', state.logs[#state.logs].vals[3], #state.amrg))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr"] == pytest.approx(1.0) and out["n"] == 0
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trip_ignores_a_flip_with_a_slew_rate_far_above_the_limit():
     """The fast trip needs 5 x the limit (25): the flip test with 25.0 never ran it. A roll flip with 50 on all axes must not trip any axis."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)

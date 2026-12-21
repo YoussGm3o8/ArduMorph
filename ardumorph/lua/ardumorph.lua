@@ -194,6 +194,7 @@ local function new_gyro_state()  -- per axis of the attitude controller unless n
             level = {},  -- (rad/s)^2, power in normal flight, learned like osc_level
             buf = {},  -- body rate in the frame of the attitude controller
             fast = 0,  -- (rad/s)^2, 0.2 s mean square AC body rate of all axes, for the fast trip and the movement test
+            calm_time = 0,  -- s of continuous calm (no turn, no pilot input)
             turn_time = 0}  -- s since the vehicle turned above AC.TURN
 end
 local ogs = new_gyro_state()
@@ -357,6 +358,7 @@ local function update_guard(flying)
     stick.time = stick_moved() and 0 or stick.time + DT
     stick.run = stick.time <= AC.HOLD and stick.run + DT or 0
     local calm = ogs.turn_time > AC.HOLD and (stick.time > AC.HOLD or stick.run > AC.STICK_CAP)
+    ogs.calm_time = calm and ogs.calm_time + DT or 0
     local ac_sum = 0
     for axis, ac in pairs(ogs.buf) do
         ogs.raw[axis] = ogs.raw[axis] + DT / AC.TC * (ac * ac - ogs.raw[axis])
@@ -383,9 +385,12 @@ local function update_guard(flying)
                     osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
                 end
                 -- a gyro oscillation under the body-rate gate of quiet flight does not become the level
-                -- the first value starts the level (as osc_level), whatever its size: hover vibration of 4.5 deg/s RMS is above the floor
-                if calm and (ogs.level[axis] == nil or ogs.power[axis] < ac_limit) then
-                    ogs.level[axis] = (ogs.level[axis] or ogs.power[axis]) * (1 - DT / OSC_TC) + ogs.power[axis] * DT / OSC_TC
+                -- the first value (after 0.5 s of calm) starts the level (as osc_level), whatever its size: hover vibration of 4.5 deg/s RMS is above the floor
+                -- the power is 0 until calm: the level starts after 2 x AC.TC of calm, when the power has settled
+                if ogs.level[axis] == nil then
+                    if ogs.calm_time >= 2 * AC.TC then ogs.level[axis] = ogs.power[axis] end
+                elseif calm and ogs.power[axis] < ac_limit then
+                    ogs.level[axis] = ogs.level[axis] * (1 - DT / OSC_TC) + ogs.power[axis] * DT / OSC_TC
                 end
             end
             -- a flip or a spin: the steady part of the body rate is most of it
