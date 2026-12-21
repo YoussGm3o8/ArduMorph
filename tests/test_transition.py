@@ -146,7 +146,7 @@ def test_a_nose_heavy_flying_wing_gets_a_trim_warning_and_a_faster_airspeed_min(
     good = physics.analyze(wing)
     assert fixedwing.pitch_trim(good, payload, wing.airspeed_min, fixedwing.BANK_LOAD) < fixedwing.TRIM_LIMIT
     assert not any(w.startswith("Pitch trim") for w in physics.warnings(good))
-    # the wing 10 cm further forward (CG about 30 % MAC ahead of the neutral point): the trim in a 45 deg turn needs more
+    # the wing 10 cm further aft (CG about 30 % MAC ahead of the neutral point): the trim in a 45 deg turn needs more
     # than the full elevon travel
     heavy = dataclasses.replace(wing, wings=[dataclasses.replace(wing.wings[0], position=wing.wings[0].position - np.array([0.10, 0.0, 0.0]))])
     assert fixedwing.pitch_trim(physics.analyze(heavy), payload, 13.0, fixedwing.BANK_LOAD) > 1.0

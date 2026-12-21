@@ -962,35 +962,26 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         # a centered wing with dihedral is two half-wings that lean in, as in aero._wing_geom; a fin or an offset panel is one plate
         mirrored = abs(float(wing.position[1])) < 1e-3 and 0.0 < abs(wing.dihedral) < math.radians(85.0)
 
-        def fixed_part(area, pieces=((0.0, 1.0),)):
-            """Lift of the fixed part of a wing: pieces are (start, end) fractions of each half span from the centre line,
-            each at its own span with the sweep, as the strips of aero._wing_geom. A flat unswept wing is one plate."""
-            if not (mirrored or wing.sweep):
-                return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0)]
-            pieces = [(f0, f1) for f0, f1 in pieces if f1 > f0] or [(0.0, 1.0)]
-            length = sum(f1 - f0 for f0, f1 in pieces)
-            out = []
-            for f0, f1 in pieces:
-                y = 0.25 * (f0 + f1) * wing.span  # the centre of the piece on each half
-                for side in (1.0, -1.0):  # a mirrored wing has both tips up; a fin or an offset panel is one plate
-                    up = y * math.sin(wing.dihedral) * (1.0 if mirrored else side)
-                    cp = cp_base + np.array([-y * math.tan(wing.sweep), side * y * math.cos(wing.dihedral), up])
-                    out.append(_wing_lift_drag_xml(0.5 * area * (f1 - f0) / length, aspect, wing.incidence,
-                                                   -side * wing.dihedral if mirrored else wing.dihedral, cp, spec.cd0))
-            return out
+        def piece_cp(u0, u1, side):
+            """Centre of the span from u0 to u1 (fractions of the half span from the centre line) on one side (+1: left)."""
+            return _flu(aero.span_points(wing, [-side * 0.25 * (u0 + u1)])[0])
 
-        if not wing_surfs:
-            plugins_xml += fixed_part(wing.area)
-            continue
+        split = mirrored or bool(wing.sweep)  # else the two halves of a piece have their centre at the root
 
-        def unpaired_surface(s, area):
-            """Hinge, servo and lift plugin of a surface that is one piece (an elevator, a rudder, a single V-tail half)."""
-            jname = f"{s['name']}_joint"
-            lname = f"{s['name']}_link"
-            child_inertials.append((_HINGE_MASS, cp_base, _HINGE_INERTIA))
-            links_xml.append(
-                f'<link name="{lname}">{_pose(cp_base)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>'
-            )
+        def lift(area, pieces, joint=None, rad_to_cl=0.0):
+            """Lift plugins of the pieces (u0, u1) of each half span, on both halves. A flat unswept wing is one plate."""
+            length = sum(u1 - u0 for u0, u1 in pieces)
+            if not split:
+                return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0, joint, rad_to_cl)]
+            return [_wing_lift_drag_xml(0.5 * area * (u1 - u0) / length, aspect, wing.incidence, -side * wing.dihedral if mirrored else wing.dihedral,
+                                        piece_cp(u0, u1, side), spec.cd0, joint, rad_to_cl)
+                    for u0, u1 in pieces for side in (1.0, -1.0)]
+
+        def hinge(s, cp):
+            """Link, joint, servo and control of a moving surface; returns the joint name."""
+            jname, lname = f"{s['name']}_joint", f"{s['name']}_link"
+            child_inertials.append((_HINGE_MASS, cp, _HINGE_INERTIA))
+            links_xml.append(f'<link name="{lname}">{_pose(cp)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>')
             joints_xml.append(
                 f'<joint name="{jname}" type="revolute">'
                 "<parent>base_link</parent>"
@@ -1002,65 +993,31 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(jname))
-            plugins_xml.append(
-                _wing_lift_drag_xml(
-                    area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0,
-                    control_joint=jname, rad_to_cl=s["rad_to_cl"],
-                )
-            )
             controls_xml.append(_position_control_xml(s["channel"], jname, s["multiplier"], s["offset"]))
             _servo(params, s["channel"], s["function"])
+            return jname
 
-        # Split symmetric aileron/elevon wing into left/right controlled panels + optional fixed center panel.
-        paired = [s for s in wing_surfs if s["side"] != 0.0]
-        if paired:
-            sf0, sf1 = paired[0]["span_fraction"]
-            ctrl_frac = sf1 - sf0
-            center_frac = max(0.0, 1.0 - ctrl_frac - sum(u["span_fraction"][1] - u["span_fraction"][0] for u in wing_surfs if u["side"] == 0.0))
-            if center_frac > 0.01:
-                plugins_xml += fixed_part(wing.area * center_frac, ((0.0, sf0), (sf1, 1.0)))
-            y_mid = 0.5 * (sf0 + sf1) * (0.5 * wing.span)
-            panel_area = 0.5 * wing.area * ctrl_frac
-            for s in paired:
-                side = s["side"]
-                cp_panel = cp_base + np.array([
-                    -y_mid * math.tan(wing.sweep),
-                    side * y_mid * math.cos(wing.dihedral),
-                    y_mid * math.sin(wing.dihedral),
-                ])
-                panel_dihedral = -side * wing.dihedral if abs(float(wing.position[1])) < 1e-3 else wing.dihedral  # side +1: left (FLU +y)
-                jname = f"{s['name']}_joint"
-                lname = f"{s['name']}_link"
-                child_inertials.append((_HINGE_MASS, cp_panel, _HINGE_INERTIA))
-                links_xml.append(
-                    f'<link name="{lname}">{_pose(cp_panel)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>'
-                )
-                joints_xml.append(
-                    f'<joint name="{jname}" type="revolute">'
-                    "<parent>base_link</parent>"
-                    f"<child>{lname}</child>"
-                    "<axis><xyz>0 1 0</xyz>"
-                    f"<limit><lower>{-s['max_deflection']:.6g}</lower><upper>{s['max_deflection']:.6g}</upper>"
-                    "<effort>5</effort><velocity>20</velocity></limit>"
-                    "<dynamics><damping>0.02</damping></dynamics>"
-                    "</axis></joint>"
-                )
-                plugins_xml.append(_apply_joint_force_xml(jname))
-                plugins_xml.append(
-                    _wing_lift_drag_xml(
-                        panel_area, aspect, wing.incidence, panel_dihedral, cp_panel, spec.cd0,
-                        control_joint=jname, rad_to_cl=s["rad_to_cl"],
-                    )
-                )
-                controls_xml.append(_position_control_xml(s["channel"], jname, s["multiplier"], s["offset"]))
-                _servo(params, s["channel"], s["function"])
-        else:  # one-piece surfaces only: the rest of the span is fixed
-            fixed_frac = 1.0 - sum(s["span_fraction"][1] - s["span_fraction"][0] for s in wing_surfs)
-            if fixed_frac > 0.01:
-                plugins_xml += fixed_part(wing.area * fixed_frac)
+        # the fixed part: the span that no surface hinges, on each half
+        edges, fixed = sorted(tuple(s["span_fraction"]) for s in wing_surfs), []
+        at = 0.0
+        for u0, u1 in edges:
+            if u0 > at:
+                fixed.append((at, u0))
+            at = max(at, u1)
+        if at < 1.0:
+            fixed.append((at, 1.0))
+        fixed_frac = sum(u1 - u0 for u0, u1 in fixed)
+        if fixed_frac > 0.01:
+            plugins_xml += lift(wing.area * fixed_frac, fixed)
         for s in wing_surfs:
-            if s["side"] == 0.0:  # its area is the piece of the span that it hinges
-                unpaired_surface(s, wing.area * (s["span_fraction"][1] - s["span_fraction"][0]))
+            u0, u1 = s["span_fraction"]
+            if s["side"] == 0.0:  # one piece (an elevator, a rudder, a single V-tail half): its area is the span that it hinges
+                plugins_xml += lift(wing.area * (u1 - u0), [(u0, u1)], hinge(s, cp_base), s["rad_to_cl"])
+            else:  # one of a pair (aileron, elevon): its own half only. side +1: left (FLU +y)
+                side, cp = s["side"], piece_cp(u0, u1, s["side"])
+                plugins_xml.append(_wing_lift_drag_xml(0.5 * wing.area * (u1 - u0), aspect, wing.incidence,
+                                                       -side * wing.dihedral if mirrored else wing.dihedral, cp, spec.cd0,
+                                                       control_joint=hinge(s, cp), rad_to_cl=s["rad_to_cl"]))
 
     # Add small wingtip vertical fin stabilizer for tailless flying wings without a vertical fin in spec.wings.
     if kind == "plane" and spec.wings and all(abs(w.dihedral) < 0.7 for w in spec.wings):

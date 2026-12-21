@@ -279,6 +279,18 @@ def _wing_geom(span: float, area: float, incidence: float, dihedral: float, swee
     return chord, span_dir, normal, aspect, pos, span_s, normal_s
 
 
+def span_points(w, frac) -> np.ndarray:
+    """FRD points of the quarter-chord line of wing w at the signed span fractions frac (-0.5 to 0.5, positive: right).
+
+    The strips of _wing_geom lie on this line: the sweep moves them back along the chord, which turns with the incidence."""
+    c, s = math.cos(w.incidence), math.sin(w.incidence)
+    chord, normal_0 = np.array([c, 0.0, -s]), np.array([-s, 0.0, -c])
+    f = np.asarray(frac, dtype=float)
+    up = np.abs(f) if abs(w.position[1]) < 1e-3 and abs(w.dihedral) < math.radians(85.0) else f  # a centered wing: both tips up
+    return (np.asarray(w.position, dtype=float) + np.outer(f * w.span * math.cos(w.dihedral), [0.0, 1.0, 0.0])
+            + np.outer(up * w.span * math.sin(w.dihedral), normal_0) - np.outer(np.abs(f) * w.span * math.tan(w.sweep), chord))
+
+
 def wing_geom(w):
     """_wing_geom of a Wing."""
     return _wing_geom(

@@ -345,7 +345,7 @@ def test_a_centered_wing_with_dihedral_has_inward_lift_normals(tmp_path, main_wi
         if p.attrib.get("name") != "gz::sim::systems::LiftDrag" or p.findtext("link_name") != "base_link":
             continue
         cp, up = _parse_vec(p.findtext("cp")), _parse_vec(p.findtext("upward"))
-        if abs(cp[0] - raw["wings"][0]["position_m"][0]) < 1e-6 and abs(up[1]) > 1e-6:
+        if abs(cp[0] - raw["wings"][0]["position_m"][0]) < 0.05 and abs(up[1]) > 1e-6:  # the incidence moves a tip a little in x
             sloped.append((cp, up))
     assert len(sloped) >= 2 and len(sloped) % 2 == 0  # mirrored halves
     for cp, up in sloped:
@@ -578,25 +578,60 @@ def test_a_one_piece_surface_moves_only_its_span(tmp_path):
     assert sum(float(p.findtext("area")) for p in lift) == pytest.approx(sum(w.area for w in plane.wings), rel=1e-3)
 
 
-@pytest.mark.parametrize("name, dihedral", [("flying_wing", 0.0), ("flying_wing", 6.0), ("plane", None)])
-def test_the_wing_lift_sits_where_the_aero_strips_are(tmp_path, name, dihedral):
-    # The fixed part of a wing and its control panels together put the lift where the strips of aero.py put it. Before,
-    # the fixed part of the swept flying wing sat at the root, 12 cm ahead of the strips: unstable in Gazebo.
+def _swept(name, change):
+    raw = example(name)
+    change(raw)
+    return raw
+
+
+def _vtail_halves(raw):
+    """The plane with its tail as two swept V-tail halves off the centre line, one ruddervator on each."""
+    tail = raw["wings"][1]
+    raw["wings"][1:] = [dict(tail, position_m=[tail["position_m"][0], y, -0.05], dihedral_deg=d, sweep_deg=15.0, span_m=0.4, area_m2=0.06)
+                        for y, d in ((0.15, 35.0), (-0.15, -35.0))]
+    raw["surfaces"] = [s for s in raw["surfaces"] if s["wing"] == 0] + [
+        {"type": "ruddervator", "wing": w, "span_fraction": [0.1, 0.9], "chord_fraction": 0.3, "max_deg": 25.0, "tau_s": 0.04} for w in (1, 2)]
+
+
+@pytest.mark.parametrize("raw", [
+    example("flying_wing"),
+    _swept("flying_wing", lambda r: r["wings"][0].update(dihedral_deg=6.0)),
+    example("plane"),
+    _swept("plane", lambda r: (r["wings"][0].update(sweep_deg=20.0, dihedral_deg=5.0), r["wings"][1].update(sweep_deg=25.0))),
+    _swept("plane", _vtail_halves),
+    _swept("wing45", lambda r: r["wing"].update(sweep_deg=22.0)),
+], ids=["flying_wing", "flying_wing_dihedral", "plane", "plane_swept", "vtail_halves", "wing45_swept"])
+def test_the_wing_lift_sits_on_the_quarter_chord_line_of_the_aero_strips(tmp_path, raw):
+    # Each lift plugin sits on the quarter-chord line of its wing, as the strips of aero.py, and the plugins of all wings have
+    # the area and the area-weighted centre of the strips. Before, the fixed part of the swept flying wing sat at the root
+    # (12 cm ahead of the strips: unstable in Gazebo), the sweep ignored the incidence of a tailsitter wing, and the halves
+    # of an offset V-tail panel leaned the wrong way.
+    from ardumorph import aero
+
+    s = parse_spec(raw)
+    root = ET.parse(gazebo_export.export(s, tmp_path / "m")["model"]).getroot()
+    lift = [p for p in root.findall("./model/plugin")
+            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
+    if all(abs(w.dihedral) < 0.7 for w in s.wings):  # the small fin that the export adds to a tailless wing
+        lift = [p for p in lift if not math.isclose(float(p.findtext("area")), 0.08 * s.wings[0].area)]
+    area = np.array([float(p.findtext("area")) for p in lift])
+    cp = np.array([_parse_vec(p.findtext("cp")) for p in lift])
+    lines = [gazebo_export._flu(q) for w in s.wings for q in aero.span_points(w, np.linspace(-0.5, 0.5, 4001))]
+    assert max(np.linalg.norm(np.array(lines) - c, axis=1).min() for c in cp) < 1e-3
+    strips = sum(w.area * aero.span_points(w, aero._STRIP_FRAC).mean(axis=0) for w in s.wings) / sum(w.area for w in s.wings)
+    assert area.sum() == pytest.approx(sum(w.area for w in s.wings), rel=1e-3)
+    assert area @ cp / area.sum() == pytest.approx(gazebo_export._flu(strips), abs=2e-3)
+
+
+@pytest.mark.parametrize("name", ["flying_wing", "plane", "wing45", "tandem", "quadplane", "tiltrotor"])
+@pytest.mark.parametrize("sweep, dihedral", [(0.0, None), (22.0, None), (15.0, 8.0)])
+def test_span_points_are_the_strips_of_the_aero_model(name, sweep, dihedral):
     from ardumorph import aero
 
     raw = example(name)
-    if dihedral is not None:
-        raw["wings"][0]["dihedral_deg"] = dihedral
-    s = parse_spec(raw)
-    root = ET.parse(gazebo_export.export(s, tmp_path / name)["model"]).getroot()
-    lift = [p for p in root.findall("./model/plugin")
-            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
-    wing = s.wings[0]
-    joints = {f"{x['name']}_joint" for x in gazebo_export._surface_plan(s) if x["wing"] == 0}
-    reach = 0.5 * wing.span * abs(math.tan(wing.sweep)) + wing.area / wing.span  # the wing plates lie this close to the root in x
-    near = lambda p: abs(_parse_vec(p.findtext("cp"))[0] - wing.position[0]) <= reach and _parse_vec(p.findtext("upward"))[2] > 0.5
-    mine = [p for p in lift if p.findtext("control_joint_name") in joints or (p.findtext("control_joint_name") is None and near(p))]
-    area = np.array([float(p.findtext("area")) for p in mine])
-    x = np.array([_parse_vec(p.findtext("cp"))[0] for p in mine])
-    assert area.sum() == pytest.approx(wing.area, rel=1e-3)
-    assert area @ x / area.sum() == pytest.approx(aero.wing_geom(wing)[4][:, 0].mean(), abs=0.01 * wing.span)
+    for w in raw.get("wings") or [raw["wing"]]:
+        w["sweep_deg"] = sweep
+        if dihedral is not None and abs(w.get("dihedral_deg", 0.0)) < 85:
+            w["dihedral_deg"] = dihedral
+    for w in parse_spec(raw).wings:
+        assert aero.span_points(w, aero._STRIP_FRAC) == pytest.approx(aero.wing_geom(w)[4], abs=1e-12)
