@@ -11,6 +11,7 @@ from conftest import example
 from ardumorph import aero, coupled, fixedwing, flight, physics, predict, tune
 from ardumorph.physics import analyze
 from ardumorph.spec import SpecError, load_spec, parse_spec
+from ardumorph.spec import complete as spec_complete
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -297,3 +298,13 @@ def test_more_than_sixteen_custom_motors_are_refused():
                    for i, a in enumerate(np.linspace(0, 2 * math.pi, 18)[:-1])]
     with pytest.raises(SpecError, match="16 servo channels"):
         parse_spec(d)
+
+
+def test_a_completed_pure_plane_parses_again_and_a_helicopter_takes_battery_mass():
+    """complete() writes motors = [] for a plane: that is no multirotor. A helicopter with [battery] mass and position only
+    gets the placeholder cells, as a plane does."""
+    plane, _ = spec_complete(example("plane"))
+    assert plane["motors"] == [] and parse_spec(plane).rotors == []
+    heli = example("heli500")
+    heli["battery"] = {"mass_kg": 0.6, "position_m": [0.08, 0.0, 0.0]}
+    assert parse_spec(heli).heli is not None

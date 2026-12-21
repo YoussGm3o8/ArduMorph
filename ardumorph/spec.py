@@ -315,7 +315,7 @@ def _default_non_multirotor(d: dict, low: float, has_heli: bool, is_plane: bool)
                 "battery": {"cells": 6 if has_heli else 4, "mass_kg": 0.2 * low}}
     for key, value in defaults.items():
         given = d.get(key)
-        if is_plane and isinstance(given, dict) and PROPULSION_KEYS[key] not in given:
+        if (is_plane or has_heli) and isinstance(given, dict) and PROPULSION_KEYS[key] not in given:
             d[key] = {**value, **given}  # masses only: the rest of the table is a placeholder
         else:  # a real table (KV, diameter or cells): the estimates of complete() fill it
             d[key] = given if given is not None else value
@@ -389,7 +389,7 @@ def complete(d: dict) -> tuple[dict, list]:
     """Return a copy of the specification with defaults filled and a list of estimated field names."""
     d = {k: dict(v) if isinstance(v, dict) else v for k, v in d.items()}
     has_heli, has_wing, has_surfaces = "heli" in d, ("wing" in d or "wings" in d), bool(d.get("surfaces"))
-    is_plane = has_wing and has_surfaces and "motors" not in d and "frame" not in d and "vtol" not in d
+    is_plane = has_wing and has_surfaces and not d.get("motors") and "frame" not in d and "vtol" not in d
     mass = _get(d, "mass", "spec")
     low = _positive(_num(mass, "min_kg", "mass"), "mass.min_kg")
     mass.setdefault("max_kg", low)
