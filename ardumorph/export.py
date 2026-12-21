@@ -388,7 +388,7 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     if spec.site:
         lines += [f"The values of this section are for the air at {spec.site} ({100 * spec.site_density:.0f} % of the density at sea level). The tune is that of sea level: "
                   "the firmware measures the density and corrects the thrust. After the correction, the loop gain at the site is "
-                  f"{20 * math.log10(site_loop_gain(vehicle)):+.1f} dB from that of the tune.", ""]
+                  "/".join(f"{20 * math.log10(g):+.1f}" for g in site_loop_gain(vehicle)) + " dB (roll/pitch/yaw) from that of the tune.", ""]
     lines += ["| | Minimum mass | Maximum mass |", "|---|---|---|"]
     rows = [("Mass (kg)", lambda c: f"{c.mass:.3f}")]
     if spec.rotors or spec.heli is not None:

@@ -365,8 +365,9 @@ def test_the_site_changes_the_figures_and_not_the_tune():
     assert v1.max.hover == v0.max.hover and np.array_equal(v1.max.ka, v0.max.ka) and v1.gyro_filter_hz == v0.gyro_filter_hz
     site = at_site(v1)
     assert spec.site_density < site.max.twr / v0.max.twr < 0.9
-    assert at_site(v0) is v0 and at_site(site) is site and site_loop_gain(v0) == 1.0
-    assert 1.12 < site_loop_gain(v1) < 1.3 and site_loop_gain(v1) == pytest.approx(float(np.max(site.min.ka / v0.min.ka)) / spec.site_density, rel=0.02)
+    assert at_site(v0) is v0 and at_site(site) is site and np.all(site_loop_gain(v0) == 1.0)
+    assert np.all((site_loop_gain(v1) > 1.12) & (site_loop_gain(v1) < 1.3))
+    assert site_loop_gain(v1) == pytest.approx(site.min.ka / v0.min.ka / spec.site_density, rel=0.02)
     assert any("Air density" in w for w in app.check(high)["warnings"]) and not any("Air density" in w for w in app.check(d)["warnings"])
     with pytest.raises(SpecError, match="in the air at 5000 m and 10 °C: hover throttle"):
         app.check({**d, "site": {"altitude_m": 5000, "temperature_c": 10}})
@@ -385,7 +386,22 @@ def test_the_density_correction_has_the_limits_of_the_firmware():
 
     v = analyze(parse_spec({**example("quad10"), "site": {"altitude_m": -400, "temperature_c": -50}}))
     assert v.spec.site_density > 1.3
-    assert site_loop_gain(v) == pytest.approx(float(np.max(at_site(v).max.ka / v.max.ka)) / 1.25, rel=0.02)
+    assert site_loop_gain(v) == pytest.approx(at_site(v).max.ka / v.max.ka / 1.25, rel=0.02)
+
+
+@pytest.mark.parametrize("name, plain", [("tricopter", []), ("coax", []), ("bicopter", [1, 2]), ("bicopter_tiltrotor", [1, 2]), ("tiltrotor", [2])])
+def test_the_firmware_does_not_correct_a_tilt_command(name, plain):
+    """AP_MotorsTailsitter::output_armed_stabilizing and Tiltrotor::vectoring send pitch and yaw to the tilt servos as they are; the lift
+    of the hover is the same in thin air, so that loop gain stays. AP_MotorsTri corrects its yaw servo, AP_MotorsCoax its vanes."""
+    from ardumorph.physics import site_loop_gain, warnings
+
+    v = analyze(parse_spec({**example(name), "site": {"altitude_m": 2000}}))
+    gain = site_loop_gain(v)
+    for axis in range(3):
+        assert gain[axis] == pytest.approx(1.0, abs=0.01) if axis in plain else gain[axis] > 1.05
+    if name == "tricopter":
+        text = next(w for w in warnings(v) if "Air density" in w)
+        assert "yaw +1.7 dB (x 0.82)" in text and "roll" not in text
 
 
 def test_the_standard_atmosphere_of_the_site():

@@ -831,13 +831,19 @@ def at_site(vehicle: Vehicle) -> Vehicle:
     return replace(air, gyro_filter_hz=vehicle.gyro_filter_hz)
 
 
-def site_loop_gain(vehicle: Vehicle) -> float:
-    """The largest loop gain at [site] over that at sea level, with the density correction of the firmware. It is above 1 in thin air:
+def site_loop_gain(vehicle: Vehicle) -> np.ndarray:
+    """Roll, pitch, yaw: the loop gain at [site] over that at sea level, with the density correction of the firmware. It is above 1 in thin air:
     the rotor turns faster at the same duty, so the thrust falls less than the density. The firmware limits the ratio to 0.5 to 1.25."""
-    if vehicle.spec.site_density == 1.0:
-        return 1.0
+    spec = vehicle.spec
+    if spec.site_density == 1.0:
+        return np.ones(3)
+    correction = np.full(3, 1 / min(max(spec.site_density, 0.5), 1.25))
+    if spec.frame_class == 10:  # AP_MotorsTailsitter sends pitch and yaw to the tilt servos without the correction
+        correction[1:] = 1.0
+    elif spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2:  # Tiltrotor::vectoring, the same for yaw
+        correction[2] = 1.0
     sea, air = analyze(replace(vehicle.spec, air=1.0)), at_site(vehicle)
-    return max(float(np.max(a.ka / s.ka)) for s, a in ((sea.min, air.min), (sea.max, air.max))) / min(max(vehicle.spec.site_density, 0.5), 1.25)
+    return np.maximum(air.min.ka / sea.min.ka, air.max.ka / sea.max.ka) * correction
 
 
 def warnings(vehicle: Vehicle) -> list[str]:
@@ -860,11 +866,10 @@ def warnings(vehicle: Vehicle) -> list[str]:
             if hover > limit:
                 out.append(f"The battery cannot carry the hover current: {hover:.1f} A at maximum mass and an empty pack, above the "
                            f"continuous {limit:.1f} A of the pack (c_rating x capacity). It overheats and sags. Use a pack with a higher rating or more cells in parallel.")
-        extra = site_loop_gain(vehicle)
-        if extra > 1.12:  # 1 dB: what the tuner keeps above its gain margin limit
-            out.append(f"Air density at {spec.site}: the loop gain is {20 * math.log10(extra):.1f} dB above that of the tune, after the density correction of the "
-                       f"firmware. The gain margin is smaller by that much. For flights at this site, "
-                       f"multiply the P, I and D rate gains by {1 / extra:.2f}.")
+        high = [f"{axis} {20 * math.log10(g):+.1f} dB (x {1 / g:.2f})" for axis, g in zip(("roll", "pitch", "yaw"), site_loop_gain(vehicle)) if g > 1.12]
+        if high:  # 1 dB: what the tuner keeps above its gain margin limit
+            out.append(f"Air density at {spec.site}: after the density correction of the firmware, the loop gain is above that of the tune, and the gain margin is "
+                       f"smaller by as much: {', '.join(high)}. For flights at this site, multiply the P, I and D rate gains of the axis by the number in parentheses.")
         if vehicle.max.twr < 1.6:
             out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
         if vehicle.min.twr > 18:
