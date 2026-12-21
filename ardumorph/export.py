@@ -18,6 +18,11 @@ PLANE_LOG_BITMASK = 65535 | (1 << 20)  # ArduPlane all + Fullrate Attitude / Qua
 BANK_RATE_LOW = 30.0  # deg/s: below this, the report tells the user that the vehicle banks slowly
 
 
+def _firmware_hover_ff(spec) -> bool:
+    """True if ArduPlane's Tailsitter::setup sets Q_A_RAT_PIT_FF and Q_A_RAT_YAW_FF to 0.2 (frame class 10 with the tailsitter on)."""
+    return bool(spec.wings) and spec.frame_class == 10 and not (spec.vtol is not None and spec.vtol.kind == "tiltrotor")
+
+
 def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
     """Parameters that depend on mass. tuned: [3, 6] rate P, I, D, FLTD, FLTE, angle P for roll, pitch, yaw."""
     out = {}
@@ -33,6 +38,8 @@ def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
         }
         if case.ff is not None:
             out[f"ATC_RAT_{axis}_FF"] = float(case.ff[i])
+        elif axis in ("PIT", "YAW") and _firmware_hover_ff(vehicle.spec):
+            out[f"ATC_RAT_{axis}_FF"] = 0.0  # the tune models no hover FF; the firmware would set 0.2
     if vehicle.spec.heli is None:
         out |= dict(zip(("MOT_THST_HOVER", "PSC_D_ACC_P", "PSC_D_ACC_I"), vertical_gains(case.hover)))
     else:

@@ -503,3 +503,78 @@ def test_the_gazebo_bicopter_tiltrotor_has_the_servos_of_the_sitl_plant(tmp_path
         assert int(tilt.attrib["channel"]) + 1 == fns[75 if left else 76]
         angle = lambda us: (float(us - 1000) / 1000 + float(tilt.findtext("offset"))) * float(tilt.findtext("multiplier"))
         assert [round(math.degrees(angle(us)), 3) for us in (1000, trim, 2000)] == pytest.approx([90.0, 0.0, -yaw_deg], abs=0.1)
+
+
+def test_the_13th_motor_has_servo_function_160():
+    """MOT_13 is function 160; before, the export gave function 86 (a spoiler) from the 13th motor on."""
+    assert [gazebo_export._motor_servo_function(i) for i in (7, 8, 11, 12, 13)] == [40, 82, 85, 160, 161]
+
+
+def _plane_raw():
+    import tomllib
+
+    return tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+
+
+def _joint_names(raw, tmp_path):
+    from ardumorph.spec import parse_spec
+
+    root = ET.parse(gazebo_export.export(parse_spec(raw), tmp_path / "m")["model"]).getroot()
+    return root, [j.attrib["name"] for j in root.findall("./model/joint")]
+
+
+def test_an_unpaired_surface_on_a_wing_with_a_paired_surface_keeps_its_joint(tmp_path):
+    """Before, a wing with ailerons and an elevator lost the elevator: only the paired surfaces got joints."""
+    raw = _plane_raw()
+    raw["surfaces"].append({"type": "elevator", "wing": 0, "span_fraction": [0.0, 0.4], "chord_fraction": 0.2, "max_deg": 20, "tau_s": 0.04})
+    _, names = _joint_names(raw, tmp_path)
+    assert {"aileron_0_left_joint", "aileron_0_right_joint", "elevator_1_joint", "rudder_2_joint", "elevator_3_joint"} <= set(names)
+
+
+def _rudder_gain_and_up(raw, tmp_path):
+    root, _ = _joint_names(raw, tmp_path)
+    mult = float(next(c for c in root.iter("control") if c.findtext("jointName") == "rudder_2_joint").findtext("multiplier"))
+    link = next(p for p in root.findall("./model/plugin") if p.findtext("control_joint_name") == "rudder_2_joint")
+    return mult, _parse_vec(link.findtext("upward"))
+
+
+def test_a_rudder_on_a_fin_with_negative_dihedral_flips_its_multiplier_with_the_lift_normal(tmp_path):
+    """The side force of a rudder command must not depend on which way the fin points (sitl.py takes the sign from the normal)."""
+    up_raw = _plane_raw()
+    down_raw = _plane_raw()
+    down_raw["wings"][2]["dihedral_deg"] = -90.0
+    m_up, n_up = _rudder_gain_and_up(up_raw, tmp_path / "a")
+    m_dn, n_dn = _rudder_gain_and_up(down_raw, tmp_path / "b")
+    assert n_up[1] > 0.5 and n_dn[1] < -0.5
+    assert m_up * n_up[1] == pytest.approx(m_dn * n_dn[1])  # the same side force for the same command
+
+
+def test_the_gazebo_bicopter_tailsitter_has_the_servos_of_the_param_file(tmp_path):
+    """Frame class 10 with a tailsitter: ThrottleLeft/Right (73/74) drive the rotors and TiltMotorLeft/Right (75/76) tilt
+    the nacelles (export.servo_functions). Before, the rotors were on functions 33/34 and there were no tilt joints."""
+    import tomllib
+
+    from ardumorph import export
+    from ardumorph.spec import parse_spec
+
+    b = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf-8"))
+    d.pop("motors", None)
+    d |= {k: b[k] for k in ("frame", "mass", "battery", "motor", "prop", "tilt")} | {"vtol": {"type": "tailsitter"}}
+    d["wing"] = d["wing"] | {"mass_kg": 0.1}
+    d["surfaces"] = [{"type": "elevon", "wing": 0, "span_fraction": [0.2, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04}]
+    spec = parse_spec(d)
+    out = gazebo_export.export(spec, tmp_path / "m")
+    values = _parse_param_file(next((tmp_path / "m").glob("*.param")))
+    fns = export.servo_functions(spec)
+    by_fn = {f: int(k[5:-9]) for k, f in fns.items() if f in (73, 74, 75, 76)}
+    assert sorted(by_fn) == [73, 74, 75, 76]
+    assert {int(v) for k, v in values.items() if k.endswith("_FUNCTION")} >= {73, 74, 75, 76}
+    assert not {int(v) for k, v in values.items() if k.endswith("_FUNCTION")} & {33, 34}
+    for f, c in by_fn.items():
+        assert values[f"SERVO{c}_FUNCTION"] == f
+    controls = {c.findtext("jointName"): c for c in ET.parse(out["model"]).getroot().iter("control")}
+    for i, rotor in enumerate(spec.rotors):
+        left = rotor.position[1] < 0
+        assert int(controls[f"rotor_{i}_joint"].attrib["channel"]) + 1 == by_fn[73 if left else 74]
+        assert int(controls[f"tilt_{i}_joint"].attrib["channel"]) + 1 == by_fn[75 if left else 76]

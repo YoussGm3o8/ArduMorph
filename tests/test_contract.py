@@ -227,6 +227,28 @@ def test_bicopter_tiltrotor_exports_tilt_type_3_with_its_servos():
     assert "SERVOx_TRIM" in p.report and "Q_TILT_YAW_ANGLE" in p.report
 
 
+def test_a_frame_class_10_tailsitter_exports_the_hover_rate_feedforward_it_models():
+    """Tailsitter::setup sets Q_A_RAT_PIT_FF and Q_A_RAT_YAW_FF to 0.2 for frame class 10. The tune models no hover FF
+    there, so the export writes 0 explicitly; a multirotor and a bicopter tiltrotor keep the firmware default (no FF line)."""
+    from ardumorph import export
+
+    b = raw("bicopter")
+    w = raw("wing45")
+    w.pop("motors", None)
+    w |= {k: b[k] for k in ("frame", "mass", "battery", "motor", "prop", "tilt")} | {"vtol": {"type": "tailsitter"}}
+    w["wing"] = w["wing"] | {"mass_kg": 0.1}
+    w["surfaces"] = [{"type": "elevon", "wing": 0, "span_fraction": [0.2, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04}]
+    tuned = np.tile([0.1, 0.1, 0.001, 20.0, 20.0, 10.0], (3, 1))
+
+    def ff(name_or_spec):
+        v = analyze(parse_spec(name_or_spec) if isinstance(name_or_spec, dict) else load_spec(EXAMPLES / f"{name_or_spec}.toml"))
+        assert v.min.ff is None
+        return {k: x for k, x in export.scheduled(v, v.min, tuned).items() if k.endswith("_FF")}
+
+    assert ff(w) == {"ATC_RAT_PIT_FF": 0.0, "ATC_RAT_YAW_FF": 0.0}
+    assert ff("bicopter") == {} and ff("bicopter_tiltrotor") == {} and ff("quad10") == {}
+
+
 def test_bicopter_tiltrotor_sitl_servo_is_linear_from_full_forward_to_back():
     """SERVOx_MIN: 90 deg forward; trim: up; SERVOx_MAX: back by Q_TILT_YAW_ANGLE (export.bicopter_tilt_servo). A tilt
     back moves the thrust line behind the CG: nose up."""

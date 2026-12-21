@@ -122,11 +122,7 @@ def _cyl_geom(radius: float, length: float) -> str:
     return f"<cylinder><radius>{radius:.6g}</radius><length>{length:.6g}</length></cylinder>"
 
 
-def _motor_servo_function(ch: int) -> int:
-    """ArduPilot SERVOx_FUNCTION for 0-based motor channel index (MOT_1=33..MOT_8=40, MOT_9=82..MOT_12=85)."""
-    if ch < 8:
-        return 33 + ch
-    return 82 + (ch - 8)
+_motor_servo_function = param_export._motor_servo_function
 
 
 def _vehicle_kind(spec: Spec) -> str:
@@ -346,7 +342,9 @@ def _surface_plan(spec: Spec) -> list[dict]:
             plan.append({
                 "name": f"rudder_{si}", "wing": surf.wing, "side": 0.0,
                 "channel": 3, "function": 21, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": 2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection,
+                # as sitl.py: the sign follows the side the fin leans to (the y of its lift normal)
+                "multiplier": (2.0 if math.sin(w.dihedral) >= 0.0 else -2.0) * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
         elif surf.kind == "ruddervator" and abs(float(w.position[1])) <= 1e-3:
@@ -732,6 +730,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     # --- Rotors ---
     is_single_coax = kind == "multirotor" and spec.frame_class in (8, 9)
     is_bicopter = kind == "multirotor" and spec.frame_class == 10
+    ts_bicopter = kind == "tailsitter" and spec.frame_class == 10  # ArduPlane tailsitter motor class: functions 73..76 of export.servo_functions
+    ts_channels = {int(f): int(k[5:-9]) - 1 for k, f in param_export.servo_functions(spec).items() if f in (73, 74, 75, 76)} if ts_bicopter else {}
     yaw_servo = next((int(k[5:-9]) - 1 for k, f in param_export.servo_functions(spec).items() if f == 39), None) if spec.rotors else None
     is_tri_tail_servo = spec.frame_class == 7 and yaw_servo is not None  # also a tricopter QuadPlane or tiltrotor without vectored yaw
     if is_single_coax:
@@ -859,11 +859,13 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             params[f"SERVO{yaw_servo + 1}_TRIM"] = 1500
             params["MOT_YAW_SV_ANGLE" if kind == "multirotor" else "Q_M_YAW_SV_ANGLE"] = param_export._round(math.degrees(max_rad))
             parent_link = yaw_link
-        elif is_bicopter:
+        elif is_bicopter or (ts_bicopter and 75 in ts_channels):
             # Bicopter: right motor on CH_1 (fn 74) / tilt CH_3 (fn 76), left motor on CH_2 (fn 73) / tilt CH_4 (fn 75).
+            # A tailsitter bicopter has the same functions on the channels of export.servo_functions.
             max_rad = spec.tilt.max_deflection if spec.tilt else math.radians(35.0)
             is_left = p_flu[1] >= 0.0
-            t_ch, t_fn = (3, 75) if is_left else (2, 76)
+            t_fn = 75 if is_left else 76
+            t_ch = ts_channels[t_fn] if ts_bicopter else (3 if is_left else 2)
             tilt_link = f"tilt_{i}_link"
             tilt_joint = f"tilt_{i}_joint"
             child_inertials.append((nac_mass, p_flu, _NACELLE_INERTIA))
@@ -918,6 +920,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         elif is_bicopter:
             is_left = p_flu[1] >= 0.0
             servo_ch, servo_fn = (1, 73) if is_left else (0, 74)
+        elif ts_bicopter and 73 in ts_channels:
+            servo_fn = 73 if p_flu[1] >= 0.0 else 74
+            servo_ch = ts_channels[servo_fn]
         elif kind == "tiltrotor" and spec.vtol.tilt_type == 3:  # ThrottleLeft 73, ThrottleRight 74
             servo_ch, servo_fn = tilt_channels["73" if rotor.position[1] < 0 else "74"]
         else:
@@ -994,12 +999,43 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             plugins_xml += fixed_part(wing.area, 0.5 * wing.span)
             continue
 
+        def unpaired_surface(s, area):
+            """Hinge, servo and lift plugin of a surface that is one piece (an elevator, a rudder, a single V-tail half)."""
+            jname = f"{s['name']}_joint"
+            lname = f"{s['name']}_link"
+            child_inertials.append((_HINGE_MASS, cp_base, _HINGE_INERTIA))
+            links_xml.append(
+                f'<link name="{lname}">{_pose(cp_base)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>'
+            )
+            joints_xml.append(
+                f'<joint name="{jname}" type="revolute">'
+                "<parent>base_link</parent>"
+                f"<child>{lname}</child>"
+                "<axis><xyz>0 1 0</xyz>"
+                f"<limit><lower>{-s['max_deflection']:.6g}</lower><upper>{s['max_deflection']:.6g}</upper>"
+                "<effort>5</effort><velocity>20</velocity></limit>"
+                "<dynamics><damping>0.02</damping></dynamics>"
+                "</axis></joint>"
+            )
+            plugins_xml.append(_apply_joint_force_xml(jname))
+            plugins_xml.append(
+                _wing_lift_drag_xml(
+                    area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0,
+                    control_joint=jname, rad_to_cl=s["rad_to_cl"],
+                )
+            )
+            controls_xml.append(_position_control_xml(s["channel"], jname, s["multiplier"], s["offset"]))
+            params[f"SERVO{s['channel'] + 1}_FUNCTION"] = s["function"]
+            params[f"SERVO{s['channel'] + 1}_MIN"] = 1000
+            params[f"SERVO{s['channel'] + 1}_MAX"] = 2000
+            params[f"SERVO{s['channel'] + 1}_TRIM"] = 1500
+
         # Split symmetric aileron/elevon wing into left/right controlled panels + optional fixed center panel.
         paired = [s for s in wing_surfs if s["side"] != 0.0]
         if paired:
             sf0, sf1 = paired[0]["span_fraction"]
             ctrl_frac = sf1 - sf0
-            center_frac = max(0.0, 1.0 - ctrl_frac)
+            center_frac = max(0.0, 1.0 - ctrl_frac - sum(u["span_fraction"][1] - u["span_fraction"][0] for u in wing_surfs if u["side"] == 0.0))
             if center_frac > 0.01:
                 plugins_xml += fixed_part(wing.area * center_frac, center_frac * 0.5 * wing.span)
             y_mid = 0.5 * (sf0 + sf1) * (0.5 * wing.span)
@@ -1040,36 +1076,12 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 params[f"SERVO{s['channel'] + 1}_MIN"] = 1000
                 params[f"SERVO{s['channel'] + 1}_MAX"] = 2000
                 params[f"SERVO{s['channel'] + 1}_TRIM"] = 1500
+        if not paired:
+            unpaired_surface(wing_surfs[0], wing.area)
         else:
-            s = wing_surfs[0]
-            jname = f"{s['name']}_joint"
-            lname = f"{s['name']}_link"
-            child_inertials.append((_HINGE_MASS, cp_base, _HINGE_INERTIA))
-            links_xml.append(
-                f'<link name="{lname}">{_pose(cp_base)}{_inertial_xml(_HINGE_MASS, np.zeros(3), _HINGE_INERTIA)}</link>'
-            )
-            joints_xml.append(
-                f'<joint name="{jname}" type="revolute">'
-                "<parent>base_link</parent>"
-                f"<child>{lname}</child>"
-                "<axis><xyz>0 1 0</xyz>"
-                f"<limit><lower>{-s['max_deflection']:.6g}</lower><upper>{s['max_deflection']:.6g}</upper>"
-                "<effort>5</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.02</damping></dynamics>"
-                "</axis></joint>"
-            )
-            plugins_xml.append(_apply_joint_force_xml(jname))
-            plugins_xml.append(
-                _wing_lift_drag_xml(
-                    wing.area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0,
-                    control_joint=jname, rad_to_cl=s["rad_to_cl"],
-                )
-            )
-            controls_xml.append(_position_control_xml(s["channel"], jname, s["multiplier"], s["offset"]))
-            params[f"SERVO{s['channel'] + 1}_FUNCTION"] = s["function"]
-            params[f"SERVO{s['channel'] + 1}_MIN"] = 1000
-            params[f"SERVO{s['channel'] + 1}_MAX"] = 2000
-            params[f"SERVO{s['channel'] + 1}_TRIM"] = 1500
+            for s in wing_surfs:
+                if s["side"] == 0.0:  # after the paired panels; its area is the piece of the centre panel that it hinges
+                    unpaired_surface(s, wing.area * (s["span_fraction"][1] - s["span_fraction"][0]))
 
     # Add small wingtip vertical fin stabilizer for tailless flying wings without a vertical fin in spec.wings.
     if kind == "plane" and spec.wings and all(abs(w.dihedral) < 0.7 for w in spec.wings):
