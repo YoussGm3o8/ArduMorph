@@ -96,3 +96,11 @@ def test_random_wing_spec_is_a_valid_spec():
         chord = wing.area / wing.span
         behind = [(cg - wing.position) @ aero.wing_axes(wing)[0] / chord for cg in cgs]
         assert 0.049 < min(behind) < 0.201  # the wing is behind the centre of gravity at the two masses
+
+
+def test_training_on_fewer_than_ten_vehicles_keeps_one_for_the_held_out_error():
+    """The app allows a training run with 10 vehicles; with fewer than 10 that pass, the held-out set was empty."""
+    pytest.importorskip("torch")
+    rng = np.random.default_rng(0)
+    model = surrogate.train({"ok": np.ones(9, bool), "invariants": rng.random((9, 7)), "targets": rng.random((9, 18))}, epochs=1)
+    assert np.isfinite(model["spread_limit"]) and np.isfinite(model["held_out_error"])

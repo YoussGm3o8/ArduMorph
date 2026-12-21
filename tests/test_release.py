@@ -57,3 +57,4 @@ def test_wheel_includes_model_and_lua(tmp_path):
         names = set(zf.namelist())
     assert "ardumorph/data/surrogate.npz" in names
     assert "ardumorph/lua/ardumorph.lua" in names
+    assert "ardumorph/data/motors.json" in names  # the motor catalog of the app

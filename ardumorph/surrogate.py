@@ -199,8 +199,8 @@ def train(data: dict, epochs: int = 600, seed: int = 0, progress=print) -> dict:
     y = torch.tensor((y - mean) / std, dtype=torch.float32)
 
     order = torch.randperm(len(x))
-    held = order[: len(x) // 10]
-    fit = order[len(x) // 10:]
+    n_held = max(1, len(x) // 10)  # at least one vehicle for the held-out error and the spread limit
+    held, fit = order[:n_held], order[n_held:]
     nets = []
     for member in range(ENSEMBLE):
         net = net_of()
