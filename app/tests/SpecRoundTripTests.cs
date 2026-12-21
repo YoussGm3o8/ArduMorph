@@ -1532,4 +1532,29 @@ public class SpecRoundTripTests
         Assert.Null(err2);
         Assert.Equal(-0.5, AsDouble(rt2!["motors"]![0]!["axis"]![1]), 4);
     }
+
+    [AvaloniaFact]
+    public void ATomlWithWrongValueTypesLoadsAndTheFormStaysEditable()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view);
+        // Python "read" is tomllib: it does not check types. A number where a string belongs must not throw out of Load.
+        var d = LoadTomlAsJson(root, Path.Combine(root, "examples", "quadplane.toml"));
+        d["vtol"] = new JsonObject { ["type"] = 1 };
+        d["controller"] = new JsonObject { ["fast_rate"] = "yes" };
+        d["esc"] = new JsonObject { ["telemetry"] = 1 };
+        d["heli"] = new JsonObject { ["head_type"] = 2 };
+        d["surfaces"]![0]!["type"] = 3;
+        d["mass"]!["inertia_kgm2"] = new JsonArray(0.01, 0.01, 0.02);
+        Assert.True(view.Load(d));
+        Assert.False(view.FirstFlightCheckedForTest);
+
+        // The form takes edits again: an airframe edit clears the calibration, which a stuck loading flag would skip.
+        view.SetFieldForTest("mass.min_kg", "1.5");
+        var (spec, error) = view.Read();
+        Assert.Null(error);
+        Assert.Null(spec!["mass"]!["inertia_kgm2"]);
+        Assert.True(view.FirstFlightCheckedForTest);
+    }
 }

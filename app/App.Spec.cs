@@ -74,6 +74,11 @@ public partial class MainView
         ? (v.TryGetValue(out double d) ? d : v.TryGetValue(out long l) ? l : v.TryGetValue(out int i) ? i : null)
         : null;
 
+    // A TOML read does not check types: a value of the wrong type counts as absent.
+    static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s : null;
+
+    static bool Flag(JsonNode? node) => node is JsonValue v && v.TryGetValue(out bool b) && b;
+
     static JsonNode? Get(JsonObject d, string path) => path.Split('.').Aggregate((JsonNode?)d, (node, key) => node is JsonObject o ? o[key] : null);
 
     // A log calibration always writes motor.tau_s or mass.inertia_kgm2; prop.thrust_max_n alone can be thrust-stand data.
@@ -337,78 +342,81 @@ public partial class MainView
         }
         edits++;
         loading = true;
-        motorCatalog.SelectedIndex = -1;  // a new specification: the motor of the catalog shows again only when it is picked
-        propCatalog.SelectedIndex = batteryCatalog.SelectedIndex = -1;
-        if (d["wing"] is JsonObject one)
+        try
         {
-            var aero = d["aero"] as JsonObject ?? new JsonObject();
-            var wingPanel = one.DeepClone().AsObject();
-            foreach (var key in new[] { "cruise_ms", "airspeed_min_ms", "cd0", "body_drag_area_m2" })
+            motorCatalog.SelectedIndex = -1;  // a new specification: the motor of the catalog shows again only when it is picked
+            propCatalog.SelectedIndex = batteryCatalog.SelectedIndex = -1;
+            if (d["wing"] is JsonObject one)
             {
-                if (wingPanel[key] is JsonNode v) aero[key] ??= v.DeepClone();
-                wingPanel.Remove(key);
+                var aero = d["aero"] as JsonObject ?? new JsonObject();
+                var wingPanel = one.DeepClone().AsObject();
+                foreach (var key in new[] { "cruise_ms", "airspeed_min_ms", "cd0", "body_drag_area_m2" })
+                {
+                    if (wingPanel[key] is JsonNode v) aero[key] ??= v.DeepClone();
+                    wingPanel.Remove(key);
+                }
+                if (aero.Count > 0) d["aero"] = aero;
+                d["wings"] = new JsonArray((JsonNode)wingPanel);
+                d.Remove("wing");
             }
-            if (aero.Count > 0) d["aero"] = aero;
-            d["wings"] = new JsonArray((JsonNode)wingPanel);
-            d.Remove("wing");
-        }
-        spec = d;
-        explicitMotors = hasFrame && hasPos;
-        table.Children.Clear(); rows.Clear();
-        overrideTable.Children.Clear(); overrideRows.Clear();
-        wingTable.Children.Clear(); wingRows.Clear();
-        surfaceTable.Children.Clear(); surfaceRows.Clear();
-        foreach (var w in (d["wings"] as JsonArray ?? []).OfType<JsonObject>()) AddWing(w);
-        foreach (var s in (d["surfaces"] as JsonArray ?? []).OfType<JsonObject>()) AddSurface(s);
-        wingCard.IsExpanded = wingRows.Count > 0;
-        if (hasPos)
-        {
-            foreach (var m in (d["motors"] as JsonArray ?? []).OfType<JsonObject>())
+            spec = d;
+            explicitMotors = hasFrame && hasPos;
+            table.Children.Clear(); rows.Clear();
+            overrideTable.Children.Clear(); overrideRows.Clear();
+            wingTable.Children.Clear(); wingRows.Clear();
+            surfaceTable.Children.Clear(); surfaceRows.Clear();
+            foreach (var w in (d["wings"] as JsonArray ?? []).OfType<JsonObject>()) AddWing(w);
+            foreach (var s in (d["surfaces"] as JsonArray ?? []).OfType<JsonObject>()) AddSurface(s);
+            wingCard.IsExpanded = wingRows.Count > 0;
+            if (hasPos)
             {
-                var extra = m.DeepClone().AsObject();
-                extra.Remove("position_m"); extra.Remove("spin");
-                AddRow([.. (m["position_m"] as JsonArray ?? []).Select(x => (AsDouble(x) ?? 0) * 1000)], (string?)m["spin"] == "cw", extra);
+                foreach (var m in (d["motors"] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    var extra = m.DeepClone().AsObject();
+                    extra.Remove("position_m"); extra.Remove("spin");
+                    AddRow([.. (m["position_m"] as JsonArray ?? []).Select(x => (AsDouble(x) ?? 0) * 1000)], Text(m["spin"]) == "cw", extra);
+                }
             }
-        }
-        else if (d["motors"] is JsonArray ovs)
-            foreach (var m in ovs.OfType<JsonObject>()) AddOverrideRow(m, d);
-        overrideCard.IsExpanded = overrideRows.Count > 0;  // a specification without overrides shows the section closed
-        frame.SelectedIndex = index;
-        UpdateFrameVisibility();
-        var vk = (string?)Get(d, "vtol.type");
-        var vIdx = Array.FindIndex(VtolModes, v => v.Kind == vk);
-        vtolMode.SelectedIndex = vIdx >= 0 ? vIdx : 0;
-        UpdateVtolVisibility();
-        var ht = (string?)Get(d, "heli.head_type");
-        var hIdx = Array.IndexOf(HeliHeads, ht ?? "fbl");
-        heliHead.SelectedIndex = hIdx >= 0 ? hIdx : 0;
-        chemistry.SelectedIndex = cIdx;
-        for (var i = 0; i < Fields.Length; i++)
-        {
-            var (_, _, _, path, scale, size, _, _) = Fields[i];
-            if (path == "payload")
+            else if (d["motors"] is JsonArray ovs)
+                foreach (var m in ovs.OfType<JsonObject>()) AddOverrideRow(m, d);
+            overrideCard.IsExpanded = overrideRows.Count > 0;  // a specification without overrides shows the section closed
+            frame.SelectedIndex = index;
+            UpdateFrameVisibility();
+            var vk = Text(Get(d, "vtol.type"));
+            var vIdx = Array.FindIndex(VtolModes, v => v.Kind == vk);
+            vtolMode.SelectedIndex = vIdx >= 0 ? vIdx : 0;
+            UpdateVtolVisibility();
+            var ht = Text(Get(d, "heli.head_type"));
+            var hIdx = Array.IndexOf(HeliHeads, ht ?? "fbl");
+            heliHead.SelectedIndex = hIdx >= 0 ? hIdx : 0;
+            chemistry.SelectedIndex = cIdx;
+            for (var i = 0; i < Fields.Length; i++)
             {
-                var delta = AsDouble(Get(d, "mass.max_kg")) - AsDouble(Get(d, "mass.min_kg"));
-                boxes[i][0].Text = delta is double v && !double.IsNaN(v) ? Show(v * scale) : "";
-                continue;
+                var (_, _, _, path, scale, size, _, _) = Fields[i];
+                if (path == "payload")
+                {
+                    var delta = AsDouble(Get(d, "mass.max_kg")) - AsDouble(Get(d, "mass.min_kg"));
+                    boxes[i][0].Text = delta is double v && !double.IsNaN(v) ? Show(v * scale) : "";
+                    continue;
+                }
+                var value = Get(d, path);
+                for (var j = 0; j < size; j++)
+                    boxes[i][j].Text = AsDouble(size == 1 ? value : value?[j]) is double v && !double.IsNaN(v) ? Show(v * scale) : "";
             }
-            var value = Get(d, path);
-            for (var j = 0; j < size; j++)
-                boxes[i][j].Text = AsDouble(size == 1 ? value : value?[j]) is double v && !double.IsNaN(v) ? Show(v * scale) : "";
+            fastRate.IsChecked = Flag(Get(d, "controller.fast_rate"));
+            telemetry.IsChecked = Flag(Get(d, "esc.telemetry"));
+            hasWing.IsChecked = d["wings"] != null;
+            UpdateFrameVisibility();
+            calibratedFromLog = IsCalibrated(d);  // any measured value: inertia, thrust, torque scale or motor lag
+            firstFlight.IsChecked = !calibratedFromLog;
+            UpdateTuneButtonLabel();
+            result.Text = "";
+            lastReport = lastSummary = null;
+            showingReport = false;
+            outputDrawer.IsVisible = false;
+            ClearTune();
         }
-        fastRate.IsChecked = (bool?)Get(d, "controller.fast_rate") == true;
-        telemetry.IsChecked = (bool?)Get(d, "esc.telemetry") == true;
-        hasWing.IsChecked = d["wings"] != null;
-        UpdateFrameVisibility();
-        calibratedFromLog = IsCalibrated(d);  // any measured value: inertia, thrust, torque scale or motor lag
-        firstFlight.IsChecked = !calibratedFromLog;
-        UpdateTuneButtonLabel();
-        result.Text = "";
-        lastReport = lastSummary = null;
-        showingReport = false;
-        outputDrawer.IsVisible = false;
-        ClearTune();
-        loading = false;
+        finally { loading = false; }  // a throw from the code above must not leave the form locked
         if (Custom || explicitMotors) DrawTable();
         if (autoCheck) { timer.Stop(); timer.Start(); }
         return true;
@@ -654,7 +662,7 @@ public partial class MainView
     void AddSurface(JsonObject? s = null)
     {
         var extra = s?.DeepClone().AsObject() ?? new JsonObject();
-        var kind = (string?)s?["type"] ?? "aileron";
+        var kind = Text(s?["type"]) ?? "aileron";
         var typeIdx = Array.IndexOf(SurfaceTypes, kind);
         var typeBox = new ComboBox
         {
