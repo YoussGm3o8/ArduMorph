@@ -525,7 +525,7 @@ def test_the_attitude_target_is_used_on_vehicles_that_hover_level(monkeypatch, n
     d = example(f"{name}")
     seen = []
 
-    def stop(log, use_att=True):
+    def stop(log, use_att=True, loop_hz=400.0):
         seen.append(use_att)
         raise calibrate.LogError("stop")
 
@@ -534,3 +534,27 @@ def test_the_attitude_target_is_used_on_vehicles_that_hover_level(monkeypatch, n
     with pytest.raises(calibrate.LogError, match="stop"):
         calibrate.measure(analyze(parse_spec(d)), "unused.bin")
     assert seen == [use_att]
+
+
+def test_a_slow_controller_loop_may_log_below_90_hz(tmp_path):
+    d = example("quad10")
+    d["controller"] = {"loop_hz": 50}
+    hover_log(tmp_path / "fast.bin", d)
+    rate = logs.read(tmp_path / "fast.bin", ("RATE",))["RATE"]
+    step = int(round(1 / (np.median(np.diff(rate["t"])) * 50)))
+    columns = {"TimeUS": rate["t"][::step] * 1e6} | {name: rate[name][::step] for name in RATE.split(",")[1:]}
+    write_log(tmp_path / "slow.bin", columns)
+    out, _ = calibrate.calibrate(d, tmp_path / "slow.bin")  # LogError: "only 50 samples each second" before the fix
+    assert out["controller"]["loop_hz"] == 50
+    with pytest.raises(calibrate.LogError, match="samples each second"):
+        calibrate.calibrate(example("quad10"), tmp_path / "slow.bin")  # the same log is too slow for a 400 Hz loop
+
+
+def test_a_spec_with_a_tau_s_on_every_motor_is_calibrated_for_the_sport_profile(monkeypatch):
+    raw = example("quad10")
+    raw["motors"] = [m | {"tau_s": 0.03} for m in raw["motors"]]
+    v0 = analyze(parse_spec(raw))
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.ones(3), tau=1.5))
+    out, _ = calibrate.calibrate(raw, "unused.bin")
+    assert all(m["tau_s"] == pytest.approx(0.045) for m in out["motors"])
+    predict(parse_spec(out), iters=20, profile="sport")  # ValueError: the sport profile needs a calibrated specification

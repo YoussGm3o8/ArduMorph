@@ -73,6 +73,11 @@ class SpeedPoint:
     roll_rate: float  # rad/s, flight.roll_rate, the lower of the two masses
 
 
+def _has_tau(spec: Spec) -> bool:
+    """A measured motor time constant: motor.tau_s, or a tau_s on every motor (calibrate then writes the per-motor values only)."""
+    return spec.tau_motor is not None or all(r.tau_motor is not None for r in spec.rotors)
+
+
 def _gentle(params):
     out = params.copy()
     out[:, 5] = np.maximum(out[:, 5] * GENTLE["angle_p"], tune.BOUNDS_RP[5][0])
@@ -90,7 +95,7 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
             raise ValueError(f"the {profile} profile is for multirotors only")
         if spec.frame_class in (8, 9, 10):  # calibrate.py does not measure motor.tau_s on these frames
             raise ValueError(f"the {profile} profile is for matrix multirotors and Tricopters: the calibration measures their motor lag")
-        if spec.thrust_max is None or spec.tau_motor is None or spec.inertia is None or first_flight:
+        if spec.thrust_max is None or not _has_tau(spec) or spec.inertia is None or first_flight:
             raise ValueError(f"the {profile} profile needs a calibrated specification: fly the first-flight tune, "
                              "run `ardumorph calibrate`, then predict with the calibrated file")
     with tune.profile(profile):
@@ -167,7 +172,7 @@ def _takeoff(vehicle: Vehicle, plant, params, pair, factor: float, q=None, mid_p
     as `ardumorph calibrate` writes them) if that parameter set meets every margin limit, else 1.
     """
     spec = vehicle.spec
-    if factor >= 1 or spec.thrust_max is None or spec.tau_motor is None or spec.inertia is None:
+    if factor >= 1 or spec.thrust_max is None or not _has_tau(spec) or spec.inertia is None:
         return 1.0
     s = 1.0 / factor
     # the gains that ardumorph.lua flies: the script gains times the factor on roll and pitch at both masses (rate P, rate I,

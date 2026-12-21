@@ -46,7 +46,7 @@ _PROP_OVERRIDE_KEYS = frozenset({
 })
 
 
-def _flight(log, use_att: bool = True) -> tuple:
+def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
     """RATE messages in flight, hover throttle, and optional ATT desired roll/pitch angles."""
     messages = logs.read(log, ("RATE", "ATT"))
     if "RATE" not in messages:
@@ -74,7 +74,7 @@ def _flight(log, use_att: bool = True) -> tuple:
         raise LogError("the flight is too short: hover for 30 seconds or more, and move the sticks")
     flight = {name: x[keep] for name, x in rate.items()}
     hertz = 1 / np.median(np.diff(flight["t"]))
-    if hertz < MIN_RATE_HZ:
+    if hertz < min(MIN_RATE_HZ, 0.9 * loop_hz):  # a slow controller loop logs slowly
         raise LogError(f"the log has only {hertz:.0f} samples each second. Load the ArduMorph parameter file (LOG_BITMASK) and fly again")
     level = flight["AOut"] > 0.6 * hover_est
     if not level.any():
@@ -180,7 +180,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
     spec = vehicle.spec  # ATT is in the hover frame unless the vehicle is a tailsitter (it hovers nose up)
     tailsitter = (spec.vtol is not None and spec.vtol.kind == "tailsitter") or (bool(spec.wings) and spec.vtol is None and bool(spec.rotors))
     use_att = not tailsitter and logged.get("Q_TAILSIT_ENABLE", 0.0) == 0.0
-    flight, hover, att_des = _flight(log, use_att=use_att)
+    flight, hover, att_des = _flight(log, use_att=use_att, loop_hz=spec.controller.loop_hz)
     freq = np.geomspace(*BAND, POINTS)
     dt = float(np.median(np.diff(flight["t"])))
     grid = np.arange(flight["t"][0], flight["t"][-1], dt)
