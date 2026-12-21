@@ -114,7 +114,7 @@ def fixed(vehicle: Vehicle) -> dict:
     if spec.controller.fast_rate:
         div = max(1, min(10, round(spec.controller.gyro_rate_hz / spec.controller.loop_hz)))
         out |= {"FSTRATE_ENABLE": 1, "FSTRATE_DIV": div}
-    elif spec.controller.loop_hz != 400.0:
+    elif spec.controller.loop_hz != 400.0 or spec.wings:  # ArduPlane defaults SCHED_LOOP_RATE to 300 Hz with Q_ENABLE
         out["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))
     if not spec.wings:
         out["LOG_BITMASK"] = LOG_BITMASK

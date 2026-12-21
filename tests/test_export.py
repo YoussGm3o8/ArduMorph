@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from conftest import example
 
-from ardumorph import export, params
+from ardumorph import export, params, physics
 from ardumorph.physics import analyze
 from ardumorph.spec import SpecError, load_spec, parse_spec
 
@@ -147,3 +147,10 @@ def test_the_report_warns_when_the_empty_pack_cannot_hover():
     assert "**Cannot hover at the end of the pack:**" in text
     raw["battery"]["cell_v_min"] = 3.7  # land earlier
     assert "Cannot hover at the end of the pack" not in "\n".join(export._report_model(analyze(parse_spec(raw))))
+
+
+def test_an_arduplane_vtol_gets_the_loop_rate_of_the_tune():
+    """ArduPlane defaults SCHED_LOOP_RATE to 300 Hz with Q_ENABLE; the tune runs at controller.loop_hz."""
+    for name in ("quadplane", "tiltrotor", "wing45"):
+        v = analyze(load_spec(EXAMPLES / f"{name}.toml"))
+        assert export.fixed(v).get("SCHED_LOOP_RATE") == 400, name
