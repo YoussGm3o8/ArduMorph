@@ -796,7 +796,7 @@ public class SpecRoundTripTests
             if (name == "parts")
                 return Task.FromResult((string)JsonNode.Parse(args)!.AsArray()[0]! == "props"
                     ? """{"result":[{"name":"Maker 5x4.3x3","diameter_in":5,"pitch_in":4.3,"blades":3,"mass_kg":0.004,"source":"https://example.com/p"}]}"""
-                    : """{"result":[{"name":"Maker 6S 1300","chemistry":"lihv","cells":6,"capacity_mah":1300,"c_rating":100,"mass_kg":0.21,"source":"https://example.com/b"}]}""");
+                    : """{"result":[{"name":"Maker 6S 1300","chemistry":"lihv","cells":6,"capacity_mah":1300,"c_rating":100,"mass_kg":0.21,"size_m":[0.08,0.035,0.04],"source":"https://example.com/b"}]}""");
             if (name == "check") checkedSpec = JsonNode.Parse(args)!.AsArray()[0]!.AsObject();
             return Task.FromResult("""{"result":null,"error":"stub"}""");
         };
@@ -806,6 +806,8 @@ public class SpecRoundTripTests
         var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"));
         quad["battery"]!["cell_v_min"] = 3.5;  // a LiPo landing voltage: the LiHV pack takes the voltages of its chemistry
         quad["prop"]!["thrust_max_n"] = 9.0;  // measured with the old propeller
+        quad["motor"]!["tau_s"] = 0.04;  // the flight-log calibration of the old parts
+        quad["mass"]!["inertia_kgm2"] = new JsonArray(0.02, 0.02, 0.04);
         Assert.True(view.Load(quad));
         await view.PickPartForTest(false, 0);
         Assert.Contains("Values from https://example.com/p", view.ResultTextForTest);
@@ -821,6 +823,15 @@ public class SpecRoundTripTests
         Assert.Equal(1300, AsDouble(b["capacity_mah"]), 6);
         Assert.Null(b["cell_v_min"]);
         Assert.NotNull(b["position_m"]);  // the rest of the table stays
+        Assert.Null(checkedSpec["motor"]!["tau_s"]);
+        Assert.Null(checkedSpec["mass"]!["inertia_kgm2"]);
+        Assert.Contains("creativecommons.org/licenses/by/4.0", view.ResultTextForTest);
+
+        // the catalog pack size goes when the pack changes by hand
+        await view.PickPartForTest(true, 0);
+        view.SetFieldForTest("battery.mass_kg", "500");
+        var (d, _) = view.Read();
+        Assert.Null(d!["battery"]!["size_m"]);
     }
 
     [AvaloniaFact]

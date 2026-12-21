@@ -122,4 +122,4 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 
 ## Credits
 
-The propeller and battery catalogs (`ardumorph/data/props.json`, `batteries.json`) come from [FPV-DB](https://fpv-db.com) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Rebuild them with `python bench/parts.py`.
+The propeller and battery catalogs (`ardumorph/data/props.json`, `batteries.json`) come from [FPV-DB](https://fpv-db.com) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ArduMorph changed the data: it keeps only the fields that it uses, converts the units to kg and m, and leaves out implausible propeller masses and entries that the spec refuses. Rebuild them with `python bench/parts.py`.

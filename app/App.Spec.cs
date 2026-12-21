@@ -427,6 +427,7 @@ public partial class MainView
             ShowBanner("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.", isError: false);
         }
         if (path.StartsWith("motor.") && motorCatalog.SelectedIndex >= 0) { loading = true; motorCatalog.SelectedIndex = -1; loading = false; }  // no longer the catalog motor
+        if (path is "battery.mass_kg" or "battery.cells" && batteryCatalog.SelectedIndex >= 0 && spec["battery"] is JsonObject pack) pack.Remove("size_m");  // the size of the catalog pack
         foreach (var (prefix, box) in new[] { ("prop.", propCatalog), ("battery.", batteryCatalog) })
             if (path.StartsWith(prefix) && box.SelectedIndex >= 0) { loading = true; box.SelectedIndex = -1; loading = false; }
         Changed(source, clearsCalibration: !CalibrationPreservingPaths.Contains(path));

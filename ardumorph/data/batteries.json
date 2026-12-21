@@ -1,5 +1,7 @@
 {
- "credit": "FPV-DB (https://fpv-db.com), CC BY 4.0",
+ "source": "FPV-DB, https://fpv-db.com, https://github.com/fpvdb/fpv-db-data",
+ "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+ "changes": "filtered to the fields of ArduMorph, units in kg and m, implausible propeller masses and entries that the spec refuses left out",
  "revision": "6505182bba2e3ed8eb307f0c3902c0bf3043f0e8",
  "items": [
   {
