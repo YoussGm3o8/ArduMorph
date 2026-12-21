@@ -121,6 +121,18 @@ def commit() -> str:
     return sha + ("+dirty" if dirty else "") if sha else "unknown"
 
 
+def _finite(values) -> list:
+    return [x for x in values if not math.isnan(x)]
+
+
+def _worst_median(x: list) -> str:
+    return f"{min(x):.1f} / {statistics.median(x):.1f}" if x else "-"
+
+
+def _spread(x: list) -> str:
+    return f"{max(x) - min(x):.1f}" if len(x) > 1 else "-"
+
+
 def table(out: Path, exclude=()):
     """exclude: "vehicle" or "vehicle:plant" items that no method can fly (a seed that cannot take off), left out of the counts."""
     rows = [json.loads(x) for x in (out / "flights.jsonl").read_text().splitlines() if x.strip()]
@@ -135,8 +147,8 @@ def table(out: Path, exclude=()):
     print("|---|---|---:|---:|---:|---:|---:|---:|")
     for (plant, method), rs in sorted(groups.items()):
         ok = [r for r in rs if "error" not in r and not math.isnan(r["pm_min"])]
-        pm, gm = [r["pm_min"] for r in ok], [r["gm_min"] for r in ok]
-        stats = f"{min(pm):.1f} / {statistics.median(pm):.1f} | {min(gm):.1f} / {statistics.median(gm):.1f}" if ok else "- | -"
+        pm, gm = _finite(r["pm_min"] for r in ok), _finite(r["gm_min"] for r in ok)  # noise can hide the axes of one margin only
+        stats = f"{_worst_median(pm)} | {_worst_median(gm)}"
         partial = sum(bool(r.get("unmeasured")) and r["pm_min"] >= PM_LIMIT and r["gm_min"] >= GM_LIMIT for r in ok)
         print(f"| {plant} | {method} | {len(rs)} | {len(ok)} | {sum(r['met'] for r in rs)} / {len(rs)} | {partial} | {stats} |")
     print("\nSeed spread of the lowest margin (max - min over the seeds of a vehicle). FLAKY: the seeds cross a limit.\n")
@@ -145,9 +157,9 @@ def table(out: Path, exclude=()):
     for (v, plant, method), rs in sorted(spread.items()):
         if len(rs) < 2:
             continue
-        pm, gm = [r["pm_min"] for r in rs if not math.isnan(r["pm_min"])], [r["gm_min"] for r in rs if not math.isnan(r["gm_min"])]
+        pm, gm = _finite(r["pm_min"] for r in rs), _finite(r["gm_min"] for r in rs)
         flaky = (pm and min(pm) < PM_LIMIT <= max(pm)) or (gm and min(gm) < GM_LIMIT <= max(gm))
-        print(f"| {v} | {plant} | {method} | {len(rs)} | {max(pm) - min(pm):.1f} | {max(gm) - min(gm):.1f} | {'FLAKY' if flaky else ''} |")
+        print(f"| {v} | {plant} | {method} | {len(rs)} | {_spread(pm)} | {_spread(gm)} | {'FLAKY' if flaky else ''} |")
 
 
 def main(argv):
