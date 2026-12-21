@@ -43,8 +43,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get install -y lua5.3  # the Lua runtime tests run the mixer script
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e . pytest
-      - run: pytest -ra --durations=10
+      - run: pip install -e . pytest pytest-xdist
+      - run: pytest -ra --durations=10 -n auto
       - if: matrix.python == '3.12' && runner.os == 'Linux'
         uses: actions/setup-dotnet@v4
         with:

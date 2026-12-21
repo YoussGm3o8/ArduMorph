@@ -7,8 +7,10 @@ Run each command from the root of the checkout.
 Run all tests:
 
 ```
-python -m pytest -q
+python -m pytest -q -n auto
 ```
+
+`-n auto` runs one test process per CPU core (pytest-xdist, in the `dev` group). On an 8-core laptop the suite takes 4 minutes, not 10. Do not use `-n` with `-m sitl`: those tests share SITL instance numbers.
 
 The tests refuse to run when `ardumorph` is imported from another checkout. This happens when a virtual environment has an editable install of a different checkout. Run `python -m pytest` from the checkout, or set `PYTHONPATH` to its root. See `tests/conftest.py`.
 
