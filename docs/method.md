@@ -485,11 +485,12 @@ On a QuadPlane the name is `Q_A_RAT_x_SMAX`, and the firmware default is 50.
 `predict` sets `SMAX` for each axis (`ardumorph/slew.py`).
 The time-domain model flies a 30 deg full-stick reversal with a gust and gyro noise.
 The firmware law gives the slew rate of the controller output: 25 Hz low-pass, 0.3 s peak hold, 1 s decay.
-`SMAX` is 2.5 times the highest rate of the two mass cases.
+`SMAX` is 4.2 times the highest rate of the two mass cases.
+The model uses the clipped mixer command. The firmware measures the P and D output before the clip, which can be higher. The large factor keeps `Dmod` at 1 in hard flying.
 It stays between 10 and 200 per second.
 Heli and fixed-wing planes keep the firmware value.
 
-In SITL, aggressive flights on 6 vehicles and 3 plants reach 0.55 of `SMAX` or less, and `Dmod` stays 1.
+In SITL, aggressive flights on 6 vehicles and 3 plants reached 0.55 of `SMAX` with the factor 2.5. With the factor 4.2 the same flights reach 0.33 or less, and `Dmod` stays 1.
 An oscillation from 20 dB of extra loop gain exceeds `SMAX` and lowers `Dmod` to 0.2 to 0.8.
 In normal flight `Dmod` is 1, so the margins are those of the tune.
 When `Dmod` is active, P and D fall and I stays.
@@ -619,6 +620,9 @@ The limit is 3 times the level, or `AMRF_OSC` if `AMRF_OSC` is higher.
 The level updates only while the 1 s RMS body rate is below 6 deg/s.
 A leaky timer (`osc_time`) counts up while the slew rate exceeds the limit and decays at `-dt` otherwise (so beating oscillations still trip the guard). When it reaches 1.5 s, the script cuts the gains of that axis. Past the 1.0 s airborne warmup, during severe divergence (0.2 s RMS body rate 45 deg/s or more and slew rate above 5 times the limit), the guard fast-trips in 0.4 s instead of 1.5 s. In the first 3 s after lift-off, the normal 1.5 s path does not count time. The normal path also counts only while the vehicle moves: 0.2 s RMS body rate above 6 deg/s. After one sharp gust the firmware slew-rate signal holds its peak for 0.3 s and decays with a 1 s time constant. In SITL (`tandem`, a 4 m/s updraft that stops in one step) it stayed above the limit for 1.55 s after the vehicle was calm, and the guard cut the pitch gains. With the motion check the guard does not trip in that flight. With 20 dB of extra loop gain it still trips on `quad5`, `quad10`, `hexa15` and `deadcat7`.
 On ArduPlane the guard counts while the VTOL rate controller runs: a VTOL mode or Q assist (`quadplane:in_vtol_mode()` or `in_assisted_flight()`), whatever the throttle. At cruise in a VTOL mode, an updraft can take the throttle demand to zero while the rate controller still flies the vehicle. After 1 s of fixed-wing flight the guard restarts its warmup timer and its 3 s delay, so a back transition gets the same blanking as a lift-off. It keeps the slew-rate level of each axis. A shorter gap keeps the guard state.
+The count of the gyro alone has three limits. The AC power must exceed the floor of 3 deg/s RMS, which grows with `AMRF_OSC` above its default 5. Raise `AMRF_OSC` before a SYSID chirp. The change of the AC rate between two updates must be 0.3 of the AC power or more, so an oscillation above about 2.3 Hz counts and a smooth S-turn does not. The level of the AC power starts at the first calm update, so hover vibration of 3 to 6 deg/s RMS gives a level and no trip.
+The fast trip tests each axis. The AC rate of that axis must reach 45 deg/s RMS and must oscillate. A flip has a one-sided AC rate and does not fast-trip any axis.
+An oscillation near 25 Hz aliases to 0 Hz in the gyro samples. The count of the slew rate then does not see movement, because it uses the AC part. A steady turn gives the same signal, so the script does not count such a case.
 The guard cuts in steps. The first trip of an axis sets the factor of that axis to 0.80. The second trip sets it to 0.65. Each later trip multiplies it by 0.7. The minimum is 0.25.
 After the first trip, the factor goes back to 1 when the axis has 15 s of calm flight with no count (`AC.RECOVER`). Calm flight means no pilot input, no flip and no turn. The second trip on an axis in one flight latches the factor: the axis gets no more recovery until disarm.
 If the oscillation comes back after a recovery, that is the second trip. The factor goes to 0.65 and stays.
@@ -702,9 +706,9 @@ The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`
 | Loss from backpropagation through time rollouts. | The same loss, calculated in the frequency domain. A test compares it with the time simulation. |
 | Each mass case tuned separately. | The two mass cases are tuned together, with cross-case limits of 25 deg and 3 dB. |
 | Maiden factor of 0.70 on the gains. | A bandwidth factor of 0.70: rate P and angle P times 0.70, rate I times 0.49, rate D unchanged. |
-| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard uses the firmware slew-rate signal, relative to its level in normal flight. A 25 Hz script cannot measure fast oscillation in the gyro signal: it uses the gyro only to stop the level. It holds for 1.5 s, then cuts the rate gains and angle P in steps. The cut of the first trip goes back after 15 s of calm flight. |
+| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard counts a high slew rate of the firmware, relative to its level in normal flight. It also counts a high AC body rate (the gyro minus its 1 Hz low-pass) that is an oscillation: the AC power changes by 0.3 of its size between two updates. The script samples at 25 Hz. It holds for 1.5 s, then cuts the rate gains and angle P in steps. The cut of the first trip goes back after 15 s of calm flight. |
 | Frame stiffness class in the specification. | Not in the specification. Each tune is checked with a soft and a stiff arm mode. |
-| Slew limit `ATC_RAT_x_SMAX` set. | Stays at 0, the firmware default. |
+| Slew limit `ATC_RAT_x_SMAX` not set. | `predict` sets it from the tuned loop (section Slew limit of the rate controller). |
 | Numbered Methodic Configurator files. | One parameter file in the same line format. |
 | No rule for the gyro filter. | Half of the hover rotor frequency, minimum 20 Hz. |
 | Integral gain not specified. | The optimizer starts with integral gain. This gives the solution with the lower cost. |
