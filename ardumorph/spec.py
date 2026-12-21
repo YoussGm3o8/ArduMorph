@@ -172,6 +172,7 @@ class Spec:
     frame_type: int | None = None
     inertia: np.ndarray | None = None
     torque_scale: float = 1.0
+    bending_hz: float | None = None  # measured first bending mode of the arms; None: an estimate from the arm length (tune.axis_plants)
     wings: list[Wing] = field(default_factory=list)
     cruise: float | None = None
     cd0: float = 0.03
@@ -260,7 +261,7 @@ KEYS = {
     "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg"},
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
-    "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
+    "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2", "bending_hz"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah",
                 "chemistry", "c_rating", "avionics_w", "avionics_wh"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
@@ -1012,6 +1013,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         payload_size=_vec(mass, "payload_size_m", "mass"),
         frame_class=frame_class, frame_type=frame_type,
         inertia=_vec(mass, "inertia_kgm2", "mass") if "inertia_kgm2" in mass else None,
+        bending_hz=None if "bending_hz" not in mass else _between(_num(mass, "bending_hz", "mass"), "mass.bending_hz", 5.0, 400.0),
         wings=wings, **aero, surfaces=surfaces, vtol=vtol, heli=heli,
         vanes=vanes, yaw_servo=yaw_servo, tilt=tilt, controller=controller, estimated=tuple(estimated),
         propulsion_given=propulsion_given, **_parse_site(d, bool(rotors) and heli is None),

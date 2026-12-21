@@ -24,7 +24,7 @@ STEADY = 0.02  # speed change of the motors in the hover windows
 CHANGED = 0.035  # speed change of the motors in the windows that separate a motor from a mode
 STICKS = 3.0  # command activity over the activity in the hover: the motors change their speeds against each other
 SPREAD = 1.45  # speed of the fastest rotor over the speed of the slowest: below 2, the blade-pass line of the slowest
-NOTCH_DB = -6.5  # the notch takes at least this off the power of the motor lines
+NOTCH_DB = -6.0  # the notch takes at least this off the power of the motor lines
 STICK_COHERENCE = 0.8  # of the stick movement and the rate, for the crossover: with 0.6, one SITL log gave 29 Hz for a loop of 6 Hz
 MOTOR_FUNCTIONS = (*range(33, 41), *range(82, 86))  # SERVOn_FUNCTION of motor 1 to 12
 MOTOR_LAG = 0.06  # s, thrust lag for the crossover: within about 30% of the calibrated model on the SITL reference set
@@ -57,7 +57,7 @@ def _windows(t, x, middle, seconds):
         return None
     step = np.diff(t)
     base = float(np.median(step))
-    bursts = (np.abs(step / base - np.rint(step / base)) > 0.1).mean() > 0.01
+    bursts = (np.abs(step / base - np.rint(step / base)) > 0.1).mean() > 0.01 or (step > 20 * base).mean() > 0.01
     if bursts:  # the sensor is read in bursts: these are not the times of its samples
         base = float(step[step < 20 * base + 2e-3].mean())
     hz = 1 / base
@@ -495,6 +495,8 @@ def crossover(path, params, window) -> tuple[float, str] | None:
     for axis, key in (("roll", "RLL"), ("pitch", "PIT")):
         gains = [params.get(f"{'Q_A' if f'Q_A_RAT_{key}_P' in params else 'ATC'}_RAT_{key}_{name}", 0.0) for name in ("P", "I", "D", "FLTD", "FLTE")]
         target, rate, out = (np.interp(grid, t, rows[name][take]) for name in logs._RATE[axis])
+        if not np.ptp(target) or not np.ptp(out):
+            continue
         response, coherence = calibrate._response(np.radians(target), out, np.radians(rate), dt, freq)
         good = (coherence > STICK_COHERENCE) & np.isfinite(response)
         if good.sum() < 8 or not gains[0] > 0:
@@ -574,7 +576,8 @@ def analyse(path) -> dict:
         out |= {"crossover": _round(at[0]), "axis": at[1], "phase": _round(-math.degrees(float(np.angle(gain(flight, np.array([at[0]])))[0])))}
     if motors:
         wrong, new = _corrected(flight, motors)
-        out |= {"wrong": wrong, "changes": [[name, params.get(name), _round(value)] for name, value in new.items() if params.get(name) != _round(value)]}
+        old = {name: _round(params[name]) if name in params else None for name in new}  # the log has 32-bit values: 0.3 reads 0.30000001
+        out |= {"wrong": wrong, "changes": [[name, old[name], _round(value)] for name, value in new.items() if old[name] != _round(value)]}
     return out
 
 

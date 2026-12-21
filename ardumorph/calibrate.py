@@ -3,6 +3,7 @@
 The pilot hovers without payload and moves the roll, pitch and yaw sticks quickly from side to side.
 The log gives the hover throttle and the response of the body rate to the mixer command on each axis.
 These become the calibration fields of the specification: prop.thrust_max_n, prop.torque_scale, motor.tau_s and mass.inertia_kgm2.
+The gyro noise of the same log gives mass.bending_hz, when it shows the bending mode of the frame (noise.py).
 """
 
 import copy
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import logs, sim, tune
+from . import logs, noise, sim, tune
 from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau
 from .spec import Spec, parse_spec
 
@@ -41,6 +42,7 @@ class Measured:
     tau: float  # measured thrust time constant over the model value
     warnings: tuple[str, ...] = ()
     battery_ohm: float | None = None  # internal resistance of the pack from BAT.Volt against BAT.Curr; None when the log does not show it
+    bending_hz: float | None = None  # bending mode of the frame; None when the log does not show it
 
 
 _PROP_OVERRIDE_KEYS = frozenset({
@@ -225,6 +227,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
 
     plant, plant_dt, warn = _logged_plant(vehicle, logged, hover, dt)
     battery = None if vehicle.spec.heli is not None else _battery_resistance(log, flight["t"][0], flight["t"][-1])  # no pack model of a helicopter
+    mode = None if vehicle.spec.heli is not None else noise.analyse(log)["mode"]  # the lines of a helicopter: main rotor, tail, gears
     fit_tau = _fits_motor_tau(vehicle.spec)
     # a helicopter rotor gives rate damping as well as authority, and both are moments over the inertia: below the flap
     # frequency the rate response is ka / damping and does not show the inertia. The fit scales the two together
@@ -265,7 +268,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
     if fit_inertia:
         return Measured(hover, ka[int(np.argmin(np.abs(np.log(scales))))], 1.0, warn, battery)  # yaw: the gain error of the model as given
     best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
-    return Measured(hover, ka[best], float(scales[best]), warn, battery)
+    return Measured(hover, ka[best], float(scales[best]), warn, battery, mode)
 
 
 def calibrate(d: dict, log) -> tuple[dict, Measured]:
@@ -316,6 +319,8 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                 mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
     if m.battery_ohm is not None and spec.battery_resistance is None and spec.heli is None:  # a resistance that the user gave stays: the CLI reports both
         out["battery"]["resistance_mohm"] = float(f"{1e3 * m.battery_ohm:.3g}")
+    if m.bending_hz is not None:
+        out["mass"]["bending_hz"] = m.bending_hz
     case = analyze(parse_spec(out)).min
     target_ka = response * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]

@@ -31,7 +31,7 @@ def _upload(args):
 def _calibrate(args):
     import tomllib
 
-    from . import calibrate, spec
+    from . import calibrate, physics, spec
 
     path = Path(args.spec)
     given = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -45,6 +45,9 @@ def _calibrate(args):
     if m.battery_ohm is not None:
         kept = given["battery"].get("resistance_mohm")
         print(f"battery resistance {1e3 * m.battery_ohm:.1f} mohm" + ("" if kept is None else f" (the specification gives {kept:g} mohm: kept)"))
+    if m.bending_hz is not None:
+        guess = physics.FLEX_HZ_M / physics.analyze(spec.parse_spec(given)).arm_length
+        print(f"bending mode {m.bending_hz:.1f} Hz (the estimate from the arm length is {guess:.1f} Hz)")
     for w in m.warnings:
         print(f"warning: {w}")
     print(f"Wrote {new}. Make the final tune: ardumorph predict {new}")
@@ -109,6 +112,7 @@ def _analyze(args):
             raise ValueError(a["problem"])
         return f"phase margin {a['pm']:.1f} deg, gain margin {a['gm']:.1f} dB" if "pm" in a else "no SYSID chirp"
 
+    print("\n".join(noise.text(s["noise"])))  # before the margins: an axis with a problem ends the command
     for a in s["surfaces"]:
         print(f"{a['axis']} surfaces: {margins(a)}")
     for a in s["axes"]:
@@ -116,7 +120,6 @@ def _analyze(args):
             print(f"{a['axis']}: {', '.join(f'{k} {v:.4g}' for k, v in a.get('tracking', {}).items())}, {margins(a)}")
         else:
             print(f"{a['axis']}: the log has no rate controller messages")
-    print("\n".join(noise.text(s["noise"])))
 
 
 def _sitl(args):
