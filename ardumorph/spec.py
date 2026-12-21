@@ -180,6 +180,8 @@ class Spec:
     propulsion_given: bool = True  # False: a plane without [motor], [prop] and [battery] (placeholder values, no thrust data)
     battery_resistance: float | None = None  # ohm, whole pack; None: an estimate from the cell mass (physics.battery_resistance)
     battery_capacity: float | None = None  # Ah; None: an estimate from the cell mass (physics.battery_capacity)
+    battery_chemistry: str = "lipo"  # a key of CHEMISTRIES: the defaults of the cell voltages and the estimates
+    battery_c_rating: float | None = None  # continuous discharge rate (C); None: no current check
     airspeed_min: float | None = None
     airspeed_max: float | None = None
     surfaces: list[Surface] = field(default_factory=list)
@@ -251,7 +253,8 @@ KEYS = {
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
-    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah"},
+    "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah",
+                "chemistry", "c_rating"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n", "torque_scale"},
     "esc": {"telemetry"},
@@ -285,6 +288,18 @@ def _box(kg: float, density: float, shape: tuple) -> list[float]:
     scale = (kg / density / math.prod(shape)) ** (1 / 3)
     return [scale * x for x in shape]
 
+
+# Battery chemistry: (cell_v_max at rest, cell_v_min under the hover load at landing, ohm kg = internal resistance of one
+# cell times its mass, Ah per kg of cell). Pack-level values from maker data sheets (local/research, 2026-12-21): LiPo
+# 4-6 mohm at 5 Ah; Li-ion 21700 (Molicel P45B/P50B) 13-15 mohm DC at 70 g; LiFePO4 (A123 26650) 10 mohm at 76 g.
+# The semi-solid resistance is not published: ~2.5x LiPo, from its 3 C continuous rating.
+CHEMISTRIES = {
+    "lipo": (4.20, 3.30, 2.7e-4, 33.0),
+    "lihv": (4.35, 3.30, 2.7e-4, 35.0),
+    "liion": (4.20, 2.80, 1.0e-3, 55.0),
+    "semisolid": (4.20, 3.00, 7.0e-4, 70.0),
+    "lifepo4": (3.60, 2.80, 7.6e-4, 30.0),
+}
 
 PROPULSION_KEYS = {"motor": "kv", "prop": "diameter_in", "battery": "cells"}  # the field that makes a table propulsion data
 
@@ -920,6 +935,9 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
 
     body_size = _vec(mass, "body_size_m", "mass")
     battery_size = _vec(batt, "size_m", "battery")
+    chemistry = batt.get("chemistry", "lipo")
+    if chemistry not in CHEMISTRIES:
+        raise SpecError(f"battery.chemistry must be one of {', '.join(CHEMISTRIES)}, got {chemistry!r}")
     stator_diameter = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm") * 1e-3
     if not wings and rotors and heli is None and "body_drag_area" not in aero:
         aero["body_drag_area"] = _estimate_body_drag_area(body_size, battery_size, rotors, stator_diameter, _positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in") * inch)
@@ -940,8 +958,10 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         tau_motor=_optional(motor, "tau_s", "motor"),
         esc_telemetry=telemetry,
         cells=_num(batt, "cells", "battery", integer=True),
-        cell_v_max=_num(batt, "cell_v_max", "battery", default=4.2),
-        cell_v_min=_num(batt, "cell_v_min", "battery", default=3.3),
+        cell_v_max=_num(batt, "cell_v_max", "battery", default=CHEMISTRIES[chemistry][0]),
+        cell_v_min=_num(batt, "cell_v_min", "battery", default=CHEMISTRIES[chemistry][1]),
+        battery_chemistry=chemistry,
+        battery_c_rating=None if "c_rating" not in batt else _positive(_num(batt, "c_rating", "battery"), "battery.c_rating"),
         battery_mass=_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"),
         battery_resistance=None if "resistance_mohm" not in batt else _positive(_num(batt, "resistance_mohm", "battery"), "battery.resistance_mohm") * 1e-3,
         battery_capacity=None if "capacity_mah" not in batt else _positive(_num(batt, "capacity_mah", "battery"), "battery.capacity_mah") * 1e-3,

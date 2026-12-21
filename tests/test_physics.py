@@ -246,6 +246,42 @@ def test_the_hover_motor_heat_is_the_input_power_less_the_shaft_power():
     assert e.hover_loss == pytest.approx(i * i * pr.resistance + pr.no_load_current * w / pr.kv, rel=0.01)
 
 
+def test_battery_chemistry_sets_the_cell_voltages_and_the_estimates():
+    """A Li-ion pack of the same mass as a LiPo has several times the internal resistance and lands at a lower cell voltage,
+    so the empty pack gives less thrust. Values given in the spec win over the chemistry preset."""
+    from ardumorph import physics
+
+    lipo = analyze(parse_spec(example("quad10")))
+    d = example("quad10")
+    for k in ("cell_v_max", "cell_v_min", "resistance_mohm", "capacity_mah"):
+        d["battery"].pop(k, None)
+    d["battery"]["chemistry"] = "liion"
+    ion = analyze(parse_spec(d))
+    assert (ion.spec.cell_v_max, ion.spec.cell_v_min) == (4.2, 2.8)
+    assert 3 < physics.battery_resistance(ion.spec) / physics.battery_resistance(lipo.spec) < 5
+    assert physics.battery_capacity(ion.spec) > 1.4 * physics.battery_capacity(lipo.spec)
+    assert physics.pack_ends(ion, ion.max).twr_empty < physics.pack_ends(lipo, lipo.max).twr_empty
+    d["battery"] |= {"chemistry": "lifepo4", "cell_v_min": 3.0}
+    s = parse_spec(d)
+    assert (s.cell_v_max, s.cell_v_min, s.battery_chemistry) == (3.6, 3.0, "lifepo4")
+    d["battery"]["chemistry"] = "nimh"
+    with pytest.raises(SpecError, match="battery.chemistry"):
+        parse_spec(d)
+
+
+def test_a_pack_that_cannot_carry_the_hover_current_is_warned():
+    """battery.c_rating times the capacity is the continuous current of the pack. A hover above it overheats the pack."""
+    from ardumorph import physics
+
+    d = example("quad10")
+    d["battery"] |= {"capacity_mah": 5000, "c_rating": 30}
+    v = analyze(parse_spec(d))
+    assert not any("continuous" in w for w in physics.warnings(v))
+    hover = physics.pack_ends(v, v.max).hover_current_empty
+    d["battery"]["c_rating"] = 0.8 * hover / 5.0
+    assert any("continuous" in w for w in physics.warnings(analyze(parse_spec(d))))
+
+
 def test_a_high_battery_resistance_gives_a_smooth_thrust_curve():
     """The voltage under load is the root of v = v_open - R I(v). A damped fixed point iteration 2-cycles at a high R."""
     from ardumorph import physics

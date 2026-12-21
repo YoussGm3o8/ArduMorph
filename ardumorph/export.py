@@ -413,13 +413,15 @@ def _report_model(vehicle: Vehicle) -> list[str]:
         else:
             lines += ["Max level speed is not available without forward thrust data.", ""]
     if spec.rotors and spec.heli is None:
-        given = "`battery.resistance_mohm`" if spec.battery_resistance is not None else "an estimate from the cell mass; give `battery.resistance_mohm` for your pack"
-        lines += [f"Battery: {spec.cells} cells, internal resistance {1e3 * battery_resistance(spec):.1f} mohm ({given}). "
+        given = "`battery.resistance_mohm`" if spec.battery_resistance is not None else \
+            f"an estimate from the cell mass of a {spec.battery_chemistry} pack; give `battery.resistance_mohm` for your pack"
+        lines += [f"Battery: {spec.cells} cells ({spec.battery_chemistry}), internal resistance {1e3 * battery_resistance(spec):.1f} mohm ({given}). "
                   f"The full pack is {spec.cell_v_max:.2f} V per cell at rest. The empty pack is {spec.cell_v_min:.2f} V per cell under the load of hover "
                   "(`MOT_BAT_VOLT_MIN`). The thrust at full throttle includes the sag of the internal resistance. "
                   "The firmware keeps the loop gain constant as the pack drains (`MOT_BAT_VOLT_MAX`, `MOT_BAT_VOLT_MIN`) "
                   "only if it measures the battery voltage: set `BATT_MONITOR` for your power module.", ""]
-        cap = "`battery.capacity_mah`" if spec.battery_capacity is not None else "an estimate from the cell mass; give `battery.capacity_mah` for your pack"
+        cap = "`battery.capacity_mah`" if spec.battery_capacity is not None else \
+            f"an estimate from the cell mass of a {spec.battery_chemistry} pack; give `battery.capacity_mah` for your pack"
         lines += [f"Capacity: {1e3 * battery_capacity(spec):.0f} mAh ({cap}). The hover time is for a still-air hover on {100 * USABLE:.0f} % of the capacity. "
                   "Forward flight, wind and manoeuvres use more current. The ESC must carry the largest motor current at full throttle.", ""]
         empty = pack_ends(vehicle, vehicle.max)

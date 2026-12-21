@@ -203,6 +203,30 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void BatteryChemistryAndRatingSurviveRead()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view);
+        var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
+        quad["battery"]!["chemistry"] = "liion";
+        quad["battery"]!["c_rating"] = 10;
+        Assert.True(view.Load(quad));
+        var (d, error) = view.Read();
+        Assert.Null(error);
+        Assert.Equal("liion", (string?)d!["battery"]!["chemistry"]);
+        Assert.Equal(10, AsDouble(d["battery"]!["c_rating"]), 6);
+        quad["battery"]!.AsObject().Remove("chemistry");  // LiPo, the default, is not written
+        Assert.True(view.Load(quad));
+        Assert.Equal(0, view.chemistry.SelectedIndex);
+        (d, _) = view.Read();
+        Assert.Null(d!["battery"]!["chemistry"]);
+        view.chemistry.SelectedIndex = 4;  // the dropdown writes the key
+        (d, _) = view.Read();
+        Assert.Equal("lifepo4", (string?)d!["battery"]!["chemistry"]);
+    }
+
+    [AvaloniaFact]
     public void PlanePropulsionAndMultirotorBodyDragSurviveRead()
     {
         var root = RepoRoot();

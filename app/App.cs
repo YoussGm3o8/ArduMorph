@@ -54,6 +54,8 @@ public partial class MainView : UserControl
         ("more", "One propeller mass", "g", "prop.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one propeller (g). Weigh on a scale or leave blank to estimate from diameter and blades."),
         ("more", "One motor mass", "g", "motor.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one motor without propeller (g). From datasheet or scale; blank uses stator estimate."),
         ("more", "Battery mass", "g", "battery.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of the flight battery (g). Weigh on a scale or leave blank to estimate."),
+        ("more", "Battery capacity", "mAh", "battery.capacity_mah", 1, 1, NumericKind.UnsignedFloat, "Pack capacity from the label (mAh). Blank estimates it from the battery mass and chemistry."),
+        ("more", "Battery continuous rating", "C", "battery.c_rating", 1, 1, NumericKind.UnsignedFloat, "Continuous discharge rate from the data sheet (C). The check warns when the hover current is above rating × capacity."),
         ("more", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1, NumericKind.UnsignedFloat, "Static thrust of one motor+prop at 100% throttle and full battery (g). From thrust-stand data or flight log calibration."),
         ("more", "Propeller torque scale", "×", "prop.torque_scale", 1, 1, NumericKind.UnsignedFloat, "Measured over modelled propeller torque, from flight log calibration; blank is 1."),
         ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),
@@ -108,6 +110,7 @@ public partial class MainView : UserControl
         [("Motors-only tailsitter", null), ("QuadPlane (lift + cruise)", "quadplane"), ("Tiltrotor", "tiltrotor"), ("Surface tailsitter", "tailsitter")];
     static readonly string[] SurfaceTypes = ["aileron", "elevator", "rudder", "elevon", "ruddervator"];
     static readonly string[] HeliHeads = ["fbl", "teetering"];
+    static readonly (string Key, string Label)[] Chemistries = [("lipo", "LiPo"), ("lihv", "LiHV"), ("liion", "Li-ion"), ("semisolid", "Semi-solid"), ("lifepo4", "LiFePO4")];
     static readonly string[] Measured = ["motor.tau_s", "mass.inertia_kgm2", "prop.thrust_max_n", "prop.torque_scale"];
     static readonly string[] MotorGeometryPaths = ["motor.kv", "motor.stator_diameter_mm", "motor.stator_height_mm"];
     static readonly int Prop = Array.FindIndex(Fields, f => f.Path == "prop.diameter_in");
@@ -145,6 +148,7 @@ public partial class MainView : UserControl
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
+    internal readonly ComboBox chemistry = new() { ItemsSource = Chemistries.Select(c => c.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly StackPanel propSection = new() { Spacing = 0 };
     readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
@@ -245,6 +249,18 @@ public partial class MainView : UserControl
             frame.Margin = new Thickness(0, 0, 0, 8);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, frame } };  // the dropdown does not widen the field column
             Grid.SetColumn(frame, 1); Grid.SetColumnSpan(row, 3);
+            form.Children.Add(row);
+        }
+        if (group == "more")
+        {
+            form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var lbl = new TextBlock { Text = "Battery chemistry", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
+            const string chemTip = "Sets the default cell voltages and the estimates of internal resistance and capacity. A Li-ion pack sags more than a LiPo of the same mass.";
+            ToolTip.SetTip(lbl, chemTip); ToolTip.SetTip(chemistry, chemTip);
+            Avalonia.Automation.AutomationProperties.SetName(chemistry, "Battery chemistry");
+            chemistry.Margin = new Thickness(0, 0, 0, 8);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { lbl, chemistry } };
+            Grid.SetColumn(chemistry, 1); Grid.SetColumnSpan(row, 3);
             form.Children.Add(row);
         }
         if (group == "heli")
@@ -746,6 +762,7 @@ public partial class MainView : UserControl
             Changed();
         };
         heliHead.SelectionChanged += (_, _) => Changed();
+        chemistry.SelectionChanged += (_, _) => Changed();
         Avalonia.Automation.AutomationProperties.SetName(motorCatalog, "Motor from the catalog");
         ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
         motorCatalog.DropDownOpened += async (_, _) => await Safe(LoadCatalog);

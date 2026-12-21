@@ -106,10 +106,12 @@ torque_scale = 1.0              # Optional measured over modelled propeller torq
 
 [battery]
 cells = 4
-cell_v_max = 4.2
-cell_v_min = 3.3                # Cell voltage under the hover load when you land (MOT_BAT_VOLT_MIN)
-resistance_mohm = 9.0           # Optional internal resistance of the whole pack; default: an estimate from the cell mass
-capacity_mah = 5000             # Optional pack capacity for the hover time; default: an estimate from the cell mass (33 Ah/kg)
+chemistry = "lipo"              # Optional: lipo, lihv, liion, semisolid or lifepo4 (default lipo); sets the defaults below
+cell_v_max = 4.2                # Optional; default from the chemistry
+cell_v_min = 3.3                # Optional cell voltage under the hover load when you land (MOT_BAT_VOLT_MIN); default from the chemistry
+resistance_mohm = 9.0           # Optional internal resistance of the whole pack; default: an estimate from the cell mass and chemistry
+capacity_mah = 5000             # Optional pack capacity for the hover time; default: an estimate from the cell mass and chemistry
+c_rating = 30                   # Optional continuous discharge rate (C); a warning when the hover current is above c_rating x capacity
 mass_kg = 0.35
 position_m = [0.0, 0.0, -0.04]
 size_m = [0.14, 0.05, 0.04]
@@ -117,6 +119,18 @@ size_m = [0.14, 0.05, 0.04]
 [esc]
 telemetry = false               # true enables ESC RPM notch mode (INS_HNTCH_MODE = 3)
 ```
+
+`battery.chemistry` sets these defaults. A value in the spec wins over the default.
+
+| Chemistry | `cell_v_max` | `cell_v_min` | Resistance estimate (relative to LiPo) | Capacity estimate |
+|---|---|---|---|---|
+| `lipo` | 4.20 V | 3.30 V | 1x | 33 Ah per kg of cell |
+| `lihv` | 4.35 V | 3.30 V | 1x | 35 Ah/kg |
+| `liion` | 4.20 V | 2.80 V | 3.7x | 55 Ah/kg |
+| `semisolid` | 4.20 V | 3.00 V | 2.6x (makers do not publish it) | 70 Ah/kg |
+| `lifepo4` | 3.60 V | 2.80 V | 2.8x | 30 Ah/kg |
+
+A Li-ion pack of the same mass sags more under load than a LiPo. Give `chemistry = "liion"` (or the measured `resistance_mohm`), or ArduMorph shows too much thrust at the end of the pack. Li-ion and semi-solid packs often have a low continuous rating: give `c_rating` to check the hover current.
 
 ## `[controller]`
 

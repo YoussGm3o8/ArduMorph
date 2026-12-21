@@ -125,6 +125,7 @@ public partial class MainView
         }
         else
             d.Remove("heli");
+        Set(d, "battery.chemistry", chemistry.SelectedIndex > 0 ? JsonValue.Create(Chemistries[chemistry.SelectedIndex].Key) : null);  // LiPo is the default
         if (isHeli) { d.Remove("motor"); d.Remove("prop"); d.Remove("battery"); }  // a plane keeps its propulsion: it gives the level speed
         foreach (var k in new[] { "yaw_servo", "tilt", "vanes", "heli" })
             if (d[k] is JsonObject { Count: 0 }) d.Remove(k);
@@ -373,6 +374,7 @@ public partial class MainView
         var ht = (string?)Get(d, "heli.head_type");
         var hIdx = Array.IndexOf(HeliHeads, ht ?? "fbl");
         heliHead.SelectedIndex = hIdx >= 0 ? hIdx : 0;
+        chemistry.SelectedIndex = Math.Max(0, Array.FindIndex(Chemistries, c => c.Key == (string?)Get(d, "battery.chemistry")));
         for (var i = 0; i < Fields.Length; i++)
         {
             var (_, _, _, path, scale, size, _, _) = Fields[i];

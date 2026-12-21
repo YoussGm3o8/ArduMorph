@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .spec import NON_MATRIX_FRAMES, STANDARD_FRAMES, Spec, SpecError, motor_channels, wing_axes
+from .spec import CHEMISTRIES, NON_MATRIX_FRAMES, STANDARD_FRAMES, Spec, SpecError, motor_channels, wing_axes
 
 G = 9.80665
 RHO = 1.225
@@ -451,7 +451,6 @@ def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop
     return hover, max_lift / (mass * G)
 
 
-CELL_RESISTANCE_KG = 2.7e-4  # ohm kg: internal resistance of one LiPo cell times its mass (6 mohm for a 45 g, 1300 mAh cell)
 LEAN_THROTTLE = 0.8  # ArduCopter AC_ATTITUDE_CONTROL_ANGLE_LIMIT_THROTTLE_MAX
 
 
@@ -459,10 +458,9 @@ def battery_resistance(spec: Spec) -> float:
     """Ohm, internal resistance of the whole pack: battery.resistance_mohm, or an estimate from the cell mass."""
     if spec.battery_resistance is not None:
         return spec.battery_resistance
-    return spec.cells * CELL_RESISTANCE_KG / max(spec.battery_mass / spec.cells, 1e-3)
+    return spec.cells * CHEMISTRIES[spec.battery_chemistry][2] / max(spec.battery_mass / spec.cells, 1e-3)
 
 
-CELL_AH_KG = 33.0  # Ah per kg of one LiPo cell (5 Ah for a 4S pack of 0.6 kg)
 USABLE = 0.8  # share of the capacity that a flight uses
 
 
@@ -470,7 +468,7 @@ def battery_capacity(spec: Spec) -> float:
     """Ah of the pack: battery.capacity_mah, or an estimate from the cell mass."""
     if spec.battery_capacity is not None:
         return spec.battery_capacity
-    return CELL_AH_KG * spec.battery_mass / spec.cells
+    return CHEMISTRIES[spec.battery_chemistry][3] * spec.battery_mass / spec.cells
 
 
 @dataclass
@@ -824,6 +822,12 @@ def warnings(vehicle: Vehicle) -> list[str]:
                     out.append(f"The propellers of motors {j + 1} and {i + 1} touch: the motors are {1000 * gap:.0f} mm apart, "
                                f"and the combined propeller radius is {1000 * min_gap:.0f} mm. Check the frame size and the propeller.")
         out = out[:1]  # one pair tells the user
+        if spec.battery_c_rating is not None and spec.heli is None:
+            limit = spec.battery_c_rating * battery_capacity(spec)
+            hover = pack_ends(vehicle, vehicle.max).hover_current_empty
+            if hover > limit:
+                out.append(f"The battery cannot carry the hover current: {hover:.0f} A at maximum mass and an empty pack, above the "
+                           f"continuous {limit:.0f} A of the pack (c_rating x capacity). It overheats and sags. Use a pack with a higher rating or more cells in parallel.")
         if vehicle.max.twr < 1.6:
             out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
         if vehicle.min.twr > 18:
