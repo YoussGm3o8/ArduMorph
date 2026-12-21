@@ -71,13 +71,19 @@ If the vehicle oscillates:
 2. Read the ground station messages. The oscillation guard sends `ArduMorph: <axis> osc, factor <value>, land and disarm` when it decreases the gains of an axis. `<axis>` is `RLL`, `PIT` or `YAW`.
 3. Check the specification file. If you can, measure `motor.tau_s`, `mass.inertia_kgm2` and `prop.thrust_max_n`. Then run `predict` again.
 
-The oscillation guard compares the slew rate of each rate controller output (`SRate` in the PID messages) with its level in normal flight.
-Gyro noise and rotor vibration give a high level, but the vehicle does not move. The level initializes after 1.0 s airborne (avoiding ground-idle zero bias).
-It updates only while the 1 s RMS body rate is less than 6 deg/s.
-The guard accumulates time above the limit (3 times the level, or `AMRF_OSC` if higher) using a leaky timer that decays at `-dt` rather than resetting on a single quiet sample, and trips after 1.5 s (or fast-trips in 0.4 s past the 1.0 s warmup during severe divergence when 0.2 s RMS body rate is 45 deg/s or more and slew rate exceeds 5 times the limit).
-The normal 1.5 s path does not operate in the first 3 s after lift-off. Refer to [method.md](method.md), Layer 3, for the lift-off of ArduPlane.
-It multiplies rate P, rate D, rate FF, and angle P of the axis by 0.7 for each event, and rate I by 0.49.
-The minimum factor is 0.25. The factor goes back to 1 when you disarm.
+The oscillation guard has three counts for each axis. [method.md](method.md), Layer 3, gives the details.
+
+- **Slew rate.** The slew rate of the rate controller output (`SRate` in the PID messages) is above 3 times its level in normal flight, and above `AMRF_OSC`. The body rate is above 6 deg/s RMS. This count trips after 1.5 s.
+- **Gyro.** The body rate of the axis oscillates above 3 deg/s RMS and above 3 times its level in calm flight. This count also trips after 1.5 s.
+- **Severe oscillation.** The slew rate is above 5 times the limit and the axis oscillates at 45 deg/s RMS or more. This count trips after 0.4 s.
+
+Gyro noise and rotor vibration give a high slew rate, but the vehicle does not move. Thus they do not trip the guard.
+The first two counts wait for 3 s after lift-off, and for 0.5 s after a stick movement or a fast turn.
+
+The first trip sets the gain factor of the axis to 0.80, and the second trip sets it to 0.65. A severe oscillation goes directly to 0.65.
+Each later trip multiplies the factor by 0.7. The minimum factor is 0.25.
+The factor applies to rate P, rate D, rate FF and angle P. Rate I gets the square of the factor.
+A cut stays until you disarm.
 
 > **WARNING: Do not take off again before you disarm. With the minimum factor, some vehicles tip over at takeoff with a payload.**
 

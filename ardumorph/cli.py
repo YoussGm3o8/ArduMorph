@@ -73,10 +73,10 @@ def _analyze(args):
     vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
     found = logs.read(args.log, ["SIDS", "SIDD", "AMRG", "PIDR", "PIDP", "PIDY", *vtol])
     settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
-    if "AMRG" in found:  # the cuts and recoveries of the oscillation guard (Lua)
+    if "AMRG" in found:  # the cuts of the oscillation guard (Lua)
         g = found["AMRG"]
         names = dict(zip(("RLL", "PIT", "YAW"), logs.AXES))
-        events = [f"{names.get(a, a)} {'back' if f >= 1 else 'cut'} to {f:.2f} at {t:.1f} s ({w})"
+        events = [f"{names.get(a, a)} cut to {f:.2f} at {t:.1f} s ({w})"
                   for t, a, w, f in zip(g["t"], g["Axis"], g["Why"], g["Fac"])]
         print("guard: " + "; ".join(events))
     pids = [found.get(name) for name in (vtol if any(name in found for name in vtol) else ("PIDR", "PIDP", "PIDY"))]

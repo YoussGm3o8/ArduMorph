@@ -52,9 +52,10 @@ ardumorph analyze LOG
 
 For a Plane chirp on the control surfaces (`SID_AXIS` 22 for roll, 23 for pitch), the command prints the forward-flight margins.
 
-The command also prints the cuts and recoveries of the oscillation guard (the `AMRG` log message), with time and reason.
+The command also prints the cuts of the oscillation guard (the `AMRG` log message), with time and reason.
 It prints the lowest `Dmod` of each axis from the PID log messages.
 A `Dmod` below 1 shows that the rate controller output went above `ATC_RAT_x_SMAX` and the firmware lowered P and D.
+An axis with no rate controller in the log (yaw of a flying wing) has a message in place of the metrics.
 A guard cut or a low `Dmod` in normal flight is a problem: examine the log before the next flight.
 
 ## `train`

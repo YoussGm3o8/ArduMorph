@@ -628,7 +628,7 @@ The guard cuts in steps. The first trip of an axis sets the factor of that axis 
 A cut stays until the disarm. The script has no recovery in flight. A recovery fixed none of the oscillations in the bench, and a false trip does not happen there.
 The cut is the same for all causes. A cut of D alone for high-frequency noise was not added.
 The tuner floor of angle P (3.0) applies to the value before the guard factor. The guard then multiplies angle P by the same factor as rate P, down to 0.5. Angle P does not stay at 3.0, and the angle loop stays below the rate crossover.
-The script multiplies rate P, rate D, rate FF, and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
+The script multiplies rate P, rate D, rate FF, and angle P by the factor, and rate I by the square of the factor.
 The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each trip. `<axis>` is `RLL`, `PIT` or `YAW`.
 The `AMRF` log message does not change. The `AMRG` log message has one row for each trip: `Axis` (`RLL`, `PIT` or `YAW`), `Why` and `Fac` (the new factor). `Why` is `slew` (the slew rate count), `ac` (the gyro count, with a low slew rate) or `fast` (the fast trip).
 
@@ -636,7 +636,7 @@ The guard is for a vehicle that has more loop gain than the model, for example f
 Gyro noise and rotor vibration give a high slew rate, but the body rate stays low. Thus they go into the level, and the guard does not operate.
 An oscillation from too much loop gain moves the vehicle. Thus the level stops and the slew rate goes above the limit. Stick movements also stop the level.
 The 1.0 s airborne warmup seeds the baseline from real hover vibration instead of ground-idle zeros, while the 3 s delay protects normal lift-off transients and the 0.4 s severe-divergence path catches runaway gain errors early.
-The level also learns while the slew rate is above the limit, if the vehicle does not move. Thus a sudden increase of vibration at lift-off goes into the level.
+The level does not learn from a slew rate above the limit. Such a slew rate does not count while the vehicle does not move.
 Limit: if the vibration in the gyro signal is 6 deg/s RMS or more, the level stops, and the guard operates.
 In SITL, this occurred on 1 of 3 vehicles with 3 times the vibration of the noise plant (refer to section 3 of [results.md](results.md)).
 Set `AMRF_OSC` above the hover slew rate for such a vehicle.
@@ -705,7 +705,7 @@ The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`
 | Loss from backpropagation through time rollouts. | The same loss, calculated in the frequency domain. A test compares it with the time simulation. |
 | Each mass case tuned separately. | The two mass cases are tuned together, with cross-case limits of 25 deg and 3 dB. |
 | Maiden factor of 0.70 on the gains. | A bandwidth factor of 0.70: rate P and angle P times 0.70, rate I times 0.49, rate D unchanged. |
-| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard counts a high slew rate of the firmware, relative to its level in normal flight. It also counts a high AC body rate (the gyro minus its 1 Hz low-pass) that is an oscillation: the AC power changes by 0.3 of its size between two updates. The script samples at 25 Hz. It holds for 1.5 s, then cuts the rate gains and angle P in steps. The cut of the first trip goes back after 15 s of calm flight. |
+| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard counts a high slew rate of the firmware, relative to its level in normal flight. It also counts a high AC body rate (the gyro minus its 1 Hz low-pass) that is an oscillation: the power of the change between two updates is 0.13 of the AC power or more. The script samples at 25 Hz. It holds for 1.5 s, then cuts the rate gains and angle P in steps. A cut stays until the disarm. |
 | Frame stiffness class in the specification. | Not in the specification. Each tune is checked with a soft and a stiff arm mode. |
 | Slew limit `ATC_RAT_x_SMAX` not set. | `predict` sets it from the tuned loop (section Slew limit of the rate controller). |
 | Numbered Methodic Configurator files. | One parameter file in the same line format. |
