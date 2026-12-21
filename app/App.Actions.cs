@@ -50,7 +50,8 @@ public partial class MainView
         var cells = AsDouble(Get(d, "battery.cells"));
         var lo = AsDouble(m["cells_min"]);
         var hi = AsDouble(m["cells_max"]);
-        var range = lo != null && hi != null && cells != null && (cells < lo || cells > hi)
+        var range = lo > 14 ? $"\nWarning: This motor needs {lo:0} cells. ArduMorph tunes a vehicle with 14 cells at most."
+            : lo != null && hi != null && cells != null && (cells < lo || cells > hi)
             ? $"\nWarning: the maker gives {lo:0} to {hi:0} cells for this motor; the battery has {cells:0}." : "";
         outputDrawer.IsVisible = true;
         result.Text = $"Motor: {name}. Values from {(string?)m["source"]}." + (m["notes"] is JsonNode n ? $"\nNote: {(string?)n}" : "") + range;

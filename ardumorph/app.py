@@ -239,26 +239,12 @@ def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
     return {"path": path, "vehicles": int(model["vehicles"]), "dropped": int(len(data["ok"]) - model["vehicles"])}
 
 
-def stator_size(name: str) -> tuple[float, float] | None:
-    """The diameter and the height (mm) in the name of a motor: 2207.5 is 22 mm by 7.5 mm."""
-    m = re.search(r"(?<!\d)(\d\d)(\d\d(?:\.\d+)?)(?!\d)(?!\s*KV)", name)
-    return (float(m[1]), float(m[2])) if m else None
-
-
 def motors() -> list[dict]:
-    """The motor catalog (data/motors.json, each value from the manufacturer page in "source"): the motors the model can
-    use. Sorted by name."""
+    """The motor catalog (data/motors.json), sorted by name. The values are from the manufacturer page in "source". For a
+    stator size that the manufacturer does not publish, "notes" tells where it comes from."""
     from pathlib import Path
 
-    data = json.loads((Path(__file__).parent / "data" / "motors.json").read_text(encoding="utf-8"))
-    for m in data:
-        # not MAD: its names without a published size (M6C06, XC3000) do not give one
-        if "stator_diameter_mm" not in m and not m["name"].startswith("MAD") and (size := stator_size(m["name"])):
-            m["stator_diameter_mm"], m["stator_height_mm"] = size
-            m["notes"] = f"{m.get('notes', '')} The stator size is from the motor name.".strip()
-    # the model needs the stator diameter; the height only to estimate resistance, no-load current or mass
-    usable = lambda m: "stator_diameter_mm" in m and (all(k in m for k in ("resistance_ohm", "no_load_current_a", "mass_kg")) or "stator_height_mm" in m)
-    return sorted((m for m in data if "kv" in m and usable(m)), key=lambda m: m["name"])
+    return sorted(json.loads((Path(__file__).parent / "data" / "motors.json").read_text(encoding="utf-8")), key=lambda m: m["name"])
 
 
 def parts(kind: str) -> list[dict]:

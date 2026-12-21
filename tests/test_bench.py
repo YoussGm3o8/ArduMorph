@@ -24,8 +24,8 @@ def _ratios():
     out = []
     for t in data["tables"]:
         m = catalog.get(t["motor"], {})
-        if not all(k in m for k in ("stator_diameter_mm", "resistance_ohm", "no_load_current_a")) or not t["blades"]:
-            continue
+        if not all(k in m for k in ("resistance_ohm", "no_load_current_a")) or not t["blades"] or not t["cells"]:
+            continue  # no cells: the tables at 400 V
         spec = replace(base, kv=m["kv"], resistance=m["resistance_ohm"], no_load_current=m["no_load_current_a"],
                        motor_mass=m.get("mass_kg", base.motor_mass), stator_diameter=m["stator_diameter_mm"] / 1000,
                        prop_diameter=t["prop_diameter_in"] * IN, prop_pitch=t["prop_pitch_in"] * IN, prop_blades=t["blades"],
@@ -45,9 +45,9 @@ def _ratios():
 
 def test_the_propulsion_model_agrees_with_the_mad_thrust_stand_tables():
     r = _ratios()
-    assert len(r) > 1500  # 102 tables of 66 motors
+    assert len(r) > 3200  # 218 tables of 136 motors
     error = lambda x: np.abs(x - 1)
-    assert np.median(error(r[:, 1])) < 0.05  # rotor speed: 3.8 %
-    assert np.median(error(r[:, 2])) < 0.13  # thrust at the throttle: 11 %
-    assert np.median(error(r[:, 3])) < 0.08  # battery current for a thrust (hover current): 6.3 %
-    assert np.median(r[:, 3]) == pytest.approx(0.96, abs=0.03)  # the model current is about 4 % low
+    assert np.median(error(r[:, 1])) < 0.05  # rotor speed: 4.1 %
+    assert np.median(error(r[:, 2])) < 0.11  # thrust at the throttle: 9.5 %
+    assert np.median(error(r[:, 3])) < 0.08  # battery current for a thrust (hover current): 6.4 %
+    assert np.median(r[:, 3]) == pytest.approx(0.967, abs=0.02)  # the model current is about 3 % low

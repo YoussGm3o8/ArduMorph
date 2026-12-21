@@ -1,6 +1,7 @@
 """The functions of the ArduMorph app (ardumorph/app.py): JSON in and out, and errors with the names of the app."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -334,19 +335,25 @@ def test_the_app_can_compare_the_tune_with_the_vehicle_before_the_upload(monkeyp
     assert seen["dry_run"] is False
 
 
-def test_a_motor_with_the_stator_size_only_in_its_name_is_in_the_catalog():
-    """The product pages of T-Motor, iFlight and BrotherHobby do not state the stator size: Velox V2207 and XING2 2306 were not in the app."""
-    motors = {m["name"]: m for m in app.motors()}
-    velox = motors["T-Motor Velox V2207 V3 1950KV"]
-    assert (velox["stator_diameter_mm"], velox["stator_height_mm"]) == (22, 7) and "motor name" in velox["notes"]
-    assert motors["BrotherHobby Avenger 2207.5 V3 1900KV"]["stator_height_mm"] == 7.5
-    assert not [n for n in motors if "XC3000" in n or "M6C06" in n]  # these numbers are not a stator size
-
-
-def test_the_name_of_a_motor_gives_its_stator_size():
-    """The rule against each motor with a published size: 98 % agree, and no diameter is more than 3 mm off."""
+def test_each_motor_of_the_data_file_is_in_the_catalog_with_a_stator_size():
+    """112 of 285 motors had no published stator size and were not in the app: Velox V2207, MAD M6C12, MAD V62."""
     data = json.loads((Path(app.__file__).parent / "data" / "motors.json").read_text(encoding="utf-8"))
-    pairs = [(app.stator_size(m["name"]), (m["stator_diameter_mm"], m["stator_height_mm"])) for m in data if "stator_height_mm" in m and "stator_diameter_mm" in m]
-    pairs = [(a, b) for a, b in pairs if a]
-    assert len(pairs) > 150 and sum(a == b for a, b in pairs) >= 0.97 * len(pairs)
-    assert all(abs(a[0] - b[0]) <= 3 for a, b in pairs)
+    motors = {m["name"]: m for m in app.motors()}
+    assert len(motors) == len(data) == 285 and all("stator_diameter_mm" in m and "stator_height_mm" in m for m in motors.values())
+    size = lambda name: (motors[name]["stator_diameter_mm"], motors[name]["stator_height_mm"])
+    assert size("T-Motor Velox V2207 V3 1950KV") == (22, 7)
+    assert size("MAD POLAR XC5000 380KV") == (42, 19)  # the size that Team BlackSheep states
+    assert size("MAD M6C12 IPE 150KV") == (62, 12)
+
+
+def test_the_stator_of_a_mad_motor_fits_in_its_case():
+    """The bell and the magnets add 2 to 16 mm of radius, and the end parts 10 to 70 mm of length."""
+    checked = 0
+    for m in app.motors():
+        if m["name"].startswith("MAD") and (size := re.search(r"Outer size D: ?([\d.]+) ?[xX] ?([\d.]+)", m["notes"])):
+            wide, long = float(size[1]), float(size[2])
+            assert 3 < wide - m["stator_diameter_mm"] < 32 and wide < 1.3 * m["stator_diameter_mm"], m["name"]
+            assert 10 < long - m["stator_height_mm"] < 71, m["name"]
+            assert "mass_kg" not in m or 3.2 < 1e6 * m["mass_kg"] / (m["stator_diameter_mm"] ** 2 * m["stator_height_mm"]) < 14, m["name"]
+            checked += 1
+    assert checked > 150

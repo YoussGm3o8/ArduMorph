@@ -786,7 +786,7 @@ public class SpecRoundTripTests
         App.Tuner = (name, args, _, _, _) =>
         {
             if (name == "motors")
-                return Task.FromResult("""{"result":[{"name":"Maker M2212 920KV","kv":920,"stator_diameter_mm":22,"stator_height_mm":12,"resistance_ohm":0.1,"no_load_current_a":0.4,"mass_kg":0.056,"cells_min":3,"cells_max":3,"source":"https://example.com/m2212","notes":"mass with wires"}]}""");
+                return Task.FromResult("""{"result":[{"name":"Maker M2212 920KV","kv":920,"stator_diameter_mm":22,"stator_height_mm":12,"resistance_ohm":0.1,"no_load_current_a":0.4,"mass_kg":0.056,"cells_min":3,"cells_max":3,"source":"https://example.com/m2212","notes":"mass with wires"},{"name":"Maker M50 34KV","kv":34,"stator_diameter_mm":169,"stator_height_mm":35,"cells_min":24,"cells_max":24,"source":"https://example.com/m50"}]}""");
             if (name == "check") checkedSpec = JsonNode.Parse(args)!.AsArray()[0]!.AsObject();
             return Task.FromResult("""{"result":null,"error":"stub"}""");
         };
@@ -794,13 +794,15 @@ public class SpecRoundTripTests
         try
         {
             await view.PickMotorForTest(0);
-            Assert.Equal(["Maker M2212 920KV"], view.CatalogNamesForTest);
+            Assert.Equal(["Maker M2212 920KV", "Maker M50 34KV"], view.CatalogNamesForTest);
             Assert.Contains("Values from https://example.com/m2212", view.ResultTextForTest);
             Assert.Contains("the maker gives 3 to 3 cells for this motor; the battery has 4", view.ResultTextForTest);  // the quad10 preset has 4S
             await view.InvokeCheckForTest();
             Assert.Equal(920, (double)checkedSpec!["motor"]!["kv"]!);
             Assert.Equal(0.1, (double)checkedSpec["motor"]!["resistance_ohm"]!);
             Assert.Equal(12, (double)checkedSpec["motor"]!["stator_height_mm"]!);
+            await view.PickMotorForTest(1);
+            Assert.Contains("This motor needs 24 cells. ArduMorph tunes a vehicle with 14 cells at most.", view.ResultTextForTest);
         }
         finally
         {

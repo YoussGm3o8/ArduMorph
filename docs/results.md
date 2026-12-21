@@ -191,16 +191,16 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
 ## 4. Model accuracy against bench and wind-tunnel data
 
 - **Propulsion model**: Fitted to 182 static bench tests across 86 motors (3.6–34 in propellers); median static thrust error is **10%** (smaller propellers <= 6 in read ~25% high unless `prop.thrust_max_n` is given).
-- **Propulsion model against data that it was not fitted to**: 102 thrust-stand tables of 66 MAD Components motors (1,664 rows at 30 % throttle or more, 6 to 32 in propellers, from the MAD 2026 brochure), with the motor data of the app catalog. `tests/test_bench.py` checks these numbers.
+- **Propulsion model against data that it was not fitted to**: 218 thrust-stand tables of 136 MAD Components motors (3,285 rows at 30 % throttle or more, 11 to 63 in propellers, up to 24 cells, from the MAD 2026 brochure), with the motor data of the app catalog. `tests/test_bench.py` checks these numbers.
 
   | Model over measured | Median | Median error | 90th percentile error |
   |---|---|---|---|
-  | Rotor speed at the throttle and voltage | 0.985 | 3.8 % | 10.5 % |
-  | Thrust at the throttle and voltage | 1.040 | 11.3 % | 22.4 % |
-  | Thrust at the measured rotor speed | 1.078 | 9.6 % | 18.0 % |
-  | Battery current for the measured thrust (hover current) | 0.964 | 6.3 % | 14.6 % |
+  | Rotor speed at the throttle and voltage | 1.002 | 4.1 % | 10.2 % |
+  | Thrust at the throttle and voltage | 1.031 | 9.5 % | 21.3 % |
+  | Thrust at the measured rotor speed | 1.046 | 8.1 % | 16.2 % |
+  | Battery current for the measured thrust (hover current) | 0.967 | 6.4 % | 14.7 % |
 
-  The hover current of the model is about 4 % low, so the hover time is about 4 % high. At 100 % throttle, the thrust is 1.038 times the measured value (median), with a 10 % median error.
+  The hover current of the model is about 3 % low, so the hover time is about 3 % high. At 100 % throttle, the thrust is 1.034 times the measured value (median), with a 9 % median error.
 - **Wing model (`aero.py`)**: Attached-flow Helmbold lift slope matches rectangular-wing wind-tunnel measurements (Ananda et al., 2015). Stall shape matches NACA 0012 (Sheldahl & Klimas, 1981) within 2–3 deg. Post-stall normal force overpredicts finite-span flat plates by 40–70% (Ortiz et al., 2015).
 
 ### Gazebo Harmonic: a second physics engine (2026-12-17)
@@ -279,9 +279,9 @@ Evidence for each tool:
 Axes where ArduMorph is below 10, largest gap first:
 
 1. **Trust (4).** No flight on real hardware. The SITL plant shares the physics of the tuner; Gazebo, a second physics engine, gives margins above the limits on 9 of 9 vehicles (section 4), but both use the same airframe numbers. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
-2. **Ease of use (7).** The motor catalog has 187 motors (128 MAD Components). The propeller and battery catalogs are mostly for FPV sizes. The upload is tested in SITL only.
+2. **Ease of use (7).** The motor catalog has 285 motors (226 MAD Components). The propeller and battery catalogs are mostly for FPV sizes. The upload is tested in SITL only.
 3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The sport profile closes part of the gap (section 6).
-4. **Pre-build insight (8).** No ESC or motor temperature. Against 102 MAD thrust-stand tables, the hover current has a 6.3 % median error (section 4). The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
+4. **Pre-build insight (8).** No ESC or motor temperature. Against 218 MAD thrust-stand tables, the hover current has a 6.4 % median error (section 4). The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
 5. **Spec errors (7).** Motor lag and inertia errors give the largest margin loss: 57 of 91 random vehicles meet both limits from the specification, 40 of 41 after one calibration hover (section 1). No calibration from forward flight.
 6. **Time and risk (7).** The maiden risk is not measured on real hardware.
 7. **Airframes (9).** No SITL plant and no calibration for tandem helicopters.
