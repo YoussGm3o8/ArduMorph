@@ -87,7 +87,8 @@ def fly(job: dict, instance: int, out: Path) -> dict:
         row |= {"met": False, "error": f"refused {type(e).__name__}: {e}"[:300]}
     except Exception as e:
         row |= {"met": False, "error": f"{type(e).__name__}: {e}"[:300]}
-    shutil.rmtree(run, ignore_errors=True)
+    if not job.get("keep"):
+        shutil.rmtree(run, ignore_errors=True)
     return row | {"seconds": round(time.time() - t)}
 
 
@@ -172,6 +173,7 @@ def main(argv):
     ap.add_argument("--out", type=Path)
     ap.add_argument("--instance", type=int, default=70, help="SITL instance of job 0; job n uses this + n")
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--keep", action="store_true", help="keep the run folder of each flight (log, about 50 MB) in OUT/run")
     ap.add_argument("--table", type=Path, help="print the summary of this output folder and exit")
     ap.add_argument("--exclude", default="", help="with --table: vehicle or vehicle:plant items to leave out, separated by commas")
     a = ap.parse_args(argv)
@@ -188,7 +190,7 @@ def main(argv):
                 for name, k, make in vs:
                     if (a.vehicles and name not in a.vehicles.split(",")) or (name, seed, plant, method) in done:
                         continue
-                    todo.append({"vehicle": name, "seed": seed, "plant": plant, "method": method, "commit": sha, "make": make,
+                    todo.append({"vehicle": name, "seed": seed, "plant": plant, "method": method, "commit": sha, "make": make, "keep": a.keep,
                                  "plant_seed": plant_seed(a.set, k, seed)})
     print(f"{len(todo)} flights to fly, {len(done)} done", file=sys.stderr)
     if a.jobs == 1:
