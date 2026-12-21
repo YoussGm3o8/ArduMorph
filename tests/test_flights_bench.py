@@ -32,3 +32,12 @@ def test_table_leaves_a_nan_gain_margin_out_of_the_statistics(tmp_path, capsys):
     rows = [_row(0, 50.0, math.nan), _row(1, 52.0, 8.0), _row(2, 51.0, 10.0)]
     out = _table(tmp_path, rows, capsys)
     assert "| 50.0 / 51.0 | 8.0 / 9.0 |" in out
+
+
+def test_one_vehicle_set_for_all_seeds_plants_and_methods(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(flights, "_check_checkout", lambda: None)
+    monkeypatch.setattr(flights, "vehicles", lambda name: calls.append(name) or [("quad5", 0, None)])
+    monkeypatch.setattr(flights, "worker", lambda todo, instance, out: len(todo))
+    flights.main(["--set", "smoke", "--plant", "calm,gust", "--method", "ardumorph,quicktune", "--seeds", "0,1", "--out", str(tmp_path)])
+    assert calls == ["smoke"]  # random100 analyzes 100 vehicles for each call

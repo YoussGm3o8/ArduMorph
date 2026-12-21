@@ -181,11 +181,11 @@ def main(argv):
         ap.error("--set and --out are required")
     _check_checkout()
     a.out.mkdir(parents=True, exist_ok=True)
-    done, sha, todo = finished(a.out), commit(), []
+    done, sha, todo, vs = finished(a.out), commit(), [], vehicles(a.set)
     for seed in map(int, a.seeds.split(",")):
         for plant in a.plant.split(","):
             for method in a.method.split(","):
-                for name, k, make in vehicles(a.set):
+                for name, k, make in vs:
                     if (a.vehicles and name not in a.vehicles.split(",")) or (name, seed, plant, method) in done:
                         continue
                     todo.append({"vehicle": name, "seed": seed, "plant": plant, "method": method, "commit": sha, "make": make,
