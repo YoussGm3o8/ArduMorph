@@ -485,12 +485,13 @@ On a QuadPlane the name is `Q_A_RAT_x_SMAX`, and the firmware default is 50.
 `predict` sets `SMAX` for each axis (`ardumorph/slew.py`).
 The time-domain model flies a 30 deg full-stick reversal with a gust and gyro noise.
 The firmware law gives the slew rate of the controller output: 25 Hz low-pass, 0.3 s peak hold, 1 s decay.
-`SMAX` is 4.2 times the highest rate of the two mass cases.
-The model uses the clipped mixer command. The firmware measures the P and D output before the clip, which can be higher. The large factor keeps `Dmod` at 1 in hard flying.
+`SMAX` is 2.5 times the highest rate of the two mass cases.
+The model uses the clipped mixer command. The firmware measures the P and D output before the clip, which can be higher.
+A factor of 3.3 or 4.2 gives 3 times between the worst aggressive flight and `SMAX`. But on `x8_coax` with 20 dB of extra loop gain on the rough plant, the vehicle then crashed. `Dmod` is part of the protection against an oscillation, so the factor stays at 2.5.
 It stays between 10 and 200 per second.
 Heli and fixed-wing planes keep the firmware value.
 
-In SITL, aggressive flights on 6 vehicles and 3 plants reached 0.55 of `SMAX` with the factor 2.5. With the factor 4.2 the same flights reach 0.33 or less, and `Dmod` stays 1.
+In SITL, aggressive flights on 6 vehicles and 3 plants reach 0.55 of `SMAX` or less, and `Dmod` stays 1.
 An oscillation from 20 dB of extra loop gain exceeds `SMAX` and lowers `Dmod` to 0.2 to 0.8.
 In normal flight `Dmod` is 1, so the margins are those of the tune.
 When `Dmod` is active, P and D fall and I stays.
