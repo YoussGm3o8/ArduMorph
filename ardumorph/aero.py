@@ -279,16 +279,20 @@ def _wing_geom(span: float, area: float, incidence: float, dihedral: float, swee
     return chord, span_dir, normal, aspect, pos, span_s, normal_s
 
 
+def wing_geom(w):
+    """_wing_geom of a Wing."""
+    return _wing_geom(
+        float(w.span), float(w.area), float(w.incidence), float(getattr(w, "dihedral", 0.0)),
+        float(getattr(w, "sweep", 0.0)), float(w.position[0]), float(w.position[1]), float(w.position[2]),
+    )
+
+
 def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     """Force and moment about the CG from the wing, for the velocity of the CG through the air and the body rate.
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
     strip_delta: optional (d_cl, d_cm, d_cd) arrays of shape (STRIPS,) from control-surface deflections.
     Also returns the downwash [...] of this wing on the wings behind it."""
-    p = wing.position
-    chord, _, _, aspect, strip_pos, span_s, normal_s = _wing_geom(
-        float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
-        float(getattr(wing, "sweep", 0.0)), float(p[0]), float(p[1]), float(p[2]),
-    )
+    chord, _, _, aspect, strip_pos, span_s, normal_s = wing_geom(wing)
     r = strip_pos - cg  # [strips, 3]
     v = v_body[..., None, :] + cross(omega[..., None, :], r)
     vc = v @ chord

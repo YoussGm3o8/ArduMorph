@@ -357,17 +357,9 @@ class Airframe:
                 yaw_deg = vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0
                 lo, hi = -math.radians(yaw_deg), math.radians(90.0)
                 rate_max = math.radians(max(vt.tilt_rate_dps, DEFAULT_SERVO_RATE_DPS))
-                has_front_lr = any(r.position[0] >= 0 and abs(r.position[1]) > 1e-3 for _, r in tilted)
-                has_rear_lr = any(r.position[0] < 0 and abs(r.position[1]) > 1e-3 for _, r in tilted)
                 by_fn: dict[int, list[int]] = {}
                 for i, r in tilted:
-                    if abs(r.position[1]) <= 1e-3:
-                        fn = 45
-                    elif has_front_lr and has_rear_lr and r.position[0] < 0:
-                        fn = 46 if r.position[1] < 0 else 47
-                    else:
-                        fn = 75 if r.position[1] < 0 else 76
-                    by_fn.setdefault(fn, []).append(i)
+                    by_fn.setdefault(export.tilt_function(r, [t for _, t in tilted]), []).append(i)
                 for fn, idxs in by_fn.items():
                     if fn in fn_to_ch:
                         act = _ServoActuator(fn_to_ch[fn], lo=lo, hi=hi, tau=vt.tilt_tau, rate_max=rate_max, bipolar=False, angle=0.0)
@@ -391,10 +383,7 @@ class Airframe:
         abs_frac = np.abs(y_frac) * 2.0
         for s in spec.surfaces:
             w = spec.wings[s.wing]
-            _, _, _, aspect, _, _, normal_s = aero._wing_geom(
-                float(w.span), float(w.area), float(w.incidence), float(getattr(w, "dihedral", 0.0)),
-                float(getattr(w, "sweep", 0.0)), float(w.position[0]), float(w.position[1]), float(w.position[2]),
-            )
+            _, _, _, aspect, _, _, normal_s = aero.wing_geom(w)
             cl_alpha = aero.SLOPE * 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
             cl_delta = cl_alpha * fixedwing.glauert_tau_f(s.chord_fraction)
             cm_delta = fixedwing.glauert_cm_delta(s.chord_fraction, cl_alpha)
@@ -402,31 +391,21 @@ class Airframe:
             mask = (span_coord >= s.span_fraction[0]) & (span_coord <= s.span_fraction[1])
             item = {"wing": s.wing, "kind": s.kind, "mask": mask, "cl_delta": cl_delta, "cm_delta": cm_delta,
                     "chord_fraction": s.chord_fraction, "left_mask": mask & (y_frac < 0), "right_mask": mask & (y_frac > 0)}
-            if s.kind == "aileron" and 4 in fn_to_ch:
-                item["act"] = _ServoActuator(fn_to_ch[4], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                self._surface_items.append(item)
-            elif s.kind == "elevator" and 19 in fn_to_ch:
-                item["act"] = _ServoActuator(fn_to_ch[19], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                self._surface_items.append(item)
-            elif s.kind == "rudder" and 21 in fn_to_ch:
-                item["act"] = _ServoActuator(fn_to_ch[21], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                item["sign"] = 1.0 if normal_s[0, 1] <= 0.0 else -1.0
-                self._surface_items.append(item)
-            elif s.kind == "elevon" and 77 in fn_to_ch and 78 in fn_to_ch:
-                item["act_l"] = _ServoActuator(fn_to_ch[77], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                item["act_r"] = _ServoActuator(fn_to_ch[78], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                self._surface_items.append(item)
-            elif s.kind == "ruddervator" and abs(w.position[1]) <= 1e-3 and 79 in fn_to_ch and 80 in fn_to_ch:
-                # one centered V-tail wing: its left half is VTAIL_LEFT, its right half VTAIL_RIGHT (as the elevons)
-                item["act_l"] = _ServoActuator(fn_to_ch[79], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                item["act_r"] = _ServoActuator(fn_to_ch[80], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                self._surface_items.append(item)
-            elif s.kind == "ruddervator":
-                is_right = (w.position[1] > 0.0) if abs(w.position[1]) > 1e-3 else (w.dihedral > 0.0)
-                fn = 80 if is_right else 79
-                if fn in fn_to_ch:
-                    item["act"] = _ServoActuator(fn_to_ch[fn], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
-                    self._surface_items.append(item)
+            act = lambda fn: _ServoActuator(fn_to_ch[fn], lo=-s.max_deflection, hi=s.max_deflection, tau=s.tau_servo)
+            pair = {"elevon": (77, 78), "ruddervator": (79, 80)}.get(s.kind)
+            if pair and not (s.kind == "ruddervator" and abs(w.position[1]) > 1e-3) and all(fn in fn_to_ch for fn in pair):
+                # elevon, or one centered V-tail wing: its left half is the first function, its right half the second
+                item["act_l"], item["act_r"] = act(pair[0]), act(pair[1])
+            else:
+                fn = {"aileron": 4, "elevator": 19, "rudder": 21}.get(s.kind)
+                if s.kind == "ruddervator":
+                    fn = 80 if ((w.position[1] > 0.0) if abs(w.position[1]) > 1e-3 else (w.dihedral > 0.0)) else 79
+                if fn not in fn_to_ch:
+                    continue
+                item["act"] = act(fn)
+                if s.kind == "rudder":
+                    item["sign"] = 1.0 if normal_s[0, 1] <= 0.0 else -1.0
+            self._surface_items.append(item)
 
     def _step_actuators(self, pwm, dt: float):
         """Advance all servo actuators and return (rotor_axes_or_None, wing_deltas_or_None)."""

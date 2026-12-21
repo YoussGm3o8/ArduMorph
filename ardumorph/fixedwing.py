@@ -56,10 +56,7 @@ def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray
 
     for s in spec.surfaces:
         w = spec.wings[s.wing]
-        _, _, _, aspect, strip_pos, span_s, normal_s = aero._wing_geom(
-            float(w.span), float(w.area), float(w.incidence), float(getattr(w, "dihedral", 0.0)),
-            float(getattr(w, "sweep", 0.0)), float(w.position[0]), float(w.position[1]), float(w.position[2]),
-        )
+        _, _, _, aspect, strip_pos, span_s, normal_s = aero.wing_geom(w)
         chord_len = w.area / w.span
         cl_alpha = 2 * math.pi * aspect / (2 + math.sqrt(4 + aspect**2))
         tau_f = glauert_tau_f(s.chord_fraction)
