@@ -154,6 +154,10 @@ def _motor_servo_function(ch: int) -> int:
     return 160 + ch - 12
 
 
+# SERVOx_FUNCTION of each control surface kind: aileron, elevator, rudder, elevon (left, right), V-tail (left, right)
+_SURFACE_SERVOS = {"aileron": {1: 4}, "elevator": {2: 19}, "rudder": {4: 21}, "elevon": {1: 77, 2: 78}, "ruddervator": {2: 79, 4: 80}}
+
+
 def servo_functions(spec) -> dict[str, int]:
     """Canonical SERVOx_FUNCTION mapping for SITL and firmware setup, derived from spec frame, VTOL, and surfaces."""
     if spec.wings and (not spec.rotors or spec.surfaces or spec.vtol is not None):
@@ -162,18 +166,8 @@ def servo_functions(spec) -> dict[str, int]:
         if is_plane_or_qp:
             out["SERVO3_FUNCTION"] = 70  # Throttle
         for s in spec.surfaces:
-            if s.kind == "aileron":
-                out["SERVO1_FUNCTION"] = 4
-            elif s.kind == "elevator":
-                out["SERVO2_FUNCTION"] = 19
-            elif s.kind == "rudder":
-                out["SERVO4_FUNCTION"] = 21
-            elif s.kind == "elevon":
-                out["SERVO1_FUNCTION"] = 77
-                out["SERVO2_FUNCTION"] = 78
-            elif s.kind == "ruddervator":
-                out["SERVO2_FUNCTION"] = 79
-                out["SERVO4_FUNCTION"] = 80
+            for ch, fn in _SURFACE_SERVOS.get(s.kind, {}).items():
+                out[f"SERVO{ch}_FUNCTION"] = fn
         if spec.rotors:
             if spec.frame_class == 10:
                 out["SERVO5_FUNCTION"] = 73  # ThrottleLeft

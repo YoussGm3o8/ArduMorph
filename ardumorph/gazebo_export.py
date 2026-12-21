@@ -60,10 +60,6 @@ def _servo(params: dict, ch: int, function: int, trim: int | None = 1500) -> Non
         params[f"SERVO{ch + 1}_TRIM"] = trim
 
 
-def _shift(mass: float, r: np.ndarray) -> np.ndarray:
-    return mass * (float(r @ r) * np.eye(3) - np.outer(r, r))
-
-
 def _rot_z_to(axis: np.ndarray) -> np.ndarray:
     """Rotation matrix R whose local +Z column equals unit vector `axis`."""
     z = np.asarray(axis, dtype=float)
@@ -1070,8 +1066,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     cg_base = (total_mass * cg_flu - sum((m * p for m, p, _ in child_inertials), np.zeros(3))) / m_base
     i_base = (
         inertia_total_flu
-        - _shift(m_base, cg_base - cg_flu)
-        - sum((i_c + _shift(m, p - cg_flu) for m, p, i_c in child_inertials), np.zeros((3, 3)))
+        - physics._shift(m_base, cg_base - cg_flu)
+        - sum((i_c + physics._shift(m, p - cg_flu) for m, p, i_c in child_inertials), np.zeros((3, 3)))
     )
     if m_base <= 0 or np.linalg.eigvalsh(0.5 * (i_base + i_base.T)).min() <= 1e-3 * np.trace(inertia_total_flu) / 3:
         raise ValueError("the inertia of the specification is smaller than the inertia of the rotor and nacelle links: "
