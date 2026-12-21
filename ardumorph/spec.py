@@ -182,6 +182,8 @@ class Spec:
     battery_capacity: float | None = None  # Ah; None: an estimate from the cell mass (physics.battery_capacity)
     battery_chemistry: str = "lipo"  # a key of CHEMISTRIES: the defaults of the cell voltages and the estimates
     battery_c_rating: float | None = None  # continuous discharge rate (C); None: no current check
+    avionics_power: float = 0.0  # W from the battery for the electronics and the payload
+    esc_current: float | None = None  # A, continuous rating of one ESC; None: no current check
     airspeed_min: float | None = None
     airspeed_max: float | None = None
     surfaces: list[Surface] = field(default_factory=list)
@@ -258,10 +260,10 @@ KEYS = {
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah",
-                "chemistry", "c_rating"},
+                "chemistry", "c_rating", "avionics_w"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n", "torque_scale"},
-    "esc": {"telemetry"},
+    "esc": {"telemetry", "current_a"},
     "motors": {"index", "position_m", "spin", "axis", "kv", "resistance_ohm", "no_load_current_a",
                "mass_kg", "motor_mass_kg", "prop_mass_kg", "stator_diameter_mm", "stator_height_mm",
                "diameter_in", "pitch_in", "blades", "thrust_max_n", "tau_s"},
@@ -986,6 +988,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         cell_v_min=_num(batt, "cell_v_min", "battery", default=CHEMISTRIES[chemistry][1]),
         battery_chemistry=chemistry,
         battery_c_rating=None if "c_rating" not in batt else _positive(_num(batt, "c_rating", "battery"), "battery.c_rating"),
+        avionics_power=_between(_num(batt, "avionics_w", "battery", default=0.0), "battery.avionics_w", 0.0, 5000.0),
+        esc_current=_optional(d.get("esc", {}), "current_a", "esc"),
         battery_mass=_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"),
         battery_resistance=None if "resistance_mohm" not in batt else _positive(_num(batt, "resistance_mohm", "battery"), "battery.resistance_mohm") * 1e-3,
         battery_capacity=None if "capacity_mah" not in batt else _positive(_num(batt, "capacity_mah", "battery"), "battery.capacity_mah") * 1e-3,

@@ -351,6 +351,37 @@ def test_a_swept_fin_or_offset_panel_leans_aft_from_root_to_tip_not_into_a_chevr
     assert cg == pytest.approx(cg0, abs=1e-9)
 
 
+def test_the_avionics_power_shortens_the_hover_and_not_the_tune():
+    """A companion computer or a camera on the flight battery: P / V on top of the current of the motors."""
+    from ardumorph.physics import hover_minutes, pack_ends
+
+    d = example("quad10")
+    more = copy.deepcopy(d)
+    more["battery"]["avionics_w"] = 30.0
+    v0, v1 = analyze(parse_spec(d)), analyze(parse_spec(more))
+    e0, e1 = pack_ends(v0, v0.min), pack_ends(v1, v1.min)
+    empty = v0.spec.cells * v0.spec.cell_v_min
+    assert e1.hover_current_empty - e0.hover_current_empty == pytest.approx(30.0 / empty, rel=1e-3)
+    assert 30.0 / (v0.spec.cells * v0.spec.cell_v_max) <= e1.hover_current_full - e0.hover_current_full < 30.0 / empty
+    assert hover_minutes(v1, v1.min) < 0.85 * hover_minutes(v0, v0.min)
+    assert np.array_equal(v0.min.ka, v1.min.ka) and v0.min.hover == v1.min.hover
+    more["battery"]["avionics_w"] = -1.0
+    with pytest.raises(SpecError, match="battery.avionics_w"):
+        parse_spec(more)
+
+
+def test_the_esc_must_carry_the_current_of_its_motor():
+    """The largest motor current at full throttle against the continuous rating of one ESC."""
+    from ardumorph.physics import pack_ends, warnings
+
+    d = example("quad10")
+    v = analyze(parse_spec(d))
+    current = pack_ends(v, v.max).motor_current_max
+    esc = lambda rating: [w for w in warnings(analyze(parse_spec({**d, "esc": {"current_a": rating}}))) if "ESC" in w]
+    assert esc(1.05 * current) == []
+    assert f"{current:.0f} A" in esc(0.9 * current)[0]
+
+
 def test_the_site_changes_the_figures_and_not_the_tune():
     """Thin air: less thrust, more current in hover. The firmware divides the thrust demand by the density ratio, so the
     tune stays that of sea level. The rotor turns faster in thin air, so a part of the loop gain is left: the warning gives it."""

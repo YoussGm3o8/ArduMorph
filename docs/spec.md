@@ -112,11 +112,13 @@ cell_v_min = 3.3                # Optional cell voltage under the hover load whe
 resistance_mohm = 9.0           # Optional internal resistance of the whole pack; default: an estimate from the cell mass and chemistry
 capacity_mah = 5000             # Optional pack capacity for the hover time; default: an estimate from the cell mass and chemistry
 c_rating = 30                   # Optional continuous discharge rate (C); a warning when the hover current is above c_rating x capacity
+avionics_w = 15                 # Optional power for the electronics and the payload (W, default 0); it shortens the hover time
 mass_kg = 0.35
 position_m = [0.0, 0.0, -0.04]
 size_m = [0.14, 0.05, 0.04]
 
 [esc]
+current_a = 40                  # Optional continuous rating of one ESC (A); a warning when a motor takes more at full throttle
 telemetry = false               # true enables ESC RPM notch mode (INS_HNTCH_MODE = 3)
 ```
 

@@ -127,7 +127,7 @@ The report warns if the vehicle cannot hover at the end of the pack at maximum m
 The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is the sum of `duty * I` over the motors.
 
 - **Hover current, full and empty pack.** The battery current in hover. At the empty pack, the same power needs more current.
-- **Hover time:** `60 * 0.8 * C / I_mean` (min). `C` is `battery.capacity_mah`, or 33 Ah per kg of cell mass. `I_mean` is the mean of the two hover currents. The time is for a still-air hover.
+- **Hover time:** `60 * 0.8 * C / I_mean` (min). `C` is `battery.capacity_mah`, or 33 Ah per kg of cell mass. `I_mean` is the mean of the two hover currents, which include `battery.avionics_w / V`. The time is for a still-air hover.
 - **Battery and largest motor current at full throttle (full pack).** The ESC must carry the motor current.
 - **Heat in the hottest motor in hover:** `I^2 * R_drive + I_0 * (V_motor - I * R_drive)` (W). `R_drive` includes the ESC and the wiring. The no-load loss uses the back-EMF, not the terminal voltage.
 

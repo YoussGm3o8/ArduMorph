@@ -56,6 +56,8 @@ public partial class MainView : UserControl
         ("more", "Battery mass", "g", "battery.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of the flight battery (g). Weigh on a scale or leave blank to estimate."),
         ("more", "Battery capacity", "mAh", "battery.capacity_mah", 1, 1, NumericKind.UnsignedFloat, "Pack capacity from the label (mAh). Blank estimates it from the battery mass and chemistry."),
         ("more", "Battery continuous rating", "C", "battery.c_rating", 1, 1, NumericKind.UnsignedFloat, "Continuous discharge rate from the data sheet (C). The check warns when the hover current is above rating × capacity."),
+        ("more", "Avionics and payload power", "W", "battery.avionics_w", 1, 1, NumericKind.UnsignedFloat, "Power that the flight battery gives to the flight controller, radios, computer and payload (W). It shortens the hover time. Blank is 0."),
+        ("more", "ESC continuous rating", "A", "esc.current_a", 1, 1, NumericKind.UnsignedFloat, "Continuous current of one ESC from its data sheet (A). The check warns when a motor takes more at full throttle."),
         ("more", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1, NumericKind.UnsignedFloat, "Static thrust of one motor+prop at 100% throttle and full battery (g). From thrust-stand data or flight log calibration."),
         ("more", "Propeller torque scale", "×", "prop.torque_scale", 1, 1, NumericKind.UnsignedFloat, "Measured over modelled propeller torque, from flight log calibration; blank is 1."),
         ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),

@@ -1470,8 +1470,12 @@ public class SpecRoundTripTests
         Assert.True(view.Load(CalibratedQuad()));
         view.SetFieldForTest("battery.capacity_mah", "5000");
         view.SetFieldForTest("battery.c_rating", "30");
+        view.SetFieldForTest("battery.avionics_w", "15");
+        view.SetFieldForTest("esc.current_a", "40");
         var (rt, err) = view.Read();
         Assert.Null(err);
+        Assert.Equal(15, AsDouble(rt!["battery"]!["avionics_w"]), 6);
+        Assert.Equal(40, AsDouble(rt["esc"]!["current_a"]), 6);
         Assert.Equal(0.04, AsDouble(rt!["motor"]!["tau_s"]), 6);  // the pack size does not change the dynamics
         Assert.Equal(11.0, AsDouble(rt["prop"]!["thrust_max_n"]), 6);
     }
