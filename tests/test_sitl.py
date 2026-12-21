@@ -354,12 +354,13 @@ def test_upload_sets_every_parameter_and_starts_the_script(tmp_path):
 
     p = predict(load_spec(ROOT / "examples" / "deadcat7.toml"), iters=30)
     export.write(tmp_path, p.vehicle, p.values, p.script, p.report)
-    s = sitl.Sitl(p.vehicle, ROOT / "local/sitl/pytest_upload", {}, None, speedup=1, instance=7)
+    s = sitl.Sitl(p.vehicle, ROOT / "local/sitl/pytest_upload", {}, None, speedup=1, instance=150)
     with s:
         s.mav.close()  # SERIAL0 is free for the upload link; the reboots reconnect it
-        device = f"tcp:127.0.0.1:{5760 + 10 * 7}"
+        device = f"tcp:127.0.0.1:{5760 + 10 * 150}"
         out = upload.upload(tmp_path, device)
         assert out["script"] == "scripts/ardumorph.lua"
+        assert out["backup"] and len(upload.read_param_file(out["backup"])) > 500  # all parameters of the vehicle before the set
         assert (ROOT / "local/sitl/pytest_upload/scripts/ardumorph.lua").read_text(encoding="utf-8") == p.script
         m = upload._connect(device, 115200)
         values = upload.read_param_file(tmp_path / "ardumorph.param")

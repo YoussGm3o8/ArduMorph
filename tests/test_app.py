@@ -236,7 +236,7 @@ def test_the_app_upload_writes_the_files_and_reports_a_firmware_error(monkeypatc
 
     seen = {}
 
-    def fake(out_dir, device, log=print):
+    def fake(out_dir, device, log=print, backup_dir=None):
         from pathlib import Path
 
         seen["files"] = sorted(p.name for p in Path(out_dir).iterdir())

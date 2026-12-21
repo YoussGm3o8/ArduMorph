@@ -443,7 +443,8 @@ public partial class MainView
         result.Text = r == null
             ? $"Upload to {device} failed: {problem}"
             : $"Uploaded {(int)r["set"]!} parameters" + (r["script"] is JsonValue s ? $" and {(string)s!}" : "")
-              + $" to {device}. The vehicle rebooted. Check the parameters before you arm.";
+              + $" to {device}. The vehicle rebooted. Check the parameters before you arm."
+              + (r["backup"] is JsonValue b ? $" The old parameters are in {(string)b!}." : "");
     }
 
     void DrawChart(double[] t, double[] target, double[] angle)

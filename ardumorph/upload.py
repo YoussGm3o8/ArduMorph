@@ -78,20 +78,45 @@ def _set(m, name, value, tries=3, wait=1.5):
     return None
 
 
-def _param_names(m, timeout=60.0, quiet=3.0):
-    """The names of the parameters that the firmware has now (PARAM_REQUEST_LIST), or None when the list is not complete."""
+def _param_values(m, timeout=60.0, quiet=3.0):
+    """The parameters that the firmware has now, name -> value (PARAM_REQUEST_LIST), or None when the list is not complete."""
     m.param_fetch_all()
-    names, count, end, last = set(), None, time.time() + timeout, time.time()
+    names, count, end, last = {}, None, time.time() + timeout, time.time()
     while time.time() < end and time.time() - last < quiet:
         msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
         if msg is None or not _ours(m, msg):
             continue
         last = time.time()
-        names.add(msg.param_id)
+        names[msg.param_id] = msg.param_value
         count = msg.param_count
         if len(names) >= count:
             return names
     return None
+
+
+def _backup(current, folder, log):
+    """Write all parameters of the vehicle to folder/backup_<time>.param (Mission Planner format) and return the path, or None."""
+    if current is None:
+        log("no backup: the parameter list of the vehicle is not complete")
+        return None
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"backup_{time.strftime('%Y%m%d_%H%M%S')}.param"
+    path.write_text("".join(f"{name},{current[name]:.9g}\n" for name in sorted(current)), encoding="utf-8", newline="\n")
+    log(f"backup of {len(current)} parameters: {path}")
+    return str(path)
+
+
+def _log_changes(current, values, log):
+    """NAME: old -> new for each value that differs, NAME: new for a name that the firmware does not have yet; then the battery warning."""
+    for name, new in values.items():
+        if name not in current:
+            log(f"{name}: {new:g}")
+        elif not _same(current[name], new):
+            log(f"{name}: {current[name]:g} -> {new:g}")
+    voltage = [n for n in ("MOT_BAT_VOLT_MAX", "Q_M_BAT_VOLT_MAX") if values.get(n, 0) > 0]
+    if voltage and values.get("BATT_MONITOR", current.get("BATT_MONITOR")) == 0:
+        log(f"warning: BATT_MONITOR is 0 and the tune sets {voltage[0]}: the voltage compensation does not work without a battery monitor")
 
 
 def _reboot(m, device, baud):
@@ -132,9 +157,11 @@ def _put_script(m, text: str, log) -> str:
 WAIT = {"Q_FRAME_CLASS": ("Q_TILT_TYPE",)}
 
 
-def upload(out_dir, device, baud=115200, log=print) -> dict:
+def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=False) -> dict:
     """Set every parameter of out_dir/ardumorph.param, write out_dir/ardumorph.lua, and reboot. The vehicle must be disarmed.
-    Returns {"set": n, "script": remote path or None}."""
+    Before the first set, all parameters of the vehicle go to backup_dir (default out_dir) and the changes go to the log.
+    dry_run: only the backup and the log, nothing is set, no script, no reboot.
+    Returns {"set": n, "script": remote path or None, "backup": path or None}."""
     out = Path(out_dir)
     values = read_param_file(out / "ardumorph.param")
     script = out / "ardumorph.lua"
@@ -146,7 +173,14 @@ def upload(out_dir, device, baud=115200, log=print) -> dict:
         for attempt in range(REBOOTS + 1):
             # a name that the firmware does not have yet gets no answer: the list skips the 3 waits for each before the reboot.
             # Only before it: just after a reboot the list is short (ArduPlane SITL 4.7.3: 1497 of 1651, no SCR_HEAP_SIZE).
-            names = _param_names(m) if attempt == 0 and hasattr(m, "param_fetch_all") else None
+            names = _param_values(m) if attempt == 0 and hasattr(m, "param_fetch_all") else None
+            if attempt == 0:
+                backup = _backup(names, backup_dir or out, log)
+                if names is not None:
+                    _log_changes(names, values, log)
+                if dry_run:
+                    m.close()
+                    return {"set": 0, "script": None, "backup": backup}
             answers = {name: _set(m, name, values[name]) if names is None or name in names else None
                        for name in missing if name not in WAIT}
             for name in WAIT.keys() & missing:  # after the others of this pass: it waits while one of its own is unset
@@ -168,7 +202,7 @@ def upload(out_dir, device, baud=115200, log=print) -> dict:
             log(f"wrote {remote}")
         _reboot(m, device, baud).close()  # the script and the reboot-only parameters start
         log("rebooted: the vehicle is ready")
-        return {"set": len(values), "script": remote}
+        return {"set": len(values), "script": remote, "backup": backup}
     except BaseException:
         m.close()  # the current link (a reboot makes a new one): the serial port is free for the next try
         raise

@@ -25,7 +25,7 @@ def _predict(args):
 def _upload(args):
     from . import upload
 
-    upload.upload(args.out_dir, args.device, args.baud)
+    upload.upload(args.out_dir, args.device, args.baud, dry_run=args.dry_run)
 
 
 def _calibrate(args):
@@ -184,6 +184,7 @@ def main(argv=None):
     p.add_argument("out_dir", help="output directory of predict")
     p.add_argument("device", help="COM3, /dev/ttyACM0, tcp:host:port or udpin:0.0.0.0:14550")
     p.add_argument("--baud", type=int, default=115200)
+    p.add_argument("--dry-run", action="store_true", help="write the backup and print the changes, but set nothing (no script, no reboot)")
     p.set_defaults(run=_upload)
 
     p = sub.add_parser("calibrate", help="correct the specification with the log of one hover flight")

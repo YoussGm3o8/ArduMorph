@@ -42,7 +42,8 @@ def _setup(monkeypatch, tmp_path, link, after_reboot=()):
 def test_parameters_that_need_a_reboot_are_set_after_it(monkeypatch, tmp_path):
     link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE"})
     _setup(monkeypatch, tmp_path, link, after_reboot={"INS_HNTCH_FREQ"})
-    assert upload.upload(tmp_path, "fake", log=lambda *_: None) == {"set": 3, "script": None}
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert (result["set"], result["script"]) == (3, None)
     assert link.values == {"ATC_RAT_RLL_P": 0.1, "SCR_ENABLE": 1.0, "INS_HNTCH_FREQ": 80.5}
     assert link.reboots == 2  # one for the new parameter, one at the end
 
@@ -74,9 +75,9 @@ def test_the_parameter_file_takes_commas_tabs_and_runs_of_spaces(tmp_path):
 class ListingLink(FakeLink):
     """A link that also answers PARAM_REQUEST_LIST with the parameters that the firmware has now."""
 
-    def __init__(self, known):
+    def __init__(self, known, current=None):
         super().__init__(known)
-        self.sent, self.listing = [], []
+        self.sent, self.listing, self.current = [], [], current or {}
 
     def param_set_send(self, name, value):
         self.sent.append(name)
@@ -84,7 +85,7 @@ class ListingLink(FakeLink):
 
     def param_fetch_all(self):
         names = sorted(self.known)
-        self.listing = [_msg(param_id=n, param_count=len(names), param_index=i) for i, n in enumerate(names)]
+        self.listing = [_msg(param_id=n, param_count=len(names), param_index=i, param_value=self.current.get(n, 0.0)) for i, n in enumerate(names)]
 
     def recv_match(self, **kw):
         if "condition" not in kw:
@@ -97,9 +98,79 @@ def test_a_parameter_that_the_firmware_does_not_have_yet_is_not_sent_before_the_
     3 minutes without a message. The parameter list of the firmware tells which names it has now."""
     link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE"})
     _setup(monkeypatch, tmp_path, link, after_reboot={"INS_HNTCH_FREQ"})
-    assert upload.upload(tmp_path, "fake", log=lambda *_: None) == {"set": 3, "script": None}
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert (result["set"], result["script"]) == (3, None)
     assert link.sent.count("INS_HNTCH_FREQ") == 1  # only after the reboot
     assert link.values["INS_HNTCH_FREQ"] == 80.5
+
+
+def test_the_upload_keeps_a_backup_and_logs_the_changes(monkeypatch, tmp_path):
+    """The backup holds ALL parameters of the vehicle before the first set (Mission Planner format). The log shows NAME: old -> new
+    for the values that differ, and NAME: new for a name that the firmware does not have yet."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "SERIAL1_BAUD"}, current={"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "SERIAL1_BAUD": 57.0})
+    _setup(monkeypatch, tmp_path, link, after_reboot={"INS_HNTCH_FREQ"})
+    lines = []
+    upload.upload(tmp_path, "fake", log=lines.append)
+    (backup,) = tmp_path.glob("backup_*.param")
+    assert upload.read_param_file(backup) == {"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "SERIAL1_BAUD": 57.0}
+    assert any(str(backup) in line for line in lines)
+    assert "ATC_RAT_RLL_P: 0.135 -> 0.1" in lines
+    assert "INS_HNTCH_FREQ: 80.5" in lines
+    assert not any(line.startswith("SCR_ENABLE") for line in lines)  # same value: no line
+
+
+def test_the_backup_goes_to_backup_dir_when_given(monkeypatch, tmp_path):
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    keep = tmp_path / "keep"
+    upload.upload(tmp_path, "fake", log=lambda *_: None, backup_dir=keep)
+    assert len(list(keep.glob("backup_*.param"))) == 1
+
+
+def test_dry_run_writes_the_backup_and_sets_nothing(monkeypatch, tmp_path):
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"}, current={"ATC_RAT_RLL_P": 0.2})
+    _setup(monkeypatch, tmp_path, link)
+    lines = []
+    result = upload.upload(tmp_path, "fake", log=lines.append, dry_run=True)
+    assert link.sent == [] and link.reboots == 0 and link.closed
+    assert result["set"] == 0 and result["script"] is None and result["backup"] is not None
+    assert "ATC_RAT_RLL_P: 0.2 -> 0.1" in lines
+
+
+def test_an_incomplete_list_means_no_backup_and_the_upload_goes_on(monkeypatch, tmp_path):
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    link.param_fetch_all = lambda: setattr(link, "listing", [_msg(param_id="SCR_ENABLE", param_count=9, param_index=0, param_value=1.0)])
+    _setup(monkeypatch, tmp_path, link)
+    lines = []
+    assert upload.upload(tmp_path, "fake", log=lines.append, backup_dir=tmp_path)["backup"] is None
+    assert not list(tmp_path.glob("backup_*.param"))
+    assert any("no backup" in line for line in lines)
+
+
+@pytest.mark.parametrize("key", ["MOT_BAT_VOLT_MAX", "Q_M_BAT_VOLT_MAX"])
+def test_a_missing_battery_monitor_with_voltage_compensation_warns(monkeypatch, tmp_path, key):
+    link = ListingLink({key, "BATT_MONITOR"}, current={"BATT_MONITOR": 0.0})
+    _setup(monkeypatch, tmp_path, link)
+    (tmp_path / "ardumorph.param").write_text(f"{key},16.8\n", encoding="utf-8")
+    lines = []
+    upload.upload(tmp_path, "fake", log=lines.append, backup_dir=tmp_path)
+    assert any("BATT_MONITOR" in line and key in line for line in lines)
+    link2 = ListingLink({key, "BATT_MONITOR"}, current={"BATT_MONITOR": 4.0})
+    _setup(monkeypatch, tmp_path, link2)
+    (tmp_path / "ardumorph.param").write_text(f"{key},16.8\n", encoding="utf-8")
+    lines = []
+    upload.upload(tmp_path, "fake", log=lines.append, backup_dir=tmp_path)
+    assert not any("BATT_MONITOR" in line for line in lines)
+
+
+def test_the_app_keeps_the_backup_in_a_user_folder(monkeypatch, tmp_path):
+    from ardumorph import app
+
+    seen = {}
+    monkeypatch.setattr(upload, "upload", lambda folder, device, **kw: seen.update(kw) or {"set": 1, "script": None, "backup": None})
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    app.upload({"ardumorph.param": "A,1\n"}, "COM3")
+    assert str(seen["backup_dir"]).startswith(str(tmp_path))
 
 
 def _msg(src=(1, 1), **fields):

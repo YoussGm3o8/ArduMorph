@@ -21,12 +21,15 @@ ardumorph predict SPEC [-o OUT_DIR] [--iters 300] [--first-flight] [--profile st
 Load `ardumorph.param` and `ardumorph.lua` into the flight controller over MAVLink. Install the extra first: `uv sync --extra upload`.
 
 ```sh
-ardumorph upload OUT_DIR DEVICE [--baud 115200]
+ardumorph upload OUT_DIR DEVICE [--baud 115200] [--dry-run]
 ```
 
 - `OUT_DIR`: The output folder of `predict`.
 - `DEVICE`: A serial port (`COM3`, `/dev/ttyACM0`) or a network link (`udp:0.0.0.0:14550`, `tcp:127.0.0.1:5760`).
 - The vehicle must be disarmed. The command sets each parameter and reads it back, reboots for new parameters, writes the script with MAVFTP and reboots.
+- Before the first set, the command writes all parameters of the vehicle to `OUT_DIR/backup_<date>_<time>.param` (Mission Planner format). Load this file to restore the old values. The desktop app writes it to `~/ArduMorph/backups`.
+- The command prints each change as `NAME: old -> new`. It warns when `BATT_MONITOR` is 0 and the tune sets `MOT_BAT_VOLT_MAX`: the voltage compensation does not work without a battery monitor.
+- `--dry-run`: Write the backup and print the changes. Set nothing, write no script, do not reboot.
 
 ## `calibrate`
 

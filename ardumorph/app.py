@@ -256,7 +256,8 @@ def ports() -> list[str]:
 
 
 def upload(files: dict, device: str) -> dict:
-    """Load the exported files (name -> text) into the flight controller at device: ardumorph.upload.upload."""
+    """Load the exported files (name -> text) into the flight controller at device: ardumorph.upload.upload.
+    The backup of the old parameters goes to ~/ArduMorph/backups: the folder of the files is temporary."""
     import tempfile
     from pathlib import Path
 
@@ -266,7 +267,7 @@ def upload(files: dict, device: str) -> dict:
         for name, text in files.items():
             Path(folder, Path(name).name).write_text(text, encoding="utf-8", newline="\n")
         try:
-            return uploader.upload(folder, device, log=lambda *_: None)
+            return uploader.upload(folder, device, log=lambda *_: None, backup_dir=Path.home() / "ArduMorph" / "backups")
         except ModuleNotFoundError as error:
             raise ValueError("the upload needs pymavlink and pyserial: run uv sync --extra upload") from error
         except RuntimeError as error:  # no heartbeat, armed, missing parameters: the message is for the user
