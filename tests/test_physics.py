@@ -244,3 +244,19 @@ def test_the_hover_motor_heat_is_the_input_power_less_the_shaft_power():
     i = e.hover_current_full / (n * e.hover_duty_full)  # the motor current of each of the four equal motors
     w = np.sqrt(v.min.mass * physics.G / (n * pr.k_t))  # the rotor speed that holds the weight
     assert e.hover_loss == pytest.approx(i * i * pr.resistance + pr.no_load_current * w / pr.kv, rel=0.01)
+
+
+def test_a_high_battery_resistance_gives_a_smooth_thrust_curve():
+    """The voltage under load is the root of v = v_open - R I(v). A damped fixed point iteration 2-cycles at a high R."""
+    from ardumorph import physics
+
+    drops, last = [], None
+    for mohm in range(400, 701, 50):
+        d = example("quad5")
+        d["battery"]["resistance_mohm"] = mohm
+        v = analyze(parse_spec(d))
+        twr = physics.pack_ends(v, v.min).twr_full
+        if last is not None:
+            drops.append(last - twr)
+        last = twr
+    assert all(x > 0 for x in drops) and all(a >= b for a, b in zip(drops, drops[1:]))  # falls, and flattens

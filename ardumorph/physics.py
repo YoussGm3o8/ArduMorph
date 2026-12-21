@@ -508,9 +508,26 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
 
     def loaded(v_open, demand):
         """Bus voltage under the load of a thrust demand: v = v_open - R * I(v)."""
-        v = v_open
-        for _ in range(30):
-            v = 0.5 * v + 0.5 * max(v_open - resistance * at(v, demand)[1], 0.3 * v_open)
+        floor = 0.3 * v_open  # the sag of the pack stops here
+        residual = lambda v: v - max(v_open - resistance * at(v, demand)[1], floor)  # increasing in v: bracket and bisect
+        lo, hi = floor, v_open
+        f_lo, f_hi = residual(lo), residual(hi)
+        if f_hi <= 0.0:
+            return hi
+        if f_lo >= 0.0:
+            return lo
+        side = 0
+        for _ in range(60):  # regula falsi (Illinois): a few evaluations where a fixed point iteration would take 30
+            v = (lo * f_hi - hi * f_lo) / (f_hi - f_lo)
+            f = residual(v)
+            if abs(f) < 1e-10 * v_open or hi - lo < 1e-12 * v_open:
+                break
+            if f < 0.0:
+                lo, f_lo = v, f
+                f_hi, side = (f_hi * 0.5 if side == -1 else f_hi), -1
+            else:
+                hi, f_hi = v, f
+                f_lo, side = (f_lo * 0.5 if side == 1 else f_lo), 1
         return v
 
     def hover(volts_fn):
