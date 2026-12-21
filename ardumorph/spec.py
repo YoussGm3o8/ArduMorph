@@ -649,13 +649,15 @@ def _parse_vtol(d: dict, n_rotors: int, has_wings: bool, frame_class: int | None
     tilt_type = _num(vt, "tilt_type", "vtol", default=3 if vkind == "tiltrotor" and frame_class == 10 else 0, integer=True)
     if tilt_type not in (0, 1, 2, 3):
         raise SpecError(f"vtol.tilt_type must be 0, 1, 2 or 3, got {tilt_type}")
+    if tilt_type and vkind != "tiltrotor":
+        raise SpecError(f"vtol.tilt_type applies to a tiltrotor only, not a {vkind}")
     if vkind == "tiltrotor" and (tilt_type == 3) != (frame_class == 10):
         raise SpecError("vtol.tilt_type = 3 (bicopter) is for frame.class 10 only, and a frame.class 10 tiltrotor needs tilt_type = 3")
     if tilt_type == 3:
         for key in ("tilt_yaw_angle_deg", "tilt_tau_s"):
             if key in vt:
                 raise SpecError(f"vtol.{key} does not apply to tilt_type = 3: one servo per motor tilts it, set [tilt] max_deg and tau_s")
-    tilt_max_deg = _num(vt, "tilt_max_deg", "vtol", default=45.0)
+    tilt_max_deg = _num(vt, "tilt_max_deg", "vtol", default=45, integer=True)  # Q_TILT_MAX is an AP_Int8
     if not 10.0 <= tilt_max_deg <= 80.0:
         raise SpecError(f"vtol.tilt_max_deg must be from 10 to 80, got {tilt_max_deg:g}")
     tilt_yaw_angle_deg = _num(vt, "tilt_yaw_angle_deg", "vtol") if "tilt_yaw_angle_deg" in vt else None
@@ -814,6 +816,13 @@ def _validate_spec(spec: Spec, frame: dict):
             raise SpecError(f"prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
     if (spec.frame_class is None) != (spec.frame_type is None):
         raise SpecError("frame.class and frame.type must be given together")
+    if spec.heli is not None:
+        want = 11 if spec.heli.dual_separation else 6
+        if (spec.frame_class, spec.frame_type) != (want, 0):
+            raise SpecError(f"[heli]{' with dual_separation_m' if want == 11 else ''} needs frame.class = {want} and frame.type = 0, "
+                            f"got class {spec.frame_class}: leave [frame] out to set it")
+    elif spec.frame_class in (6, 11, 13):
+        raise SpecError(f"frame.class {spec.frame_class} is a helicopter: add [heli], or use a multirotor frame class")
     if spec.wings and spec.rotors and spec.surfaces and spec.vtol is None:
         raise SpecError("rotors with wings and [[surfaces]] need [vtol] type = \"quadplane\", \"tiltrotor\" or \"tailsitter\"; "
                         "a motor-only tailsitter has no [[surfaces]]")

@@ -32,6 +32,11 @@ def _frame(**frame):
     *[("heli500", lambda d, n=n: d["heli"].update(blades=n), "heli.blades") for n in (0, 1, 17)],
     *[("quad5", lambda d, n=n: d.update(name=n), "name") for n in (".", "..", "a..b")],  # the name cannot leave the output directory
     ("quad5", lambda d: d.setdefault("motor", {}).update(tau_s=40.0), "tau_s"),  # milliseconds are refused
+    ("heli500", lambda d: d["heli"].update(dual_separation_m=0.9), "frame.class"),  # a tandem is FRAME_CLASS 11, not 6
+    ("heli500", _frame(**{"class": 1, "type": 1}), "frame.class"),  # [heli] gains on a quad frame
+    *[("quad5", _frame(**{"class": n, "type": 0}), "frame.class") for n in (6, 11, 13)],  # heli classes need [heli]
+    ("tiltrotor", lambda d: d["vtol"].update(tilt_max_deg=45.5), "tilt_max_deg"),  # Q_TILT_MAX is an integer (AP_Int8)
+    ("quadplane", lambda d: d["vtol"].update(tilt_type=3), "tilt_type"),  # Q_TILT_TYPE is for a tiltrotor only
 ])
 def test_the_spec_is_refused_where_the_firmware_would_not_accept_it(name, edit, match):
     d = example(name)
