@@ -52,26 +52,27 @@ def manoeuvres(s):
     s.pump(4.0)
 
 
-def measure(log, texts, start, crashed) -> dict:
-    """The guard, the slew limiter and the body rate after `start` (seconds since boot)."""
+def measure(log, texts, start, crashed, end=np.inf) -> dict:
+    """The guard, the slew limiter and the body rate from `start` to `end` (seconds since boot): not the fall after the
+    disarm in the air that ends a flight."""
     from ardumorph import logs
 
     m = logs.read(log, ["AMRF", "RATE", "PIDR", "PIDP", "PIDY"])
     row = {"trips": trips(texts), "crashed": crashed}
     if "AMRF" in m:
         a = m["AMRF"]
-        after = a["t"] >= start
+        after = (a["t"] >= start) & (a["t"] <= end)
         row["guard_min"] = float(min(a[k][after].min() for k in ("GR", "GP", "GY"))) if after.any() else 1.0
         cut = a["t"][after & (np.minimum(np.minimum(a["GR"], a["GP"]), a["GY"]) < 1.0)]
         row["first_trip_s"] = float(cut[0] - start) if len(cut) else None
     pids = [m[k] for k in ("PIDR", "PIDP", "PIDY") if k in m and "Dmod" in m[k]]
-    row["dmod_min"] = float(min(p["Dmod"][p["t"] >= start].min(initial=1.0) for p in pids)) if pids else None
+    row["dmod_min"] = float(min(p["Dmod"][(p["t"] >= start) & (p["t"] <= end)].min(initial=1.0) for p in pids)) if pids else None
     r = m["RATE"]
     level = r["R"] ** 2 + r["P"] ** 2 + r["Y"] ** 2
     before = level[(r["t"] >= start - 5.0) & (r["t"] < start)]
     limit = max(STABLE, 2.0 * float(np.sqrt(before.mean()))) if len(before) else STABLE
     row["rate_before_deg_s"] = float(np.sqrt(before.mean())) if len(before) else None
-    after = r["t"] >= start
+    after = (r["t"] >= start) & (r["t"] <= end)
     t, w = r["t"][after], np.sqrt(r["R"][after] ** 2 + r["P"][after] ** 2 + r["Y"][after] ** 2)  # deg/s
     row["rate_peak_deg_s"] = float(w.max()) if len(w) else None
     n = max(int(1.0 / max(float(np.median(np.diff(t))), 1e-3)), 1) if len(t) > 2 else 1
@@ -111,10 +112,10 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                 crashed = bool(s.alt < 0.5)
             except RuntimeError as e:  # the plant fell: the log so far still counts
                 crashed, row["note"] = True, str(e)[:200]
-            texts = list(s.texts)
+            texts, end = list(s.texts), s.sim_time
             s.land()
             log = s.log_path()
-        row |= measure(log, texts, start, crashed)
+        row |= measure(log, texts, start, crashed, end)
     except Exception as e:
         row["error"] = f"{type(e).__name__}: {e}"[:300]
     shutil.rmtree(run, ignore_errors=True)

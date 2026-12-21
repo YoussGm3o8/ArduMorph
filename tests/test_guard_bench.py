@@ -44,3 +44,13 @@ def test_the_stable_limit_follows_the_vibration_of_the_plant_before_the_injectio
     row = guard.measure(log, [], 10.0, False)
     assert row["rate_before_deg_s"] == pytest.approx(15, rel=0.02)
     assert row["stable_s"] == pytest.approx(3.0, abs=0.2)  # a 1 s window with a little of the oscillation is under 2 x 15
+
+
+def test_the_fall_after_the_disarm_is_not_measured(tmp_path):
+    # A flight ends with a disarm in the air: the plant tumbles at 200 deg/s for the last 2 s of the log.
+    t = 10 + np.arange(4000) / 400
+    roll = np.where(t < 18, 2.0, 200.0)
+    log = tmp_path / "fall.bin"
+    log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), float(r), 0.0, 0.0) for x, r in zip(t, roll)]))
+    row = guard.measure(log, [], 10.0, False, end=17.99)
+    assert row["stable_s"] == 0.0 and row["rate_peak_deg_s"] == pytest.approx(2.0)
