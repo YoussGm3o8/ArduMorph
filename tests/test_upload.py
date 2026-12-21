@@ -137,3 +137,23 @@ def test_only_an_ardupilot_heartbeat_is_the_target():
     link = QueueLink([_msg((1, 154), autopilot=0), _msg((1, 1), autopilot=3)])
     assert upload._autopilot_heartbeat(link, 1.0)
     assert (link.target_system, link.target_component) == (1, 1)
+
+
+def test_the_frame_class_waits_for_the_tilt_type(monkeypatch, tmp_path):
+    """Q_FRAME_CLASS 10 with Q_TILT_TYPE still 0 makes ArduPlane save Q_TAILSIT_ENABLE = 1 at the next boot
+    (Tailsitter::setup), and the bicopter tiltrotor then has a config error. Q_TILT_TYPE exists only after a reboot
+    with Q_TILT_ENABLE = 1: the frame class must go in the same pass as the tilt type."""
+    link = FakeLink({"Q_FRAME_CLASS", "Q_TILT_ENABLE"})
+    (tmp_path / "ardumorph.param").write_text("Q_FRAME_CLASS,10\nQ_TILT_ENABLE,1\nQ_TILT_TYPE,3\n", encoding="utf-8")
+    monkeypatch.setattr(upload, "_connect", lambda *_: link)
+    frame_class_at_reboot = []
+
+    def reboot(m, *_):
+        frame_class_at_reboot.append(m.values.get("Q_FRAME_CLASS"))
+        m.reboots += 1
+        m.known |= {"Q_TILT_TYPE"}
+        return m
+
+    monkeypatch.setattr(upload, "_reboot", reboot)
+    upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert frame_class_at_reboot[0] is None and link.values == {"Q_FRAME_CLASS": 10.0, "Q_TILT_ENABLE": 1.0, "Q_TILT_TYPE": 3.0}

@@ -87,8 +87,9 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
         tilt_max = spec.vtol.tilt_max_deg if spec.vtol else 45.0
         cap = float(np.clip(spec.vtol.tilt_rate_dps, 10.0, 300.0)) if spec.vtol else 90.0
         # ArduPlane: Q_TILT_RATE_DN tilts downward (hover -> FW); Q_TILT_RATE_UP tilts upward (FW -> hover).
-        rate_dn = float(np.clip(round(90.0 / max(t_accel * 1.1, 1.2), 1), 10.0, min(90.0, cap)))
-        rate_up = float(np.clip(round(90.0 / max((v_cruise - v_min) / decel, 1.2), 1), 10.0, min(90.0, cap)))
+        # whole numbers: both are AP_Int16, and the firmware cuts a fraction (the upload then sees another value)
+        rate_dn = float(np.clip(round(90.0 / max(t_accel * 1.1, 1.2)), 10.0, int(min(90.0, cap))))
+        rate_up = float(np.clip(round(90.0 / max((v_cruise - v_min) / decel, 1.2)), 10.0, int(min(90.0, cap))))
         out |= {"Q_TILT_MAX": tilt_max, "Q_TILT_RATE_UP": rate_up, "Q_TILT_RATE_DN": rate_dn}
     elif is_tailsit:
         view_deg = float(np.degrees(spec.incidence))

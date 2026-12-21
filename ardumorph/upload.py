@@ -126,6 +126,12 @@ def _put_script(m, text: str, log) -> str:
     raise RuntimeError("the script was not written: put ardumorph.lua on the SD card in APM/scripts by hand")
 
 
+# A parameter that the firmware must not see before others, which exist only after a reboot. Q_FRAME_CLASS 10 with
+# Q_TILT_TYPE still 0 makes ArduPlane save Q_TAILSIT_ENABLE = 1 at the next boot (Tailsitter::setup), and a bicopter
+# tiltrotor then stops with a config error.
+WAIT = {"Q_FRAME_CLASS": ("Q_TILT_TYPE",)}
+
+
 def upload(out_dir, device, baud=115200, log=print) -> dict:
     """Set every parameter of out_dir/ardumorph.param, write out_dir/ardumorph.lua, and reboot. The vehicle must be disarmed.
     Returns {"set": n, "script": remote path or None}."""
@@ -140,7 +146,11 @@ def upload(out_dir, device, baud=115200, log=print) -> dict:
         for attempt in range(REBOOTS + 1):
             # a name that the firmware does not have yet gets no answer: the list skips the 3 waits for each before the reboot
             names = _param_names(m) if hasattr(m, "param_fetch_all") else None
-            answers = {name: _set(m, name, values[name]) if names is None or name in names else None for name in missing}
+            answers = {name: _set(m, name, values[name]) if names is None or name in names else None
+                       for name in missing if name not in WAIT}
+            for name in WAIT.keys() & missing:  # after the others of this pass: it waits while one of its own is unset
+                ready = all(answers.get(other, 0) is not None for other in WAIT[name] if other in values)
+                answers[name] = _set(m, name, values[name]) if ready and (names is None or name in names) else None
             missing = [name for name, a in answers.items() if a is None]
             wrong |= {name: a for name, a in answers.items() if a is not None and not _same(a, values[name])}
             log(f"set {len(values) - len(missing)} of {len(values)} parameters")
