@@ -40,10 +40,8 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: pyproject.toml
-      - if: runner.os == 'Linux'
-        run: sudo apt-get install -y lua5.3  # the Lua runtime tests run the mixer script
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[mcp]" pytest pytest-xdist
+      - run: pip install -e ".[mcp]" lupa pytest pytest-xdist  # lupa: Lua 5.3 for the tests of the mixer script
       - run: pytest -ra --durations=10 -n auto
       - if: matrix.python == '3.12' && runner.os == 'Linux'
         uses: actions/setup-dotnet@v4

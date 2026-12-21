@@ -1,10 +1,9 @@
 """Headless Lua 5.3 runtime tests for ardumorph.lua (B1, B2, B3, H3, H4, H6.5, H7, M4, M5, L1)."""
 
 import json
-import shutil
-import subprocess
 from pathlib import Path
 
+import lupa.lua53
 import numpy as np
 import pytest
 from conftest import example
@@ -12,7 +11,6 @@ from conftest import example
 from ardumorph import export, lua, params, physics, predict, spec
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-LUA_BIN = shutil.which("lua5.3") or shutil.which("lua")
 
 HARNESS = r"""
 local state = {
@@ -193,8 +191,16 @@ def _seed_params(prediction, plane: bool = False) -> str:
     return "\n".join(lines)
 
 
+def _lua(code: str) -> dict:
+    """Run the code in a new Lua 5.3 state, the version of the ArduPilot scripting. The last line that it prints is JSON."""
+    runtime = lupa.lua53.LuaRuntime(unpack_returned_tuples=True)
+    lines = []
+    runtime.globals().print = lines.append
+    runtime.execute(code)
+    return json.loads(lines[-1])
+
+
 def _run_lua(script: str, scenario: str, init: str = "") -> dict:
-    assert LUA_BIN is not None, "lua5.3 is required to run Lua runtime tests"
     driver = (
         HARNESS
         + "\n"
@@ -207,12 +213,9 @@ def _run_lua(script: str, scenario: str, init: str = "") -> dict:
         + scenario
         + "\n"
     )
-    proc = subprocess.run([LUA_BIN, "-e", driver], capture_output=True, text=True, check=False)
-    assert proc.returncode == 0, f"Lua error:\n{proc.stderr}\n{proc.stdout}"
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+    return _lua(driver)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_handles_nil_params_before_q_enable_reboot():
     v = physics.analyze(spec.load_spec(EXAMPLES / "quadplane.toml"))
     p = predict.predict(v.spec, iters=60)
@@ -226,7 +229,6 @@ def test_lua_handles_nil_params_before_q_enable_reboot():
     assert "reboot required" in out["warn"]
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_freezes_hover_and_lambda_in_quadplane_fw_cruise_and_resets_guard_blanking():
     p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
     init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
@@ -281,7 +283,6 @@ def test_lua_freezes_hover_and_lambda_in_quadplane_fw_cruise_and_resets_guard_bl
     assert out["gr_b"] == pytest.approx(1.0)  # fresh post-cruise OSC_DELAY blanking prevented false trip
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_plane_no_gps_liftoff_fallback():
     p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
     # High-TWR VTOL with u_min = 0.22 must detect liftoff below 0.25 throttle when GPS rel_d is nil
@@ -301,7 +302,6 @@ def test_lua_plane_no_gps_liftoff_fallback():
     assert out["lam"] < 0.85
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_heli_keeps_lambda_zero_and_guard_scales_ff():
     v = physics.analyze(spec.load_spec(EXAMPLES / "heli500.toml"))
     p = predict.predict(v.spec, iters=60)
@@ -339,7 +339,6 @@ def test_lua_heli_keeps_lambda_zero_and_guard_scales_ff():
     assert out["ffr"] == pytest.approx(out["ff0"], rel=1e-2)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trips_on_severe_oscillation():
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
     init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
@@ -368,7 +367,6 @@ def test_lua_guard_fast_trips_on_severe_oscillation():
     assert out["gr_s"] <= 0.81
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_ignores_the_slew_rate_tail_of_one_sharp_gust():
     """One sharp gust: the firmware slew-rate estimate stays above the limit for about 1.5 s after the vehicle is calm again
     (SITL tandem, 4 m/s updraft that stops in one step). The calm vehicle must not trip the guard; a moving one still does."""
@@ -407,7 +405,6 @@ GUARD_PREFIX = """
 """
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_ignores_a_flip_and_a_sustained_turn():
     """A flip and a long turn have a high steady body rate and a high slew rate, and no oscillation: the guard looks at the AC part."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -436,7 +433,6 @@ def test_lua_guard_ignores_a_flip_and_a_sustained_turn():
     assert out["turn"] == pytest.approx(3.0)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_trips_on_a_gyro_oscillation_with_a_low_slew_rate():
     """A loop gain error of 12 dB can oscillate above the 12.5 Hz that the script samples, with a slew rate under the limit: the gyro shows it."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -452,7 +448,6 @@ def test_lua_guard_trips_on_a_gyro_oscillation_with_a_low_slew_rate():
     assert out["gr"] <= 0.81
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_does_not_take_a_large_slow_oscillation_for_a_turn():
     """A yaw limit cycle of 1.2 Hz and +-170 deg/s has a 1 Hz low-pass of 110 deg/s: it is no turn, and the guard must cut."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -481,7 +476,6 @@ STICKS_MOVE = """
 """
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_gyro_count_waits_for_the_pilot_sticks():
     """The vehicle follows a pilot who moves the sticks: a high AC body rate is no oscillation until half a second after the last input."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -501,7 +495,6 @@ def test_lua_guard_gyro_count_waits_for_the_pilot_sticks():
     assert out["after"] < 3.0
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_counts_without_rc_input_and_with_a_held_stick():
     """No receiver (a GCS-only flight, RC failsafe): norm_input_dz() returns -1, and there is no pilot. A held stick (forward flight) is no input."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -523,7 +516,6 @@ def test_lua_guard_counts_without_rc_input_and_with_a_held_stick():
     assert out["held"] < out["no_rc"]
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_pilot_who_fights_an_oscillation_does_not_hold_off_the_guard():
     """A pilot who moves the stick back and forth for 5 s while the vehicle oscillates: the count goes on after STICK_CAP."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -538,7 +530,6 @@ def test_lua_guard_pilot_who_fights_an_oscillation_does_not_hold_off_the_guard()
     assert out["after"] < out["before"] - 0.15
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trips_a_severe_oscillation_in_a_spin():
     """A spin of 170 deg/s with a divergent oscillation on top (about 100 deg/s AC): the steady part does not dominate, the fast trip stays on."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -554,7 +545,6 @@ def test_lua_guard_fast_trips_a_severe_oscillation_in_a_spin():
     assert out["gr"] <= 0.81
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_cg_trim_bounds_throttle_factors_below_one_and_keeps_mass_unbiased():
     """H-1: CG trim throttle saturation must not bias hover throttle or lambda upward."""
     p = predict.predict(spec.load_spec(EXAMPLES / "tquad.toml"), iters=60)
@@ -595,7 +585,6 @@ def test_lua_cg_trim_bounds_throttle_factors_below_one_and_keeps_mass_unbiased()
     assert out["ops"] >= 6
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_cg_trim_adds_only_roll_and_pitch_to_unequal_throttle_factors():
     """A CG offset is held by a steady pitch command: throttle factor T + c * P, not T * (1 + c * P). With unequal
     throttle factors (tquad: 0.75, 0.75, 1, 0.5) the product adds a yaw torque, and the trim fights the yaw loop."""
@@ -616,7 +605,6 @@ def test_lua_cg_trim_adds_only_roll_and_pitch_to_unequal_throttle_factors():
     assert np.abs(columns @ fit - after).max() < 1e-4  # only throttle, roll and pitch: no yaw
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_quadplane_nil_airspeed_emits_notice_once_and_resets_on_disarm():
     """N-3.2: Variable-mass QuadPlane notifies pilot once when airspeed is nil and resets notice on disarm."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
@@ -647,7 +635,6 @@ def test_lua_quadplane_nil_airspeed_emits_notice_once_and_resets_on_disarm():
     assert "mass adaptation paused" in out["msg"]
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_mixer_initializes_before_param_table_collision():
     """L-1: A KEY=73 param:add_table conflict must not prevent Motors_dynamic mixer initialization."""
     p = predict.predict(spec.load_spec(EXAMPLES / "tquad.toml"), iters=60)
@@ -660,14 +647,11 @@ def test_lua_mixer_initializes_before_param_table_collision():
         + p.script
         + '\nend)\nprint(string.format(\'{"ok":%s,"ops":%d,"motors":%d}\', tostring(ok), #state.mixer_ops, state.mixer_motors))\n'
     )
-    proc = subprocess.run([LUA_BIN, "-e", driver], capture_output=True, text=True, check=False)
-    assert proc.returncode == 0, proc.stderr
-    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    out = _lua(driver)
     assert out["ok"] is False  # param:add_table failed as simulated
     assert out["motors"] == 4 and out["ops"] >= 6  # Motors_dynamic add_motor/load_factors/init already ran
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_tailsitter_speed_schedule_mass_ratio_and_no_airspeed_warning():
     """L-4: Tailsitter DATA.speed interpolation, mass_ratio sqrt scaling, and no_airspeed warning."""
     p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=120)
@@ -708,7 +692,6 @@ def test_lua_tailsitter_speed_schedule_mass_ratio_and_no_airspeed_warning():
     assert "no airspeed estimate" in out["warn"]
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_tailsitter_cruise_guard_counts_through_throttle_dips():
     """Tailsitter in QHOVER at cruise: an updraft can take the throttle demand to zero while the VTOL rate controller still
     flies. A pitch oscillation there must trip the guard; a Q assist that drops out for less than VTOL_EXIT keeps the count."""
@@ -775,7 +758,6 @@ def test_lua_tailsitter_cruise_guard_counts_through_throttle_dips():
     assert 0 < out["t_assist"] < 2.5
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_feel_dial_takeoff_boost_and_amrf_enable_toggle():
     """L-4: Feel dial (RCx_OPTION=300), calibrated takeoff boost, and mid-flight AMRF_ENABLE=0 toggle."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -819,7 +801,6 @@ def test_lua_feel_dial_takeoff_boost_and_amrf_enable_toggle():
     assert out["af"] == pytest.approx(out["ag"], rel=1e-4)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 @pytest.mark.parametrize("example, fw_type, mode", [("quad10", 2, 15), ("quadplane", 3, 22)])
 def test_lua_autotune_turns_the_schedule_off_and_keeps_the_autotune_gains(example, fw_type, mode):
     """AUTOTUNE (QAUTOTUNE) mode: the script saves AMRF_ENABLE = 0 and writes no gain, so the AutoTune gains stay after the flight."""
@@ -852,7 +833,6 @@ def test_lua_autotune_turns_the_schedule_off_and_keeps_the_autotune_gains(exampl
     assert "AutoTune" in out["text"]
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 @pytest.mark.parametrize("example, fw_type, table, func_key, func", [("quad10", 2, "QUIK", "QUIK_RC_FUNC", 300), ("quadplane", 3, "QUIK", "QUIK_RC_FUNC", 301),
                                                                     ("quadplane", 3, "QWIK", None, 181)])
 def test_lua_quicktune_switch_turns_the_schedule_off(example, fw_type, table, func_key, func):
@@ -902,7 +882,6 @@ def test_fixed_mass_quadplane_enables_hover_learn():
     assert fx["MOT_HOVER_LEARN"] == 2
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():
     """No GPS (no relative altitude): a throttle demand at zero in flight must not reset liftoff and the guard."""
     p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
@@ -930,7 +909,6 @@ def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():
     assert out["gp"] > 0
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_cut_scales_the_angle_p_below_the_tuner_floor():
     """The guard moves the whole loop down: the angle P floor of the tuner (3.0) applies to the nominal value, not to the cut one."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -973,7 +951,6 @@ GUARD_STEPS = GUARD_PREFIX + """
 """
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_cuts_in_graded_steps():
     """The first trip of an axis cuts to 0.80, the second to 0.65, then the steps of 0.7 go on to the floor."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -995,7 +972,6 @@ def test_lua_guard_cuts_in_graded_steps():
     assert min(out["seen"]) >= 0.25 - 1e-6
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_cut_stays_after_30_s_of_calm_and_the_next_trip_cuts_further():
     """No recovery in flight: a cut stays until the disarm, whatever the calm time after it."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -1015,7 +991,6 @@ def test_lua_guard_cut_stays_after_30_s_of_calm_and_the_next_trip_cuts_further()
     assert [r[1] for r in out["amrg"]] == ["ac", "ac"]
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trip_cuts_first_to_0_65_and_a_slew_trip_to_0_80():
     """A severe oscillation (fast trip) skips the 0.80 step. A slew or gyro trip keeps it."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -1032,7 +1007,6 @@ def test_lua_guard_fast_trip_cuts_first_to_0_65_and_a_slew_trip_to_0_80():
     assert out["second"] == pytest.approx(0.455, abs=1e-3)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_writes_amrg_with_the_axis_the_reason_and_the_factor():
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
     init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
@@ -1076,7 +1050,6 @@ def test_lua_script_keeps_below_the_local_variable_limit():
 
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_gyro_count_respects_amrf_osc():
     """docs/method.md tells the user to raise AMRF_OSC before a SYSID chirp: the gyro count must not trip on a chirp of 8.6 deg/s."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -1091,7 +1064,6 @@ def test_lua_guard_gyro_count_respects_amrf_osc():
     assert out["gr"] == pytest.approx(1.0)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_gyro_count_needs_an_oscillation_not_a_smooth_turn():
     """Smooth S-turns at 1 Hz (no stick step above 0.05, no slew rate) give 14 deg/s AC for several seconds: no oscillation."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -1108,7 +1080,6 @@ def test_lua_guard_gyro_count_needs_an_oscillation_not_a_smooth_turn():
     assert out["gr"] == pytest.approx(1.0)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_learns_the_gyro_level_of_a_vehicle_with_4_5_deg_s_of_hover_vibration():
     """The level started only under the 3 deg/s floor: a vehicle with 4.5 deg/s RMS of hover vibration never got a level and tripped."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -1126,7 +1097,6 @@ def test_lua_guard_learns_the_gyro_level_of_a_vehicle_with_4_5_deg_s_of_hover_vi
     assert out["gr"] == pytest.approx(1.0)
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trips_a_violent_oscillation_at_1_5_hz():
     """A 1.5 Hz oscillation at 120 deg/s has diff/raw = 0.14 at 25 Hz: the fast trip must not need diff/raw above 0.3."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -1152,7 +1122,6 @@ def test_lua_guard_fast_trips_a_violent_oscillation_at_1_5_hz():
     assert out["gr"] <= 0.81 and out["why"] == "fast"
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_learns_the_gyro_level_after_stick_moves_during_lift_off():
     """The power is 0 while the pilot moves the sticks: the first calm update gave the level a tiny start value, and the 4.5 deg/s
     hover vibration then never became the level (power above 3 x level) and tripped the gyro count."""
@@ -1174,7 +1143,6 @@ def test_lua_guard_learns_the_gyro_level_after_stick_moves_during_lift_off():
     assert out["gr"] == pytest.approx(1.0) and out["n"] == 0
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trip_ignores_a_flip_with_a_slew_rate_far_above_the_limit():
     """The fast trip needs 5 x the limit (25): the flip test with 25.0 never ran it. A roll flip with 50 on all axes must not trip any axis."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
@@ -1204,7 +1172,6 @@ def _guard_gains_after(scenario_body: str) -> list:
     return _run_lua(p.script, scenario, init=init)["g"]
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trip_ignores_a_flip_with_a_short_steady_spin():
     """A flip with a 0.4 s steady spin and a slew rate of 50 (10 x the limit) has the one sign change of the ramp down: no oscillation."""
     g = _guard_gains_after("""
@@ -1219,7 +1186,6 @@ def test_lua_guard_fast_trip_ignores_a_flip_with_a_short_steady_spin():
     assert g == pytest.approx([1.0, 1.0, 1.0])
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 @pytest.mark.parametrize("rate, updates", [(3.49, 15), (5.24, 8), (5.24, 15), (10.5, 15)])
 def test_lua_guard_fast_trip_ignores_one_hard_stick_reversal(rate, updates):
     """A reversal of 200 to 600 deg/s changes the sign of the AC rate two times: at the reversal and at the stop. It is no oscillation."""
@@ -1237,7 +1203,6 @@ def test_lua_guard_fast_trip_ignores_one_hard_stick_reversal(rate, updates):
     assert g == pytest.approx([1.0, 1.0, 1.0])
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trip_forgets_an_old_sign_of_the_rate():
     """Roll moves of 30 deg/s, then 5 s of calm, then one move of 300 deg/s. The sign of the AC rate from before the calm must not
     count as the start of an oscillation."""
@@ -1254,7 +1219,6 @@ def test_lua_guard_fast_trip_forgets_an_old_sign_of_the_rate():
     assert g == pytest.approx([1.0, 1.0, 1.0])
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 @pytest.mark.parametrize("before", ["nudge", "vibration"])
 @pytest.mark.parametrize("move", ["reversal", "flip"])
 def test_lua_guard_fast_trip_ignores_small_rates_before_a_hard_move(before, move):
@@ -1283,7 +1247,6 @@ def test_lua_guard_fast_trip_ignores_small_rates_before_a_hard_move(before, move
     assert g == pytest.approx([1.0, 1.0, 1.0])
 
 
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trips_a_violent_oscillation_at_1_hz():
     """A 1 Hz oscillation at 120 deg/s with a slew rate of 40 has three sign changes within the window. Before OSC_DELAY only the fast
     path can trip."""

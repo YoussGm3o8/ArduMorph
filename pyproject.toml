@@ -30,7 +30,7 @@ Issues = "https://github.com/YoussGm3o8/ArduMorph/issues"
 ardumorph = "ardumorph.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-xdist>=3.5", "ruff>=0.6"]
+dev = ["lupa>=2.4", "pytest>=8", "pytest-xdist>=3.5", "ruff>=0.6"]
 docs = ["mkdocs-material>=9.5"]
 
 [build-system]
