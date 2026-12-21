@@ -67,6 +67,8 @@ def measure(log, texts, start, crashed, end=np.inf) -> dict:
         row["first_trip_s"] = float(cut[0] - start) if len(cut) else None
     pids = [m[k] for k in ("PIDR", "PIDP", "PIDY") if k in m and "Dmod" in m[k]]
     row["dmod_min"] = float(min(p["Dmod"][(p["t"] >= start) & (p["t"] <= end)].min(initial=1.0) for p in pids)) if pids else None
+    rates = [m[k] for k in ("PIDR", "PIDP", "PIDY") if k in m and "SRate" in m[k]]
+    row["srate_max"] = [float(p["SRate"][(p["t"] >= start) & (p["t"] <= end)].max(initial=0.0)) for p in rates] if rates else None
     r = m["RATE"]
     level = r["R"] ** 2 + r["P"] ** 2 + r["Y"] ** 2
     before = level[(r["t"] >= start - 5.0) & (r["t"] < start)]
