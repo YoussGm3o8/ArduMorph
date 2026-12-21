@@ -65,19 +65,26 @@ def drop_payload(s: sitl.Sitl, marks: dict):
     s.pump(14)
 
 
+CHIRP_TIME = 60.0  # s
+
+
 def chirp_band(fc: float):
-    """Start and stop frequency (Hz) and duration (s) of a chirp for a loop with its crossover near fc (Hz)."""
-    f_start = max(0.2, 0.15 * fc)
-    return f_start, min(100.0, 12 * fc), float(np.clip(12 / f_start, 20, 40))
+    """Start and stop frequency (Hz) and duration (s) of a chirp for a loop with its crossover near fc (Hz).
+
+    The gust is strongest below the start, where the loop gain is above 3. A margin below the 6 dB limit is at a loop gain below 2.
+    """
+    f_start = max(0.2, 0.2 * fc)
+    return f_start, min(100.0, 12 * fc), CHIRP_TIME
 
 
 def chirp_magnitude(values: dict, case, axis: int) -> float:
-    """SID_MAGNITUDE of a mixer chirp: 15 % of the hover authority, and a lean angle below about 9 deg at low frequency.
+    """SID_MAGNITUDE of a mixer chirp: 30 % of the hover authority, and a lean angle below about 17 deg at low frequency.
+    Half of this for 20 to 40 s read 39.5 deg on a loop with 47.1 deg in the gust of sitl.Rough (tests/test_validate.py).
 
     A constant mixer offset m gives a lean angle of about m / (rate P * angle P) rad before the integrator acts.
     """
     name = export.AXES[axis]
-    return min(0.15 * float(case.sat[axis]), 0.15 * values[f"ATC_RAT_{name}_P"] * values[f"ATC_ANG_{name}_P"])
+    return min(0.3 * float(case.sat[axis]), 0.3 * values[f"ATC_RAT_{name}_P"] * values[f"ATC_ANG_{name}_P"])
 
 
 MIN_VALID = 0.95  # fraction of the chirp band with coherent bins. Calm SITL flights have all; a gust above the chirp leaves 0.8

@@ -49,6 +49,31 @@ The 100 random vehicles of section 2 fly in this plant (`gust = 0`), with one ra
 - The gain-margin estimate changes by several dB between flights of the same plant, with low outliers. The 3.8 dB value (vehicle 58) was 10.7 dB when the same plant flew again. The phase margin repeats within about 2 deg. Do not read one low gain margin as a bad tune.
 - In the gusty plant (`gust = 0.05`, rerun of 2026-12-17), the specification-only tune met both limits on 33 of 89 vehicles (noise) and 19 of 88 (noise and errors). The gust adds random attitude motion near the crossover, which biases the chirp margins low.
 
+#### Gust plant: margin loss or measurement error (2026-12-21)
+
+The five frames flew four seeds each with the specification-only tune. The baseline ran at commit `6e98fb8`: `python bench/flights.py --set scorecard --plant calm,gust --method ardumorph --seeds 0,1,2,3`. The quiet plant ran at commit `bb442e9` (`--plant quiet`). It has the same airframe errors, but no gust, gyro noise or vibration. Its chirps read the true margins. Each cell is the lowest phase margin (deg) and the lowest gain margin (dB) of the axes that were measured.
+
+| Flight in the gust below a limit or not measured | Gust | Axes not measured | Calm, same seed | Quiet, same seed | Verdict |
+|---|---:|---:|---:|---:|---|
+| quad5 1 | 45.3 / 7.7 | 2 | 45.6 / 8.5 | 45.9 / 9.4 | Not measured, the loop is good |
+| quad5 2 | 42.0 / 6.8 | 0 | 45.1 / 8.5 | 45.3 / 8.8 | Measurement error |
+| quad10 0 | 50.5 / 7.5 | 3 | 48.9 / 7.7 | 50.0 / 7.4 | Not measured, the loop is good |
+| **quad10 2** | 28.8 / 8.7 | 0 | 40.0 / 7.9 | 40.4 / 8.0 | **Margin loss**, and 12 deg of measurement error |
+| quad10 3 | 48.4 / 6.6 | 1 | 48.3 / 8.4 | 48.0 / 8.4 | Not measured, the loop is good |
+| hexa15 0 | 46.0 / 8.1 | 2 | 48.6 / 9.3 | 49.7 / 9.3 | Not measured, the loop is good |
+| hexa15 1 | 39.8 / 9.5 | 0 | 45.4 / 10.4 | 46.4 / 10.4 | Measurement error |
+| hexa15 2 | 50.3 / 10.4 | 1 | 50.3 / 10.0 | 50.0 / 10.8 | Not measured, the loop is good |
+| **hexa15 3** | 49.5 / 5.8 | 1 | 45.0 / 7.7 | 44.2 / 7.7 | **Margin loss** (roll at maximum mass) |
+| x8_coax 0 | 52.3 / 7.0 | 2 | 50.4 / 6.6 | 50.3 / 6.9 | Not measured, the loop is good |
+| x8_coax 3 | 58.5 / 12.5 | 4 | 54.4 / 9.6 | 55.4 / 9.6 | Not measured, the loop is good |
+| deadcat7 1 | 51.2 / 7.1 | 3 | 48.7 / 9.5 | 49.5 / 8.7 | Not measured, the loop is good |
+| deadcat7 2 | 47.7 / 8.3 | 1 | 45.0 / 9.0 | 46.3 / 8.4 | Not measured, the loop is good |
+
+- The gust plant had 20 flights: 18 completed, and 5 met both limits. Ten had an axis that the gust hid. Three read below a limit.
+- **The true number of margin failures is 2 of 18.** The two are the same in calm air. The gust does not lower the margin: errors in the airframe do.
+- Two flights did not complete. `x8_coax` seed 1 cannot lift its maximum mass (thrust to weight 0.94). `x8_coax` seed 2 touched the ground after the yaw chirp. Its true margin is 43.7 deg: a third margin loss.
+- The chirp was too small for the gust. With a chirp of twice the size for 60 s, the same estimator reads a known loop within 3 deg and 1 dB (`tests/test_validate.py`).
+
 ### Plant before 2026-12-14 (no sag, ESC delay or braking model)
 
 #### Clean plant (nominal specification)
