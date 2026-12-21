@@ -29,6 +29,8 @@ uv sync --extra torch
 uv sync --extra sitl    # or: pip install 'ardumorph[sitl]'
 ```
 
+To use ArduMorph from an AI agent, refer to [`ardumorph mcp`](commands.md#mcp).
+
 ## Desktop app
 
 Ensure Python 3.11+ and ArduMorph are on `PATH`, then build or run the Avalonia desktop app:

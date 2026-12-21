@@ -43,7 +43,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get install -y lua5.3  # the Lua runtime tests run the mixer script
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e . pytest pytest-xdist
+      - run: pip install -e ".[mcp]" pytest pytest-xdist
       - run: pytest -ra --durations=10 -n auto
       - if: matrix.python == '3.12' && runner.os == 'Linux'
         uses: actions/setup-dotnet@v4
@@ -73,6 +73,8 @@ jobs:
           test -s wing/ardumorph.param
           /tmp/env/bin/python -c "import tomllib, json; print(json.dumps([tomllib.load(open('quad5.toml', 'rb'))]))" \
             | /tmp/env/bin/python -m ardumorph.app check | grep '"result"'
+          VIRTUAL_ENV=/tmp/env uv pip install mcp  # the guide and the examples of `ardumorph mcp` are in the wheel
+          /tmp/env/bin/python -c "from ardumorph import mcp_server as m; assert 'quad10' in m.spec_guide() and m.spec_guide('wing45')"
       - uses: actions/upload-artifact@v4
         with:
           name: python-package

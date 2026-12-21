@@ -78,6 +78,16 @@ uv run ardumorph predict examples/tquad_calibrated.toml
 | `ardumorph.lua` | 25 Hz onboard script for payload mass scheduling, airspeed gain scheduling, custom motor mixing, feel dial, and oscillation guard. |
 | `report.md` | Model summary, tuned gains, and worst-case phase and gain margins across all flight cases. |
 
+## AI Agents (MCP)
+
+`ardumorph mcp` gives an AI agent the tools to check an airframe, tune it, read flight logs and load the tune. Add it to Claude Code:
+
+```sh
+claude mcp add ardumorph -- uv run --directory /path/to/ArduMorph --extra mcp --extra upload ardumorph mcp
+```
+
+See [`ardumorph mcp`](docs/commands.md#mcp) for the tools and other clients.
+
 ## Desktop and Browser App
 
 Run the desktop app from the repository root (`.NET 10 SDK` and `uv sync` required):

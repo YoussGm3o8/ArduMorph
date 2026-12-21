@@ -1,4 +1,4 @@
-"""Command line: ardumorph predict | upload | calibrate | train | analyze | sitl | view | gazebo-export."""
+"""Command line: ardumorph predict | upload | calibrate | train | analyze | sitl | view | gazebo-export | mcp."""
 
 import argparse
 import sys
@@ -131,6 +131,14 @@ def _gazebo_export(args):
     print("Wrote " + ", ".join(str(p) for p in written.values()))
 
 
+def _mcp(args):
+    try:
+        from . import mcp_server
+    except ModuleNotFoundError as error:
+        raise RuntimeError("the MCP server needs the mcp extra: run uv sync --extra mcp") from error
+    mcp_server.server().run()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -190,6 +198,9 @@ def main(argv=None):
     p.add_argument("out_dir", help="output directory")
     p.add_argument("--payload", type=float, default=0.0, help="payload mass in kg (default: 0)")
     p.set_defaults(run=_gazebo_export)
+
+    p = sub.add_parser("mcp", help="serve ArduMorph to an AI agent (Model Context Protocol over stdin and stdout)")
+    p.set_defaults(run=_mcp)
 
     args = parser.parse_args(argv)
     from . import upset

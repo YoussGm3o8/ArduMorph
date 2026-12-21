@@ -18,6 +18,7 @@ dependencies = ["numpy>=1.26"]
 [project.optional-dependencies]
 sitl = ["pymavlink>=2.4.40"]  # SITL & Gazebo verification (`ardumorph.sitl`, `ardumorph.gazebo`)
 upload = ["pymavlink>=2.4.40", "pyserial>=3.5"]  # `ardumorph upload` and the app upload: MAVLink over USB, radio or network
+mcp = ["mcp>=2.0"]  # `ardumorph mcp`: the server for AI agents
 torch = ["torch>=2.2"]  # `ardumorph train`
 
 [project.urls]
@@ -35,6 +36,10 @@ docs = ["mkdocs-material>=9.5"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel.force-include]  # `ardumorph mcp` serves them
+"docs/spec.md" = "ardumorph/data/spec.md"
+"examples" = "ardumorph/data/examples"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

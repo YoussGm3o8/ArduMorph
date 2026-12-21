@@ -10,6 +10,8 @@
 - Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.
 - Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
 - Level speed (fix): the report includes the drag of the rotors and of the leaned body. Before, the speed at 30 deg of lean was up to 1.6 times too high (`quad5`: 20 m/s, before 33 m/s).
+- New command `ardumorph mcp`: an MCP server with eight tools, so that an AI agent can check, tune, calibrate, analyze and upload. An upload needs a confirmation.
+- `ardumorph predict` removes the `ardumorph.lua` of an older tune from the output folder when the new tune has no script.
 - App: **Upload to flight controller** first shows each parameter that changes, with its old and new value. It sets nothing until you confirm.
 - App: the new **Log** tab shows the results of `ardumorph analyze` for a flight log: guard cuts, stability margins, rate errors and the lowest `Dmod`.
 - App: the **Airframe** tab shows the hover time, the currents, the lean limit, the motor heat and the speeds before a tune.

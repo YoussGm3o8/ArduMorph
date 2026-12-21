@@ -277,10 +277,18 @@ def files(vehicle: Vehicle, values: dict, script: str, report: str) -> dict:
 
 
 def write(out_dir, vehicle: Vehicle, values: dict, script: str, report: str):
+    write_files(out_dir, files(vehicle, values, script, report))
+
+
+def write_files(out_dir, texts: dict) -> list[str]:
+    """Write name -> text to the folder. The script of an older tune does not stay: an upload would load it. Returns the paths."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    for name, text in files(vehicle, values, script, report).items():
+    if "ardumorph.lua" not in texts:
+        (out / "ardumorph.lua").unlink(missing_ok=True)
+    for name, text in texts.items():
         (out / name).write_text(text, encoding="utf-8")
+    return [str(out / name) for name in texts]
 
 
 def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float) -> list[str]:

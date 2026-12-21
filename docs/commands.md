@@ -99,3 +99,43 @@ Export a physics-matched Gazebo Harmonic model, runway world, and ArduPilot setu
 ```sh
 ardumorph gazebo-export SPEC OUT_DIR [--payload KG]
 ```
+
+## `mcp`
+
+Serve ArduMorph to an AI agent with the Model Context Protocol (MCP). The agent starts the command and talks to it over stdin and stdout.
+
+```sh
+ardumorph mcp
+```
+
+Add the server to Claude Code:
+
+```sh
+claude mcp add ardumorph -- uv run --directory /path/to/ArduMorph --extra mcp --extra upload ardumorph mcp
+```
+
+For a client with a JSON configuration:
+
+```json
+{
+  "mcpServers": {
+    "ardumorph": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/ArduMorph", "--extra", "mcp", "--extra", "upload", "ardumorph", "mcp"]
+    }
+  }
+}
+```
+
+| Tool | Result | Changes |
+|---|---|---|
+| `spec_guide` | The specification format, or one example | Nothing |
+| `find_parts` | Motors, propellers or batteries from the catalog | Nothing |
+| `check_airframe` | Hover throttle, thrust to weight, hover time, currents and warnings | Nothing |
+| `tune_airframe` | The safety checks and the gains | Writes `ardumorph.param`, `ardumorph.lua` and `report.md` |
+| `calibrate_airframe` | The measured values against the expected values | Writes a new specification |
+| `analyze_log` | The guard cuts, rate errors and stability margins of a flight | Nothing |
+| `preview_upload` | The parameters that an upload changes, or the serial ports | Writes a backup to `~/ArduMorph/backups` |
+| `upload_tune` | The number of parameters set | **Sets the parameters of the vehicle and reboots it** |
+
+`upload_tune` refuses to work without `confirm = true`. Let your client ask you before each call of this tool. Remove the propellers before the upload.
