@@ -84,10 +84,15 @@ def test_heterogeneous_per_motor_overrides():
     assert v.spec.rotors[0].prop_diameter > v.spec.prop_diameter
     assert v.props[0].k_t > v.props[2].k_t
     b = physics.effectiveness(v.spec, v.prop, v.min.cg, v.derate, v.props)
-    wrench = b @ v.factors
+    # the wrench the motors make: each motor gives slope N for one unit of output at hover (the props differ)
+    x = np.clip(v.min.hover * v.factors[:, 3], 1e-3, 1 - 1e-3)
+    slope = (physics._thrust_vec(v.prop, v.props, x + 1e-3) - physics._thrust_vec(v.prop, v.props, x - 1e-3)) / 2e-3
+    wrench = b @ (slope[:, None] * v.factors)
     scale = np.abs(np.diag(wrench))
     off = np.abs(wrench - np.diag(np.diag(wrench))) / scale[None, :]
     assert off.max() < 0.03
+    moment = b[:3] @ physics._thrust_vec(v.prop, v.props, v.min.hover * v.factors[:, 3])  # hover: no moment
+    assert np.abs(moment / scale[:3]).max() < 0.03
 
 
 def test_fast_rate_and_custom_loop_rate_export():

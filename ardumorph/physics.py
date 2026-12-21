@@ -752,8 +752,19 @@ def analyze(spec: Spec) -> Vehicle:
     prop = propulsion(spec)
     props = _rotor_props(spec, prop)
     derate = _coax_derate(spec)
-    _, cg, _ = mass_properties(spec, 0.0)
-    factors = mixer_factors(spec, effectiveness(spec, prop, cg, derate, props))
+    mass, cg, _ = mass_properties(spec, 0.0)
+    b = effectiveness(spec, prop, cg, derate, props)
+    factors = mixer_factors(spec, b)
+    if spec.frame_class is None and props is not None:
+        # Mixed props: one unit of motor output gives a different thrust on each motor. The Lua mixer sends the factors
+        # to the outputs, so invert the effectiveness per unit output, not per newton: the thrust slope at hover for the
+        # roll, pitch and yaw columns, and thrust over output at hover for the throttle column (no moment in hover).
+        for _ in range(3):
+            hover, _ = _solve_hover_throttle(mass, b[3], factors, prop, props)
+            x = np.clip(hover * factors[:, 3], 1e-3, 1 - 1e-3)
+            slope = (_thrust_vec(prop, props, x + 1e-3) - _thrust_vec(prop, props, x - 1e-3)) / 2e-3
+            factors = mixer_factors(spec, b * slope[None, :])
+            factors[:, 3] = mixer_factors(spec, b * (_thrust_vec(prop, props, x) / x)[None, :])[:, 3]
     is_non_matrix = spec.frame_class in NON_MATRIX_FRAMES
     case_fn = _non_matrix_mass_case if is_non_matrix else _mass_case
     lo = case_fn(spec, prop, factors, derate, 0.0, GYRO_FILTER_MIN, props, dt)
