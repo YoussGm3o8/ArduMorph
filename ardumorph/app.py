@@ -65,10 +65,10 @@ def check(d: dict) -> dict:
     channels = motor_channels(s.frame_class, len(raw_motors))
     letters = motor_test_letters(s.frame_class, s.frame_type, [(m["position_m"][0], m["position_m"][1]) for m in raw_motors])
     motors = [{
-        "x": m["position_m"][0], "y": m["position_m"][1], "z": m["position_m"][2],
-        "spin": m["spin"], "axis": m.get("axis", [0.0, 0.0, -1.0]),
+        "x": float(r.position[0]), "y": float(r.position[1]), "z": float(r.position[2]),  # as placed (a bicopter has its height)
+        "spin": m["spin"], "axis": [float(a) for a in r.axis],
         "number": ch + 1, "test_letter": letter,
-    } for m, ch, letter in zip(raw_motors, channels, letters)]
+    } for m, r, ch, letter in zip(raw_motors, s.rotors, channels, letters)]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings),

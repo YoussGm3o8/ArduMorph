@@ -279,3 +279,14 @@ def test_the_propeller_and_battery_catalogs_give_valid_tables():
         d["battery"] = {k: v for k, v in b.items() if k not in ("name", "source")}
         spec.parse_spec(d)  # chemistry, cells in the firmware voltage range, positive values
     assert "error" in call("parts", "motors")
+
+
+def test_check_gives_the_placed_rotors_of_a_bicopter_and_unit_axes():
+    """The app draws the rotors that the model flies: the bicopter height and the unit thrust axis."""
+    rotors = spec.parse_spec(example("bicopter")).rotors
+    got = app.check(example("bicopter"))["motors"]
+    assert [m["z"] for m in got] == [float(r.position[2]) for r in rotors] and got[0]["z"] != 0.0
+    d = example("quad5")
+    d["motors"][0]["axis"] = [0.0, 0.2, -1.0]
+    axis = app.check(d)["motors"][0]["axis"]
+    assert abs(sum(a * a for a in axis) - 1.0) < 1e-9
