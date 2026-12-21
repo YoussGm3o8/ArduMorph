@@ -898,6 +898,45 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task TheUploadShowsTheChangesFirstAndSetsNothingBeforeTheConfirmation()
+    {
+        var prevTuner = App.Tuner;
+        var dry = new List<bool>();
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name != "upload") return Task.FromResult("""{"error":"stub"}""");
+            var sent = JsonNode.Parse(args)!.AsArray();
+            dry.Add(sent.Count > 2 && (bool)sent[2]!);
+            if ((string)sent[1]! == "COM9") return Task.FromResult("""{"error":"the vehicle did not send its full parameter list"}""");
+            return Task.FromResult(dry[^1]
+                ? """{"result":{"set":0,"script":null,"backup":"C:/b.param","warnings":["BATT_MONITOR is 0"],"changes":[["ATC_RAT_RLL_P",0.13500000536441803,0.1],["AMRF_ENABLE",null,1]]}}"""
+                : """{"result":{"set":46,"script":"/APM/scripts/ardumorph.lua"}}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            var files = JsonNode.Parse("""{"ardumorph.param":"ATC_RAT_RLL_P,0.1\n"}""")!.AsObject();
+            await view.InvokeCompareForTest("COM3", files);
+            Assert.Equal([true], dry);
+            Assert.Contains("ATC_RAT_RLL_P: 0.135 → 0.1", view.ResultTextForTest);
+            Assert.Contains("AMRF_ENABLE: 1 (new)", view.ResultTextForTest);
+            Assert.Contains("Warning: BATT_MONITOR is 0", view.ResultTextForTest);
+            Assert.Equal("Upload to COM3", view.UploadButtonForTest);
+            await view.ConfirmUploadForTest();
+            Assert.Equal([true, false], dry);
+            Assert.Contains("Uploaded 46 parameters", view.ResultTextForTest);
+            Assert.Null(view.UploadButtonForTest);
+            await view.InvokeCompareForTest("COM9", files);  // a weak radio link: the upload stays possible, and it says what is missing
+            Assert.Contains("No comparison with COM9", view.ResultTextForTest);
+            Assert.Equal("Upload without a comparison", view.UploadButtonForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task AFrameSwitchToAHeliVaneTiltOrPlaneFrameLoadsAStarterThatChecks()
     {
         // Before, the quad values stayed and the helicopter fields were empty: "KeyError: 'rotor_diameter_m'".

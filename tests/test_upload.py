@@ -135,6 +135,7 @@ def test_dry_run_writes_the_backup_and_sets_nothing(monkeypatch, tmp_path):
     assert link.sent == [] and link.reboots == 0 and link.closed
     assert result["set"] == 0 and result["script"] is None and result["backup"] is not None
     assert "ATC_RAT_RLL_P: 0.2 -> 0.1" in lines
+    assert result["changes"][0] == ["ATC_RAT_RLL_P", 0.2, 0.1]
 
 
 def test_an_incomplete_list_means_no_backup_and_the_upload_goes_on(monkeypatch, tmp_path):

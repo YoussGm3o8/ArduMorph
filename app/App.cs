@@ -189,6 +189,8 @@ public partial class MainView : UserControl
     readonly Button calibrateBtn, tune, stop = new() { Content = "Stop", IsVisible = false, FontSize = 12, CornerRadius = UiTheme.Radius, Padding = UiTheme.PadBtn, MinHeight = 28 };
     readonly Button themeBtn = new() { FontSize = 12, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs), MinHeight = 28, MinWidth = 32 };
     readonly ProgressBar bar = new() { Maximum = 1, Height = 3, IsVisible = false };
+    readonly Button uploadButton = new() { IsVisible = false, FontSize = 12, FontWeight = FontWeight.SemiBold, CornerRadius = UiTheme.Radius };
+    Func<Task>? uploadNow;
     readonly Border outputDrawer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceMd), IsVisible = false };
     readonly TextBox vehicles = UiTheme.NumericBox(NumericKind.UnsignedInt, "5000", width: 72);
     readonly TextBox seed = UiTheme.NumericBox(NumericKind.UnsignedInt, "0", width: 56);
@@ -493,8 +495,10 @@ public partial class MainView : UserControl
         outputDrawer.Child = new StackPanel
         {
             Spacing = 8,
-            Children = { bar, new ScrollViewer { MaxHeight = 300, Content = result } },
+            Children = { bar, new ScrollViewer { MaxHeight = 300, Content = result }, uploadButton },
         };
+        uploadButton.Click += async (_, _) => await Safe(() => uploadNow!());
+        result.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) uploadButton.IsVisible = false; };  // the button belongs to the comparison text
 
         var airframe = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { stats, canvasCell, hudBar } };
         Grid.SetRow(canvasCell, 1);
@@ -573,6 +577,7 @@ public partial class MainView : UserControl
         viewBorder.BorderBrush = hair;
         hudBar.Background = panel; hudBar.BorderBrush = hair;
         outputDrawer.Background = panel; outputDrawer.BorderBrush = hair;
+        UiTheme.Primary(uploadButton, darkMode);
         UiTheme.Primary(tune, darkMode, renderTune == null);
         ShowStats(statItems);
         bar.Foreground = UiTheme.Ink(darkMode);

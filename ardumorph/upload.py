@@ -110,13 +110,9 @@ def _backup(current, folder, log):
     return str(path)
 
 
-def _log_changes(current, values, log):
-    """NAME: old -> new for each value that differs, NAME: new for a name that the firmware does not have yet."""
-    for name, new in values.items():
-        if name not in current:
-            log(f"{name}: {new:g}")
-        elif not _same(current[name], new):
-            log(f"{name}: {current[name]:g} -> {new:g}")
+def _changes(current, values) -> list[list]:
+    """[name, old, new] for each value that differs. old is None for a name that the firmware does not have yet."""
+    return [[name, current.get(name), new] for name, new in values.items() if name not in current or not _same(current[name], new)]
 
 
 def _battery_warning(current, values) -> list[str]:
@@ -167,7 +163,7 @@ WAIT = {"Q_FRAME_CLASS": ("Q_TILT_TYPE",)}
 def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=False) -> dict:
     """Set every parameter of out_dir/ardumorph.param, write out_dir/ardumorph.lua, and reboot. The vehicle must be disarmed.
     Before the first set, all parameters of the vehicle go to backup_dir (default out_dir) and the changes go to the log.
-    dry_run: only the backup and the log, nothing is set, no script, no reboot.
+    dry_run: only the backup and the log, nothing is set, no script, no reboot. The result then has "changes": [[name, old or None, new]].
     Returns {"set": n, "script": remote path or None, "backup": path or None, "warnings": [text]}."""
     out = Path(out_dir)
     values = read_param_file(out / "ardumorph.param")
@@ -186,7 +182,9 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                     names = _param_values(m)
                 if names is not None:
                     backup, warnings = _backup(names, backup_dir or out, log), _battery_warning(names, values)
-                    _log_changes(names, values, log)
+                    changes = _changes(names, values)
+                    for name, old, new in changes:
+                        log(f"{name}: {new:g}" if old is None else f"{name}: {old:g} -> {new:g}")
                 elif dry_run:
                     raise RuntimeError("the vehicle did not send its full parameter list: try again, or use USB")
                 else:
@@ -195,7 +193,7 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                     log(f"warning: {text}")
                 if dry_run:
                     m.close()
-                    return {"set": 0, "script": None, "backup": backup, "warnings": warnings}
+                    return {"set": 0, "script": None, "backup": backup, "warnings": warnings, "changes": changes}
             answers = {name: _set(m, name, values[name]) if names is None or name in names else None
                        for name in missing if name not in WAIT}
             for name in WAIT.keys() & missing:  # after the others of this pass: it waits while one of its own is unset

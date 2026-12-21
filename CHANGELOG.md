@@ -10,6 +10,7 @@
 - Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.
 - Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
 - Level speed (fix): the report includes the drag of the rotors and of the leaned body. Before, the speed at 30 deg of lean was up to 1.6 times too high (`quad5`: 20 m/s, before 33 m/s).
+- App: **Upload to flight controller** first shows each parameter that changes, with its old and new value. It sets nothing until you confirm.
 - App: the new **Log** tab shows the results of `ardumorph analyze` for a flight log: guard cuts, stability margins, rate errors and the lowest `Dmod`.
 - App: the **Airframe** tab shows the hover time, the currents, the lean limit, the motor heat and the speeds before a tune.
 - Report of a plane (fix): it has no authority and no invariants of the placeholder rotors, it does not ask for `mass.arm_kg`, it says that `battery.mass_kg` is an estimate, and the gain table has the rate FF.

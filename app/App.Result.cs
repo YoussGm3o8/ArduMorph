@@ -412,7 +412,7 @@ public partial class MainView
     void AddUploadItems(MenuFlyout menu, JsonObject outFiles)
     {
         var upload = new MenuItem { Header = "Upload to flight controller" };
-        ToolTip.SetTip(upload, "Set every parameter over MAVLink, write ardumorph.lua with MAVFTP and reboot. The vehicle must be disarmed.");
+        ToolTip.SetTip(upload, "Compare the tune with the parameters of the vehicle. Then upload it: set the parameters, write ardumorph.lua and reboot. The vehicle must be disarmed.");
         menu.Items.Add(new Separator());
         menu.Items.Add(upload);
         Task Refresh() => Safe(async () =>
@@ -425,13 +425,34 @@ public partial class MainView
             foreach (var (label, device) in targets)
             {
                 var item = new MenuItem { Header = label };
-                item.Click += async (_, _) => await Safe(() => UploadTo(device, outFiles));
+                item.Click += async (_, _) => await Safe(() => CompareWith(device, outFiles));
                 upload.Items.Add(item);
             }
             if (error != null) throw new InvalidOperationException(error);  // last: the network targets stay in the menu
         });
         openUploadMenu = Refresh;
         menu.Opening += async (_, _) => await Refresh();
+    }
+
+    // Show what the upload changes. Nothing is set before a click on the button below the list.
+    async Task CompareWith(string device, JsonObject outFiles)
+    {
+        outputDrawer.IsVisible = true;
+        result.Text = $"Reading the parameters of {device}…";
+        var (r, problem) = await Long("upload", [outFiles.DeepClone(), JsonValue.Create(device), JsonValue.Create(true)], steps: false);
+        outputDrawer.IsVisible = true;
+        static string G(JsonNode x) => ((double)x).ToString("G6", CultureInfo.InvariantCulture);
+        if (r == null) result.Text = $"No comparison with {device}: {problem}";
+        else
+        {
+            var changes = r["changes"]!.AsArray();
+            result.Text = (changes.Count == 0 ? $"{device} already has all the parameters of this tune." : $"The upload changes {changes.Count} parameters of {device}:")
+                + string.Concat((r["warnings"]?.AsArray() ?? []).Select(w => $"\nWarning: {(string)w!}"))
+                + string.Concat(changes.Select(c => c![1] is { } old ? $"\n{(string)c[0]!}: {G(old)} → {G(c[2]!)}" : $"\n{(string)c[0]!}: {G(c[2]!)} (new)"));
+        }
+        uploadNow = () => UploadTo(device, outFiles);
+        uploadButton.Content = r == null ? "Upload without a comparison" : $"Upload to {device}";
+        uploadButton.IsVisible = true;  // last: a new text in the drawer hides it
     }
 
     async Task UploadTo(string device, JsonObject outFiles)

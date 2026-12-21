@@ -128,6 +128,7 @@ public partial class MainView
         if (!tune.IsEnabled) return (null, "Wait until the current operation ends.");
         tune.IsEnabled = false;
         outputDrawer.IsVisible = true;
+        uploadButton.IsVisible = false;  // an upload that waits for a click belongs to the operation before this one
         bar.IsVisible = true;
         bar.IsIndeterminate = !steps;
         bar.Value = 0;

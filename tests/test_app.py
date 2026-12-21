@@ -236,7 +236,7 @@ def test_the_app_upload_writes_the_files_and_reports_a_firmware_error(monkeypatc
 
     seen = {}
 
-    def fake(out_dir, device, log=print, backup_dir=None):
+    def fake(out_dir, device, log=print, backup_dir=None, dry_run=False):
         from pathlib import Path
 
         seen["files"] = sorted(p.name for p in Path(out_dir).iterdir())
@@ -320,3 +320,15 @@ def test_the_app_analyzes_a_log(monkeypatch):
         {"axis": "roll", "tracking": {"rate_error_rms_deg_s": 2.0}, "pm": 51.0, "gm": math.inf}, {"axis": "yaw"}], "path": path})
     r = call("analyze", "flight.bin")["result"]
     assert r["path"] == "flight.bin" and r["axes"][0]["pm"] == 51.0 and r["axes"][0]["gm"] is None and "pm" not in r["axes"][1]
+
+
+def test_the_app_can_compare_the_tune_with_the_vehicle_before_the_upload(monkeypatch):
+    """dry_run goes to the uploader: the changes come back and nothing is set."""
+    from ardumorph import upload
+
+    seen = {}
+    monkeypatch.setattr(upload, "upload", lambda folder, device, **kw: seen.update(kw) or {"set": 0, "changes": [["A", 2.0, 1.0], ["B", None, 1.0]]})
+    r = call("upload", {"ardumorph.param": "A,1\n"}, "COM3", True)["result"]
+    assert seen["dry_run"] is True and r["changes"] == [["A", 2.0, 1.0], ["B", None, 1.0]]
+    call("upload", {"ardumorph.param": "A,1\n"}, "COM3")
+    assert seen["dry_run"] is False
