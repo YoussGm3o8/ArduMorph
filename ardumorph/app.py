@@ -54,6 +54,32 @@ _PLAIN = {
 }
 
 
+def _figures(v) -> list[dict]:
+    """The pre-build figures of the report for the Airframe tab: [{"label", "value", "note"}]. A range goes over the payload."""
+    from . import aero, physics
+
+    s, out = v.spec, []
+
+    def add(label, values, unit, note, digits=0):
+        lo, hi = (f"{x:.{digits}f}" for x in (min(values), max(values)))
+        out.append({"label": label, "value": (lo if lo == hi else f"{lo}–{hi}") + unit, "note": note})
+
+    if s.rotors and s.heli is None:
+        cases = (v.min, v.max) if s.mass_max > s.mass_min else (v.max,)
+        ends = [physics.pack_ends(v, c) for c in cases]
+        add("Hover time", [physics.hover_minutes(v, c, e) for c, e in zip(cases, ends)], " min", f"Still air, {100 * physics.USABLE:.0f}% of the pack", 1)
+        add("Hover current", [e.hover_current_full for e in ends], " A", "Full pack", 1)
+        add("Full throttle current", [ends[-1].full_current], " A", f"{ends[-1].motor_current_max:.0f} A in the largest motor")
+        add("Lean limit, empty pack", [ends[-1].lean_empty], "°", "Full payload, below 30° is low")
+        add("Motor heat in hover", [ends[-1].hover_loss], " W", "Hottest motor, full payload")
+    if s.wings:
+        add("Stall speed", [aero.stall_speed(s, v.max.mass)], " m/s", "Full payload", 1)
+        top = aero.max_level_speed(v)
+        if top is not None:
+            add("Top speed", [top], " m/s", "Level flight, full payload", 1)
+    return out
+
+
 def check(d: dict) -> dict:
     """What ArduMorph understands from a specification, to compare with the vehicle."""
     from .frames import motor_channels, motor_test_letters
@@ -71,7 +97,7 @@ def check(d: dict) -> dict:
     } for m, r, ch, letter in zip(raw_motors, s.rotors, channels, letters)]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
-            "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings),
+            "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings), "figures": _figures(v),
             "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated}}
 
 

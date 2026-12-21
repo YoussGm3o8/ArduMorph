@@ -562,9 +562,9 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
                    hover_full[1], hover_empty[1], full[1], float(full[3].max()), float(loss))
 
 
-def hover_minutes(vehicle: Vehicle, case: MassCase) -> float:
+def hover_minutes(vehicle: Vehicle, case: MassCase, ends: PackEnd | None = None) -> float:
     """Hover time (min) on the usable share of the pack, at the mean of the full and the empty pack current."""
-    e = pack_ends(vehicle, case)
+    e = ends or pack_ends(vehicle, case)
     return 60 * USABLE * battery_capacity(vehicle.spec) / (0.5 * (e.hover_current_full + e.hover_current_empty))
 
 

@@ -290,3 +290,21 @@ def test_check_gives_the_placed_rotors_of_a_bicopter_and_unit_axes():
     d["motors"][0]["axis"] = [0.0, 0.2, -1.0]
     axis = app.check(d)["motors"][0]["axis"]
     assert abs(sum(a * a for a in axis) - 1.0) < 1e-9
+
+
+def test_check_gives_the_pre_build_figures_without_a_tune():
+    """Hover time, currents, lean limit, motor heat and airspeeds were only in the report of a tune. The app shows them as the
+    parts change."""
+    from ardumorph import physics
+
+    figures = {f["label"]: f for f in call("check", SHORT)["result"]["figures"]}
+    assert list(figures) == ["Hover time", "Hover current", "Full throttle current", "Lean limit, empty pack", "Motor heat in hover"]
+    v = physics.analyze(spec.parse_spec(SHORT))
+    ends = physics.pack_ends(v, v.max)
+    assert figures["Full throttle current"]["value"] == f"{ends.full_current:.0f} A"
+    assert figures["Lean limit, empty pack"]["value"] == f"{ends.lean_empty:.0f}°"
+    assert figures["Hover time"]["value"].endswith(" min") and all(f["note"] for f in figures.values())
+    plane = [f["label"] for f in call("check", example("plane"))["result"]["figures"]]
+    assert plane == ["Stall speed"]  # no motor data: no top speed
+    assert [f["label"] for f in call("check", example("quadplane"))["result"]["figures"]][-2:] == ["Stall speed", "Top speed"]
+    assert call("check", example("heli500"))["result"]["figures"] == []

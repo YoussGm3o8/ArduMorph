@@ -631,7 +631,7 @@ public class SpecRoundTripTests
         App.Tuner = (name, _, _, _, _) => Task.FromResult(name switch
         {
             // a rotorless plane: physics.py returns placeholder hover values that the HUD must not show
-            "check" => """{"result":{"hover":[0.35,0.35],"thrust_to_weight":[2.0,2.0],"warnings":[],"estimated":{},"prop_m":0.0,"lua_mixer":false,"motors":[]}}""",
+            "check" => """{"result":{"hover":[0.35,0.35],"thrust_to_weight":[2.0,2.0],"warnings":[],"estimated":{},"prop_m":0.0,"lua_mixer":false,"motors":[],"figures":[{"label":"Stall speed","value":"9.5 m/s","note":"Full payload"}]}}""",
             "tune" => "{\"result\":{\"phase_margin\":" + phase + ",\"gain_margin\":[8.5,8.2,7.9],\"factor\":" + factor + ",\"maiden\":false,\"lua_mixer\":true,\"prop_m\":0.254,\"motors\":[],"
                       + "\"files\":{\"ardumorph.param\":\"Q_ENABLE,1\\n\",\"ardumorph.lua\":\"--\",\"report.md\":\"# Report\"},"
                       + "\"cross_phase_margin\":[30,31,32],\"cross_gain_margin\":[6,6,7],\"stall_phase_margin\":[35,40,45],\"stall_gain_margin\":[9,9,9],"
@@ -644,6 +644,7 @@ public class SpecRoundTripTests
         Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"))));
         await view.InvokeCheckForTest();
         Assert.StartsWith("Vehicle Fixed-wing plane", view.HudTextForTest);
+        Assert.Contains("Stall speed 9.5 m/s", view.HudTextForTest);
         Assert.DoesNotContain("Hover", view.HudTextForTest);
         Assert.False(view.DrawingVisibleForTest);
 

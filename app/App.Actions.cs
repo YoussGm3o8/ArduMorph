@@ -161,23 +161,25 @@ public partial class MainView
             shownWings = d?["wings"] as JsonArray;
             if (c == null)
             {
-                ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane")] : [("Hover throttle", "—"), ("Thrust to weight", "—")]);
+                ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane", "")] : [("Hover throttle", "—", HoverNote), ("Thrust to weight", "—", LiftNote)]);
                 ShowBanner(problem, isError: true);
                 foreach (var b in boxes) if (b[0].PlaceholderText == "auto") b[0].PlaceholderText = null;  // a blank required field must not read "auto"
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
                 return;
             }
-            var items = new List<(string, string)>();
+            var items = new List<(string, string, string)>();
             if (Frames[FrameIdx].Class == -2)  // no lift rotors: no hover throttle or thrust/weight
-                items.Add(("Vehicle", "Fixed-wing plane"));
+                items.Add(("Vehicle", "Fixed-wing plane", ""));
             else
             {
                 double[] hover = [.. c["hover"]!.AsArray().Select(x => (double)x!)], lift = [.. c["thrust_to_weight"]!.AsArray().Select(x => (double)x!)];
-                items.Add(("Hover throttle", Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0] * 100:0}–{hover[1]:0%}"));
-                items.Add(("Thrust to weight", Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×"));
+                items.Add(("Hover throttle", Math.Abs(hover[0] - hover[1]) < 0.005 ? $"{hover[0]:0%}" : $"{hover[0] * 100:0}–{hover[1]:0%}", HoverNote));
+                items.Add(("Thrust to weight", Math.Abs(lift[0] - lift[1]) < 0.05 ? $"{lift[0]:0.0}×" : $"{lift[1]:0.0}–{lift[0]:0.0}×", LiftNote));
             }
             if (AsDouble(Get(d!, "mass.min_kg")) is double lo)
-                items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#}–{hi:0.0#} kg" : $"{lo:0.0#} kg"));
+                items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#}–{hi:0.0#} kg" : $"{lo:0.0#} kg", "No payload to full payload"));
+            foreach (var f in c["figures"]?.AsArray() ?? [])  // battery, current and airspeed figures of the model
+                items.Add(((string)f!["label"]!, (string)f["value"]!, (string)f["note"]!));
             ShowStats([.. items]);
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);

@@ -178,7 +178,7 @@ public partial class MainView : UserControl
     readonly Canvas view = new() { Width = 360, Height = 300, Background = Brushes.Transparent };
     readonly Border viewBorder = new() { BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(16, 0, 0, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
     readonly WrapPanel stats = new() { Orientation = Orientation.Horizontal, ItemSpacing = 32, LineSpacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, UiTheme.SpaceLg, 0) };
-    (string Label, string Value)[] statItems = [];  // the key figures of the airframe, above the drawing
+    (string Label, string Value, string Note)[] statItems = [];  // the key figures of the airframe, above the drawing
     readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.Medium, Text = "Model-space verified only (not yet SITL- or flight-verified for this vehicle class). Bench-verify motor/surface directions and hover cautiously." };
     readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
@@ -534,11 +534,13 @@ public partial class MainView : UserControl
     }
 
     // One cell for each figure: a muted label over the value.
-    void ShowStats((string Label, string Value)[] items)
+    const string HoverNote = "Firmware range 13–69%", LiftNote = "Warning below 1.6×";  // the range that tells if the figure is good
+
+    void ShowStats((string Label, string Value, string Note)[] items)
     {
         statItems = items;
         stats.Children.Clear();
-        foreach (var (label, value) in items)
+        foreach (var (label, value, note) in items)
             stats.Children.Add(new StackPanel
             {
                 Spacing = 2,
@@ -546,13 +548,7 @@ public partial class MainView : UserControl
                 {
                     new TextBlock { Text = label, FontSize = 12, Foreground = UiTheme.Muted(darkMode) },
                     new TextBlock { Text = value, FontSize = 20, FontFeatures = UiTheme.Tabular, FontWeight = FontWeight.SemiBold, Foreground = UiTheme.Ink(darkMode) },
-                    new TextBlock { Text = label switch  // the range that tells if the figure is good
-                    {
-                        "Hover throttle" => "Firmware range 13–69%",
-                        "Thrust to weight" => "Warning below 1.6×",
-                        "Takeoff weight" => "No payload to full payload",
-                        _ => "",
-                    }, FontSize = 11, Foreground = UiTheme.Muted(darkMode) },
+                    new TextBlock { Text = note, FontSize = 11, Foreground = UiTheme.Muted(darkMode) },
                 },
             });
     }

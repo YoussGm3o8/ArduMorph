@@ -376,7 +376,7 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             ("Thrust to weight with battery sag, full / empty pack", lambda c: f"{ends[id(c)].twr_full:.2f} / {ends[id(c)].twr_empty:.2f}"),
             ("Hover ESC duty, full / empty pack", lambda c: f"{ends[id(c)].hover_duty_full:.2f} / {ends[id(c)].hover_duty_empty:.2f}"),
             ("Hover current, full / empty pack (A)", lambda c: f"{ends[id(c)].hover_current_full:.1f} / {ends[id(c)].hover_current_empty:.1f}"),
-            (f"Hover time on {100 * USABLE:.0f} % of the pack (min)", lambda c: f"{hover_minutes(vehicle, c):.1f}"),
+            (f"Hover time on {100 * USABLE:.0f} % of the pack (min)", lambda c: f"{hover_minutes(vehicle, c, ends[id(c)]):.1f}"),
             ("Battery current at full throttle (A)", lambda c: f"{ends[id(c)].full_current:.0f}"),
             ("Largest motor current at full throttle (A)", lambda c: f"{ends[id(c)].motor_current_max:.1f}"),
             ("Heat in the hottest motor in hover (W)", lambda c: f"{ends[id(c)].hover_loss:.1f}"),
