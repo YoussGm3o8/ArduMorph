@@ -367,7 +367,7 @@ def test_the_site_changes_the_figures_and_not_the_tune():
     assert spec.site_density < site.max.twr / v0.max.twr < 0.9
     assert at_site(v0) is v0 and at_site(site) is site and site_loop_gain(v0) == 1.0
     assert 1.12 < site_loop_gain(v1) < 1.3 and site_loop_gain(v1) == pytest.approx(float(np.max(site.min.ka / v0.min.ka)) / spec.site_density, rel=0.02)
-    assert any("Thin air" in w for w in app.check(high)["warnings"]) and not any("Thin air" in w for w in app.check(d)["warnings"])
+    assert any("Air density" in w for w in app.check(high)["warnings"]) and not any("Air density" in w for w in app.check(d)["warnings"])
     with pytest.raises(SpecError, match="in the air at 5000 m and 10 °C: hover throttle"):
         app.check({**d, "site": {"altitude_m": 5000, "temperature_c": 10}})
 
@@ -377,6 +377,15 @@ def test_the_site_changes_the_figures_and_not_the_tune():
     assert app.check(high)["thrust_to_weight"][1] == pytest.approx(site.max.twr)
     text = "\n".join(export._report_model(v1))
     assert "2500 m" in text and "30 °C" in text and f"{site.max.twr:.2f}" in text
+
+
+def test_the_density_correction_has_the_limits_of_the_firmware():
+    """constrain_float(air_density_ratio, 0.5, 1.25): in denser air than that, a part of the extra thrust stays in the loop."""
+    from ardumorph.physics import at_site, site_loop_gain
+
+    v = analyze(parse_spec({**example("quad10"), "site": {"altitude_m": -400, "temperature_c": -50}}))
+    assert v.spec.site_density > 1.3
+    assert site_loop_gain(v) == pytest.approx(float(np.max(at_site(v).max.ka / v.max.ka)) / 1.25, rel=0.02)
 
 
 def test_the_standard_atmosphere_of_the_site():

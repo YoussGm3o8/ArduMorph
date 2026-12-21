@@ -833,11 +833,11 @@ def at_site(vehicle: Vehicle) -> Vehicle:
 
 def site_loop_gain(vehicle: Vehicle) -> float:
     """The largest loop gain at [site] over that at sea level, with the density correction of the firmware. It is above 1 in thin air:
-    the rotor turns faster at the same duty, so the thrust falls less than the density."""
+    the rotor turns faster at the same duty, so the thrust falls less than the density. The firmware limits the ratio to 0.5 to 1.25."""
     if vehicle.spec.site_density == 1.0:
         return 1.0
     sea, air = analyze(replace(vehicle.spec, air=1.0)), at_site(vehicle)
-    return max(float(np.max(a.ka / s.ka)) for s, a in ((sea.min, air.min), (sea.max, air.max))) / vehicle.spec.site_density
+    return max(float(np.max(a.ka / s.ka)) for s, a in ((sea.min, air.min), (sea.max, air.max))) / min(max(vehicle.spec.site_density, 0.5), 1.25)
 
 
 def warnings(vehicle: Vehicle) -> list[str]:
@@ -862,8 +862,8 @@ def warnings(vehicle: Vehicle) -> list[str]:
                            f"continuous {limit:.1f} A of the pack (c_rating x capacity). It overheats and sags. Use a pack with a higher rating or more cells in parallel.")
         extra = site_loop_gain(vehicle)
         if extra > 1.12:  # 1 dB: what the tuner keeps above its gain margin limit
-            out.append(f"Thin air at {spec.site}: the loop gain is {20 * math.log10(extra):.1f} dB above that of the tune, because the density correction of the "
-                       f"firmware is too large for this motor and propeller. The gain margin is smaller by that much. For flights at this site, "
+            out.append(f"Air density at {spec.site}: the loop gain is {20 * math.log10(extra):.1f} dB above that of the tune, after the density correction of the "
+                       f"firmware. The gain margin is smaller by that much. For flights at this site, "
                        f"multiply the P, I and D rate gains by {1 / extra:.2f}.")
         if vehicle.max.twr < 1.6:
             out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
