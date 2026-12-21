@@ -279,3 +279,12 @@ def test_an_automatic_airspeed_range_stays_inside_the_firmware_range():
     d["aero"]["cruise_ms"] = 150.0
     v_min, _, v_max = fixedwing._airspeed_bounds(analyze(parse_spec(d)))
     assert v_min <= 100 and v_max <= 200
+
+
+@pytest.mark.parametrize("battery, match", [({"cells": 1, "cell_v_min": 1.8}, "MOT_BAT_VOLT_MIN"),
+                                            ({"cells": 14, "cell_v_max": 4.6}, "MOT_BAT_VOLT_MAX")])
+def test_a_battery_voltage_past_the_firmware_range_is_refused(battery, match):
+    d = example("quad5")
+    d["battery"].update(battery)
+    with pytest.raises(SpecError, match=match):
+        parse_spec(d)
