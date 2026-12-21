@@ -444,7 +444,8 @@ public partial class MainView
             ? $"Upload to {device} failed: {problem}"
             : $"Uploaded {(int)r["set"]!} parameters" + (r["script"] is JsonValue s ? $" and {(string)s!}" : "")
               + $" to {device}. The vehicle rebooted. Check the parameters before you arm."
-              + (r["backup"] is JsonValue b ? $" The old parameters are in {(string)b!}." : "");
+              + (r["backup"] is JsonValue b ? $" The old parameters are in {(string)b!}." : "")
+              + string.Concat((r["warnings"]?.AsArray() ?? []).Select(w => $"\nWarning: {(string)w!}"));
     }
 
     void DrawChart(double[] t, double[] target, double[] angle)

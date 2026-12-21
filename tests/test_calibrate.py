@@ -597,7 +597,7 @@ def _add_bat(path, resistance, steady=False, seed=3):
 
 def test_calibration_finds_the_battery_resistance(tmp_path):
     """Volt against Curr with a time trend: the drift of the open-circuit voltage does not bias the slope."""
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     hover_log(tmp_path / "hover.bin", d)
     _add_bat(tmp_path / "hover.bin", 0.012)
     out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
@@ -606,7 +606,7 @@ def test_calibration_finds_the_battery_resistance(tmp_path):
 
 
 def test_a_steady_hover_does_not_identify_the_battery_resistance(tmp_path):
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     hover_log(tmp_path / "hover.bin", d)
     _add_bat(tmp_path / "hover.bin", 0.012, steady=True)
     out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
@@ -614,7 +614,7 @@ def test_a_steady_hover_does_not_identify_the_battery_resistance(tmp_path):
 
 
 def test_a_log_without_battery_rows_changes_nothing_about_the_battery(tmp_path):
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     hover_log(tmp_path / "hover.bin", d)
     out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
     assert m.battery_ohm is None and out["battery"] == d["battery"]
@@ -623,7 +623,7 @@ def test_a_log_without_battery_rows_changes_nothing_about_the_battery(tmp_path):
 def test_a_resistance_that_the_user_gave_stays_and_the_measured_one_is_reported(tmp_path, capsys):
     from ardumorph import cli, spec
 
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     d["battery"]["resistance_mohm"] = 30.0
     hover_log(tmp_path / "hover.bin", d)
     _add_bat(tmp_path / "hover.bin", 0.012)
@@ -636,6 +636,6 @@ def test_a_resistance_that_the_user_gave_stays_and_the_measured_one_is_reported(
 
 
 def test_the_battery_resistance_changes_the_report_and_not_the_gains():
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     low, high = (predict(parse_spec(d | {"battery": d["battery"] | {"resistance_mohm": r}}), iters=20) for r in (5.0, 40.0))
     assert low.values == high.values and low.report != high.report

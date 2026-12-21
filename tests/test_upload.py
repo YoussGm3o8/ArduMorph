@@ -244,5 +244,30 @@ def test_a_parameter_missing_from_the_list_after_a_reboot_is_still_sent(monkeypa
             x.param_count = len(link.listing)
 
     link.param_fetch_all = late_list
-    assert upload.upload(tmp_path, "fake", log=lambda *_: None) == {"set": 3, "script": None}
+    assert upload.upload(tmp_path, "fake", log=lambda *_: None)["set"] == 3
     assert link.values["INS_HNTCH_FREQ"] == 80.5
+
+
+def test_a_dry_run_without_a_complete_list_is_an_error(monkeypatch, tmp_path):
+    """There are no changes to show: before, the command ended with no list of changes, as if nothing would change."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    monkeypatch.setattr(upload, "_param_values", lambda _m: None)
+    with pytest.raises(RuntimeError, match="parameter list"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)
+    assert link.values == {} and link.closed
+
+
+def test_the_upload_asks_two_times_for_the_list_and_returns_its_warnings(monkeypatch, tmp_path):
+    """The app does not show the log: it needs the warnings in the result."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    answers = [None, {"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "INS_HNTCH_FREQ": 80.0, "BATT_MONITOR": 0.0}]
+    monkeypatch.setattr(upload, "_param_values", lambda _m: answers.pop(0))
+    (tmp_path / "ardumorph.param").write_text("ATC_RAT_RLL_P,0.1\nMOT_BAT_VOLT_MAX,16.8\n", encoding="utf-8")
+    link.known.add("MOT_BAT_VOLT_MAX")
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert result["backup"] and [w for w in result["warnings"] if "BATT_MONITOR" in w]
+    monkeypatch.setattr(upload, "_param_values", lambda _m: None)
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert result["backup"] is None and any("no backup" in w for w in result["warnings"])
