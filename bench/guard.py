@@ -97,12 +97,15 @@ def fly(job: dict, instance: int, out: Path) -> dict:
     try:
         prediction = predict(job["make"]())
         rough = {"rough": sitl.Rough(seed=job["plant_seed"], gust=0.0), "gust": sitl.Rough(seed=job["plant_seed"])}.get(job["plant"])
-        flex = float(case[4:]) if case.startswith("flex") else 0.0
-        with sitl.Sitl(prediction.vehicle, run, prediction.values, prediction.script, payload=0.0, flex_hz=flex,
+        flex = float(case[4:]) if case.startswith("flex") else 0.0  # injected after the start, as the gains
+        with sitl.Sitl(prediction.vehicle, run, prediction.values, prediction.script, payload=0.0,
                        instance=instance, speedup=8.0, rough=rough) as s:
             s.takeoff(20)
             s.pump(10)  # the guard learns the level of normal flight
-            start, crashed = s.sim_time, False
+            start, crashed, seen = s.sim_time, False, len(s.texts)  # the trips of the warmup do not count
+            if flex:
+                with s.airframe._lock:
+                    s.airframe.flex_hz, s.airframe._flex_dt = flex, None
             try:
                 if case == "aggressive":
                     manoeuvres(s)
@@ -116,7 +119,7 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                 crashed = bool(s.alt < 0.5)
             except RuntimeError as e:  # the plant fell: the log so far still counts
                 crashed, row["note"] = True, str(e)[:200]
-            texts, end = list(s.texts), s.sim_time
+            texts, end = list(s.texts)[seen:], s.sim_time
             s.land()
             log = s.log_path()
         row |= measure(log, texts, start, crashed, end)
@@ -155,7 +158,7 @@ def table(out: Path):
     false = [r for r in flown if r["case"] == "aggressive"]
     caught = [r for r in flown if r["case"] != "aggressive"]
     print(f"\nFalse trips: {sum(r['trips'] > 0 for r in false)} of {len(false)} aggressive flights. "
-          f"Caught (a trip, or no oscillation and no crash): {sum(r['trips'] > 0 or (r['stable_s'] == 0.0 and not r['crashed']) for r in caught)} "
+          f"Caught (no crash, stable at the end, and a trip or no oscillation): {sum(not r['crashed'] and r['stable_s'] is not None and (r['trips'] > 0 or r['stable_s'] == 0.0) for r in caught)} "
           f"of {len(caught)}. Crashed: {sum(r['crashed'] for r in flown)}.")
 
 
