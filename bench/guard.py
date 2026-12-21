@@ -4,7 +4,8 @@
     python bench/guard.py --table runs/guard
 
 Phase 0 of the guard redesign (local/guard): it measures the guard that flies now and changes nothing.
-Cases: aggressive (full-stick reversals, full yaw, punch-out and chop, a flip; every trip is false), and catch cases that
+Cases: aggressive (full-stick reversals, full yaw, punch-out and chop, a flip; every trip is false), smooth (S-turns with ramped
+sticks, no stick step above 0.05 between two script updates; every trip is false), and catch cases that
 make the tuned loop wrong in flight: gainN (the inertia divided by 10^(N/20), so N dB more loop gain) and flexF (an arm
 bending mode at F Hz that the tune does not know). A row has the trips, the lowest guard factor (AMRF GR GP GY), the lowest
 Dmod of the firmware slew limiter (PIDR PIDP PIDY), the peak body rate, the time to the first trip and the time to stable
@@ -28,8 +29,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 import flights  # noqa: E402
 
 NAMES = ("quad5", "quad10", "hexa15", "x8_coax", "deadcat7", "tquad")
-CASES = ("aggressive", "gain6", "gain12", "gain20", "flex15", "flex25", "flex40")
+CASES = ("aggressive", "smooth", "gain6", "gain12", "gain20", "flex15", "flex25", "flex40")
 STABLE = 10.0  # deg/s RMS body rate over 1 s; a rough plant vibrates more: twice its level before the injection
+FALSE = ("aggressive", "smooth")  # cases where every trip is false
 WATCH = 20.0  # s of flight after an injection
 
 
@@ -50,6 +52,18 @@ def manoeuvres(s):
     s.mode("FLIP")
     s.pump(4.0)
     s.mode("ALT_HOLD")
+    s.pump(4.0)
+
+
+def smooth(s, seconds=8.0, hz=0.3, amplitude=250):
+    """Continuous S-turns: roll and pitch sticks in a sine with a step under 0.05 (norm) between two script updates (40 ms), so no stick gate."""
+    t = 0.0
+    while t < seconds:
+        s.rc[0] = 1500 + amplitude * math.sin(2 * math.pi * hz * t)
+        s.rc[1] = 1500 + amplitude * math.cos(2 * math.pi * hz * t)
+        s.pump(0.04)
+        t += 0.04
+    s.rc[0] = s.rc[1] = 1500
     s.pump(4.0)
 
 
@@ -109,6 +123,8 @@ def fly(job: dict, instance: int, out: Path) -> dict:
             try:
                 if case == "aggressive":
                     manoeuvres(s)
+                elif case == "smooth":
+                    smooth(s)
                 else:
                     if case.startswith("gain"):
                         s.airframe.scale_inertia(10 ** (float(case[4:]) / 20))
@@ -155,9 +171,9 @@ def table(out: Path):
               f"{fmt(r.get('rate_peak_deg_s'), '{:.0f}')} | {fmt(r.get('first_trip_s'), '{:.1f}')} | "
               f"{fmt(r.get('stable_s'), '{:.1f}')} | {fmt(r.get('guard_final'))} | {r.get('recoveries', '-')} | {'yes' if r['crashed'] else ''} |")
     flown = [r for r in rows.values() if "error" not in r]
-    false = [r for r in flown if r["case"] == "aggressive"]
-    caught = [r for r in flown if r["case"] != "aggressive"]
-    print(f"\nFalse trips: {sum(r['trips'] > 0 for r in false)} of {len(false)} aggressive flights. "
+    false = [r for r in flown if r["case"] in FALSE]
+    caught = [r for r in flown if r["case"] not in FALSE]
+    print(f"\nFalse trips: {sum(r['trips'] > 0 for r in false)} of {len(false)} aggressive and smooth flights. "
           f"Caught (no crash, stable at the end, and a trip or no oscillation): {sum(not r['crashed'] and r['stable_s'] is not None and (r['trips'] > 0 or r['stable_s'] == 0.0) for r in caught)} "
           f"of {len(caught)}. Crashed: {sum(r['crashed'] for r in flown)}.")
 
