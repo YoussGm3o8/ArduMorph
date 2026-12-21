@@ -973,6 +973,23 @@ def test_lua_guard_cut_stays_after_30_s_of_calm_and_the_next_trip_cuts_further()
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trip_cuts_first_to_0_65_and_a_slew_trip_to_0_80():
+    """A severe oscillation (fast trip) skips the 0.80 step. A slew or gyro trip keeps it."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.srate = {40.0, 25.0, 0.2}
+    state.gyro_len = 1.2  -- roll: severe, fast path
+    for _ = 1, 25 * 1 do update() end
+    local first, why1, second = state.amrg[1].vals[3], state.amrg[1].vals[2], state.amrg[2] and state.amrg[2].vals[3] or 0
+    print(string.format('{"first":%.3f,"why":"%s","second":%.3f}', first, why1, second))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["why"] == "fast" and out["first"] == pytest.approx(0.65, abs=1e-3)
+    assert out["second"] == pytest.approx(0.455, abs=1e-3)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_writes_amrg_with_the_axis_the_reason_and_the_factor():
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
     init = "state.fw_type = 2\n" + _seed_params(p, plane=False)

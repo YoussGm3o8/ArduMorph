@@ -411,6 +411,7 @@ local function update_guard(flying)
             end
             if osc_time[axis] > OSC_HOLD and guard[axis] > GUARD_MIN then
                 local n = gstate.trips[axis] + 1
+                if n == 1 and gstate.why[axis] == "fast" then n = 2 end  -- a severe oscillation skips the first step
                 gstate.trips[axis] = n
                 guard[axis] = AC.CUTS[n] or math.max(guard[axis] * GUARD_STEP, GUARD_MIN)
                 osc_time[axis] = 0
