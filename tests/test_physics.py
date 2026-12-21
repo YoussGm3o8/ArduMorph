@@ -349,3 +349,44 @@ def test_a_swept_fin_or_offset_panel_leans_aft_from_root_to_tip_not_into_a_chevr
         assert aft[0] * aft[2] < 0  # one end aft, the other forward: not a chevron
     (_, cg, _), (_, cg0, _) = mass_properties(swept, 0.0), mass_properties(flat, 0.0)
     assert cg == pytest.approx(cg0, abs=1e-9)
+
+
+def test_the_site_changes_the_figures_and_not_the_tune():
+    """Thin air: less thrust, more current in hover. The firmware divides the thrust demand by the density ratio, so the
+    tune stays that of sea level. The rotor turns faster in thin air, so a part of the loop gain is left: the warning gives it."""
+    from ardumorph import app, export
+    from ardumorph.physics import at_site, site_loop_gain
+
+    d = example("quad10")
+    high = {**d, "site": {"altitude_m": 2500, "temperature_c": 30}}
+    base, spec = parse_spec(d), parse_spec(high)
+    assert spec.site_density == pytest.approx(0.7371 * 288.15 / 303.15, abs=1e-3)  # the ISA pressure ratio at 2500 m
+    v0, v1 = analyze(base), analyze(spec)
+    assert v1.max.hover == v0.max.hover and np.array_equal(v1.max.ka, v0.max.ka) and v1.gyro_filter_hz == v0.gyro_filter_hz
+    site = at_site(v1)
+    assert spec.site_density < site.max.twr / v0.max.twr < 0.9
+    assert at_site(v0) is v0 and at_site(site) is site and site_loop_gain(v0) == 1.0
+    assert 1.12 < site_loop_gain(v1) < 1.3 and site_loop_gain(v1) == pytest.approx(float(np.max(site.min.ka / v0.min.ka)) / spec.site_density, rel=0.02)
+    assert any("Thin air" in w for w in app.check(high)["warnings"]) and not any("Thin air" in w for w in app.check(d)["warnings"])
+    with pytest.raises(SpecError, match="in the air at 5000 m and 10 °C: hover throttle"):
+        app.check({**d, "site": {"altitude_m": 5000, "temperature_c": 10}})
+
+    low, up = ({f["label"]: float(f["value"].split("–")[0].rstrip(" minAWms/°")) for f in app.check(x)["figures"]} for x in (d, high))
+    assert up["Hover time"] < 0.95 * low["Hover time"] and up["Hover current"] > 1.05 * low["Hover current"]
+    assert up["Lean limit, empty pack"] < low["Lean limit, empty pack"]
+    assert app.check(high)["thrust_to_weight"][1] == pytest.approx(site.max.twr)
+    text = "\n".join(export._report_model(v1))
+    assert "2500 m" in text and "30 °C" in text and f"{site.max.twr:.2f}" in text
+
+
+def test_the_standard_atmosphere_of_the_site():
+    """ISA density ratios of published tables; the temperature of the site replaces that of the standard."""
+    ratio = lambda **site: parse_spec({**example("quad10"), "site": site}).site_density
+    assert ratio(altitude_m=0) == pytest.approx(1.0, abs=1e-6)
+    assert ratio(altitude_m=1000) == pytest.approx(0.9075, abs=1e-3)
+    assert ratio(altitude_m=3000) == pytest.approx(0.7423, abs=1e-3)
+    assert ratio(temperature_c=35) == pytest.approx(288.15 / 308.15, abs=1e-4)
+    with pytest.raises(SpecError, match="site.altitude_m"):
+        ratio(altitude_m=9000)
+    with pytest.raises(SpecError, match="rotors"):
+        parse_spec({**example("heli500"), "site": {"altitude_m": 1000}})

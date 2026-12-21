@@ -43,7 +43,7 @@ def rotor_drag(spec, prop, thrust, v, lean):
     Blade elements of a rigid rotor: C_H = mu (sigma Cd / 4 + sigma a lambda theta / 4), theta the mean blade angle. The hover torque
     gives the profile part, C_Q = sigma Cd / 8 + 1.15 lambda C_T, and the thrust gives the blade angle: C_T = sigma a (theta / 3 - lambda / 2) / 2."""
     radius = 0.5 * spec.prop_diameter
-    q_area = RHO * math.pi * radius**2
+    q_area = RHO * spec.air * math.pi * radius**2
     c_t0, c_q0 = prop.k_t / (q_area * radius**2), prop.k_q / (q_area * radius**3)
     lambda_0 = math.sqrt(0.5 * c_t0)
     profile = 2 * max(c_q0 - 1.15 * lambda_0 * c_t0, 0.0)

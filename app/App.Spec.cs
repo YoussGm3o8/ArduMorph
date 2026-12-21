@@ -121,6 +121,7 @@ public partial class MainView
             else if (x.Any(v => v == null)) return (null, size == 1 ? $"{label}: enter a number." : $"{label}: enter the {size} numbers, or none.");
             else Set(d, path, size == 1 ? x[0] : new JsonArray([.. x.Select(v => JsonValue.Create(v!.Value))]));
         }
+        if (!GroupShown("site")) d.Remove("site");
         if (cls != 7) d.Remove("yaw_servo");
         if (cls != 10) d.Remove("tilt");
         if (cls is not (8 or 9)) d.Remove("vanes");
@@ -426,7 +427,7 @@ public partial class MainView
     }
 
     static readonly string[] CalibrationPreservingPaths =
-        ["payload", "mass.payload_position_m", "battery.capacity_mah", "battery.c_rating", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
+        ["payload", "mass.payload_position_m", "battery.capacity_mah", "battery.c_rating", "site.altitude_m", "site.temperature_c", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
 
     void OnFieldChanged(string path, TextBox source)
     {

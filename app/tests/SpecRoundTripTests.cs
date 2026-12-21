@@ -1446,6 +1446,23 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void TheSiteSurvivesReadKeepsTheCalibrationAndLeavesAHelicopter()
+    {
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view);
+        Assert.True(view.Load(CalibratedQuad()));
+        view.SetFieldForTest("site.altitude_m", "2500");
+        view.SetFieldForTest("site.temperature_c", "-5");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.Equal(2500, AsDouble(rt!["site"]!["altitude_m"]), 6);
+        Assert.Equal(-5, AsDouble(rt["site"]!["temperature_c"]), 6);
+        Assert.Equal(0.04, AsDouble(rt["motor"]!["tau_s"]), 6);  // the air of the site does not change the vehicle
+        view.SetFrameByClassForTest(6);
+        Assert.Null(view.Read().Item1?["site"]);  // spec.py refuses [site] without hover rotors
+    }
+
+    [AvaloniaFact]
     public void EditingTheBatteryCapacityOrRatingKeepsTheCalibration()
     {
         var view = new MainView(autoCheck: false);

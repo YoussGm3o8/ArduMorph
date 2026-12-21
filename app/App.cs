@@ -60,6 +60,8 @@ public partial class MainView : UserControl
         ("more", "Propeller torque scale", "×", "prop.torque_scale", 1, 1, NumericKind.UnsignedFloat, "Measured over modelled propeller torque, from flight log calibration; blank is 1."),
         ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),
         ("more", "CAD inertia (Ixx, Iyy, Izz)", "kg·m²", "mass.inertia_kgm2", 1, 3, NumericKind.UnsignedFloat, "Principal moments of inertia about CG with battery and no payload (kg·m²; 1 kg·m² = 10⁶ kg·mm²)."),
+        ("site", "Site altitude", "m", "site.altitude_m", 1, 1, NumericKind.SignedFloat, "Altitude of the flying site above sea level (m). Thin air gives less thrust and a shorter hover time. Blank is sea level."),
+        ("site", "Air temperature", "°C", "site.temperature_c", 1, 1, NumericKind.SignedFloat, "Air temperature at the site (°C). Blank is the standard atmosphere: 15 °C at sea level, 6.5 °C less for each 1000 m."),
         ("wing", "Cruise airspeed", "m/s", "aero.cruise_ms", 1, 1, NumericKind.UnsignedFloat, "Target fixed-wing level cruise airspeed (m/s). Sets AIRSPEED_CRUISE and airspeed gain schedule."),
         ("wing", "Min airspeed", "m/s", "aero.airspeed_min_ms", 1, 1, NumericKind.UnsignedFloat, "Minimum safe fixed-wing airspeed (m/s). Sets AIRSPEED_MIN; must exceed VTOL assist speed."),
         ("wing", "Max airspeed", "m/s", "aero.airspeed_max_ms", 1, 1, NumericKind.UnsignedFloat, "Maximum fixed-wing airspeed for envelope tuning (m/s). Sets AIRSPEED_MAX."),
@@ -159,7 +161,7 @@ public partial class MainView : UserControl
     readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly StackPanel propSection = new() { Spacing = 0 };
     readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
-    readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false };
+    readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false }, sitePanel = new();
     Grid vtolRow = new();  // VTOL type: hidden on a fixed-wing plane
     readonly StackPanel surfaceSection = new() { Spacing = UiTheme.SpaceSm };  // hidden on a motor-only tailsitter
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
@@ -392,6 +394,7 @@ public partial class MainView : UserControl
         vtolCommonPanel.Children.Add(BuildForm("vtol_common"));
         vtolPanel.Children.Add(BuildForm("vtol"));
         fastRatePanel.Children.Add(BuildForm("fstrate"));
+        sitePanel.Children.Add(BuildForm("site"));
 
         vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var vtolLbl = new TextBlock { Text = "VTOL type", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -451,7 +454,7 @@ public partial class MainView : UserControl
                             Spacing = UiTheme.SpaceSm,
                             Children =
                             {
-                                BuildForm("more"), fastRate, fastRatePanel, telemetry,
+                                BuildForm("more"), sitePanel, fastRate, fastRatePanel, telemetry,
                                 UiTheme.Hint("Blank fields use first-principles estimates."),
                             },
                         }),
@@ -619,7 +622,7 @@ public partial class MainView : UserControl
         var vk = VtolKind();
         return group switch
         {
-            "prop" => cls is not (6 or 11 or -2),
+            "prop" or "site" => cls is not (6 or 11 or -2),
             "wing" => cls == -2 || hasWing.IsChecked == true,
             "tri" => cls == 7,
             "bi" => cls == 10,
@@ -676,6 +679,7 @@ public partial class MainView : UserControl
         biPanel.IsVisible = GroupShown("bi");
         vanePanel.IsVisible = GroupShown("vane");
         heliPanel.IsVisible = GroupShown("heli");
+        sitePanel.IsVisible = GroupShown("site");
         heliDualPanel.IsVisible = GroupShown("heli_dual");
         hasWing.IsEnabled = !isPlane && !isHeli && cls is not (8 or 9);  // spec.py rejects [heli] and QuadPlane 8/9 with wings
         if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;

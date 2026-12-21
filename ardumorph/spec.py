@@ -192,6 +192,9 @@ class Spec:
     tilt: TiltSpec | None = None
     controller: ControllerSpec = field(default_factory=ControllerSpec)
     estimated: tuple = ()
+    site: str = ""  # [site] in words, for the report
+    site_density: float = 1.0  # air density at [site] over that at sea level (15 deg C)
+    air: float = 1.0  # the same ratio in the propulsion model: 1 for the tuner, physics.at_site sets it
 
     @property
     def incidence(self) -> float:
@@ -247,7 +250,8 @@ def load_spec(path) -> Spec:
 
 KEYS = {
     "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero",
-             "surfaces", "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"},
+             "surfaces", "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller", "site"},
+    "site": {"altitude_m", "temperature_c"},
     "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
     "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg"},
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
@@ -904,10 +908,23 @@ def _validate_spec(spec: Spec, frame: dict):
         servo_functions(spec)  # refuses a frame that needs more than ArduPilot's 16 servo channels
 
 
+def _parse_site(d: dict, hover_rotors: bool) -> dict:
+    """The air density at [site], from the standard atmosphere and the temperature of the site."""
+    site = d.get("site")
+    if not site:
+        return {}
+    if not hover_rotors:
+        raise SpecError("[site] is for vehicles with hover rotors")
+    altitude = _between(_num(site, "altitude_m", "site", default=0.0), "site.altitude_m", -400, 6000)  # the firmware corrects to a ratio of 0.5
+    standard = 288.15 - 0.0065 * altitude  # K
+    kelvin = _between(_num(site, "temperature_c", "site", default=standard - 273.15), "site.temperature_c", -50, 60) + 273.15
+    return {"site_density": (standard / 288.15) ** 5.25588 * 288.15 / kelvin, "site": f"{altitude:.0f} m and {kelvin - 273.15:.0f} °C"}
+
+
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     _check_keys(d, "spec")
     for section in ("frame", "mass", "battery", "motor", "prop", "esc", "wing", "aero",
-                    "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller"):
+                    "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller", "site"):
         _check_keys(d.get(section, {}), section)
     is_plane = ("wing" in d or "wings" in d) and bool(d.get("surfaces")) and not {"motors", "frame", "vtol"} & d.keys()
     # complete() fills placeholders for a plane; masses alone are not propulsion data
@@ -984,7 +1001,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         inertia=_vec(mass, "inertia_kgm2", "mass") if "inertia_kgm2" in mass else None,
         wings=wings, **aero, surfaces=surfaces, vtol=vtol, heli=heli,
         vanes=vanes, yaw_servo=yaw_servo, tilt=tilt, controller=controller, estimated=tuple(estimated),
-        propulsion_given=propulsion_given,
+        propulsion_given=propulsion_given, **_parse_site(d, bool(rotors) and heli is None),
     )
     _validate_spec(spec, frame)
     given_height = any(abs(float(r.position[2])) > 1e-9 for r in spec.rotors)  # motors[].position_m with a height

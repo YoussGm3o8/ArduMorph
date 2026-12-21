@@ -132,6 +132,18 @@ telemetry = false               # true enables ESC RPM notch mode (INS_HNTCH_MOD
 
 A Li-ion pack of the same mass sags more under load than a LiPo. Give `chemistry = "liion"` (or the measured `resistance_mohm`), or ArduMorph shows too much thrust at the end of the pack. Li-ion and semi-solid packs often have a low continuous rating: give `c_rating` to check the hover current.
 
+## `[site]` (optional)
+
+```toml
+[site]
+altitude_m = 2500               # Optional altitude above sea level (-400 to 6000, default 0)
+temperature_c = 30              # Optional air temperature; default: the standard atmosphere (15 deg C at sea level, 6.5 deg C less for each 1000 m)
+```
+
+Give `[site]` for a vehicle with hover rotors that flies in high or hot places. The thrust to weight, the hover time, the currents, the lean limit and the level speed are then for the air at the site.
+The tune stays that of sea level, because the firmware corrects the thrust for the density. A warning tells you when the correction leaves more than 1 dB of loop gain.
+`prop.thrust_max_n` is always the thrust at sea level.
+
 ## `[controller]`
 
 Configures control loop timing and ArduCopter 4.7 fast rate loops:

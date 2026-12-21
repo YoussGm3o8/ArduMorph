@@ -13,7 +13,7 @@ import tomllib
 import numpy as np
 
 from . import spec
-from .physics import analyze, warnings
+from .physics import analyze, at_site, warnings
 from .spec import TuneError
 
 # ponytail: the tuner modules are imported in the functions that use them: the app starts a new process for each check
@@ -59,26 +59,27 @@ def _figures(v) -> list[dict]:
     from . import aero, export, physics
 
     s, out = v.spec, []
+    air = at_site(v)
 
     def add(label, values, unit, note, digits=0):
         lo, hi = (f"{x:.{digits}f}" for x in (min(values), max(values)))
         out.append({"label": label, "value": (lo if lo == hi else f"{lo}–{hi}") + unit, "note": note})
 
     if s.rotors and s.heli is None:
-        cases = (v.min, v.max) if s.mass_max > s.mass_min else (v.max,)
-        ends = [physics.pack_ends(v, c) for c in cases]
-        add("Hover time", [physics.hover_minutes(v, c, e) for c, e in zip(cases, ends)], " min", f"Still air, {100 * physics.USABLE:.0f}% of the pack", 1)
+        cases = (air.min, air.max) if s.mass_max > s.mass_min else (air.max,)
+        ends = [physics.pack_ends(air, c) for c in cases]
+        add("Hover time", [physics.hover_minutes(air, c, e) for c, e in zip(cases, ends)], " min", f"Still air, {100 * physics.USABLE:.0f}% of the pack", 1)
         add("Hover current", [e.hover_current_full for e in ends], " A", "Full pack", 1)
         add("Full throttle current", [ends[-1].full_current], " A", f"{ends[-1].motor_current_max:.0f} A in the largest motor")
         add("Lean limit, empty pack", [ends[-1].lean_empty], "°", "Full payload, below 30° is low")
         add("Motor heat in hover", [ends[-1].hover_loss], " W", "Hottest motor, full payload")
         if not s.wings:
-            add("Level speed", [export.level_speed(v, v.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(v.max)))], " m/s", "Lean of 30° or less, full payload")
+            add("Level speed", [export.level_speed(air, air.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(air.max)))], " m/s", "Lean of 30° or less, full payload")
     if s.wings:
         add("Stall speed", [aero.stall_speed(s, v.max.mass)], " m/s", "Full payload", 1)
         top = aero.max_level_speed(v)
         if top is not None:
-            add("Top speed", [top], " m/s", "Level flight, full payload", 1)
+            add("Top speed", [top], " m/s", "Level flight, full payload" + (", sea level" if s.site else ""), 1)
     return out
 
 
@@ -88,6 +89,7 @@ def check(d: dict) -> dict:
 
     s = spec.parse_spec(d)
     v = analyze(s)
+    air = at_site(v)
     full, estimated = spec.complete(d)
     raw_motors = full.get("motors", [])
     channels = motor_channels(s.frame_class, len(raw_motors))
@@ -98,7 +100,7 @@ def check(d: dict) -> dict:
         "number": ch + 1, "test_letter": letter,
     } for m, r, ch, letter in zip(raw_motors, s.rotors, channels, letters)]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
-    return {"motors": motors, "warnings": warnings(v), "hover": [v.min.hover, v.max.hover], "thrust_to_weight": [v.min.twr, v.max.twr],
+    return {"motors": motors, "warnings": warnings(air), "hover": [air.min.hover, air.max.hover], "thrust_to_weight": [air.min.twr, air.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings), "figures": _figures(v),
             "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated}}
 

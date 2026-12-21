@@ -7,7 +7,7 @@ import numpy as np
 
 from . import aero, params as table, tune
 from .frames import motor_channels
-from .physics import G, HOVER_MAX, HOVER_MIN, RHO, USABLE, battery_capacity, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, hover_frequencies, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, RHO, USABLE, battery_capacity, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings
 from .spec import SpecError
 from .sim import INPUT_TC
 
@@ -305,7 +305,7 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
         calibrate = ("Use the log of the first hover to make the full tune (`ardumorph calibrate`)." if spec.rotors or spec.heli is not None
                      else "Hover log calibration is not available for this frame.")
         lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth, calibrate, ""]
-    for text in warnings(vehicle):
+    for text in warnings(at_site(vehicle)):
         lines += [f"**Check:** {text}", ""]
     if spec.controller.fast_rate:
         lines += [
@@ -348,7 +348,7 @@ def level_trim(vehicle: Vehicle, case: MassCase, v: float) -> tuple[float, float
     top = 0.0 if spec.body_drag_area_given else float(spec.body_size[0] * spec.body_size[1])
 
     def balance(lean):
-        drag = 0.5 * RHO * (spec.body_drag_area + top * math.sin(lean)) * v * v
+        drag = 0.5 * RHO * spec.air * (spec.body_drag_area + top * math.sin(lean)) * v * v
         thrust = weight * math.cos(lean) + drag * math.sin(lean)
         rotors = sum(aero.rotor_drag(spec, p, thrust / len(plist), v, lean) for p in plist)
         return weight * math.sin(lean) - drag * math.cos(lean) - rotors, thrust
@@ -382,8 +382,14 @@ def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
 
 
 def _report_model(vehicle: Vehicle) -> list[str]:
+    hover_min, vehicle = vehicle.min.hover, at_site(vehicle)
     spec = vehicle.spec
-    lines = ["## Airframe model", "", "| | Minimum mass | Maximum mass |", "|---|---|---|"]
+    lines = ["## Airframe model", ""]
+    if spec.site:
+        lines += [f"The values of this section are for the air at {spec.site} ({100 * spec.site_density:.0f} % of the density at sea level). The tune is that of sea level: "
+                  "the firmware measures the density and corrects the thrust. After the correction, the loop gain at the site is "
+                  f"{20 * math.log10(site_loop_gain(vehicle)):+.1f} dB from that of the tune.", ""]
+    lines += ["| | Minimum mass | Maximum mass |", "|---|---|---|"]
     rows = [("Mass (kg)", lambda c: f"{c.mass:.3f}")]
     if spec.rotors or spec.heli is not None:
         rows += [
@@ -482,7 +488,7 @@ def _report_model(vehicle: Vehicle) -> list[str]:
                 f"`WP_SPD` default ({WP_SPD_DEFAULT:.0f} m/s). Lower `WP_SPD` to {safe_wp:.1f} m/s or less, or raise `ATC_ANGLE_MAX`.",
                 "",
             ]
-    if (spec.rotors or spec.heli is not None) and vehicle.min.hover < HOVER_MIN:
+    if (spec.rotors or spec.heli is not None) and hover_min < HOVER_MIN:
         lines += [f"Hover throttle is below the firmware minimum of MOT_THST_HOVER. The file has {HOVER_MIN}; the firmware applies the same limit.", ""]
     return lines
 

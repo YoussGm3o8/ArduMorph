@@ -131,6 +131,10 @@ The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is
 - **Battery and largest motor current at full throttle (full pack).** The ESC must carry the motor current.
 - **Heat in the hottest motor in hover:** `I^2 * R_drive + I_0 * (V_motor - I * R_drive)` (W). `R_drive` includes the ESC and the wiring. The no-load loss uses the back-EMF, not the terminal voltage.
 
+**Air density.** `[site]` gives the density ratio `s` from the standard atmosphere and the temperature. `k_t` and `k_q` are proportional to `s`.
+ArduPilot divides the thrust demand by its measured ratio (limits 0.5 and 1.25), so the tune uses `s = 1`. The correction is not exact: at the same duty, the rotor turns faster in thin air, and the thrust falls less than `s`.
+The rest of the loop gain is `ka(s) / (s * ka(1))`. For `quad10` it is +0.6 dB at 1500 m and +1.7 dB at 3000 m and 25 deg C.
+
 For `quad10` (1.1 kg, 4S), the battery gives 8.4 g of thrust per watt in hover. The figure of merit at the battery is 0.38: the ideal induced power is 38 % of the battery power.
 
 ### Level speed and wind (multirotors)
