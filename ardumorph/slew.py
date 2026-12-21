@@ -15,7 +15,7 @@ from . import sim, tune
 WINDOW = 0.3  # s, hold of the peak slew rate (WINDOW_MS)
 TAU = 1.0  # s, decay of the peak slew rate (srtau)
 CUTOFF_HZ = 25.0  # low-pass on the derivative
-SMAX_MARGIN = 4.2  # SITL aggressive flights reached 0.55 of SMAX at 2.5 (1.8x): the firmware measures P + D unclipped, the model the clipped command
+SMAX_MARGIN = 2.5
 SMAX_RANGE = (10.0, 200.0)  # 1/s: the firmware range ends at 200; a lower limit would drop Dmod on noise and gusts
 ANGLE_DEMAND = math.radians(30.0)  # full stick: ATC_ANGLE_MAX default
 SECONDS = 3.0
