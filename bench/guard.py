@@ -99,8 +99,9 @@ def measure(log, texts, start, crashed, end=np.inf, warmup_texts=()) -> dict:
     rms = np.sqrt(np.convolve(w**2, np.ones(n) / n, "valid")) if len(w) >= n else np.array([])
     # stable from the start of the first 1 s window after which every window is under the limit; None: never.
     # Only the windows that start SETTLE after the start count: a benign flight has stable_s = 0.
-    unstable = np.flatnonzero((rms >= limit) & (t[: len(rms)] >= start + SETTLE))
-    row["stable_s"] = None if not len(rms) else 0.0 if not len(unstable) else (float(t[unstable[-1] + 1] - start) if unstable[-1] + 1 < len(rms) else None)
+    counted = t[: len(rms)] >= start + SETTLE  # no window at or after start + SETTLE: nothing shows that the flight is stable
+    unstable = np.flatnonzero((rms >= limit) & counted)
+    row["stable_s"] = None if not counted.any() else 0.0 if not len(unstable) else (float(t[unstable[-1] + 1] - start) if unstable[-1] + 1 < len(rms) else None)
     return row
 
 
@@ -176,7 +177,7 @@ def table(out: Path):
     flown = [r for r in rows.values() if "error" not in r]
     false = [r for r in flown if r["case"] in FALSE]
     caught = [r for r in flown if r["case"] not in FALSE]
-    print(f"\nFalse trips: {sum(r['trips'] > 0 for r in false)} of {len(false)} aggressive and smooth flights. "
+    print(f"\nFalse trips: {sum(r['trips'] > 0 for r in false)} of {len(false)} aggressive and smooth flights. Warm-up trips: {sum(r.get('warmup_trips') or 0 for r in flown)}. "
           f"Caught (no crash, stable at the end, and a trip or no oscillation): {sum(not r['crashed'] and r['stable_s'] is not None and (r['trips'] > 0 or r['stable_s'] == 0.0) for r in caught)} "
           f"of {len(caught)}. Crashed: {sum(r['crashed'] for r in flown)}.")
 

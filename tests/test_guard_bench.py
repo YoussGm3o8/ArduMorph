@@ -73,3 +73,11 @@ def test_less_than_one_second_of_samples_after_the_start_is_not_stable(tmp_path)
     log = tmp_path / "short.bin"
     log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), 1.0, 0.0, 0.0) for x in t]))
     assert guard.measure(log, [], 10.0, False)["stable_s"] is None
+
+
+def test_a_flight_that_ends_before_a_window_after_the_settle_time_is_not_stable(tmp_path):
+    # 2.0 s of quiet samples: windows exist, but none starts at or after start + SETTLE, so nothing shows that the flight is stable.
+    t = 10 + np.arange(800) / 400
+    log = tmp_path / "two_s.bin"
+    log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), 1.0, 0.0, 0.0) for x in t]))
+    assert guard.measure(log, [], 10.0, False)["stable_s"] is None
