@@ -194,6 +194,8 @@ def _combine(parts):
 
 def mass_properties(spec: Spec, payload: float):
     """Mass, CG and inertia tensor about the CG, with a payload mass (kg)."""
+    from . import aero
+
     n = len(spec.rotors)
     rotor_mass = sum((r.motor_mass or spec.motor_mass) + (r.prop_mass or spec.prop_mass) for r in spec.rotors)
     if spec.heli is not None:
@@ -210,15 +212,20 @@ def mass_properties(spec: Spec, payload: float):
         cd, sd = math.cos(wing.dihedral), math.sin(wing.dihedral)
         c, s = math.cos(wing.incidence), math.sin(wing.incidence)
         normal_0 = np.array([-s, 0.0, -c])
-        mirrored = wing.dihedral and abs(wing.position[1]) < 1e-3 and abs(wing.dihedral) < math.radians(85)
+        mirrored = aero._centered(float(wing.position[1]), float(wing.dihedral))
         span_dir = cd * np.array([0.0, 1.0, 0.0]) + sd * normal_0 if wing.dihedral else np.array([0.0, 1.0, 0.0])
-        if mirrored or wing.sweep:
+        if mirrored and (wing.dihedral or wing.sweep):
             # two halves from the root, as in aero.py: a centered wing with dihedral has both tips up, and the sweep moves
             # each point aft by |y| tan(sweep). A half is a parallelogram: its spread along e (span and sweep) and the chord.
             for side in (1.0, -1.0):
-                e = (cd * np.array([0.0, side, 0.0]) + sd * normal_0 if mirrored else side * span_dir) - math.tan(wing.sweep) * along
+                e = cd * np.array([0.0, side, 0.0]) + sd * normal_0 - math.tan(wing.sweep) * along
                 spread = (0.5 * wing.span) ** 2 / 12 * np.outer(e, e) + chord**2 / 12 * np.outer(along, along)
                 parts.append((0.5 * wing.mass, wing.position + 0.25 * wing.span * e, 0.5 * wing.mass * (np.trace(spread) * np.eye(3) - spread)))
+            continue
+        if wing.sweep:  # a vertical fin or an offset panel: one parallelogram, swept aft from its root to its tip
+            e = span_dir - aero._tip_sign(float(wing.position[1]), float(wing.dihedral)) * math.tan(wing.sweep) * along
+            spread = wing.span**2 / 12 * np.outer(e, e) + chord**2 / 12 * np.outer(along, along)
+            parts.append((wing.mass, wing.position, wing.mass * (np.trace(spread) * np.eye(3) - spread)))
             continue
         axes = np.column_stack([along, span_dir, normal])
         plate = wing.mass / 12 * np.diag([wing.span**2, chord**2, wing.span**2 + chord**2])

@@ -239,6 +239,23 @@ def max_level_speed(vehicle) -> float | None:
     return 0.5 * (lo + hi)
 
 
+def _centered(py: float, dihedral: float) -> bool:
+    """A centered, non-vertical wing is two mirrored halves from the root; any other wing is one panel."""
+    return abs(py) < 1e-3 and abs(dihedral) < math.radians(85.0)
+
+
+def _tip_sign(py: float, dihedral: float) -> float:
+    """+1 if the tip of a one-piece panel is at positive span fraction, else -1: the outer end of an offset panel (V-tail half), the top of a fin."""
+    if abs(dihedral) >= math.radians(85.0):
+        return 1.0 if math.sin(dihedral) >= 0.0 else -1.0
+    return math.copysign(1.0, py) * (1.0 if math.cos(dihedral) >= 0.0 else -1.0)
+
+
+def _sweep_arm(f, py: float, dihedral: float):
+    """Span fraction (of the signed fractions f) that the sweep moves aft: from the root of each half, or from the middle of a panel."""
+    return np.abs(f) if _centered(py, dihedral) else _tip_sign(py, dihedral) * np.asarray(f, dtype=float)
+
+
 @functools.lru_cache(maxsize=64)
 def _wing_geom(span: float, area: float, incidence: float, dihedral: float, sweep: float, px: float, py: float, pz: float):
     """Cached static strip geometry for one wing.
@@ -278,7 +295,7 @@ def _wing_geom(span: float, area: float, incidence: float, dihedral: float, swee
         normal_s = np.broadcast_to(normal, (STRIPS, 3)).copy()
         pos = np.array([px, py, pz]) + np.outer(_STRIP_FRAC * span, span_dir)
     if sweep != 0.0:
-        pos = pos - np.outer(np.abs(_STRIP_FRAC) * span * math.tan(sweep), chord)
+        pos = pos - np.outer(_sweep_arm(_STRIP_FRAC, py, dihedral) * span * math.tan(sweep), chord)
     return chord, span_dir, normal, aspect, pos, span_s, normal_s
 
 
@@ -289,9 +306,9 @@ def span_points(w, frac) -> np.ndarray:
     c, s = math.cos(w.incidence), math.sin(w.incidence)
     chord, normal_0 = np.array([c, 0.0, -s]), np.array([-s, 0.0, -c])
     f = np.asarray(frac, dtype=float)
-    up = np.abs(f) if abs(w.position[1]) < 1e-3 and abs(w.dihedral) < math.radians(85.0) else f  # a centered wing: both tips up
+    up = np.abs(f) if _centered(float(w.position[1]), float(w.dihedral)) else f  # a centered wing: both tips up
     return (np.asarray(w.position, dtype=float) + np.outer(f * w.span * math.cos(w.dihedral), [0.0, 1.0, 0.0])
-            + np.outer(up * w.span * math.sin(w.dihedral), normal_0) - np.outer(np.abs(f) * w.span * math.tan(w.sweep), chord))
+            + np.outer(up * w.span * math.sin(w.dihedral), normal_0) - np.outer(_sweep_arm(f, float(w.position[1]), float(w.dihedral)) * w.span * math.tan(w.sweep), chord))
 
 
 def wing_geom(w):

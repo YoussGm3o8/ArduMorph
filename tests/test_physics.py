@@ -321,3 +321,31 @@ def test_a_high_battery_resistance_gives_a_smooth_thrust_curve():
             drops.append(last - twr)
         last = twr
     assert all(x > 0 for x in drops) and all(a >= b for a, b in zip(drops, drops[1:]))  # falls, and flattens
+
+
+def _vtail_halves(sweep):
+    d = example("plane")
+    tail = d["wings"][1]
+    d["wings"][1:] = [dict(tail, position_m=[-0.68, y, -0.05], dihedral_deg=dh, sweep_deg=sweep, span_m=0.4, area_m2=0.06)
+                      for y, dh in ((0.15, 35.0), (-0.15, -35.0))]
+    d["surfaces"] = [s for s in d["surfaces"] if s["wing"] == 0]
+    return d
+
+
+@pytest.mark.parametrize("make", [lambda sw: (lambda d: (d["wings"][2].update(sweep_deg=sw), d)[1])(example("plane")), _vtail_halves],
+                         ids=["vertical_fin", "vtail_halves"])
+def test_a_swept_fin_or_offset_panel_leans_aft_from_root_to_tip_not_into_a_chevron(make):
+    """Only a centered wing is two mirrored halves. A fin or an offset panel is one piece: its tip goes aft, its root forward,
+    and its middle stays at position_m. Before, both ends went aft and the CG of the panel moved aft with the sweep."""
+    from ardumorph import aero
+
+    swept, flat = parse_spec(make(30.0)), parse_spec(make(0.0))
+    for w, w0 in zip(swept.wings, flat.wings):
+        if w.sweep == 0.0:
+            continue
+        pts = aero.span_points(w, np.array([-0.5, 0.0, 0.5])) - aero.span_points(w0, np.array([-0.5, 0.0, 0.5]))
+        aft = pts @ -aero.wing_geom(w)[0]
+        assert aft[1] == pytest.approx(0.0, abs=1e-9)  # the middle stays
+        assert aft[0] * aft[2] < 0  # one end aft, the other forward: not a chevron
+    (m, cg, _), (_, cg0, _) = mass_properties(swept, 0.0), mass_properties(flat, 0.0)
+    assert cg == pytest.approx(cg0, abs=1e-9)
