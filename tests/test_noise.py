@@ -181,6 +181,15 @@ def test_without_a_change_of_the_motor_speed_the_mode_is_unknown(tmp_path):
     assert near(result["motors"], (76.0, 78.0, 81.0, 83.0))
 
 
+def test_a_low_mode_has_the_right_frequency(tmp_path):
+    """The windows of 1 s have steps of 1.2 Hz, and the control loop makes a slope under the mode: windows of 4 s give the frequency. The
+    batches of 1 s do not have them, so they give no mode below 20 Hz."""
+    for hz in (13.0, 15.5):
+        assert noise.analyse(hover_log(tmp_path / f"{hz}.bin", mode=(hz, 16.0, 0.03)))["mode"] == pytest.approx(hz, rel=0.03)
+    params = {"INS_RAW_LOG_OPT": 0, "INS_LOG_BAT_MASK": 1, "INS_LOG_BAT_OPT": 4}
+    assert noise.analyse(hover_log(tmp_path / "batch.bin", mode=(15.5, 20.0, 0.03), kind="batch", params=params))["mode"] is None
+
+
 @pytest.mark.parametrize("db", [-10.0, 0.0])
 def test_a_mode_below_the_noise_is_not_found(tmp_path, db):
     assert noise.analyse(hover_log(tmp_path / "a.bin", mode=(44.0, db, 0.03)))["mode"] is None

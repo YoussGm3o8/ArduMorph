@@ -273,11 +273,11 @@ class Flight:
     params: dict
     notches: list
     gyro_hz: float  # rate of the gyro filters
-
+    slow: tuple | None = None  # (f, PSD before the filters [F]) from windows of 4 s of the hover, for the frequency of a mode
 
     @property
     def good(self):
-        return np.isfinite(self.before[:, 0, 0])
+        return np.isfinite((self.after if self.before is None else self.before)[:, 0, 0])
 
     @property
     def steady(self):
@@ -343,7 +343,7 @@ def load(path) -> Flight | None:
     middle = np.arange(air[0], air[-1], 0.5)
     middle = middle[mean_throttle(middle, 1.0) > high]
     middle = middle[np.unique(np.linspace(0, len(middle) - 1, MAX_WINDOWS).astype(int))]
-    option, before, after, source = int(params.get("INS_RAW_LOG_OPT", 0)), None, None, RAW
+    option, before, after, source, slow = int(params.get("INS_RAW_LOG_OPT", 0)), None, None, RAW, []  # slow: before the filters first
     if "GYR" in log:
         number, stamp = log["GYR"]["I"], log["GYR"]["SampleUS"] * 1e-6
         each = np.unique(number)
@@ -351,7 +351,9 @@ def load(path) -> Flight | None:
 
         def raw(instance):
             use = number == instance
-            return _windows(stamp[use], np.stack([log["GYR"][k][use] for k in GYRO]), middle, 1.0)
+            t, x = stamp[use], np.stack([log["GYR"][k][use] for k in GYRO])
+            slow.append(_windows(t, x, middle[::4], 4.0))
+            return _windows(t, x, middle, 1.0)
 
         if pair or not option & 4:
             before = raw(each[0])
@@ -363,7 +365,9 @@ def load(path) -> Flight | None:
             middle = (before or after)[3]
     if before is None and after is None and "RATE" in log and 1 / np.median(np.diff(log["RATE"]["t"])) > 150:
         rate, source = log["RATE"], RATE_ONLY
-        after = _windows(rate["t"], np.radians(np.stack([rate[k] for k in RATE])), middle, 1.0)
+        samples = rate["t"], np.radians(np.stack([rate[k] for k in RATE]))
+        after = _windows(*samples, middle, 1.0)
+        slow.append(_windows(*samples, middle[::4], 4.0))
     if before is None and after is None:
         return None
     hz, f = (before or after)[:2]
@@ -376,10 +380,14 @@ def load(path) -> Flight | None:
         flight.before = before[2]
     if after is not None:
         flight.after = after[2] if before is None or after[2].shape == before[2].shape else None
-    if flight.before is None:  # remove the known filters; the notch moves with the throttle
-        # the exact depth of the notch in flight is not known: 25 dB at most
-        notch = gain(flight, f, speed, lowpass=0.0)
-        flight.before = flight.after / (np.maximum(np.abs(notch) ** 2, 10**-2.5) * np.abs(gain(flight, f, notches=[])) ** 2)[:, None]
+    # remove the known filters: the notch moves with the throttle, and its exact depth in flight is not known: 25 dB at most
+    filters = lambda f, speed: np.maximum(np.abs(gain(flight, f, speed, lowpass=0.0)) ** 2, 10**-2.5) * np.abs(gain(flight, f, notches=[])) ** 2
+    rest = flight.steady[::4]
+    if slow and slow[0] is not None and np.isfinite(slow[0][2][rest]).any():
+        _, at, spectra = slow[0]
+        flight.slow = at, np.nanmedian(spectra[rest], 0).mean(0) / (filters(at, None) if before is None else 1.0)
+    if flight.before is None:
+        flight.before = flight.after / filters(f, speed)[:, None]
     if flight.after is None:
         flight.after = flight.before * (np.abs(gain(flight, f, speed)) ** 2)[:, None]
     return flight if flight.steady.sum() >= MIN_WINDOWS else None
@@ -520,15 +528,21 @@ def lines(flight) -> dict:
             folded += [abs(n * uneven + sign * x) for x in real for n in (1, 2, 3) for sign in (1, -1)]
         return any(abs(x - p["hz"]) < max(0.03 * p["hz"], 2.5 * f[1]) for x in folded)
 
+    lowest = MODE_BAND[0] if flight.slow else 2 * MODE_BAND[0]
     for axis in (None, 0, 1, 2):
         for p in bumps(axis):
-            if not MODE_BAND[0] <= p["hz"] <= min(MODE_BAND[1], 0.42 * flight.hz) or not MIN_WIDTH < p["width"] / p["hz"] < MAX_WIDTH or of_motor(p):
+            if not lowest <= p["hz"] <= min(MODE_BAND[1], 0.42 * flight.hz) or not MIN_WIDTH < p["width"] / p["hz"] < MAX_WIDTH or of_motor(p):
                 continue
             if p["loss"] is None:
                 why = "the motor speed did not change, so a motor line and a mode look the same: include the takeoff and move the sticks"
             elif p["loss"] < STAYS:
                 found.append(p)
     best = max(found, key=lambda p: p["over"], default=None)
+    if best and flight.slow:
+        at, power = flight.slow
+        near = np.abs(at / best["hz"] - 1) < 0.15
+        near &= power > 0.5 * power[near].max()
+        best |= {"hz": float(power[near] @ at[near] / power[near].sum())}
     return {"motors": motors, "mode": best, "why": "" if best else why or "no peak that stays when the motors change speed", "doubt": "", "peaks": every}
 
 
