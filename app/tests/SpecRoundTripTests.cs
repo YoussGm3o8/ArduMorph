@@ -1414,6 +1414,24 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task AMotorThatCannotApplyIsNotLeftSelected()
+    {
+        var prevTuner = App.Tuner;
+        App.Tuner = (name, _, _, _, _) => Task.FromResult(name == "motors"
+            ? """{"result":[{"name":"Maker M2212 920KV","kv":920,"stator_diameter_mm":22,"stator_height_mm":12,"source":"https://example.com/m2212"}]}"""
+            : """{"result":null,"error":"stub"}""");
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view, prevTuner);
+        view.SetFieldForTest("mass.min_kg", "-");  // not a number: the form cannot be read
+        await view.PickMotorForTest(0);
+        Assert.Equal(-1, view.CatalogSelectedForTest);  // not applied: the same motor can be picked again
+        view.SetFieldForTest("mass.min_kg", "1.2");
+        await view.PickMotorForTest(0);
+        Assert.Equal(0, view.CatalogSelectedForTest);
+        Assert.Contains("Motor: Maker M2212 920KV", view.ResultTextForTest);
+    }
+
+    [AvaloniaFact]
     public async Task TheCatalogMotorNameClearsWhenTheMotorChanges()
     {
         var prevTuner = App.Tuner;

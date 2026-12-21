@@ -35,7 +35,11 @@ public partial class MainView
     void ApplyMotor(JsonObject m)
     {
         var (d, error) = Read();
-        if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
+        if (d == null)
+        {
+            loading = true; motorCatalog.SelectedIndex = -1; loading = false;  // not applied: the same motor can be picked again
+            outputDrawer.IsVisible = true; result.Text = error; return;
+        }
         var motor = new JsonObject();
         foreach (var key in new[] { "kv", "stator_diameter_mm", "stator_height_mm", "resistance_ohm", "no_load_current_a", "mass_kg" })
             if (m[key] is JsonNode v) motor[key] = v.DeepClone();
@@ -44,7 +48,7 @@ public partial class MainView
         if (d["motors"] is JsonArray rowsJson)
             foreach (var e in rowsJson.OfType<JsonObject>()) { e.Remove("thrust_max_n"); e.Remove("tau_s"); }
         var name = (string?)m["name"];
-        Load(d);
+        if (!Load(d)) { loading = true; motorCatalog.SelectedIndex = -1; loading = false; return; }
         loading = true;  // show the name without a second ApplyMotor
         motorCatalog.SelectedItem = name;
         loading = false;
