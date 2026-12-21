@@ -475,6 +475,28 @@ The report shows when the maiden factor is active.
    The error shows all margins. A smaller payload range (`mass.max_kg`) makes the two mass cases closer.
 7. The parameter file gets the minimum-mass set. The Lua script gets the two sets.
 
+### Slew limit of the rate controller
+
+The firmware measures the slew rate of the P and D output of each rate controller.
+When this rate stays above `ATC_RAT_x_SMAX`, the firmware lowers P and D by the factor `Dmod`.
+It does not change I or FF.
+On a QuadPlane the name is `Q_A_RAT_x_SMAX`, and the firmware default is 50.
+
+`predict` sets `SMAX` for each axis (`ardumorph/slew.py`).
+The time-domain model flies a 30 deg full-stick reversal with a gust and gyro noise.
+The firmware law gives the slew rate of the controller output: 25 Hz low-pass, 0.3 s peak hold, 1 s decay.
+`SMAX` is 2.5 times the highest rate of the two mass cases.
+It stays between 10 and 200 per second.
+Heli and fixed-wing planes keep the firmware value.
+
+In SITL, aggressive flights on 6 vehicles and 3 plants reach 0.55 of `SMAX` or less, and `Dmod` stays 1.
+An oscillation from 20 dB of extra loop gain exceeds `SMAX` and lowers `Dmod` to 0.2 to 0.8.
+In normal flight `Dmod` is 1, so the margins are those of the tune.
+When `Dmod` is active, P and D fall and I stays.
+At a `Dmod` of 0.4 to 0.6, the roll and pitch loops of most examples then have a phase margin below 12 deg.
+At 0.25 or lower, the gain margin of most examples is above 6 dB again.
+The tune does not change for this.
+
 ### Fixed-wing planes and hybrid VTOLs
 
 `fixedwing.py` tunes the ArduPlane rate loops of every vehicle with control surfaces: planes, QuadPlanes, tiltrotors and control-surface tailsitters.
