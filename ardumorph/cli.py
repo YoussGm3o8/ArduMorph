@@ -95,7 +95,7 @@ def _design(args):
 
 
 def _analyze(args):
-    from . import logs
+    from . import logs, noise
 
     s = logs.summary(args.log)
     if s["guard"]:
@@ -116,6 +116,7 @@ def _analyze(args):
             print(f"{a['axis']}: {', '.join(f'{k} {v:.4g}' for k, v in a.get('tracking', {}).items())}, {margins(a)}")
         else:
             print(f"{a['axis']}: the log has no rate controller messages")
+    print("\n".join(noise.text(s["noise"])))
 
 
 def _sitl(args):

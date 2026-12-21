@@ -1,0 +1,227 @@
+"""The reference set of ardumorph/noise.py: SITL hover logs of the rough plant with known motor frequency, bending mode and noise.
+
+    python tests/noise_flights.py fly --out ~/am_noise_runs/ref --instance 200 --jobs 2
+    python tests/noise_flights.py score ~/am_noise_runs/ref
+
+Each flight: ArduMorph tune, takeoff to 10 m, 40 s of hover, the stick doublets of docs/flight-test.md section 4 on roll, pitch and
+yaw. OUT/<case>/log.bin is the log and OUT/<case>/truth.json the truth of the plant: the speed of each rotor in the hover, the
+bending mode and how far it is above the rest of the gyro signal (dB, from the signals of the plant, not from the log).
+A case with a truth.json is not flown again. Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py.
+
+The hover of the default rough plant does not excite its bending mode: in quad10 seed 1 the peak is 20 dB below the white gyro noise.
+A case with `db` adds the propeller wash: a broadband force above 10 Hz that shakes the arms (the mode) and, less, the whole frame.
+"""
+import argparse
+import json
+import math
+import multiprocessing
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+# The gyro of SITL has steps of 1/1200 s and samples at 1 kHz. The raw log has the time of each sample, the other two do not: there the
+# plant runs at 1 kHz, and the samples are even as those of a real sensor.
+LOG = {"raw": {"INS_RAW_LOG_OPT": 9}, "batch": {"INS_LOG_BAT_MASK": 1, "INS_LOG_BAT_OPT": 4, "SIM_RATE_HZ": 1000}, "none": {"SIM_RATE_HZ": 1000}}
+
+
+def case(vehicle, seed, log="raw", notch=1.0, mode=None, db=12.0, noise=0.01, blade=0.7, vibration=0.2, payload=0.0, hover=40.0, **params):
+    """mode: the bending mode over 15 / arm length (Hz m); 0: no mode; None: the mode of sitl.Rough. db: the size of the wash,
+    as the height of the mode peak over the white gyro noise; None: no wash. notch: INS_HNTCH_FREQ over its value, 0: off.
+    blade: size of the blade-pass tone over the tone at the rotation frequency."""
+    return dict(locals())
+
+
+CASES = {
+    # the default noise of sitl.Rough: the mode is far below the noise
+    "quad10_default": case("quad10", 1, noise=0.03, db=None, blade=0.0),
+    "quad5_default": case("quad5", 2, noise=0.03, db=None, blade=0.0),
+    "hexa15_default": case("hexa15", 3, noise=0.03, db=None),
+    "x8_default": case("x8_coax", 4, noise=0.03, db=None),
+    "deadcat7_default": case("deadcat7", 5, noise=0.03, db=None),
+    "y6_default": case("y6", 6, noise=0.03, db=None),
+    # a mode that the wash excites
+    "quad10_mode": case("quad10", 11, mode=0.75, db=14),
+    "quad10_high": case("quad10", 12, mode=1.9, db=12),
+    "quad5_mode": case("quad5", 13, mode=0.7, db=12),
+    "hexa15_mode": case("hexa15", 14, mode=1.25, db=14),
+    "hexa15_low": case("hexa15", 15, mode=0.75, db=16),
+    "x8_mode": case("x8_coax", 16, mode=1.35, db=14),
+    "deadcat7_mode": case("deadcat7", 17, mode=0.9, db=12),
+    "y6_mode": case("y6", 18, mode=1.0, db=14),
+    "tquad_mode": case("tquad", 19, mode=0.8, db=14),
+    "quadplane_mode": case("quadplane", 28, mode=1.3, db=14),
+    # the same wash on a rigid frame
+    "quad10_rigid": case("quad10", 21, mode=0, db=14),
+    "quad5_rigid": case("quad5", 22, mode=0, db=12),
+    "hexa15_rigid": case("hexa15", 23, mode=0, db=16),
+    "x8_rigid": case("x8_coax", 24, mode=0, db=14),
+    "deadcat7_rigid": case("deadcat7", 25, mode=0, db=12),
+    "tquad_rigid": case("tquad", 26, mode=0, db=14),
+    "quadplane_rigid": case("quadplane", 27, mode=0, db=14),
+    # traps: the mode at the motor frequency, a payload that makes the motors turn at different speeds, other gyro data
+    "quad10_near": case("quad10", 31, mode=1.3, db=14),
+    "quad10_batch": case("quad10", 32, log="batch", mode=0.8, db=14),
+    "hexa15_batch": case("hexa15", 33, log="batch", mode=0, db=14),
+    "quad5_batch": case("quad5", 34, log="batch", noise=0.03, db=None),
+    "quad10_rate": case("quad10", 35, log="none", mode=0.8, db=14),
+    "quad5_rate": case("quad5", 36, log="none", mode=0, db=12),
+    "x8_rate": case("x8_coax", 37, log="none", mode=0, db=14),
+    # a wrong notch
+    "quad10_off": case("quad10", 41, notch=0, noise=0.03, db=None),
+    "quad10_low25": case("quad10", 42, notch=0.75, noise=0.03, db=None),
+    "quad10_high25": case("quad10", 43, notch=1.25, noise=0.03, db=None),
+    "hexa15_off": case("hexa15", 44, notch=0, db=None),
+    "hexa15_low25": case("hexa15", 45, notch=0.75, mode=1.25, db=14),
+    "hexa15_high25": case("hexa15", 46, notch=1.25, db=None),
+    "quad5_low25": case("quad5", 47, notch=0.75, db=None),
+    "deadcat7_high25": case("deadcat7", 48, notch=1.25, db=None),
+    "x8_off": case("x8_coax", 49, notch=0, db=None),
+    "quad10_low25_rate": case("quad10", 50, notch=0.75, log="none", db=None),
+}
+
+
+def psd(x, hz, n):
+    w = np.hanning(n)
+    seg = np.lib.stride_tricks.sliding_window_view(x, n, axis=0)[:: n // 2]  # [windows, axes, n]
+    seg = seg - seg.mean(-1, keepdims=True)
+    return np.fft.rfftfreq(n, 1 / hz), 2 * (np.abs(np.fft.rfft(seg * w)) ** 2).mean(0) / (hz * (w**2).sum())
+
+
+def plant(c, base):
+    """The airframe of a case: base (sitl.Airframe) with the wash, the blade-pass tone and the bending mode of the case. It keeps its signals."""
+    from ardumorph import physics, sitl
+
+    class Airframe(base):
+        def __init__(self, vehicle, *args, **kw):
+            super().__init__(vehicle, *args, **kw)
+            if c["mode"] is not None:
+                self.flex_hz = min(c["mode"] * physics.FLEX_HZ_M / vehicle.arm_length, 0.45 * sitl.SENSOR_HZ)
+            wf = 2 * math.pi * (self.flex_hz or 1.3 * physics.FLEX_HZ_M / vehicle.arm_length)
+            white = 2 * c["noise"] ** 2 / sitl.SENSOR_HZ  # (rad/s)^2/Hz of the gyro noise
+            # rad/s^2/sqrt(Hz): on the frame, for a rotation as large as the white noise at the mode; on the mode, for a peak of db
+            self.on_frame = 0.0 if c["db"] is None else math.sqrt(white) * wf
+            self.on_mode = 0.0 if c["db"] is None else math.sqrt(10 ** (c["db"] / 10) * white) * wf / abs(sitl.FLEX_GAIN)
+            self.random, self.slow, self.wash, self.kept = np.random.default_rng(c["seed"] + 77), np.zeros(3), np.zeros(3), []
+
+        def step(self, pwm, dt):
+            self.wash = np.zeros(3)
+            if self.rotor.mean() > math.pi * self.vehicle.min.hover_hz:  # the rotors turn at more than half the hover speed
+                x = self.random.normal(size=3) * math.sqrt(0.5 / dt)
+                self.slow += (x - self.slow) * min(2 * math.pi * 10 * dt, 1.0)
+                self.wash = x - self.slow
+            push = self.wash * self.on_frame * np.diag(self.inertia)
+            decay = math.exp(-dt / 0.5)  # step() lets the gust moment of the last step decay, then adds its own
+            self._gust = self._gust + push / decay
+            super().step(pwm, dt)
+            self._gust = self._gust - push
+
+        def _flex_step(self, accel, dt):
+            super()._flex_step(accel + self.wash * self.on_mode, dt)
+
+        def _vibrate(self, dt):
+            super()._vibrate(dt)
+            blades = self.spec.prop_blades
+            hz = self.rotor / (2 * math.pi)
+            size = c["blade"] * (hz / self.vehicle.min.hover_hz) ** 2 * (hz * blades < sitl.SENSOR_HZ) * self.rough.vibration / math.sqrt(len(hz))
+            self.gyro = self.gyro + np.array([size @ np.sin(blades * self.phase + k) for k in (0.0, 1.6, 0.7)])
+            self.kept.append(np.r_[self.time, self.flex[:, 1], self.gyro, self.accel_body[2], hz])
+
+    return Airframe
+
+
+def fly(name, c, instance, out):
+    from ardumorph import sitl
+    from ardumorph.predict import predict
+    from ardumorph.spec import load_spec
+
+    folder, t0 = out / name, time.time()
+    prediction = predict(load_spec(ROOT / f"examples/{c['vehicle']}.toml"))
+    values = prediction.values | LOG[c["log"]] | c["params"]
+    given, base = sitl.export.notch, sitl.Airframe
+
+    def notch(vehicle, esc_telemetry):  # Sitl writes the notch again for the mode without telemetry
+        n = given(vehicle, esc_telemetry)
+        return n | ({"INS_HNTCH_FREQ": round(n["INS_HNTCH_FREQ"] * c["notch"], 1), "INS_HNTCH_BW": round(n["INS_HNTCH_BW"] * c["notch"], 1)}
+                    if c["notch"] else {"INS_HNTCH_ENABLE": 0})
+
+    sitl.export.notch, sitl.Airframe = notch, plant(c, base)
+    rough = sitl.Rough(seed=c["seed"], noise=c["noise"], vibration=c["vibration"])
+    try:
+        with sitl.Sitl(prediction.vehicle, folder, values, prediction.script, payload=c["payload"], instance=instance, speedup=10, rough=rough) as s:
+            s.takeoff(10)
+            s.pump(8)
+            start = s.sim_time
+            s.pump(c["hover"])
+            end = s.sim_time
+            for channel in (0, 1, 3):
+                for pwm in 2 * (1700, 1300) + (1500,):
+                    s.rc[channel] = pwm
+                    s.pump(0.5)
+            s.pump(3)
+            s.land()
+            log, airframe = s.log_path(), s.airframe
+    finally:
+        sitl.export.notch, sitl.Airframe = given, base  # the next flight of this process starts from the plant of ArduMorph
+    shutil.move(log, folder / "log.bin")
+    shutil.rmtree(folder / "logs", ignore_errors=True)
+    kept = np.array(airframe.kept)
+    kept = kept[(kept[:, 0] > start) & (kept[:, 0] < end)]
+    hz = 1 / float(np.median(np.diff(kept[:, 0])))
+    rotors = kept[:, 8:]
+    truth = {"case": c, "hover": [start, end], "rotor_hz": rotors.mean(0).tolist(), "rotor_std_hz": rotors.std(0).tolist(),
+             "blades": airframe.spec.prop_blades, "mode_hz": airframe.flex_hz, "guard": [t for t in s.texts if "osc" in t], "seconds": round(time.time() - t0),
+             "arm_hz": 15.0 / airframe.vehicle.arm_length, "hover_hz_spec": airframe.vehicle.min.hover_hz}
+    if airframe.flex_hz:
+        f, total = psd(kept[:, 4:7], hz, int(hz))
+        _, rest = psd(kept[:, 4:7] - kept[:, 1:4], hz, int(hz))
+        near = np.abs(f - airframe.flex_hz) < 0.02 * airframe.flex_hz + 0.6
+        truth["mode_db"] = (10 * np.log10(total[:, near].mean(1) / rest[:, near].mean(1))).round(1).tolist()
+    (folder / "truth.json").write_text(json.dumps(truth, default=float, indent=1))
+    print(name, json.dumps({k: truth[k] for k in ("rotor_hz", "mode_hz", "guard", "seconds")} | {"mode_db": truth.get("mode_db")}, default=float), flush=True)
+
+
+def worker(jobs, instance, out):
+    for name in jobs:
+        try:
+            fly(name, CASES[name], instance, out)
+        except Exception as error:
+            print(name, "FAILED", type(error).__name__, str(error)[:300], flush=True)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=("fly", "score"))
+    ap.add_argument("folder", nargs="?", type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--only", default="")
+    ap.add_argument("--instance", type=int, default=200)
+    ap.add_argument("--jobs", type=int, default=2)
+    a = ap.parse_args(argv)
+    out = a.out or a.folder
+    names = [n for n in CASES if not a.only or n in a.only.split(",")]
+    if a.what == "score":
+        return score(out, names)
+    import ardumorph
+
+    if not Path(ardumorph.__file__).resolve().is_relative_to(ROOT):
+        sys.exit(f"ardumorph is imported from {ardumorph.__file__}, not from {ROOT}: set PYTHONPATH={ROOT}")
+    out.mkdir(parents=True, exist_ok=True)
+    todo = [n for n in names if not (out / n / "truth.json").exists()]
+    print(len(todo), "flights", flush=True)
+    procs = [multiprocessing.get_context("fork").Process(target=worker, args=(todo[k :: a.jobs], a.instance + k, out)) for k in range(a.jobs)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join()
+
+
+def score(out, names):
+    raise NotImplementedError
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

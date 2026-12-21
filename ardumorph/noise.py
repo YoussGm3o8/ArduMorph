@@ -1,0 +1,593 @@
+"""Gyro noise of a hover log: the motor lines, the bending mode of the frame, and what the gyro filters do with them.
+
+A line that moves with the throttle is a motor. A wide peak that stays when the throttle changes is the bending mode: the
+climb and the landing give the change. The module says "not found" when the log does not separate the two.
+"""
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import logs
+
+MIN_DB = 4.0  # height of a peak over the noise near it. A mode of 6 dB reads about 2 dB less: the window is as wide as a mode of 20 Hz
+STAYS = 3.0  # dB. When the motors change speed, a motor line loses more than this at its place, and a mode loses less. SITL
+# reference set (tests/noise_flights.py): modes -1.5 to 2.3 dB, motor lines 3.7 dB and more
+MODE_BAND = (10.0, 250.0)  # Hz: below is the motion of the vehicle, above no mode has an effect on the control loop
+MIN_WIDTH = 0.015  # half-power width of a mode over its frequency: 0.75% damping. A thinner line is not a part of the frame
+MAX_WIDTH = 0.25  # half-power width of a mode over its frequency. A wider peak is the control loop
+IDLE = 0.02  # throttle: below this the vehicle does not fly. A light racer hovers at 0.05
+MIN_WINDOWS = 5  # of the flight
+MAX_WINDOWS = 600  # 5 minutes of flight with half overlap: more windows do not change the spectra
+STEADY = 0.02  # speed change of the motors in the hover windows
+CHANGED = 0.035  # speed change of the motors in the windows that separate a motor from a mode
+STICKS = 3.0  # command activity over the activity in the hover: the motors change their speeds against each other
+SPREAD = 1.45  # speed of the fastest rotor over the speed of the slowest: below 2, the blade-pass line of the slowest
+NOTCH_DB = -6.5  # the notch takes at least this off the power of the motor lines
+STICK_COHERENCE = 0.8  # of the stick movement and the rate, for the crossover: with 0.6, one SITL log gave 29 Hz for a loop of 6 Hz
+MOTOR_FUNCTIONS = (*range(33, 41), *range(82, 86))  # SERVOn_FUNCTION of motor 1 to 12
+MOTOR_LAG = 0.06  # s, thrust lag for the crossover: within about 30% of the calibrated model on the SITL reference set
+RAW = "raw gyro"
+RATE_ONLY = "filtered gyro (RATE)"
+GYRO_FILTER = (0.3, 0.8)  # INS_GYRO_FILTER over the motor frequency. ArduMorph sets 0.5
+RAW_LOG = {"INS_RAW_LOG_OPT": 9}  # the primary gyro before and after the filters
+GYRO = ("GyrX", "GyrY", "GyrZ")
+RATE = ("R", "P", "Y")
+TYPES = ("GYR", "RATE", "ISBH", "ISBD", "CTUN", "QTUN", "FCNS", "FCN", "IMU", "PARM", "RCOU")
+db = lambda x: 10 * np.log10(np.maximum(x, 1e-30))
+
+
+def _fill(ticks, x, weights):
+    """Samples x [3, N] with ticks [N - 1] steps between them on an even grid. A single lost sample gets its value from the 5 samples
+    on each side; a longer gap is NaN. SITL is such a case: gyro steps of 1/1200 s, with 1000 samples each second."""
+    at = np.r_[0, np.cumsum(ticks)]
+    even = np.full((3, at[-1] + 1), np.nan)
+    even[:, at] = x
+    lost = np.flatnonzero(np.isnan(even[0]))
+    lost = lost[(lost >= 5) & (lost < even.shape[1] - 5)]
+    even[:, lost] = 0.5 * (even[:, lost - 1] + even[:, lost + 1])  # a first value: another lost sample can be 5 samples away
+    even[:, lost] = sum(w * (even[:, lost - k] + even[:, lost + k]) for k, w in enumerate(weights, 1))
+    return even
+
+
+def _windows(t, x, middle, seconds):
+    """Spectra of the samples x [3, N] in windows around `middle` (s): (hz, frequency, one-sided PSD [W, 3, F]). NaN: lost samples."""
+    if len(t) < 100:
+        return None
+    step = np.diff(t)
+    base = float(np.median(step))
+    bursts = (np.abs(step / base - np.rint(step / base)) > 0.1).mean() > 0.01
+    if bursts:  # the sensor is read in bursts: these are not the times of its samples
+        base = float(step[step < 20 * base + 2e-3].mean())
+    hz = 1 / base
+    n = 2 ** round(math.log2(seconds * hz))
+    w = np.hanning(n)
+    # least-squares weights of the samples at -5..5: a small error up to 0.7 of half the sample rate
+    turn = 2 * np.cos(np.linspace(0, 0.7 * np.pi, 200)[:, None] * np.arange(1, 6))
+    weights = np.linalg.solve(turn.T @ turn + 0.02 * np.eye(5), turn.sum(0))
+    out = np.full((len(middle), 3, n // 2 + 1), np.nan, np.float32)
+    ends = np.searchsorted(t, [middle - 0.5 * n * base, middle + 0.5 * n * base])
+    for i, (a, b) in enumerate(ends.T):
+        a, b = max(a - 8, 0), min(b + 8, len(t))
+        if b - a < 0.5 * n:
+            continue
+        ticks = np.where(step[a:b - 1] > 20 * base + 2e-3, 100, 1) if bursts else np.clip(np.rint(step[a:b - 1] / base), 1, 100).astype(int)
+        y = _fill(ticks, x[:, a:b], weights)
+        a = (y.shape[1] - n) // 2
+        if a >= 0:
+            y = y[:, a:a + n]
+            out[i] = 2 * np.abs(np.fft.rfft((y - y.mean(1, keepdims=True)) * w)) ** 2 / (hz * (w**2).sum())
+    return hz, np.fft.rfftfreq(n, 1 / hz), out
+
+
+def _batches(log, params, after: bool):
+    """Spectra of the gyro batches of the first gyro (INS_LOG_BAT_MASK), as _windows, and the time of each batch (s)."""
+    option = int(params.get("INS_LOG_BAT_OPT", 0))
+    if "ISBH" not in log or "ISBD" not in log or (after and not option & 6) or (not after and option & 2 and not option & 4):
+        return None
+    head, data = log["ISBH"], log["ISBD"]
+    gyro, instance = head["type"] == 1, head["instance"]
+    if not gyro.any():
+        return None
+    each = np.unique(instance[gyro])
+    pair = bool(option & 4) and len(each) > 1  # the batches after the filters have the numbers after those of the gyros
+    if after and option & 4 and not pair:
+        return None
+    use = gyro & (instance == (each[len(each) // 2] if pair and after else each[0]))
+    rows, order, xyz = {}, data["seqno"], np.stack([data[k] for k in "xyz"], 1)  # [rows, 3, 32]
+    for i, number in enumerate(data["N"].tolist()):
+        rows.setdefault(number, []).append(i)
+    n, hz = int(np.median(head["smp_cnt"][use])), float(np.median(head["smp_rate"][use]))
+    w, t, spectra = np.hanning(n), [], []
+    for number, count, scale, at in zip(*(head[k][use].tolist() for k in ("N", "smp_cnt", "mul", "t"))):
+        mine = rows.get(number, [])
+        if count != n or len(mine) * 32 != n or (order[mine] != np.arange(len(mine))).any():
+            continue  # a batch with lost rows
+        y = np.concatenate(list(xyz[mine]), -1) / scale
+        t.append(at + 0.5 * n / hz)
+        spectra.append(2 * np.abs(np.fft.rfft((y - y.mean(1, keepdims=True)) * w)) ** 2 / (hz * (w**2).sum()))
+    return (hz, np.fft.rfftfreq(n, 1 / hz), np.array(spectra), np.array(t)) if t else None
+
+
+def _throttle(log):
+    """(t, throttle) of the hover motors."""
+    for name, field in (("RATE", "AOut"), ("CTUN", "ThO"), ("QTUN", "ThO")):
+        if name in log and field in log[name]:
+            return log[name]["t"], log[name][field].astype(float)
+    return None
+
+
+# ---- the filters
+
+
+def notch_response(f, hz, centre, bandwidth, attenuation, harmonics: int, options: int):
+    """Complex response of one ArduPilot harmonic notch (HarmonicNotchFilter): the biquads of all harmonics in series."""
+    count = 3 if options & 16 else 5 if options & 64 else 2 if options & 1 else 1
+    spread = bandwidth / (32 * centre) if count > 1 else 0.0
+    offsets = {1: (0,), 2: (-1, 1), 3: (-1, 0, 1), 5: (-2, -1, 0, 1, 2)}[count]
+    z = np.exp(-2j * np.pi * np.asarray(f, float) / hz)
+    out = np.ones_like(z)
+    for harmonic in (k + 1 for k in range(16) if harmonics >> k & 1):
+        for offset in offsets:
+            c, bw = centre * harmonic * (1 + offset * spread), bandwidth / count
+            if c >= 0.48 * hz or c <= 0.52 * bw:
+                continue
+            a2 = 10 ** (-attenuation / 20)
+            octaves = 2 * math.log2(centre / (centre - bw / 2))  # one Q for all harmonics
+            q = math.sqrt(2**octaves) / (2**octaves - 1)
+            w = 2 * math.pi * c / hz
+            alpha = math.sin(w) / (2 * q)
+            out = out * ((1 + alpha * a2) - 2 * math.cos(w) * z + (1 - alpha * a2) * z**2) / ((1 + alpha) - 2 * math.cos(w) * z + (1 - alpha) * z**2)
+    return out
+
+
+def lowpass_response(f, hz, cutoff):
+    """Complex response of LowPassFilter2p: the gyro filter."""
+    z = np.exp(-2j * np.pi * np.asarray(f, float) / hz)
+    if not 0 < cutoff < 0.5 * hz:
+        return np.ones_like(z)
+    k = math.tan(math.pi * cutoff / hz)
+    c = 1 + math.sqrt(2) * k + k * k
+    b0, a1, a2 = k * k / c, 2 * (k * k - 1) / c, (1 - math.sqrt(2) * k + k * k) / c
+    return b0 * (1 + z) ** 2 / (1 + a1 * z + a2 * z * z)
+
+
+def _notches(log, params, hover, window) -> list[dict]:
+    """The enabled harmonic notches with their centres (Hz) in the hover."""
+    out = []
+    for number, name in enumerate(("INS_HNTCH", "INS_HNTC2")):
+        if not params.get(name + "_ENABLE", 0):
+            continue
+        get = lambda key, default: float(params.get(f"{name}_{key}", default))
+        notch = {"name": name, "mode": int(get("MODE", 1)), "freq": get("FREQ", 80), "bw": get("BW", 40), "att": get("ATT", 40), "ref": get("REF", 0),
+                 "harmonics": int(get("HMNCS", 3)), "options": int(get("OPTS", 0))}
+        centres = []
+        for table, fields in (("FCNS", ("CF",)), ("FCN", tuple(f"CF{k}" for k in range(1, 7)))):  # the centres that the filter had
+            if table in log and "I" in log[table]:
+                rows = log[table]
+                here = (rows["I"] == number) & (rows["t"] >= window[0]) & (rows["t"] <= window[1])
+                centres += [float(np.median(rows[k][here])) for k in fields if here.any() and k in rows and np.median(rows[k][here]) > 0]
+        if not centres:
+            moves = notch["mode"] == 1 and notch["ref"] > 0
+            centres = [notch["freq"] * max(math.sqrt(max(hover, 1e-3) / notch["ref"]), float(params.get(name + "_FM_RAT", 1.0))) if moves else notch["freq"]]
+        out.append(notch | {"centres": centres})
+    return out
+
+
+def _notch_gain(notches, f, hz):
+    out = np.ones(np.shape(f), complex)
+    for k in notches:
+        many = k["options"] & 2 and len(k["centres"]) > 1
+        for centre in k["centres"] if many else k["centres"][:1]:
+            out = out * notch_response(f, hz, centre, k["bw"], k["att"], k["harmonics"], k["options"])
+    return out
+
+
+# ---- the lines
+
+
+def _floor(f, level):
+    """Noise level (dB) near each frequency: the larger of the two sides, each with its low third. Lines do not change it."""
+    side = lambda low, high: np.array([np.percentile(level[a:b], 33) if b - a > 2 else np.nan for a, b in zip(np.searchsorted(f, low * f), np.searchsorted(f, high * f))])
+    return np.fmax(side(1 / 1.6, 1 / 1.13), side(1.13, 1.6))
+
+
+def _peaks(f, level, floor, need):
+    """Local maxima at least `need` dB over the floor: [{"hz", "db", "width"}], highest first."""
+    out = []
+    reach = lambda k: max(2, int(0.03 * k))
+    for k in range(3, len(f) - 3):
+        if not level[k] - floor[k] >= need or level[k] < level[max(k - reach(k), 0):k + reach(k) + 1].max():
+            continue
+        a = b = k
+        while a > 0 and level[a - 1] > level[k] - 3:
+            a -= 1
+        while b < len(f) - 1 and level[b + 1] > level[k] - 3:
+            b += 1
+        power = 10 ** (level[a:b + 1] / 10)
+        out.append({"hz": float(power @ f[a:b + 1] / power.sum()), "db": float(level[k] - floor[k]), "width": float((b - a + 1) * f[1])})
+    return sorted(out, key=lambda p: -p["db"])
+
+
+def _loss(flight, spectra, hz) -> float | None:
+    """How much a peak at hz of the spectra [W, F] loses when the motors change speed (dB), or None: they did not change it."""
+    if flight.changed.sum() < 3:
+        return None
+    power = spectra[:, np.abs(flight.f - hz) <= max(0.015 * hz, flight.f[1])].mean(1)
+    return float(db(np.median(power[flight.steady])) - db(np.median(power[flight.changed])))
+
+
+def _motors(peaks) -> list[dict]:
+    """The lines at the rotation frequency of the rotors, lowest first, or []. peaks: highest first."""
+    partner = lambda p: any(abs(q["hz"] / p["hz"] / k - 1) < 0.015 for q in peaks for k in (2, 3, 4, 5, 6))
+    sure = [p for p in peaks if p["hz"] > 12 and p["width"] < MAX_WIDTH * p["hz"] and ((p["loss"] or 0) > STAYS or partner(p))]
+    if not sure:  # one line and no throttle change
+        sure = [p for p in peaks if p["loss"] is None and p["hz"] > 12 and p["db"] > 20][:1]
+    if not sure:
+        return []
+    top, high = sure[0]["hz"], sure[0]["db"]
+    for k in (6, 5, 4, 3, 2):  # the highest line can be the blade-pass line
+        low = [p for p in sure if abs(p["hz"] * k / top - 1) < max(0.03, 0.6 * p["width"] / p["hz"]) and p["db"] > high - 25]
+        if low:
+            top, high = low[0]["hz"], low[0]["db"]
+            break
+    group = []
+    for p in sure:  # highest first
+        both = [q["hz"] for q in group + [p]] + [top]
+        if max(both) < SPREAD * min(both) and p["db"] > high - 20:
+            group.append(p)
+    # rotors with almost the same speed are one line at the rotation frequency, and k lines at k times that frequency
+    fine = []
+    for p in group:
+        split = [[q | {"hz": q["hz"] / k, "width": q["width"] / k, "db": p["db"]} for q in peaks
+                  if abs(q["hz"] / k - p["hz"]) < 0.8 * p["width"] and q["db"] > p["db"] - 20 and q["width"] < MAX_WIDTH * q["hz"]] for k in (2, 3, 4)]
+        for q in max([[p]] + split, key=len):
+            if all(abs(q["hz"] - o["hz"]) > 0.01 * o["hz"] for o in fine):
+                fine.append(q)
+    return sorted(fine, key=lambda p: p["hz"])
+
+
+@dataclass
+class Flight:
+    """The gyro spectra of a flight. before, after: PSD [W, 3, F] in (rad/s)^2/Hz before and after the gyro filters; NaN: no data."""
+
+    source: str
+    hz: float  # sample rate of the spectra
+    f: np.ndarray
+    middle: np.ndarray  # [W] s
+    before: np.ndarray
+    after: np.ndarray
+    speed: np.ndarray  # [W] motor speed over the motor speed in the hover, from the throttle
+    sticks: np.ndarray  # [W] activity of the roll, pitch and yaw commands over the median
+    commands: np.ndarray  # [motors, W] speed that the output of each motor asks for, over the speed at full output. Empty: not in the log
+    hover: float  # throttle
+    params: dict
+    notches: list
+    gyro_hz: float  # rate of the gyro filters
+
+
+    @property
+    def good(self):
+        return np.isfinite(self.before[:, 0, 0])
+
+    @property
+    def steady(self):
+        """The windows of the hover with the sticks at rest."""
+        return self.good & (np.abs(self.speed - 1) < STEADY) & (self.sticks < STICKS)
+
+    @property
+    def changed(self):
+        """The windows with other motor speeds than in the hover: climbs, descents, stick movements."""
+        return self.good & ((np.abs(self.speed - 1) > CHANGED) | (self.sticks >= STICKS))
+
+
+def _activity(log, middle):
+    if "RATE" not in log:
+        return np.ones(len(middle))
+    rate, out = log["RATE"], 0.0
+    a, b = np.searchsorted(rate["t"], middle - 0.5), np.searchsorted(rate["t"], middle + 0.5)
+    for name in ("ROut", "POut", "YOut"):
+        x = rate[name].astype(float)
+        one, two = np.r_[0, np.cumsum(x)], np.r_[0, np.cumsum(x * x)]
+        n = np.maximum(b - a, 1)
+        out = out + np.sqrt(np.maximum((two[b] - two[a]) / n - ((one[b] - one[a]) / n) ** 2, 0))
+    return out / max(float(np.median(out)), 1e-9)
+
+
+def _commands(log, params, middle):
+    """Flight.commands from the output of each motor (RCOU) and the thrust curve of ArduPilot."""
+    get = lambda name, default: float(params.get("Q_M_" + name, params.get("MOT_" + name, default)))
+    low, high, first, last, expo = (get(*x) for x in (("PWM_MIN", 1000), ("PWM_MAX", 2000), ("SPIN_MIN", 0.15), ("SPIN_MAX", 0.95), ("THST_EXPO", 0.65)))
+    channels = [f"C{k}" for k in range(1, 15) if params.get(f"SERVO{k}_FUNCTION") in MOTOR_FUNCTIONS]
+    if "RCOU" not in log or not channels or not high > low or not last > first or not set(channels) <= log["RCOU"].keys():
+        return np.empty((0, len(middle)))
+    rows, out = log["RCOU"], []
+    t = rows["t"]
+    a, b = np.searchsorted(t, middle - 0.5), np.searchsorted(t, middle + 0.5)
+    for channel in channels:
+        x = np.clip(((rows[channel] - low) / (high - low) - first) / (last - first), 0, 1)
+        speed = np.r_[0, np.cumsum(np.sqrt((1 - expo) * x + expo * x * x))]
+        out.append((speed[b] - speed[a]) / np.maximum(b - a, 1))
+    return np.array(out)
+
+
+def load(path) -> Flight | None:
+    """The spectra of a log, or None when the log has no gyro data that shows the noise."""
+    params = logs.read_params(path)
+    log = logs.read(path, TYPES)
+    thrust = _throttle(log)
+    if thrust is None or not (thrust[1] > IDLE).any():
+        return None
+    t, throttle = thrust
+    flying = throttle[(throttle > IDLE) & (throttle < 0.95)]
+    high = 0.6 * float(np.percentile(flying if len(flying) else throttle, 80))  # as calibrate._flight
+    air = t[throttle > high]
+    hover = float(np.median(throttle[(t > air[0] + 4) & (t < air[-1] - 1) & (throttle > high)])) if air[-1] - air[0] > 15 else 0.0
+    if not hover > 0:
+        return None
+    total = np.r_[0, np.cumsum(throttle)]
+
+    def mean_throttle(middle, seconds):
+        a, b = np.searchsorted(t, middle - seconds / 2), np.searchsorted(t, middle + seconds / 2)
+        return np.where(b > a, (total[b] - total[a]) / np.maximum(b - a, 1), throttle[np.minimum(a, len(t) - 1)])
+
+    middle = np.arange(air[0], air[-1], 0.5)
+    middle = middle[mean_throttle(middle, 1.0) > high]
+    middle = middle[np.unique(np.linspace(0, len(middle) - 1, MAX_WINDOWS).astype(int))]
+    option, before, after, source = int(params.get("INS_RAW_LOG_OPT", 0)), None, None, RAW
+    if "GYR" in log:
+        number, stamp = log["GYR"]["I"], log["GYR"]["SampleUS"] * 1e-6
+        each = np.unique(number)
+        pair = bool(option & 8) and len(each) > 1  # the rows after the filters have the numbers after those of the gyros
+
+        def raw(instance):
+            use = number == instance
+            return _windows(stamp[use], np.stack([log["GYR"][k][use] for k in GYRO]), middle, 1.0)
+
+        if pair or not option & 4:
+            before = raw(each[0])
+        if pair or option & 4:
+            after = raw(each[len(each) // 2] if pair else each[0])
+    if before is None and after is None:
+        before, after, source = _batches(log, params, False), _batches(log, params, True), "gyro batches"
+        if before is not None or after is not None:
+            middle = (before or after)[3]
+    if before is None and after is None and "RATE" in log and 1 / np.median(np.diff(log["RATE"]["t"])) > 150:
+        rate, source = log["RATE"], RATE_ONLY
+        after = _windows(rate["t"], np.radians(np.stack([rate[k] for k in RATE])), middle, 1.0)
+    if before is None and after is None:
+        return None
+    hz, f = (before or after)[:2]
+    gyro_hz = hz if source == "gyro batches" else 1000.0 * 2 ** int(params.get("INS_GYRO_RATE", 0))
+    if "IMU" in log and "GHz" in log["IMU"] and "I" in log["IMU"]:
+        gyro_hz = float(np.median(log["IMU"]["GHz"][log["IMU"]["I"] == 0])) or gyro_hz
+    speed = np.sqrt(mean_throttle(middle, 1.0) / hover)
+    flight = Flight(source, hz, f, middle, None, None, speed, _activity(log, middle), _commands(log, params, middle), hover, params, _notches(log, params, hover, (air[0], air[-1])), gyro_hz)
+    if before is not None:
+        flight.before = before[2]
+    if after is not None:
+        flight.after = after[2] if before is None or after[2].shape == before[2].shape else None
+    if flight.before is None:  # remove the known filters; the notch moves with the throttle
+        # the exact depth of the notch in flight is not known: 25 dB at most
+        notch = gain(flight, f, speed, lowpass=0.0)
+        flight.before = flight.after / (np.maximum(np.abs(notch) ** 2, 10**-2.5) * np.abs(gain(flight, f, notches=[])) ** 2)[:, None]
+    if flight.after is None:
+        flight.after = flight.before * (np.abs(gain(flight, f, speed)) ** 2)[:, None]
+    return flight if flight.steady.sum() >= MIN_WINDOWS else None
+
+
+def gain(flight, f, speed=None, notches=None, lowpass=None):
+    """Complex response [W, F] of the gyro filters at f (Hz); [F] in the hover without `speed`."""
+    notches = flight.notches if notches is None else notches
+    lowpass = flight.params.get("INS_GYRO_FILTER", 20.0) if lowpass is None else lowpass
+    low = lowpass_response(f, flight.gyro_hz, lowpass)
+    if speed is None:
+        return low * _notch_gain(notches, f, flight.gyro_hz)
+    out = {}
+    for s in np.unique(np.round(speed, 2)):
+        moved = [k | {"centres": [c * (max(s, 1.0) if k["mode"] == 1 and k["ref"] > 0 else 1.0) for c in k["centres"]]} for k in notches]
+        out[s] = low * _notch_gain(moved, f, flight.gyro_hz)
+    return np.array([out[s] for s in np.round(speed, 2)])
+
+
+def _rotors(flight, spectra) -> list[dict]:
+    """The line of each motor from its own output, or [] when the spectra [W, F] do not agree with the outputs.
+
+    The speed of motor i is K times its commanded speed. One K must put all motors on a line, each in its own spectrum: the median
+    over the windows with the frequency scaled to the speed of this motor. Rotors with almost the same speed, and rotors that change
+    their speed in the wind, then have their own line."""
+    f, command = flight.f, flight.commands
+    hover = np.array([np.median(c[flight.steady]) for c in command])
+    if len(hover) < 2 or not hover.min() > 0:
+        return []
+    top, height = 0.42 * flight.hz, []
+    for c, middle in zip(command, hover):
+        ratio = c / middle
+        use = np.flatnonzero(flight.good & (np.abs(ratio - 1) < 0.3))
+        level = db(np.median([np.interp(f * ratio[w], f, spectra[w]) for w in use], 0))
+        height.append(level - _floor(f, level))
+    scales = np.arange(math.log(12 / hover.min()), math.log(top / hover.max()), 0.0025)
+    if not len(scales):
+        return []
+    at = np.exp(scales)[:, None] * hover  # [scales, motors] Hz
+    teeth = np.stack([np.interp(at[:, i], f, np.nan_to_num(h, nan=-20.0)) for i, h in enumerate(height)], 1)
+    teeth = np.minimum(teeth, 40.0)
+    score = np.where(teeth.min(1) > MIN_DB, teeth.mean(1), -1.0)
+    best = int(np.argmax(score))
+    if score[best] < 10:
+        return []
+    for k in (4, 3, 2):  # the best scale can be the one of the blade-pass lines
+        near = np.flatnonzero(np.abs(scales - scales[best] + math.log(k)) < 0.03)
+        if len(near) and score[near].max() > max(8.0, score[best] - 25):
+            low = near[np.argmax(score[near])]
+            loss = _loss(flight, spectra, float(np.median(at[low])))
+            if loss is None or loss > STAYS or np.ptp(at[low]) > 0.06 * at[low].mean():  # not one wide peak: a mode at 1/k of the speed
+                best = int(low)
+                break
+    width = max(0.01 * float(at[best].mean()), f[1])
+    return sorted(({"hz": float(x), "db": float(y), "width": width} for x, y in zip(at[best], teeth[best])), key=lambda p: p["hz"])
+
+
+def lines(flight) -> dict:
+    """What the spectra before the filters show: motors: the motor lines (peaks). mode: the bending mode (a peak) or None.
+    why: why there is no mode."""
+    f, steady = flight.f, flight.steady
+
+    def peaks(spectra, axes):  # the median over the windows: a line of one stick movement is not in it
+        level = db(np.median(spectra[steady], 0))
+        error = 5.4 / math.sqrt(0.6 * steady.sum() * axes)  # of the median (dB), with half overlap
+        need = max(MIN_DB, 5 * error)
+        return [p | {"loss": _loss(flight, spectra, p["hz"]), "over": p["db"] - need} for p in _peaks(f, level, _floor(f, level), need)]
+
+    mean = flight.before.mean(1)
+    every = peaks(mean, 3)
+    motors = _rotors(flight, mean) or _motors(every)
+    found, why = [], ""
+
+    def of_motor(p):
+        """p is a motor line, or a harmonic: one above half the sample rate shows at a lower place."""
+        folded = [abs((k * m["hz"] + flight.hz / 2) % flight.hz - flight.hz / 2) for m in motors for k in range(1, 7) if k < 5 or 2 * k * m["hz"] < flight.hz]
+        if flight.source != RAW and (uneven := abs(flight.params.get("SIM_RATE_HZ", flight.gyro_hz) - flight.gyro_hz)) > 1:
+            # SITL samples its gyro steps of 1/1200 s at 1 kHz: a line has copies, and only the raw log has the sample times to remove them
+            folded += [abs(n * uneven + sign * k * m["hz"]) for m in motors for k in (1, 2, 3, 4) for n in (1, 2, 3) for sign in (1, -1)]
+        return any(abs(x - p["hz"]) < max(0.03 * p["hz"], 2.5 * f[1]) for x in folded)
+
+    for axis in (None, 0, 1, 2):
+        for p in every if axis is None else peaks(flight.before[:, axis], 1):
+            if not MODE_BAND[0] <= p["hz"] <= min(MODE_BAND[1], 0.42 * flight.hz) or not MIN_WIDTH < p["width"] / p["hz"] < MAX_WIDTH or of_motor(p):
+                continue
+            if p["loss"] is None:
+                why = "the motor speed did not change, so a motor line and a mode look the same: include the takeoff and move the sticks"
+            elif p["loss"] < STAYS:
+                found.append(p)
+    best = max(found, key=lambda p: p["over"], default=None)
+    return {"motors": motors, "mode": best, "why": "" if best else why or "no peak that stays when the motors change speed", "peaks": every}
+
+
+# ---- the verdict
+
+
+def crossover(path, params, window) -> tuple[float, str] | None:
+    """The highest gain crossover of the roll and pitch rate loops (Hz, axis), or None when the sticks did not move in the window.
+
+    The response of the rate to the mixer command comes from the log, and the controller from the logged gains."""
+    from . import calibrate
+
+    rows = logs.read(path, ("RATE",)).get("RATE")
+    if rows is None:
+        return None
+    take = (rows["t"] >= window[0]) & (rows["t"] <= window[1])
+    t = rows["t"][take]
+    if len(t) < 1000:
+        return None
+    dt = float(np.median(np.diff(t)))
+    grid, freq, found = np.arange(t[0], t[-1], dt), np.geomspace(1.0, 10.0, 25), []
+    for axis, key in (("roll", "RLL"), ("pitch", "PIT")):
+        gains = [params.get(f"{'Q_A' if f'Q_A_RAT_{key}_P' in params else 'ATC'}_RAT_{key}_{name}", 0.0) for name in ("P", "I", "D", "FLTD", "FLTE")]
+        target, rate, out = (np.interp(grid, t, rows[name][take]) for name in logs._RATE[axis])
+        response, coherence = calibrate._response(np.radians(target), out, np.radians(rate), dt, freq)
+        good = (coherence > STICK_COHERENCE) & np.isfinite(response)
+        if good.sum() < 8 or not gains[0] > 0:
+            continue
+        w = 2 * np.pi * freq[good]
+        authority = np.median(np.abs(response[good]) * w * np.hypot(1, MOTOR_LAG * w))  # rad/s^2 for each unit of command
+        p, i, d, fltd, flte = gains
+        dense = np.geomspace(1.0, 60.0, 400)
+        s = 2j * np.pi * dense
+        low = lambda hz: 1 / (1 + s / (2 * np.pi * hz)) if hz > 0 else 1.0
+        loop = np.abs((p + i / s + d * s * low(fltd)) * low(flte)) * authority / np.abs(s * (MOTOR_LAG * s + 1))
+        above = np.flatnonzero(loop > 1)
+        if len(above) and above[-1] < len(dense) - 1:
+            found.append((float(dense[above[-1]]), axis))
+    return max(found, default=None)
+
+
+def _round(x):
+    return float(f"{x:.4g}")
+
+
+def _corrected(flight, motors) -> tuple[str, dict]:
+    """What is wrong with the filters of a flight, and the parameters that correct it."""
+    params, slow, fast = flight.params, motors[0]["hz"], motors[-1]["hz"]
+    hz = 0.5 * (slow + fast)
+    band = min(max(0.5 * slow + (fast - slow), 0.5 * hz, 5.0), 250.0)  # as export.notch
+    power = np.array([10 ** (p["db"] / 10) * p["width"] for p in motors])
+    notch = next((k for k in flight.notches if k["name"] == "INS_HNTCH"), None)
+    wrong, new = "", {}
+    if not flight.notches:
+        wrong = "the harmonic notch is off"
+        new = {"INS_HNTCH_ENABLE": 1, "INS_HNTCH_MODE": 1, "INS_HNTCH_FREQ": hz, "INS_HNTCH_BW": band, "INS_HNTCH_REF": flight.hover,
+               "INS_HNTCH_ATT": 40, "INS_HNTCH_HMNCS": int(params.get("INS_HNTCH_HMNCS", 3))}
+    else:
+        left = np.abs(_notch_gain(flight.notches, np.array([p["hz"] for p in motors]), flight.gyro_hz)) ** 2
+        taken = float(db(power @ left / power.sum()))
+        if taken > NOTCH_DB and notch is not None:
+            wrong = f"the notch is at {notch['centres'][0]:.0f} Hz and takes only {-taken:.0f} dB off the motor noise at {hz:.0f} Hz"
+            if notch["mode"] in (0, 1):
+                new = {"INS_HNTCH_FREQ": hz, "INS_HNTCH_BW": band} | ({"INS_HNTCH_REF": flight.hover} if notch["mode"] == 1 else {})
+            elif min(notch["centres"]) > hz:  # the notch stays at its lowest frequency
+                new = {"INS_HNTCH_FREQ": 0.5 * hz, "INS_HNTCH_BW": 0.5 * hz}
+            else:
+                wrong += ". Its speed source is wrong: check the motor poles (SERVO_BLH_POLES) and the RPM sensor"
+    cutoff = params.get("INS_GYRO_FILTER", 20.0)
+    if not GYRO_FILTER[0] * hz <= cutoff <= GYRO_FILTER[1] * hz and not (cutoff <= 20 and hz <= 40):
+        wrong += ("; " if wrong else "") + f"the gyro filter is too {'high' if cutoff > hz / 2 else 'low'} for motors at {hz:.0f} Hz"
+        new["INS_GYRO_FILTER"] = int(min(max(round(0.5 * hz), 20), 256))
+    return wrong, new
+
+
+def analyse(path) -> dict:
+    """The noise verdict of a log, for `ardumorph analyze`, `ardumorph calibrate` and the app. All values are JSON values.
+
+    source: the gyro data, "" without data. motors: Hz of each motor line. mode: Hz of the bending mode or None. changes and next:
+    [[name, value in the log or None, new value]]: the correction, and the log settings for the next flight."""
+    params = logs.read_params(path)
+    more = [[name, params.get(name), value] for name, value in RAW_LOG.items() if params.get(name) != value]
+    flight = load(path)
+    out = {"source": "", "motors": [], "motor_db": None, "mode": None, "mode_db": None, "why": "", "wrong": "", "changes": [], "next": more,
+           "before": None, "after": None, "delay_ms": None, "crossover": None, "axis": "", "phase": None}
+    if flight is None:
+        return out
+    found, steady = lines(flight), flight.steady
+    motors, mode = found["motors"], found["mode"]
+    out |= {"source": f"{flight.source}, {flight.hz:.0f} Hz", "windows": int(steady.sum()), "next": [] if flight.source != RATE_ONLY else more,
+            "motors": [_round(p["hz"]) for p in motors], "motor_db": round(max(p["db"] for p in motors), 1) if motors else None, "why": found["why"]}
+    if mode:
+        out |= {"mode": _round(mode["hz"]), "mode_db": round(mode["db"], 1)}
+    band = flight.f > 20.0
+    rms = lambda x: _round(math.degrees(math.sqrt(float(np.median(x[steady], 0)[:, band].mean(0).sum()) * flight.f[1] / math.log(2))))
+    out |= {"before": rms(flight.before), "after": rms(flight.after)}
+    slow = 1.0
+    out["delay_ms"] = _round(-float(np.angle(gain(flight, np.array([slow])))[0]) / (2 * math.pi * slow) * 1e3)
+    busy = flight.middle[np.argmax(np.convolve(np.minimum(flight.sticks, 20.0), np.ones(21), "same"))]  # the part with the most stick movement
+    if at := crossover(path, params, (busy - 60, busy + 60)):
+        out |= {"crossover": _round(at[0]), "axis": at[1], "phase": _round(-math.degrees(float(np.angle(gain(flight, np.array([at[0]])))[0])))}
+    if motors:
+        wrong, new = _corrected(flight, motors)
+        out |= {"wrong": wrong, "changes": [[name, params.get(name), _round(value)] for name, value in new.items() if params.get(name) != _round(value)]}
+    return out
+
+
+def text(result) -> list[str]:
+    """The verdict of analyse() in 7 lines or less."""
+    show = lambda rows: ", ".join(f"{name} {'not set' if old is None else f'{old:g}'} -> {new:g}" for name, old, new in rows)
+    if not result["source"]:
+        return [f"gyro noise: the log has no gyro data for it. For the next flight, set {show(result['next']) or 'INS_RAW_LOG_OPT 9 and hover for 30 s'}"]
+    out = [f"gyro noise: {result['source']}, {result['windows']} windows of hover"]
+    if result["motors"]:
+        hz = result["motors"]
+        show_hz = ", ".join(f"{x:.1f}" for x in hz) if len(hz) < 5 else f"{hz[0]:.1f} to {hz[-1]:.1f}"
+        out.append(f"motor lines: {show_hz} Hz, {result['motor_db']:.0f} dB over the noise")
+    else:
+        out.append("motor lines: cannot tell, no line in the hover follows the motors")
+    out.append(f"bending mode: {result['mode']:.1f} Hz, {result['mode_db']:.0f} dB over the noise" if result["mode"] else f"bending mode: not found ({result['why']})")
+    phase = f": {result['phase']:.0f} deg of phase at the {result['axis']} crossover of about {result['crossover']:.0f} Hz" if result["crossover"] else ""
+    out.append(f"filters: gyro noise {result['before']:.3g} -> {result['after']:.3g} deg/s, delay {result['delay_ms']:.1f} ms{phase}")
+    if result["motors"]:
+        out.append(f"filter verdict: {result['wrong'] or 'the notch and the gyro filter agree with the motor lines'}")
+    if result["changes"]:
+        out.append("change: " + show(result["changes"]))
+    if result["next"]:
+        out.append(f"for a better answer in the next flight: {show(result['next'])}")
+    return out

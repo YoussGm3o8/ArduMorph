@@ -325,11 +325,14 @@ def summary(path) -> dict:
     guard: the cuts of the oscillation guard (Lua), each {"axis", "factor", "t", "why"}. dmod: {axis: lowest Dmod}: below 1, the
     slew rate went above ATC_RAT_x_SMAX. transitions: the failed ones (_transitions). surfaces: the chirps on the control surfaces of a Plane, {"axis", "pm", "gm"}.
     axes: {"axis", "tracking"} and "pm", "gm" with a chirp on the mixer. An axis with no rate controller has no "tracking".
+    noise: noise.analyse, the motor noise and the gyro filters.
     An axis with "problem" has data that cannot be used."""
+    from . import noise
+
     vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
-    found = read(path, ["SIDS", "SIDD", "AMRG", "RATE", "PIDR", "PIDP", "PIDY", *vtol])
+    found = read(path, ["SIDS", "SIDD", "AMRG", "RATE", "PIDR", "PIDP", "PIDY", *vtol, *noise.TYPES])
     settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
-    out = {"guard": [], "dmod": {}, "transitions": _transitions(path), "surfaces": [], "axes": []}
+    out = {"guard": [], "dmod": {}, "transitions": _transitions(path), "surfaces": [], "axes": [], "noise": noise.analyse(path)}
     if "AMRG" in found:
         g, names = found["AMRG"], dict(zip(("RLL", "PIT", "YAW"), AXES))
         out["guard"] = [{"axis": names.get(a, a), "factor": float(f), "t": float(t), "why": w}
@@ -381,6 +384,6 @@ def summary(path) -> dict:
             row |= chirp(np.flatnonzero(number == 10 + index), axis, axis, axis_data)  # mixer axes are 10, 11, 12
         except ValueError as error:
             row["problem"] = str(error)
-    if not (out["guard"] or out["dmod"] or out["transitions"] or out["surfaces"]) and all("problem" in row for row in out["axes"]):
+    if not (out["guard"] or out["dmod"] or out["transitions"] or out["surfaces"] or out["noise"]["source"]) and all("problem" in row for row in out["axes"]):
         raise ValueError(out["axes"][0]["problem"])  # nothing in the log is of use
     return out
