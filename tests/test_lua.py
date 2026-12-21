@@ -33,7 +33,7 @@ local state = {
     up_z = -1,
     gyro_len = 0.02,  -- rad/s, amplitude of a gyro that changes sign on every update: an oscillation of the body rate
     gyro_dc = 0,      -- rad/s, steady body rate (a flip, a turn)
-    stick = 0,        -- pilot roll, pitch and yaw input outside the dead zone
+    stick = 0,        -- pilot roll, pitch and yaw input outside the dead zone (state.rc_valid = false: no receiver, the firmware reports -1)
     srate = {0.5, 0.5, 0.5},
     fw_type = 2,
     in_vtol = true,
@@ -133,6 +133,7 @@ vehicle = {get_likely_flying = function() return state.flying end, get_mode = fu
 FWVersion = {type = function() return state.fw_type end}
 rc = {
     get_channel = function() return {norm_input_dz = function() return state.stick end} end,
+    has_valid_input = function() return state.rc_valid ~= false end,
     find_channel_for_option = function(_, opt)
         if opt == 300 and state.dial_norm ~= nil then
             return {norm_input_ignore_trim = function() return state.dial_norm end}
@@ -466,17 +467,26 @@ def test_lua_guard_does_not_take_a_large_slow_oscillation_for_a_turn():
     assert out["gr"] <= 0.71
 
 
+STICKS_MOVE = """
+    local function moving_sticks(ticks)  -- the pilot moves the stick back and forth: 0.5 of the travel every 6 updates
+        for i = 1, ticks do
+            state.stick = ((i // 6) % 2 == 0) and 0.5 or -0.5
+            update()
+        end
+        state.stick = 0
+    end
+"""
+
+
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_gyro_count_waits_for_the_pilot_sticks():
     """The vehicle follows a pilot who moves the sticks: a high AC body rate is no oscillation until half a second after the last input."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
     init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
-    scenario = GUARD_PREFIX + """
+    scenario = GUARD_PREFIX + STICKS_MOVE + """
     state.gyro_len = 0.15
-    state.stick = 0.5
-    for _ = 1, 25 * 5 do update() end
+    moving_sticks(37)  -- 1.5 s of input
     local sticks = gains()
-    state.stick = 0
     for _ = 1, 12 do update() end  -- the hold after the input (0.5 s)
     local hold = gains()
     for _ = 1, 25 * 5 do update() end
@@ -486,6 +496,59 @@ def test_lua_guard_gyro_count_waits_for_the_pilot_sticks():
     assert out["sticks"] == pytest.approx(3.0)
     assert out["hold"] == pytest.approx(3.0)
     assert out["after"] < 3.0
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_counts_without_rc_input_and_with_a_held_stick():
+    """No receiver (a GCS-only flight, RC failsafe): norm_input_dz() returns -1, and there is no pilot. A held stick (forward flight) is no input."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    local before = gains()
+    state.rc_valid = false
+    state.stick = -1
+    state.gyro_len = 0.15
+    for _ = 1, 25 * 5 do update() end
+    local no_rc = gains()
+    state.rc_valid = true
+    state.stick = 0.5  -- held
+    for _ = 1, 25 * 5 do update() end
+    print(string.format('{"before":%.3f,"no_rc":%.3f,"held":%.3f}', before, no_rc, gains()))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["no_rc"] < out["before"] - 0.2
+    assert out["held"] < out["no_rc"]
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_pilot_who_fights_an_oscillation_does_not_hold_off_the_guard():
+    """A pilot who moves the stick back and forth for 5 s while the vehicle oscillates: the count goes on after STICK_CAP."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + STICKS_MOVE + """
+    local before = gains()
+    state.gyro_len = 0.15
+    moving_sticks(25 * 5)
+    print(string.format('{"before":%.3f,"after":%.3f}', before, gains()))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["after"] < out["before"] - 0.2
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trips_a_severe_oscillation_in_a_spin():
+    """A spin of 170 deg/s with a divergent oscillation on top (about 100 deg/s AC): the steady part does not dominate, the fast trip stays on."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.srate = {40.0, 0.2, 0.2}
+    state.gyro_dc = 3.0
+    state.gyro_len = 2.0
+    for _ = 1, 25 do update() end  -- 1 s
+    print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr"] <= 0.71
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
@@ -849,3 +912,19 @@ def test_lua_guard_cut_scales_the_angle_p_below_the_tuner_floor():
     assert out["rate1"] == pytest.approx(out["rate0"] * out["g"], rel=1e-2)
     assert out["ang1"] == pytest.approx(out["ang0"] * out["g"], rel=1e-2)
     assert out["ang1"] < 3.0
+
+
+def test_lua_script_keeps_below_the_local_variable_limit():
+    """The firmware compiles a Lua chunk with at most 100 local variables ("too many local variables (limit is 100)"):
+    the script also has DATA and the names that the generator adds. The test counts the locals at the top level of the template."""
+    import re
+
+    text = (Path(lua.__file__).parent / "lua" / "ardumorph.lua").read_text(encoding="utf-8")
+    count = 0
+    for line in text.splitlines():
+        if re.match(r"local function \w+", line):
+            count += 1
+        elif m := re.match(r"local ([\w, ]+?)\s*(=|$)", line):
+            count += len([name for name in m.group(1).split(",") if name.strip()])
+    assert count <= 92, count
+

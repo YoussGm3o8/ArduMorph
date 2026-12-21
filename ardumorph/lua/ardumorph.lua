@@ -21,12 +21,18 @@ local OSC_HOLD = 1.5         -- s. The firmware slew-rate estimate decays in abo
 local OSC_FAST_HOLD = 0.4    -- s, fast-trip hold for severe (> 5x limit and > 45 deg/s RMS) oscillations
 local OSC_FAST_BODY = math.rad(45)  -- rad/s, RMS AC body rate for fast-trip path
 local OSC_FAST_TC = 0.2      -- s, fast low-pass on the AC body-rate power so severe divergence trips promptly
-local OSC_HP_TC = 0.16       -- s, the gyro high-pass (1 Hz): a flip or a turn is a steady rate, not an oscillation
-local OSC_AC_TC = 0.25       -- s, low-pass on the AC power of each axis
-local OSC_AC_MIN = math.rad(3)  -- rad/s, lowest AC body rate (RMS, one axis) that counts as oscillation without a high slew rate
-local OSC_TURN = math.rad(90)  -- rad/s, steady body rate of a flip or a spin (gyro low-pass of OSC_TURN_TC): no count
-local OSC_TURN_TC = 0.5      -- s. A low-pass this slow keeps an oscillation of 1 Hz or more out of the turn rate.
-local MANOEUVRE_HOLD = 0.5   -- s after the last pilot input or turn: the vehicle rings and settles after a command
+-- The gyro part of the guard (a Lua chunk holds at most 100 local variables: the constants are in one table, the state in two)
+local AC = {
+    HP_TC = 0.16,         -- s, the gyro high-pass (1 Hz): a flip or a turn is a steady rate, not an oscillation
+    TC = 0.25,            -- s, low-pass on the AC power of each axis
+    MIN = math.rad(3),    -- rad/s, lowest AC body rate (RMS, one axis) that counts as oscillation without a high slew rate
+    TURN = math.rad(90),  -- rad/s, steady body rate of a flip or a spin (gyro low-pass of TURN_TC): no count
+    TURN_TC = 0.5,        -- s. A low-pass this slow keeps an oscillation of 1 Hz or more out of the turn rate.
+    HOLD = 0.5,           -- s after the last pilot input or turn: the vehicle rings and settles after a command
+    STICK_STEP = 0.05, -- change of a stick between two updates that counts as a pilot input (a held stick is no input)
+    STICK_CAP = 2.0, -- s. A pilot who moves the sticks for longer than this does not hold off the guard: an oscillation goes on.
+    VIEW_C = math.cos(DATA.view), VIEW_S = math.sin(DATA.view),
+}
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)
 local OSC_TC = 5.0           -- s, low-pass on the slew-rate level
 local OSC_QUIET = math.rad(6)  -- rad/s, RMS body rate (all axes, 1 s low-pass). Above it the level stops: an oscillation or a manoeuvre.
@@ -170,22 +176,28 @@ local osc_time = {RLL = 0, PIT = 0, YAW = 0}
 local osc_level = {}  -- slew rate of each axis in normal flight; initialized after OSC_WARMUP airborne
 local osc_rate_buf = {}  -- pre-allocated buffer to avoid per-tick table allocations at 25 Hz
 local osc_body = 0       -- (rad/s)^2, 1 s mean square body rate for quiet-level gating
-local osc_ac_fast = 0    -- (rad/s)^2, 0.2 s mean square AC body rate (all axes) for the fast trip and the movement test
-local osc_hp = {RLL = 0, PIT = 0, YAW = 0}       -- rad/s, the gyro low-pass of each axis (the DC part)
-local osc_turn = {RLL = 0, PIT = 0, YAW = 0}     -- rad/s, the slow gyro low-pass of each axis (the turn rate)
-local osc_ac = {RLL = 0, PIT = 0, YAW = 0}       -- (rad/s)^2, 0.5 s mean square AC body rate of each axis
-local osc_ac_level = {}      -- (rad/s)^2, osc_ac of each axis in normal flight, learned like osc_level
-local gyro_buf = {}          -- body rate in the frame of the attitude controller
-local calm_time = 0          -- s since the pilot moved roll, pitch or yaw, or the vehicle turned above OSC_TURN
+local function new_gyro_state()  -- per axis of the attitude controller unless noted
+    local function zeros() return {RLL = 0, PIT = 0, YAW = 0} end
+    return {hp = zeros(),  -- rad/s, low-pass of the gyro (the DC part)
+            turn = zeros(),  -- rad/s, slow low-pass of the gyro (the turn rate)
+            raw = zeros(),  -- (rad/s)^2, mean square AC body rate
+            power = zeros(),  -- (rad/s)^2, raw, but 0 during a manoeuvre and until it ends
+            level = {},  -- (rad/s)^2, power in normal flight, learned like osc_level
+            buf = {},  -- body rate in the frame of the attitude controller
+            fast = 0,  -- (rad/s)^2, 0.2 s mean square AC body rate of all axes, for the fast trip and the movement test
+            turn_time = 0}  -- s since the vehicle turned above AC.TURN
+end
+local ogs = new_gyro_state()
 local osc_flying = 0     -- s since lift-off
 local vtol_off = 0       -- s since the VTOL rate controller stopped
 local trim_lp = {0, 0}
 local cg_demand_buf = {0, 0}
 local dial_channel = rc:find_channel_for_option(DIAL_OPTION)
-local stick_params = {}      -- RCMAP_ROLL, RCMAP_PITCH, RCMAP_YAW
+local stick = {params = {}, ch = {}, prev = {}, time = 0, run = 0}  -- RCMAP_ROLL/PITCH/YAW; their RC channels and positions; s since the last input; s of input without a pause
 for _, name in ipairs({"RCMAP_ROLL", "RCMAP_PITCH", "RCMAP_YAW"}) do
-    stick_params[#stick_params + 1] = bind_opt(name)
+    stick.params[#stick.params + 1] = bind_opt(name)
 end
+local armed_prev = false
 local log_count = 0
 
 local function clamp(x, lo, hi)
@@ -280,15 +292,25 @@ local function segment()
     return n, 0
 end
 
--- The pilot moves roll, pitch or yaw outside the dead zone.
+-- The pilot moves roll, pitch or yaw: a stick changes by more than AC.STICK_STEP in one update. Without valid RC input
+-- (a GCS-only flight, RC failsafe) norm_input_dz() returns a fixed value, and there is no pilot.
 local function stick_moved()
-    for _, p in ipairs(stick_params) do
-        local channel = p:get() and rc:get_channel(p:get())
-        if channel and channel:norm_input_dz() ~= 0 then
-            return true
+    if not rc:has_valid_input() then
+        stick.prev[1], stick.prev[2], stick.prev[3] = nil, nil, nil
+        return false
+    end
+    local moved = false
+    for i, p in ipairs(stick.params) do
+        if not stick.ch[i] and p:get() then
+            stick.ch[i] = rc:get_channel(p:get())
+        end
+        if stick.ch[i] then
+            local now = stick.ch[i]:norm_input_dz()
+            moved = moved or (stick.prev[i] ~= nil and math.abs(now - stick.prev[i]) > AC.STICK_STEP)
+            stick.prev[i] = now
         end
     end
-    return false
+    return moved
 end
 
 -- Gyro noise and rotor vibration give a high slew rate but no oscillation. The guard compares the slew rate with its level in
@@ -296,56 +318,62 @@ end
 -- The body rate of the movement test is the AC part (gyro minus its 1 Hz low-pass): a flip or a long turn has a high steady rate and no oscillation.
 -- A second count needs no slew rate: an axis with a high AC body rate for OSC_HOLD (an oscillation above the 12.5 Hz that the script samples
 -- shows in the gyro at a lower frequency, but with a low slew rate at the rate controller output).
--- Both counts wait MANOEUVRE_HOLD after a pilot input on roll, pitch or yaw, or a turn above OSC_TURN: they lift the slew rate and the AC body rate.
+-- Both counts wait AC.HOLD after a pilot input on roll, pitch or yaw, or a turn above AC.TURN: they lift the slew rate and the AC body rate.
+-- The pilot input holds the count off for AC.STICK_CAP at most. The severe path (fast trip) never waits for the pilot.
 local function update_guard(flying)
     osc_rate_buf.RLL, osc_rate_buf.PIT, osc_rate_buf.YAW = AC_AttitudeControl:get_rpy_srate()
     local gyro = ahrs:get_gyro()
     local w = gyro:length()
     osc_body = osc_body + DT * (w * w - osc_body)  -- 1 s low-pass
-    gyro_buf.RLL = gyro:x() * math.cos(DATA.view) + gyro:z() * math.sin(DATA.view)
-    gyro_buf.PIT = gyro:y()
-    gyro_buf.YAW = gyro:z() * math.cos(DATA.view) - gyro:x() * math.sin(DATA.view)
+    ogs.buf.RLL = gyro:x() * AC.VIEW_C + gyro:z() * AC.VIEW_S
+    ogs.buf.PIT = gyro:y()
+    ogs.buf.YAW = gyro:z() * AC.VIEW_C - gyro:x() * AC.VIEW_S
     local turning = false
-    for axis, g in pairs(gyro_buf) do
-        osc_hp[axis] = osc_hp[axis] + DT / OSC_HP_TC * (g - osc_hp[axis])
-        osc_turn[axis] = osc_turn[axis] + DT / OSC_TURN_TC * (g - osc_turn[axis])
-        gyro_buf[axis] = g - osc_hp[axis]  -- the AC part
-        turning = turning or math.abs(osc_turn[axis]) > OSC_TURN
+    for axis, g in pairs(ogs.buf) do
+        ogs.hp[axis] = ogs.hp[axis] + DT / AC.HP_TC * (g - ogs.hp[axis])
+        ogs.turn[axis] = ogs.turn[axis] + DT / AC.TURN_TC * (g - ogs.turn[axis])
+        ogs.buf[axis] = g - ogs.hp[axis]  -- the AC part
+        turning = turning or math.abs(ogs.turn[axis]) > AC.TURN
     end
-    calm_time = (turning or stick_moved()) and 0 or calm_time + DT
-    local calm = calm_time > MANOEUVRE_HOLD
+    ogs.turn_time = turning and 0 or ogs.turn_time + DT
+    stick.time = stick_moved() and 0 or stick.time + DT
+    stick.run = stick.time <= AC.HOLD and stick.run + DT or 0
+    local calm = ogs.turn_time > AC.HOLD and (stick.time > AC.HOLD or stick.run > AC.STICK_CAP)
     local ac_sum = 0
-    for axis, ac in pairs(gyro_buf) do
+    for axis, ac in pairs(ogs.buf) do
+        ogs.raw[axis] = ogs.raw[axis] + DT / AC.TC * (ac * ac - ogs.raw[axis])
         -- the power starts again after a manoeuvre: the high-pass rings after a flip, and the ring is no oscillation
-        osc_ac[axis] = calm and osc_ac[axis] + DT / OSC_AC_TC * (ac * ac - osc_ac[axis]) or 0
+        ogs.power[axis] = calm and ogs.power[axis] + DT / AC.TC * (ac * ac - ogs.power[axis]) or 0
         ac_sum = ac_sum + ac * ac
     end
-    osc_ac_fast = osc_ac_fast + DT / OSC_FAST_TC * (ac_sum - osc_ac_fast)
+    ogs.fast = ogs.fast + DT / OSC_FAST_TC * (ac_sum - ogs.fast)
     osc_flying = flying and osc_flying + DT or 0
     local quiet = osc_body < OSC_QUIET * OSC_QUIET
-    local severe_body = osc_ac_fast > OSC_FAST_BODY * OSC_FAST_BODY and not turning
-    local moving = osc_ac_fast > OSC_QUIET * OSC_QUIET
+    local severe_body = ogs.fast > OSC_FAST_BODY * OSC_FAST_BODY
+    local moving = ogs.fast > OSC_QUIET * OSC_QUIET
     for axis, value in pairs(osc_rate_buf) do
         if not flying then
             osc_time[axis] = 0
         else
             local base = osc_level[axis] or 0
             local limit = math.max(OSC:get(), OSC_RATIO * base)
-            local ac_limit = math.max(OSC_AC_MIN * OSC_AC_MIN, OSC_RATIO * OSC_RATIO * (osc_ac_level[axis] or 0))
+            local ac_limit = math.max(AC.MIN * AC.MIN, OSC_RATIO * OSC_RATIO * (ogs.level[axis] or 0))
             if osc_flying >= OSC_WARMUP and quiet then
                 if osc_level[axis] == nil then
                     osc_level[axis] = value
-                else
+                elseif value < limit then  -- an oscillation under the body-rate gate of quiet flight does not become the level
                     osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
                 end
                 -- a gyro oscillation under the body-rate gate of quiet flight does not become the level
-                if calm and osc_ac[axis] < ac_limit then
-                    osc_ac_level[axis] = (osc_ac_level[axis] or osc_ac[axis]) * (1 - DT / OSC_TC) + osc_ac[axis] * DT / OSC_TC
+                if calm and ogs.power[axis] < ac_limit then
+                    ogs.level[axis] = (ogs.level[axis] or ogs.power[axis]) * (1 - DT / OSC_TC) + ogs.power[axis] * DT / OSC_TC
                 end
             end
-            if value > 5 * limit and severe_body and osc_flying >= OSC_WARMUP then
+            -- a flip or a spin: the steady part of the body rate is most of it
+            local steady = math.abs(ogs.turn[axis]) > AC.TURN and ogs.raw[axis] < 0.25 * ogs.turn[axis] ^ 2
+            if value > 5 * limit and severe_body and not steady and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
-            elseif osc_flying > OSC_DELAY and calm and ((value > limit and moving) or osc_ac[axis] > ac_limit) then
+            elseif osc_flying > OSC_DELAY and calm and ((value > limit and moving) or ogs.power[axis] > ac_limit) then
                 -- the vehicle must move: the firmware slew-rate estimate holds its peak 0.3 s and decays in 1 s after one sharp gust
                 osc_time[axis] = osc_time[axis] + DT
             else
@@ -447,6 +475,7 @@ local function update()
     end
     lifted = arming:is_armed() and flying
     if arming:is_armed() and lifted then
+        armed_prev = true
         update_airspeed()
         if vtol_active() then
             vtol_off = 0
@@ -465,12 +494,14 @@ local function update()
             end
         end
     elseif arming:is_armed() then
+        armed_prev = true
         update_guard(false)
-    else
+    elseif armed_prev then  -- the flight ended: once, so that no table is allocated on each update
+        armed_prev = false
         -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
         guard = {RLL = 1, PIT = 1, YAW = 1}
-        osc_time, osc_level, osc_body, osc_ac_fast, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0, 0
-        osc_hp, osc_turn, osc_ac, osc_ac_level, calm_time = {RLL = 0, PIT = 0, YAW = 0}, {RLL = 0, PIT = 0, YAW = 0}, {RLL = 0, PIT = 0, YAW = 0}, {}, 0
+        osc_time, osc_level, osc_body, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
+        ogs, stick.time, stick.run = new_gyro_state(), 0, 0
         lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
         if dynamic_mixer and (cg_loaded[1] ~= 0 or cg_loaded[2] ~= 0) then
             load_factors()

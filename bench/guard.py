@@ -9,7 +9,7 @@ make the tuned loop wrong in flight: gainN (the inertia divided by 10^(N/20), so
 bending mode at F Hz that the tune does not know). A row has the trips, the lowest guard factor (AMRF GR GP GY), the lowest
 Dmod of the firmware slew limiter (PIDR PIDP PIDY), the peak body rate, the time to the first trip and the time to stable
 (body rate RMS over 1 s below 10 deg/s, or below twice its level in the 5 s before the injection on a rough plant) after
-the injection. Plants: calm (gust 0) and rough (sitl.Rough).
+the injection. Plants: calm (gust 0), rough (sitl.Rough without gust) and gust (sitl.Rough with its default gust, same seeds).
 Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py. A case in OUT/guard.jsonl is not flown again.
 """
 import argparse
@@ -92,7 +92,7 @@ def fly(job: dict, instance: int, out: Path) -> dict:
     case = job["case"]
     try:
         prediction = predict(job["make"]())
-        rough = sitl.Rough(seed=job["plant_seed"], gust=0.0) if job["plant"] == "rough" else None
+        rough = {"rough": sitl.Rough(seed=job["plant_seed"], gust=0.0), "gust": sitl.Rough(seed=job["plant_seed"])}.get(job["plant"])
         flex = float(case[4:]) if case.startswith("flex") else 0.0
         with sitl.Sitl(prediction.vehicle, run, prediction.values, prediction.script, payload=0.0, flex_hz=flex,
                        instance=instance, speedup=8.0, rough=rough) as s:
@@ -158,7 +158,7 @@ def table(out: Path):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--plant", default="calm", help="calm, rough or both separated by commas")
+    ap.add_argument("--plant", default="calm", help="calm, rough, gust, or several separated by commas")
     ap.add_argument("--cases", default=",".join(CASES))
     ap.add_argument("--vehicles", default=",".join(NAMES))
     ap.add_argument("--instance", type=int, default=130, help="SITL instance of job 0; job n uses this + n")
