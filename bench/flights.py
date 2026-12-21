@@ -119,9 +119,10 @@ def commit() -> str:
     return sha + ("+dirty" if dirty else "") if sha else "unknown"
 
 
-def table(out: Path):
+def table(out: Path, exclude=()):
+    """exclude: "vehicle" or "vehicle:plant" items that no method can fly (a seed that cannot take off), left out of the counts."""
     rows = [json.loads(x) for x in (out / "flights.jsonl").read_text().splitlines() if x.strip()]
-    last = {key(r): r for r in rows}  # a flight that ran again keeps its last row
+    last = {key(r): r for r in rows if r["vehicle"] not in exclude and f"{r['vehicle']}:{r['plant']}" not in exclude}
     groups, spread = defaultdict(list), defaultdict(list)
     for r in last.values():
         groups[r["plant"], r["method"]].append(r)
@@ -156,9 +157,10 @@ def main(argv):
     ap.add_argument("--instance", type=int, default=70, help="SITL instance of job 0; job n uses this + n")
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--table", type=Path, help="print the summary of this output folder and exit")
+    ap.add_argument("--exclude", default="", help="with --table: vehicle or vehicle:plant items to leave out, separated by commas")
     a = ap.parse_args(argv)
     if a.table:
-        return table(a.table)
+        return table(a.table, set(filter(None, a.exclude.split(","))))
     if not (a.set and a.out):
         ap.error("--set and --out are required")
     _check_checkout()
