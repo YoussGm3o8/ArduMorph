@@ -532,8 +532,8 @@ def test_non_matrix_tau_motor_and_heterogeneous_warnings():
     assert any("Heterogeneous rotors" in w for w in warns)
     nh = export.notch(v_warn, esc_telemetry=False)
     hzs = physics.hover_frequencies(v_warn)
-    assert nh["INS_HNTCH_FREQ"] == pytest.approx(float(hzs.min()), rel=0.02)
-    assert nh["INS_HNTCH_BW"] > nh["INS_HNTCH_FREQ"] / 2
+    assert nh["INS_HNTCH_FREQ"] == pytest.approx(float(hzs.min() + hzs.max()) / 2, rel=0.02)  # between the slowest and fastest rotor
+    assert nh["INS_HNTCH_BW"] > nh["INS_HNTCH_FREQ"] / 2 and nh["INS_HNTCH_BW"] < 2 * nh["INS_HNTCH_FREQ"]
 
 
 def test_fixed_wing_mixing_gain_and_static_margin_validation():
