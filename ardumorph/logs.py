@@ -6,9 +6,8 @@ Works on SITL logs and on real flight logs (LOG_BITMASK must include fast attitu
 import math
 import os
 import struct
+from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 
@@ -20,83 +19,130 @@ _PID = {"roll": "PIDR", "pitch": "PIDP", "yaw": "PIDY"}  # ArduCopter
 _PID_PLANE = {"roll": "PIQR", "pitch": "PIQP", "yaw": "PIQY"}  # QuadPlane; PIDR in a Plane log is the fixed-wing controller
 
 
+class Table(Mapping):
+    """The rows of one message type: {field: array}, read-only. TimeUS becomes t in seconds. A field is converted at each access:
+    a one-hour log then needs the memory of its rows only."""
+
+    def __init__(self, rows, scales):
+        self._rows, self._scales = rows, {"t" if name == "TimeUS" else name: scale for name, scale in scales.items()}
+
+    def __getitem__(self, name):
+        scale = self._scales[name]  # first: KeyError for an unknown field
+        column = self._rows["TimeUS" if name == "t" else name]
+        # numbers scaled; text (n, N, Z) decoded, the null bytes at the end dropped
+        out = np.char.decode(column, "ascii", "replace") if scale is None else column * (1e-6 if name == "t" else float(scale))
+        out.flags.writeable = False
+        return out
+
+    def __iter__(self):
+        return iter(self._scales)
+
+    def __len__(self):
+        return len(self._scales)
+
+
 def read(path, types) -> dict:
-    """Messages of the given types as {type: {field: array}}; TimeUS becomes t in seconds. Do not change the arrays."""
-    return _read(str(path), tuple(types), os.path.getmtime(path))  # the time keeps a new log at an old path out of the cache
+    """Messages of the given types as {type: Table}. The tables of the last two logs stay in memory: ask for all the types that
+    you need in the first call, because each call with a new type goes through the file."""
+    key = str(path), os.path.getmtime(path)  # the time keeps a new log at an old path out of the cache
+    tables = _CACHE.pop(key, {})
+    missing = tuple(name for name in types if name not in tables)
+    if missing:
+        tables = tables | dict.fromkeys(missing) | _scan(path, missing)
+    _CACHE[key] = tables
+    while len(_CACHE) > 2:
+        del _CACHE[next(iter(_CACHE))]
+    return {name: tables[name] for name in types if tables[name] is not None}
 
 
-# dataflash format characters: numpy type and scale. The types without a scale are text or arrays.
+_CACHE: dict = {}
+
+# dataflash format characters: numpy type and scale. The types without a scale are text. a: 32 numbers.
 _FORMATS = {"b": ("i1", 1), "B": ("u1", 1), "M": ("u1", 1), "h": ("<i2", 1), "H": ("<u2", 1), "i": ("<i4", 1), "I": ("<u4", 1), "q": ("<i8", 1), "Q": ("<u8", 1),
             "g": ("<f2", 1), "f": ("<f4", 1), "d": ("<f8", 1), "c": ("<i2", 0.01), "C": ("<u2", 0.01), "e": ("<i4", 0.01), "E": ("<u4", 0.01), "L": ("<i4", 1e-7),
-            "n": ("S4", None), "N": ("S16", None), "Z": ("S64", None), "a": ("S64", None)}
+            "n": ("S4", None), "N": ("S16", None), "Z": ("S64", None), "a": ("(32,)<i2", 1)}
 _SYNC, _FMT, _FMT_SIZE = b"\xa3\x95", 128, 89
+BLOCK = 1 << 25  # bytes of the log in memory at one time
 
 
-def _scan(data: bytes, types: tuple[str, ...]) -> dict:
-    """Scan dataflash binary bytes for the requested message types and return {name: (structured_array, scales)}."""
-    size, layout, rows = {_FMT: _FMT_SIZE}, {}, {}
-    at = 0
-    while 0 <= at <= len(data) - 3:
-        kind = data[at + 2]
-        if data[at:at + 2] != _SYNC or kind not in size:  # bytes that are not a message
-            at = data.find(_SYNC, at + 1)
-            continue
-        if at + size[kind] > len(data):  # the log stops in a message
-            break
-        if kind == _FMT:
-            number, length, name, codes, columns = struct.unpack_from("<BB4s16s64s", data, at + 3)
-            name, codes, columns = (x.rstrip(b"\0").decode("ascii", "replace") for x in (name, codes, columns))
-            size[number] = max(length, 3)
-            columns = columns.split(",")
-            if name in types and len(columns) == len(codes) and all(c in _FORMATS for c in codes):
-                dtype = np.dtype([(column, _FORMATS[c][0]) for column, c in zip(columns, codes)])
-                if dtype.itemsize == length - 3:
-                    layout[number], rows[number] = (name, dtype, {column: _FORMATS[c][1] for column, c in zip(columns, codes)}), []
-        elif kind in rows:
-            rows[kind].append(at + 3)
-        at += size[kind]
-    raw = np.frombuffer(data, dtype="u1")
-    tables = {}
-    for number, (name, dtype, scales) in layout.items():
-        if rows[number]:
-            tables[name] = (raw[np.array(rows[number])[:, None] + np.arange(dtype.itemsize)].copy().view(dtype)[:, 0], scales)
-    return tables
+def _sync_places(data: bytes) -> np.ndarray:
+    """Positions of the two sync bytes with a message number after them."""
+    if len(data) < 3:
+        return np.zeros(0, int)
+    word = int.from_bytes(_SYNC, "little")  # two compares of 16 bits are faster than two of 8 bits at each byte
+    even, odd = (2 * np.flatnonzero(np.frombuffer(data, "<u2", (len(data) - 1 - k) // 2, k) == word) + k for k in (0, 1))
+    return np.sort(np.concatenate([even, odd]), kind="stable")
 
 
-@lru_cache(maxsize=2)
-def _read(path, types, modified) -> dict:
-    out = {}
-    for name, (table, scales) in _scan(Path(path).read_bytes(), types).items():
-        # numbers scaled; text (n, N, Z) decoded, the null bytes at the end dropped
-        fields = {column: table[column] * float(scale) if scale else np.char.decode(table[column], "ascii", "replace") for column, scale in scales.items()}
-        if "TimeUS" in fields:
-            fields["t"] = fields.pop("TimeUS") * 1e-6
-        for arr in fields.values():
-            arr.flags.writeable = False
-        out[name] = fields
-    return out
+def _messages(data: bytes, at: np.ndarray, size: np.ndarray, last: bool) -> tuple[np.ndarray, int]:
+    """Positions of the messages in a part of a log, and where the next part starts. at: _sync_places. size: [256] bytes of each
+    message number, 0 = unknown."""
+    raw = np.frombuffer(data, "u1")
+    at = at[size[raw[at + 2]] > 0]
+    if not len(at):
+        return at, len(data) if last else max(len(data) - 2, 0)
+    end = at + size[raw[at + 2]]
+    # a message starts where the one before it ends. The two sync bytes can also be in the data of a message: such a place breaks the
+    # chain, and the walk below goes over it.
+    stops = np.append(np.flatnonzero(end[:-1] != at[1:]), len(at) - 1)
+    keep, here = np.zeros(len(at), bool), 0
+    while (first := int(np.searchsorted(at, here))) < len(at):
+        stop = int(stops[np.searchsorted(stops, first)])
+        if end[stop] > len(data):  # the part stops in a message
+            keep[first:stop] = True
+            return at[keep], int(at[stop])
+        keep[first:stop + 1] = True
+        here = int(end[stop])
+    return at[keep], here if here >= len(data) - 2 else len(data) - 2
+
+
+def _scan(path, types: tuple[str, ...]) -> dict:
+    """The messages of the given types in a dataflash file: {name: Table}."""
+    size, layout, rows = np.zeros(256, int), {}, {}
+    size[_FMT] = _FMT_SIZE
+    data = b""
+    with open(path, "rb") as file:
+        while True:
+            block = file.read(BLOCK)
+            data += block
+            places = _sync_places(data)
+            kinds = np.frombuffer(data, "u1")[places + 2]
+            for at in places[kinds == _FMT].tolist():  # the sizes first: a message comes after its FMT row
+                if at > len(data) - _FMT_SIZE:
+                    break
+                number, length, name, codes, columns = struct.unpack_from("<BB4s16s64s", data, at + 3)
+                name, codes, columns = (x.rstrip(b"\0").decode("ascii", "replace") for x in (name, codes, columns))
+                columns = columns.split(",")
+                dtype = None
+                if columns != [""] and len(columns) == len(codes) and all(c in _FORMATS for c in codes) and len(set(columns)) == len(columns):
+                    dtype = np.dtype([(column, _FORMATS[c][0]) for column, c in zip(columns, codes)])
+                    dtype = dtype if dtype.itemsize == length - 3 else None
+                # an FMT row in the data of another message has no valid layout, and no message after it
+                if dtype is not None or data[at + _FMT_SIZE:at + _FMT_SIZE + 2] in (_SYNC, b""):
+                    size[number] = max(length, 3)
+                    if name in types and dtype is not None:
+                        layout[number] = name, dtype, {column: _FORMATS[c][1] for column, c in zip(columns, codes)}
+                        rows.setdefault(number, [])
+            at, rest = _messages(data, places, size, not block)
+            if len(at) and layout:
+                kind = np.frombuffer(data, "u1")[at + 2]
+                for number, (_, dtype, _) in layout.items():
+                    here = at[kind == number] + 3
+                    if len(here):  # each row starts at its own byte: a view with one row at each byte, then the rows that we want
+                        every = np.ndarray(len(data) - dtype.itemsize + 1, f"V{dtype.itemsize}", data, strides=(1,))
+                        rows[number].append(every[here])
+            if not block:
+                break
+            data = data[rest:]
+    return {name: Table(np.concatenate(rows[number]).view(dtype), scales) for number, (name, dtype, scales) in layout.items() if rows[number]}
 
 
 def read_params(path) -> dict[str, float]:
     """PARM messages in a dataflash log as {name: value}."""
-    return dict(_read_params(str(path), os.path.getmtime(path)))
-
-
-@lru_cache(maxsize=2)
-def _read_params(path, modified) -> tuple[tuple[str, float], ...]:
-    tables = _scan(Path(path).read_bytes(), ("PARM",))
-    if "PARM" not in tables:
-        return ()
-    table, _ = tables["PARM"]
-    names = table.dtype.names or ()
-    if "Name" not in names or "Value" not in names:
-        return ()
-    params = {}
-    for raw_name, val in zip(table["Name"], table["Value"]):
-        key = bytes(raw_name).rstrip(b"\0").decode("ascii", "replace").strip()
-        if key:
-            params[key] = float(val)
-    return tuple(params.items())
+    table = read(path, ("PARM",)).get("PARM", {})
+    if not {"Name", "Value"} <= table.keys():
+        return {}
+    return {name.strip(): value for name, value in zip(table["Name"].tolist(), table["Value"].tolist()) if name.strip()}
 
 
 @dataclass
@@ -281,7 +327,7 @@ def summary(path) -> dict:
     axes: {"axis", "tracking"} and "pm", "gm" with a chirp on the mixer. An axis with no rate controller has no "tracking".
     An axis with "problem" has data that cannot be used."""
     vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
-    found = read(path, ["SIDS", "SIDD", "AMRG", "PIDR", "PIDP", "PIDY", *vtol])
+    found = read(path, ["SIDS", "SIDD", "AMRG", "RATE", "PIDR", "PIDP", "PIDY", *vtol])
     settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
     out = {"guard": [], "dmod": {}, "transitions": _transitions(path), "surfaces": [], "axes": []}
     if "AMRG" in found:
