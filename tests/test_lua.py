@@ -449,6 +449,24 @@ def test_lua_guard_trips_on_a_gyro_oscillation_with_a_low_slew_rate():
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_does_not_take_a_large_slow_oscillation_for_a_turn():
+    """A yaw limit cycle of 1.2 Hz and +-170 deg/s has a 1 Hz low-pass of 110 deg/s: it is no turn, and the guard must cut."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.srate = {25.0, 0.2, 0.2}
+    state.gyro_len = 0
+    for i = 1, 25 * 4 do
+        state.gyro_dc = 3.0 * math.sin(2 * math.pi * 1.2 * i / 25)
+        update()
+    end
+    print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr"] <= 0.71
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_gyro_count_waits_for_the_pilot_sticks():
     """The vehicle follows a pilot who moves the sticks: a high AC body rate is no oscillation until half a second after the last input."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
