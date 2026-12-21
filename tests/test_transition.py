@@ -207,6 +207,6 @@ def test_the_exported_airspeed_min_of_a_motor_tailsitter_is_above_its_heavy_stal
 @pytest.mark.parametrize("name", ["tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor"])
 def test_tilt_rates_are_whole_numbers(name):
     """Q_TILT_RATE_UP and Q_TILT_RATE_DN are AP_Int16: the firmware cuts 34.6 to 34 and the upload sees another value."""
-    values = predict.predict(spec.load_spec(Path(__file__).parent.parent / f"examples/{name}.toml"), iters=10).values
+    values = predict.predict(spec.load_spec(Path(__file__).parent.parent / f"examples/{name}.toml"), iters=20).values
     for key in ("Q_TILT_RATE_UP", "Q_TILT_RATE_DN"):
         assert values[key] == int(values[key]), f"{key} = {values[key]}"
