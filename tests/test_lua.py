@@ -1067,6 +1067,32 @@ def test_lua_guard_learns_the_gyro_level_of_a_vehicle_with_4_5_deg_s_of_hover_vi
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trips_a_violent_oscillation_at_1_5_hz():
+    """A 1.5 Hz oscillation at 120 deg/s has diff/raw = 0.14 at 25 Hz: the fast trip must not need diff/raw above 0.3."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_len = 0.02
+    for _ = 1, 30 do update() end  -- 1.2 s airborne: past OSC_WARMUP, before OSC_DELAY
+    state.srate = {40.0, 0.2, 0.2}
+    state.gyro_len = 0
+    for i = 1, 30 do
+        state.gyro_dc = 2.09 * math.sin(2 * math.pi * 1.5 * i / 25)
+        update()
+    end
+    local g = state.logs[#state.logs].vals[3]
+    local why = state.amrg[1] and state.amrg[1].vals[2] or "none"
+    print(string.format('{"gr":%.3f,"why":"%s"}', g, why))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gr"] <= 0.81 and out["why"] == "fast"
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
 def test_lua_guard_fast_trip_ignores_a_flip_with_a_slew_rate_far_above_the_limit():
     """The fast trip needs 5 x the limit (25): the flip test with 25.0 never ran it. A roll flip with 50 on all axes must not trip any axis."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)

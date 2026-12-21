@@ -185,6 +185,7 @@ local function new_gyro_state()  -- per axis of the attitude controller unless n
     local function zeros() return {RLL = 0, PIT = 0, YAW = 0} end
     return {hp = zeros(),  -- rad/s, low-pass of the gyro (the DC part)
             fast_axis = zeros(),  -- (rad/s)^2, 0.2 s mean square AC rate of each axis, for the fast trip
+            rev = zeros(),  -- s since the AC rate of the axis changed sign
             diff = zeros(),  -- (rad/s)^2, mean square change of the AC rate between two updates
             prev = zeros(),  -- rad/s, the AC rate of the update before
             turn = zeros(),  -- rad/s, slow low-pass of the gyro (the turn rate)
@@ -347,6 +348,7 @@ local function update_guard(flying)
         ogs.buf[axis] = g - ogs.hp[axis]  -- the AC part
         local ac = ogs.buf[axis]
         ogs.diff[axis] = ogs.diff[axis] + DT / AC.TC * ((ac - ogs.prev[axis]) ^ 2 - ogs.diff[axis])
+        ogs.rev[axis] = ac * ogs.prev[axis] < 0 and 0 or ogs.rev[axis] + DT
         ogs.prev[axis] = ac
         ogs.fast_axis[axis] = ogs.fast_axis[axis] + DT / OSC_FAST_TC * (ac * ac - ogs.fast_axis[axis])
         turning = turning or math.abs(ogs.turn[axis]) > AC.TURN
@@ -388,8 +390,9 @@ local function update_guard(flying)
             end
             -- a flip or a spin: the steady part of the body rate is most of it
             local steady = math.abs(ogs.turn[axis]) > AC.TURN and ogs.raw[axis] < 0.25 * ogs.turn[axis] ^ 2
-            -- the fast trip needs this axis to oscillate: a flip rings all axes with one sign of the AC rate
-            local severe_body = ogs.fast_axis[axis] > OSC_FAST_BODY * OSC_FAST_BODY and ogs.diff[axis] > AC.DIFF * ogs.raw[axis]
+            -- the fast trip needs this axis to oscillate: a flip rings all axes with one sign of the AC rate, an oscillation changes the sign
+            -- within the hold (the slew rate above 5 x the limit shows the rest: it needs no minimum frequency, as the gyro count has)
+            local severe_body = ogs.fast_axis[axis] > OSC_FAST_BODY * OSC_FAST_BODY and ogs.rev[axis] < OSC_FAST_HOLD
             if value > 5 * limit and severe_body and not steady and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
                 gstate.why[axis] = "fast"
