@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -70,7 +71,12 @@ sealed class Pilot(Window window)
     public async Task Click(Control c)
     {
         Assert.True(c.IsEffectivelyEnabled, $"\"{Name(c)}\" is disabled");
-        if (Hit(c) == null) { c.BringIntoView(); Scrolls++; await Settle(); }
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();  // a hit test uses the last drawn frame
+        if (Hit(c) == null)
+        {
+            Scrolls++;
+            for (var i = 0; i < 3 && Hit(c) == null; i++) { c.BringIntoView(); await Settle(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }  // a section that just opened moves its controls again
+        }
         var p = Hit(c) ?? throw new InvalidOperationException($"\"{Name(c)}\" cannot be clicked: it is covered or outside the window");
         var top = TopLevel.GetTopLevel(c)!;
         top.MouseMove(p); top.MouseDown(p, MouseButton.Left); top.MouseUp(p, MouseButton.Left);
@@ -165,6 +171,7 @@ public class EaseOfUseTests
             Assert.Equal("1950", me.Find<TextBox>("Motor KV").Text);  // the parts are in the fields, and all three names stay
             Assert.Equal("5.1", me.Find<TextBox>("Propeller diameter").Text);
             Assert.Equal(3, me.All<PartBox>().Count(b => b.Index >= 0 && b.Text == b.Names[b.Index]));
+            Assert.Equal(["Motor", "Propeller", "Battery"], me.All<PartBox>().Select(b => b.GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible).Text));  // a filled box still tells what it is
             Assert.Empty(Audit(window, me));
             await me.Click(me.Find<Button>("First-flight tune"));
             var seconds = await me.Until(() => me.All<SplitButton>().Any(b => Pilot.Name(b).StartsWith("Export tune")), 120, "tune");
@@ -184,6 +191,41 @@ public class EaseOfUseTests
             Assert.Equal(["compare", "upload"], sent);
             Note($"parts list to uploaded tune: {me}; the tune took {seconds:0.0} s");
             Assert.True(me.Clicks <= 10 && me.Keys <= 30, $"Budget: 10 clicks and 30 keys. Used: {me}");
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
+    /// <summary>A frame with a different motor and propeller on one arm: the same catalogs, and no value of the old part stays.</summary>
+    [AvaloniaFact(Timeout = 120_000)]
+    public async Task AMotorOverrideTakesItsPartsFromTheCatalog()
+    {
+        var before = App.Tuner;
+        App.Tuner = RealWorker([]);
+        var (window, view, me) = Start();
+        try
+        {
+            await me.Until(() => me.Sees("Hover throttle") && !me.Sees("—"), 60, "live figures");
+            var figures = view.HudTextForTest;
+            await me.Click(me.Find<Expander>("Per-motor overrides"));
+            await me.Click(me.Find<Button>("+ Override motor"));
+            await PickPart(me, "Override motor from the catalog", "bsc2807.5 1300");
+            await PickPart(me, "Override propeller from the catalog", "5.1");
+            JsonNode Row() { var (d, error) = view.Read(); Assert.Null(error); return d!["motors"]![0]!; }
+            Assert.Equal("1300", me.Find<TextBox>("KV").Text);
+            Assert.Equal("3", me.Find<TextBox>("Blades").Text);
+            Assert.True(Row()["resistance_ohm"] != null && Row()["no_load_current_a"] != null && Row()["motor_mass_kg"] != null);
+            await me.Until(() => view.HudTextForTest != figures && !me.Sees("—"), 20, "figures with the override");
+            Shot(window, "override");
+            Assert.Empty(Audit(window, me));
+
+            await PickPart(me, "Motor from the catalog", "velox 2207");  // a new main motor keeps the parts of the override
+            Assert.True(me.Find<PartBox>("Override motor from the catalog").Index >= 0);
+            Assert.Equal(1300, (double)Row()["kv"]!);
+
+            await me.Fill("KV", "1700");  // another motor by hand: the hidden values and the name of the catalog motor go
+            Assert.True(Row()["resistance_ohm"] == null && Row()["no_load_current_a"] == null && Row()["motor_mass_kg"] == null);
+            Assert.Equal(-1, me.Find<PartBox>("Override motor from the catalog").Index);
+            Assert.True(me.Find<PartBox>("Override propeller from the catalog").Index >= 0);
         }
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
@@ -287,6 +329,18 @@ public class EaseOfUseTests
                 foreach (var p in await NotOnTheTabKey(window, me)) problems.Add($"{name}: {p}");
             }
             await Screen("Airframe");
+            foreach (var add in new[] { "+ Override motor", "+ Add wing", "+ Add surface" })
+            {
+                if (add == "+ Add wing") await me.Click(me.Find<CheckBox>("Enable wings"));
+                if (add == "+ Add surface") { view.SetVtolModeForTest("quadplane"); await Pilot.Settle(); }
+                await me.Click(me.Find<Button>(add));
+            }
+            await Screen("Rows");
+            await me.Click(me.Find<CheckBox>("Enable wings"));
+            view.SetFrameByClassForTest(0);  // Custom layout: a row for each motor
+            await Pilot.Settle();
+            await Screen("Custom layout");
+            view.SetFrameByClassForTest(1, 1);
             await me.Click(me.Find<Button>("First-flight tune"));
             await me.Until(() => me.All<SplitButton>().Any(b => Pilot.Name(b).StartsWith("Export tune")), 120, "tune");
             await Screen("Tune");
@@ -311,6 +365,15 @@ public class EaseOfUseTests
                 yield return $"{c.GetType().Name} has no name for a screen reader: \"{(c as TextBox)?.PlaceholderText}\" under \"{Near(c)}\"";
             if (c.Bounds.Width < target || c.Bounds.Height < target) yield return $"\"{name}\" is {c.Bounds.Width:0}x{c.Bounds.Height:0} px, less than {target} px";
             if (c is not Expander && c.TranslatePoint(new Point(c.Bounds.Width, 0), window) is Point p && p.X > window.Width + 0.5) yield return $"\"{name}\" goes over the right side of the window";
+        }
+        Rect Place(Control c) => c.TranslatePoint(default, window) is Point p ? new Rect(p, c.Bounds.Size) : default;
+        foreach (var siblings in me.All<Control>().Where(Interactive).GroupBy(c => c.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("subpanel"))).Where(g => g.Key != null))
+        {
+            var inner = Place(siblings.Key!).Deflate(siblings.Key!.Padding.Left - 1);
+            foreach (var c in siblings.Where(c => Place(c).Right > inner.Right)) yield return $"\"{Pilot.Name(c)}\" goes over the side of its panel";
+            var row = siblings.ToArray();
+            for (var i = 1; i < row.Length; i++)
+                if (Place(row[i]).Inflate(1).Intersects(Place(row[i - 1]))) yield return $"\"{Pilot.Name(row[i])}\" touches \"{Pilot.Name(row[i - 1])}\"";
         }
         foreach (var c in me.All<ContentControl>())
             if (c.Content is string s && s.Replace("__", "").Contains('_')) yield return $"\"{s}\" loses its underscore: the button reads it as an access key";

@@ -118,12 +118,14 @@ public partial class MainView : UserControl
 
     record struct MotorGeom(double X, double Y, double Z, bool Cw, double Ax = 0, double Ay = 0, double Az = -1, int Number = 0, string TestLetter = "");
     record MotorRow(Border Row, TextBlock Number, TextBox[] Position, ComboBox Spin, JsonObject Extra);
-    sealed class OverrideRow(Panel row, TextBox index, TextBox propIn, TextBox pitchIn, TextBox kv, TextBox statorD, TextBox statorH, TextBox cantDeg, JsonObject extra)
+    sealed class OverrideRow(PartBox motor, PartBox prop, TextBox index, TextBox propIn, TextBox pitchIn, TextBox blades, TextBox kv, TextBox statorD, TextBox statorH, TextBox cantDeg, JsonObject extra)
     {
-        public Panel Row { get; } = row;
+        public PartBox Motor { get; } = motor;
+        public PartBox Prop { get; } = prop;
         public TextBox Index { get; } = index;
         public TextBox PropIn { get; } = propIn;
         public TextBox PitchIn { get; } = pitchIn;
+        public TextBox Blades { get; } = blades;
         public TextBox Kv { get; } = kv;
         public TextBox StatorD { get; } = statorD;
         public TextBox StatorH { get; } = statorH;
@@ -149,7 +151,7 @@ public partial class MainView : UserControl
     // the propeller and battery catalogs (ardumorph/data/props.json, batteries.json, from FPV-DB): read when a box first gets the focus
     readonly PartBox propCatalog = new("Propeller");
     readonly PartBox batteryCatalog = new("Battery");
-    readonly Dictionary<PartBox, JsonArray> parts = [];
+    readonly Dictionary<string, JsonArray> parts = [];
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
@@ -779,18 +781,14 @@ public partial class MainView : UserControl
             Changed();
         };
         ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
-        motorCatalog.Fill = () => Safe(LoadCatalog);
+        motorCatalog.Fill = () => Safe(() => LoadCatalog(motorCatalog));
         motorCatalog.Picked += i => ApplyMotor(catalog![i]!.AsObject());
         WirePart(propCatalog, "props", "prop", ["diameter_in", "pitch_in", "blades", "mass_kg"], ["thrust_max_n", "torque_scale"],
             "Fills diameter, pitch, blades and mass. Data from FPV-DB (fpv-db.com), CC BY 4.0.");
         WirePart(batteryCatalog, "batteries", "battery", ["chemistry", "cells", "capacity_mah", "c_rating", "mass_kg", "size_m"], ["cell_v_max", "cell_v_min", "resistance_mohm"],
             "Fills chemistry, cells, capacity, rating, mass and size. Data from FPV-DB (fpv-db.com), CC BY 4.0. A LiPo C rating from a shop is often a burst rate.");
         foreach (var (box, part) in new[] { (motorCatalog, "motor"), (propCatalog, "propeller"), (batteryCatalog, "battery") })
-            box.NotFound += words =>
-            {
-                outputDrawer.IsVisible = true;
-                result.Text = $"No {part} in the catalog has \"{words}\" in its name. Try fewer words, or type the values in the fields.";
-            };
+            TellMisses(box, part);
         firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
         sport.IsCheckedChanged += (_, _) =>
         {

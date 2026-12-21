@@ -14,6 +14,8 @@
 - `ardumorph predict` removes the `ardumorph.lua` of an older tune from the output folder when the new tune has no script.
 - App: **Upload to flight controller** first shows each parameter that changes, with its old and new value. It sets nothing until you confirm.
 - App: the motor, propeller and battery catalogs have a search: type words of the name in any order. A pick of one part keeps the names of the other parts.
+- App: each motor override has the motor and propeller catalogs and a field for the blades. The catalog boxes show **Motor**, **Propeller** and **Battery** also when a part is in them.
+- App (fix): the fields of override, wing, surface and custom motor rows have names for screen readers. The fields of a control surface do not touch.
 - Motor catalog (fix): all 285 motors are now in the list, before 173. The makers of the other 112 do not give the stator size (98 MAD Components: M, V PRO and XC series; also T-Motor, iFlight and BrotherHobby). The size comes from the model name, from a motor with the same case, or from an estimate, and the notes of each motor say which.
 - App (fix): the checkbox of the fast rate loop showed `FSTRATEENABLE`, not `FSTRATE_ENABLE`. The grey text in empty fields is easier to read. Four controls without a name have one for screen readers.
 - App: the new **Log** tab shows the results of `ardumorph analyze` for a flight log: guard cuts, stability margins, rate errors and the lowest `Dmod`.

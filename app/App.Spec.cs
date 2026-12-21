@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Layout;
@@ -285,7 +286,7 @@ public partial class MainView
             if (idx is null || idx < 1 || idx % 1 != 0) return (null, $"Motor override {i + 1}: enter a valid 1-based motor index.");
             var m = r.Extra.DeepClone().AsObject();
             m["index"] = (int)idx.Value;
-            (string Key, TextBox Box)[] pairs = [("diameter_in", r.PropIn), ("pitch_in", r.PitchIn), ("kv", r.Kv), ("stator_diameter_mm", r.StatorD), ("stator_height_mm", r.StatorH)];
+            (string Key, TextBox Box)[] pairs = [("diameter_in", r.PropIn), ("pitch_in", r.PitchIn), ("blades", r.Blades), ("kv", r.Kv), ("stator_diameter_mm", r.StatorD), ("stator_height_mm", r.StatorH)];
             foreach (var (key, box) in pairs)
             {
                 var txt = (box.Text ?? "").Trim();
@@ -475,6 +476,7 @@ public partial class MainView
 
     static StackPanel LabeledInput(string label, Control box, string? tip = null)
     {
+        AutomationProperties.SetName(box, label);
         var lbl = new TextBlock { Classes = { "muted" }, Text = label, FontSize = 12 };
         if (tip != null) { ToolTip.SetTip(lbl, tip); ToolTip.SetTip(box, tip); }
         return new StackPanel { Spacing = 4, Children = { lbl, box } };
@@ -488,6 +490,8 @@ public partial class MainView
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
         var remove = new Button { Content = "×", Padding = new Thickness(8, 4), MinHeight = 28, FontSize = 12 };
         ToolTip.SetTip(remove, "Remove this motor");
+        foreach (var (box, name) in position.Cast<Control>().Append(spin).Append(remove).Zip(["X (mm)", "Y (mm)", "Z (mm)", "Spin", "Remove this motor"]))
+            AutomationProperties.SetName(box, name);
         Grid.SetColumn(number, 0); Grid.SetColumn(position[0], 1); Grid.SetColumn(position[1], 3); Grid.SetColumn(position[2], 5); Grid.SetColumn(spin, 7); Grid.SetColumn(remove, 9);
         grid.Children.AddRange([number, position[0], position[1], position[2], spin, remove]);
         var row = new MotorRow(new Border { Child = grid, Padding = new Thickness(4), CornerRadius = new CornerRadius(4) }, number, position, spin, extra ?? new JsonObject());
@@ -559,6 +563,7 @@ public partial class MainView
         var idx = UiTheme.NumericBox(NumericKind.UnsignedInt, m?["index"]?.ToString() ?? $"{Math.Max(1, overrideRows.Count + 1)}", "#");
         var propIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("diameter_in"), "in");
         var pitchIn = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("pitch_in"), "in");
+        var blades = UiTheme.NumericBox(NumericKind.UnsignedInt, Str("blades"), "#");
         var cantDeg = UiTheme.NumericBox(NumericKind.SignedFloat, cantInit, "0°");
         var kv = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("kv"), "KV");
         var sd = UiTheme.NumericBox(NumericKind.UnsignedFloat, Str("stator_diameter_mm"), "mm");
@@ -573,28 +578,32 @@ public partial class MainView
         var i1 = LabeledInput("Motor #", idx, "1-based spec motor index (on Tricopter, index 3 is the rear motor; ArduPilot AP_MotorsTri maps it to MOT_4 / SERVOx_FUNCTION = 36).");
         var i2 = LabeledInput("Prop (in)", propIn, "Override propeller diameter (in) for this motor. Blank inherits default.");
         var i3 = LabeledInput("Pitch (in)", pitchIn, "Override propeller pitch (in) for this motor. Blank scales with diameter.");
-        var i4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt from vertical (deg). Positive tilts outward (e.g. +40° on V-Tail motors 2 and 4), negative tilts inward. Untouched 3D axes are preserved.");
+        var i4 = LabeledInput("Blades", blades, "Override the number of propeller blades for this motor. Blank inherits default.");
+        var j4 = LabeledInput("Cant (°)", cantDeg, "Motor tilt from vertical (deg). Positive tilts outward (e.g. +40° on V-Tail motors 2 and 4), negative tilts inward. Untouched 3D axes are preserved.");
         Grid.SetColumn(i1, 0); Grid.SetColumn(i2, 2); Grid.SetColumn(i3, 4); Grid.SetColumn(i4, 6);
         r1.Children.AddRange([i1, i2, i3, i4]);
 
-        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
+        var r2 = new Grid { ColumnDefinitions = new ColumnDefinitions("56,8,*,8,*,8,*") };
         var j1 = LabeledInput("KV", kv, "Override motor KV (RPM/V) for this motor.");
-        var j2 = LabeledInput("Stator D (mm)", sd, "Override motor stator diameter (mm). Used to estimate resistance and motor mass.");
-        var j3 = LabeledInput("Stator H (mm)", sh, "Override motor stator height (mm). Used to estimate resistance and motor mass.");
-        Grid.SetColumn(j1, 0); Grid.SetColumn(j2, 2); Grid.SetColumn(j3, 4);
-        r2.Children.AddRange([j1, j2, j3]);
+        var j2 = LabeledInput("Stator D", sd, "Override motor stator diameter (mm). Used to estimate resistance and motor mass.");
+        var j3 = LabeledInput("Stator H", sh, "Override motor stator height (mm). Used to estimate resistance and motor mass.");
+        Grid.SetColumn(j1, 0); Grid.SetColumn(j2, 2); Grid.SetColumn(j3, 4); Grid.SetColumn(j4, 6);
+        r2.Children.AddRange([j1, j2, j3, j4]);
+        PartBox motor = new("Motor", "Override motor from the catalog"), prop = new("Propeller", "Override propeller from the catalog");
+        motor.Margin = prop.Margin = default;
 
-        var content = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2 } };
+        var content = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, motor, prop, r1, r2 } };
         var box = new Border
         {
             Classes = { "subpanel" }, CornerRadius = UiTheme.Radius, BorderThickness = new Thickness(1),
             Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
             Child = content,
         };
-        var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh, cantDeg, extra) { OutSign = OutSign(motorNum, source) };
+        var row = new OverrideRow(motor, prop, idx, propIn, pitchIn, blades, kv, sd, sh, cantDeg, extra) { OutSign = OutSign(motorNum, source) };
         remove.Click += (_, _) => { overrideTable.Children.Remove(box); overrideRows.Remove(row); Changed(); };
         cantDeg.TextChanging += (_, _) => { if (!loading) row.CantEdited = true; Changed(); };
-        foreach (var b in new[] { idx, propIn, pitchIn, kv, sd, sh }) b.TextChanging += (_, _) => Changed();
+        idx.TextChanging += (_, _) => Changed();
+        WireOverride(row);
         overrideRows.Add(row);
         overrideTable.Children.Add(box);
     }
@@ -685,7 +694,7 @@ public partial class MainView
         head.Children.Add(new TextBlock { Text = "Control surface", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(remove, 1); head.Children.Add(remove);
 
-        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,54,8,54,8,54") };
+        var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,62,6,62,6,62") };
         var c1 = LabeledInput("Type", typeBox, "Surface function: aileron, elevator, rudder, elevon, or ruddervator.");
         var c2 = LabeledInput("Wing #", wingIdx, "0-based index into [[wings]].");
         var c3 = LabeledInput("Span 0", span0, "Inboard span fraction (0..1).");
@@ -788,7 +797,7 @@ public partial class MainView
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
-    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(); motorCatalog.Pick(motorCatalog.Names[i]); }
+    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(motorCatalog); motorCatalog.Pick(motorCatalog.Names[i]); }
     internal int CatalogSelectedForTest => motorCatalog.Index;
     internal async System.Threading.Tasks.Task PickPartForTest(bool battery, int i)
     {

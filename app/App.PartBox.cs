@@ -29,10 +29,11 @@ sealed class PartBox : AutoCompleteBox
     /// <summary>Enter with a search that no part matches.</summary>
     public event Action<string>? NotFound;
 
-    public PartBox(string part)
+    public PartBox(string part, string? name = null)
     {
-        AutomationProperties.SetName(this, $"{part} from the catalog");
-        PlaceholderText = $"Search {part.ToLowerInvariant()} catalog (optional)";
+        AutomationProperties.SetName(this, name ?? $"{part} from the catalog");
+        PlaceholderText = "Search the catalog (optional)";
+        InnerLeftContent = new TextBlock { Text = part, Width = 58, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75 };
         HorizontalAlignment = HorizontalAlignment.Stretch;
         (FontSize, MinHeight, CornerRadius, Margin) = (12, 28, UiTheme.Radius, new Thickness(0, 0, 0, 8));
         (MinimumPrefixLength, FilterMode) = (0, AutoCompleteFilterMode.Custom);

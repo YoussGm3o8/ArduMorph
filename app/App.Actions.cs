@@ -20,14 +20,24 @@ public partial class MainView
 
     static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
-    async Task LoadCatalog()
+    static string[] NamesOf(JsonArray list) => [.. list.Select(m => (string)m!["name"]!)];
+
+    async Task LoadCatalog(PartBox box)
     {
-        if (catalog != null) return;
-        var (r, error) = await Call("motors", []);
-        if (r is not JsonArray list) throw new InvalidOperationException(error ?? "The motor catalog did not load.");  // the next opening tries again
-        catalog = list;
-        motorCatalog.Names = [.. catalog.Select(m => (string)m!["name"]!)];
+        if (catalog == null)
+        {
+            var (r, error) = await Call("motors", []);
+            if (r is not JsonArray list) throw new InvalidOperationException(error ?? "The motor catalog did not load.");  // the next opening tries again
+            catalog = list;
+        }
+        if (box.Names.Length == 0) box.Names = NamesOf(catalog);
     }
+
+    void TellMisses(PartBox box, string part) => box.NotFound += words =>
+    {
+        outputDrawer.IsVisible = true;
+        result.Text = $"No {part} in the catalog has \"{words}\" in its name. Try fewer words, or type the values in the fields.";
+    };
 
     // The motor values replace the motor table; the propeller and the battery stay. A calibration of the old motor is cleared.
     void ApplyMotor(JsonObject m)
@@ -45,34 +55,41 @@ public partial class MainView
         foreach (var p in Measured) Set(d, p, null);  // the flight-log calibration is for the old motor
         if (d["motors"] is JsonArray rowsJson)
             foreach (var e in rowsJson.OfType<JsonObject>()) { e.Remove("thrust_max_n"); e.Remove("tau_s"); }
-        var name = (string?)m["name"];
-        if (!LoadParts(d, motorCatalog, Array.IndexOf(motorCatalog.Names, name))) return;
-        var cells = AsDouble(Get(d, "battery.cells"));
+        if (!LoadParts(d, motorCatalog, Array.IndexOf(motorCatalog.Names, (string?)m["name"]))) return;
+        TellMotor(m, AsDouble(Get(d, "battery.cells")));
+    }
+
+    void TellMotor(JsonObject m, double? cells)
+    {
         var lo = AsDouble(m["cells_min"]);
         var hi = AsDouble(m["cells_max"]);
         var range = lo > 14 ? $"\nWarning: This motor needs {lo:0} cells. ArduMorph tunes a vehicle with 14 cells at most."
             : lo != null && hi != null && cells != null && (cells < lo || cells > hi)
             ? $"\nWarning: the maker gives {lo:0} to {hi:0} cells for this motor; the battery has {cells:0}." : "";
         outputDrawer.IsVisible = true;
-        result.Text = $"Motor: {name}. Values from {(string?)m["source"]}." + (m["notes"] is JsonNode n ? $"\nNote: {(string?)n}" : "") + range;
+        result.Text = $"Motor: {(string?)m["name"]}. Values from {(string?)m["source"]}." + (m["notes"] is JsonNode n ? $"\nNote: {(string?)n}" : "") + range;
     }
 
     // Load clears the names of the three parts. A pick changes one part, so the two other names are still correct.
     bool LoadParts(JsonObject d, PartBox picked, int index)
     {
         var names = new[] { motorCatalog, propCatalog, batteryCatalog }.Select(b => (Box: b, Index: b == picked ? index : b.Index)).ToArray();
+        var inRows = overrideRows.Select(r => (r.Motor.Index, r.Prop.Index)).ToArray();
         if (!Load(d)) { picked.Index = -1; return false; }
         foreach (var (box, i) in names) box.Index = i;
+        foreach (var (r, (motor, prop)) in overrideRows.Zip(inRows)) (r.Motor.Index, r.Prop.Index) = (motor, prop);
         return true;
     }
 
     async Task LoadPart(PartBox box, string kind)
     {
-        if (parts.ContainsKey(box)) return;
-        var (r, error) = await Call("parts", [JsonValue.Create(kind)]);
-        if (r is not JsonArray list) throw new InvalidOperationException(error ?? $"The {kind} catalog did not load.");  // the next opening tries again
-        parts[box] = list;
-        box.Names = [.. list.Select(m => (string)m!["name"]!)];
+        if (!parts.ContainsKey(kind))
+        {
+            var (r, error) = await Call("parts", [JsonValue.Create(kind)]);
+            if (r is not JsonArray list) throw new InvalidOperationException(error ?? $"The {kind} catalog did not load.");  // the next opening tries again
+            parts[kind] = list;
+        }
+        if (box.Names.Length == 0) box.Names = NamesOf(parts[kind]);
     }
 
     // A propeller or battery from the catalog: its values replace the keys of one table, the keys in clear go (voltages that
@@ -83,7 +100,7 @@ public partial class MainView
         box.Fill = () => Safe(() => LoadPart(box, kind));
         box.Picked += i =>
         {
-            var m = parts[box][i]!.AsObject();
+            var m = parts[kind][i]!.AsObject();
             var (d, error) = Read();
             if (d == null)
             {
@@ -98,12 +115,55 @@ public partial class MainView
             foreach (var path in Measured) Set(d, path, null);  // measured with the old parts
             if (d["motors"] is JsonArray rows)
                 foreach (var e in rows.OfType<JsonObject>()) { e.Remove("thrust_max_n"); e.Remove("tau_s"); }
-            var name = (string?)m["name"];
-            if (!LoadParts(d, box, i)) return;
-            outputDrawer.IsVisible = true;
-            result.Text = $"{Capitalize(table == "prop" ? "propeller" : table)}: {name}. Values from {(string?)m["source"]}, "
-                + "through FPV-DB (fpv-db.com, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/), changed to the units of ArduMorph.";
+            if (LoadParts(d, box, i)) TellPart(table == "prop" ? "Propeller" : "Battery", m);
         };
+    }
+
+    void TellPart(string part, JsonObject m)
+    {
+        outputDrawer.IsVisible = true;
+        result.Text = $"{part}: {(string?)m["name"]}. Values from {(string?)m["source"]}, "
+            + "through FPV-DB (fpv-db.com, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/), changed to the units of ArduMorph.";
+    }
+
+    // The catalogs of one motor override. A pick fills the fields of the row; the values without a field go to Extra. An edit
+    // by hand is another part: the name and the values without a field go.
+    void WireOverride(OverrideRow r)
+    {
+        (string Key, string From)[] hiddenMotor = [("resistance_ohm", "resistance_ohm"), ("no_load_current_a", "no_load_current_a"), ("motor_mass_kg", "mass_kg"), ("mass_kg", "")];
+        (string Key, string From)[] hiddenProp = [("prop_mass_kg", "mass_kg")];
+        void Wire(PartBox box, Func<JsonArray> list, (TextBox Box, string Key)[] fields, (string Key, string From)[] hidden, Action<JsonObject> tell)
+        {
+            box.Picked += i =>
+            {
+                var m = list()[i]!.AsObject();
+                loading = true;
+                foreach (var (field, key) in fields) field.Text = AsDouble(m[key]) is double v ? Show(v) : "";
+                loading = false;
+                foreach (var (key, from) in hidden)
+                    if (m[from] is JsonNode v) r.Extra[key] = v.DeepClone(); else r.Extra.Remove(key);
+                Changed();
+                tell(m);
+            };
+            foreach (var (field, _) in fields)
+                field.TextChanging += (_, _) =>
+                {
+                    if (loading) return;
+                    if (hidden.Count(h => r.Extra.Remove(h.Key)) > 0)
+                        ShowBanner("Motor override changed; hidden values of the old part were cleared so estimates update.", isError: false);
+                    box.Index = -1;
+                    Changed();
+                };
+        }
+        r.Motor.Fill = () => Safe(() => LoadCatalog(r.Motor));
+        r.Prop.Fill = () => Safe(() => LoadPart(r.Prop, "props"));
+        if (catalog != null) r.Motor.Names = NamesOf(catalog);
+        if (parts.TryGetValue("props", out var props)) r.Prop.Names = NamesOf(props);
+        TellMisses(r.Motor, "motor");
+        TellMisses(r.Prop, "propeller");
+        Wire(r.Motor, () => catalog!, [(r.Kv, "kv"), (r.StatorD, "stator_diameter_mm"), (r.StatorH, "stator_height_mm")], hiddenMotor,
+            m => TellMotor(m, Read().Item1 is { } d ? AsDouble(Get(d, "battery.cells")) : null));
+        Wire(r.Prop, () => parts["props"], [(r.PropIn, "diameter_in"), (r.PitchIn, "pitch_in"), (r.Blades, "blades")], hiddenProp, m => TellPart("Propeller", m));
     }
 
     void ShowBanner(string? text, bool isError)
