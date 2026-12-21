@@ -65,3 +65,11 @@ def test_a_benign_flight_is_stable_at_once_and_the_warmup_trips_are_counted(tmp_
     log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), float(r), 0.0, 0.0) for x, r in zip(t, roll)]))
     row = guard.measure(log, [], 10.0, False, warmup_texts=["ArduMorph: PIT osc, factor 0.80, land and disarm"])
     assert row["stable_s"] == 0.0 and row["trips"] == 0 and row["warmup_trips"] == 1
+
+
+def test_less_than_one_second_of_samples_after_the_start_is_not_stable(tmp_path):
+    # The flight ends 0.5 s after the start: no 1 s window exists, so nothing shows that the flight is stable.
+    t = 10 + np.arange(200) / 400
+    log = tmp_path / "short.bin"
+    log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), 1.0, 0.0, 0.0) for x in t]))
+    assert guard.measure(log, [], 10.0, False)["stable_s"] is None

@@ -100,7 +100,7 @@ def measure(log, texts, start, crashed, end=np.inf, warmup_texts=()) -> dict:
     # stable from the start of the first 1 s window after which every window is under the limit; None: never.
     # Only the windows that start SETTLE after the start count: a benign flight has stable_s = 0.
     unstable = np.flatnonzero((rms >= limit) & (t[: len(rms)] >= start + SETTLE))
-    row["stable_s"] = 0.0 if not len(unstable) else (float(t[unstable[-1] + 1] - start) if unstable[-1] + 1 < len(rms) else None)
+    row["stable_s"] = None if not len(rms) else 0.0 if not len(unstable) else (float(t[unstable[-1] + 1] - start) if unstable[-1] + 1 < len(rms) else None)
     return row
 
 
