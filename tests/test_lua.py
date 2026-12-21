@@ -716,3 +716,32 @@ def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["gp"] > 0
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_cut_scales_the_angle_p_below_the_tuner_floor():
+    """The guard moves the whole loop down: the angle P floor of the tuner (3.0) applies to the nominal value, not to the cut one."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.40
+    state.srate = {0.2, 0.2, 0.2}
+    for _ = 1, 90 do update() end
+    local ang0 = state.params["ATC_ANG_RLL_P"]
+    local rate0 = state.params["ATC_RAT_RLL_P"]
+    state.gyro_len = 0.3
+    for i = 1, 25 * 30 do
+        state.srate = {(i % 4 == 0) and 1.0 or 25.0, 0.2, 0.2}
+        update()
+    end
+    local g = state.logs[#state.logs].vals[3]
+    print(string.format('{"g":%.4f,"ang0":%.4f,"ang1":%.4f,"rate0":%.5f,"rate1":%.5f}', g, ang0,
+        state.params["ATC_ANG_RLL_P"], rate0, state.params["ATC_RAT_RLL_P"]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["g"] == pytest.approx(0.25)
+    assert out["rate1"] == pytest.approx(out["rate0"] * out["g"], rel=1e-2)
+    assert out["ang1"] == pytest.approx(out["ang0"] * out["g"], rel=1e-2)
+    assert out["ang1"] < 3.0

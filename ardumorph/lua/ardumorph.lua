@@ -27,6 +27,7 @@ local OSC_QUIET = math.rad(6)  -- rad/s, RMS body rate (all axes, 1 s low-pass).
 local OSC_DELAY = 3.0        -- s after lift-off with no count: the lift-off transient
 local VTOL_EXIT = 1.0        -- s out of VTOL flight before the guard restarts its blanking (a Q assist that drops out briefly)
 local GUARD_STEP = 0.7       -- gain factor for each oscillation event
+local ANGLE_P_SAFE = 0.5  -- lowest angle P that the guard sets; the tuner floor (DATA.floor) applies before the guard factor
 local GUARD_MIN = 0.25       -- 0.4 did not stop 20 dB of extra loop gain on 7 of 11 noisy vehicles; 0.2 lowers the margin of a correct vehicle more
 local CG_TC = 5.0            -- s, CG trim time constant
 local CG_LIMIT = 0.3
@@ -336,9 +337,11 @@ local function apply()
         end
         local value = s.hover and eff_hover * s.hover or (low + lambda * (high - low))
         if takeoff and s.takeoff then value = value * DATA.takeoff ^ s.takeoff end
-        if s.guard then value = value * guard[s.guard] ^ s.power end
         if s.dial then value = value * (s.dial + (1 - s.dial) * dial) end
+        -- the floor of the tuner is for the nominal value: the guard then moves angle P down with the rate loop, to a safety floor
         if s.min then value = math.max(value, s.min) end
+        if s.guard then value = value * guard[s.guard] ^ s.power end
+        if s.min then value = math.max(value, ANGLE_P_SAFE) end
         -- the first write does not depend on the parameter file in the flight controller
         if s.p and s.p:get() ~= nil and (s.last == nil or math.abs(value - s.last) > 1e-3 * math.abs(s.last)) then
             s.p:set(value)
