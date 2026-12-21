@@ -20,7 +20,7 @@ local QUASI_STATIC_TILT = math.rad(10)
 local OSC_HOLD = 1.5         -- s. The firmware slew-rate estimate decays in about 1 s after one large step.
 local OSC_FAST_HOLD = 0.4    -- s, fast-trip hold for severe (> 5x limit and > 45 deg/s RMS) oscillations
 -- s, the fast trip needs three reversals of the AC rate, the latest within this time and the two before it within 2 and 3 times this time.
--- A reversal counts only if the AC rate was above OSC_QUIET on both sides within this time. One stick reversal gives two: at the reversal and at the stop.
+-- A reversal counts only if the AC rate was above half of OSC_FAST_BODY on both sides within this time: hover vibration and small moves do not count. One stick reversal gives two: at the reversal and at the stop.
 local OSC_FAST_REV = 0.6
 local OSC_FAST_BODY = math.rad(45)  -- rad/s, RMS AC body rate for fast-trip path
 local OSC_FAST_TC = 0.2      -- s, fast low-pass on the AC body-rate power so severe divergence trips promptly
@@ -358,7 +358,7 @@ local function update_guard(flying)
         for i = 1, 3 do rev[i] = rev[i] + DT end
         ogs.side_age[axis] = ogs.side_age[axis] + DT
         if ogs.side_age[axis] > OSC_FAST_REV then ogs.side[axis] = 0 end
-        if math.abs(ac) > OSC_QUIET then
+        if math.abs(ac) > 0.5 * OSC_FAST_BODY then
             local sign = ac > 0 and 1 or -1
             if ogs.side[axis] == -sign then rev[1], rev[2], rev[3] = 0, rev[1], rev[2] end
             ogs.side[axis], ogs.side_age[axis] = sign, 0

@@ -1255,14 +1255,49 @@ def test_lua_guard_fast_trip_forgets_an_old_sign_of_the_rate():
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
-def test_lua_guard_fast_trips_a_violent_oscillation_at_1_hz():
-    """A 1 Hz oscillation at 120 deg/s with a slew rate of 40 has three sign changes within the window: it trips."""
-    g = _guard_gains_after("""
-    state.srate = {40.0, 0.2, 0.2}
+@pytest.mark.parametrize("before", ["nudge", "vibration"])
+@pytest.mark.parametrize("move", ["reversal", "flip"])
+def test_lua_guard_fast_trip_ignores_small_rates_before_a_hard_move(before, move):
+    """A 15 deg/s nudge or a hover vibration of 5.8 deg/s RMS (8 Hz) changes the sign of the AC rate too. With the two sign changes of
+    a stick reversal or a flip after it, that made three. The fast trip is for 45 deg/s RMS: small rates do not count."""
+    g = _guard_gains_after(f"""
+    local n = 0
+    local function disarm_and_arm() state.armed = false; update(); state.armed = true end
+    local function fly(rate, updates)
+        for _ = 1, updates do
+            n = n + 1
+            state.gyro_dc = rate + ("{before}" == "vibration" and 0.143 * math.sin(2 * math.pi * 8 * n / 25) or 0)
+            update()
+        end
+    end
     state.gyro_len = 0
-    for i = 1, 50 do
+    disarm_and_arm()  -- the level of normal flight is learned again, with the vibration
+    fly(0, 125)
+    if "{before}" == "nudge" then fly(0.26, 5); fly(0, 6) end
+    state.srate = {{28.0, 0.2, 0.2}}
+    if "{move}" == "reversal" then fly(4.36, 8); fly(-4.36, 8) else fly(5.24, 7) end
+    fly(0, 12)
+    state.srate = {{0.2, 0.2, 0.2}}
+    fly(0, 25 * 3)
+    """)
+    assert g == pytest.approx([1.0, 1.0, 1.0])
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trips_a_violent_oscillation_at_1_hz():
+    """A 1 Hz oscillation at 120 deg/s with a slew rate of 40 has three sign changes within the window. Before OSC_DELAY only the fast
+    path can trip."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    out = _run_lua(p.script, """
+    state.armed, state.flying, state.throttle = true, true, 0.35
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_len = 0
+    for _ = 1, 15 do update() end
+    state.srate = {40.0, 0.2, 0.2}
+    for i = 1, 58 do  -- 2.3 s
         state.gyro_dc = 2.09 * math.sin(2 * math.pi * 1.0 * i / 25)
         update()
     end
-    """)
-    assert g[0] < 1.0
+    print(string.format('{"gr":%.3f,"why":"%s"}', state.logs[#state.logs].vals[3], state.amrg[1] and state.amrg[1].vals[2] or "none"))
+    """, init="state.fw_type = 2\n" + _seed_params(p, plane=False))
+    assert out["why"] == "fast" and out["gr"] <= 0.65
