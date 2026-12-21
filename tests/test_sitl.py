@@ -118,6 +118,16 @@ def test_airframe_rough_perturbations_and_small_frame_flex():
         gusty.step([1500] * 4, 0.0025)
     assert float((gusty.omega**2).sum()) > 1e-6
 
+    # The gust acts through the rotors, as the controls do: the same fraction of the control moment on each axis. A yaw
+    # gust as large as the roll gust buried the yaw chirp of a coaxial frame (yaw authority 8 % of roll).
+    seen = []
+    for _ in range(20000):
+        gusty.step([1500] * 4, 0.0025)
+        seen.append(gusty._gust.copy())
+    control = v.max.ka * v.max.inertia
+    size = np.std(seen, axis=0)
+    assert size[2] / size[0] == pytest.approx(control[2] / max(control[:2]), rel=0.3)
+
 
 def test_servo_actuator_dynamics_and_limits():
     import math

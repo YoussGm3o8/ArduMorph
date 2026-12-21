@@ -593,7 +593,8 @@ class Airframe:
         if self.rough and self.rough.gust > 0:
             tau_g = 0.5  # s, correlation time of external wind gust moment
             decay = math.exp(-dt / tau_g)
-            sigma = self.rough.gust * (self.mass * physics.G * self.vehicle.arm_length) * 0.15
+            control = self.vehicle.max.ka * self.vehicle.max.inertia  # the gust acts through the rotors, as the controls do
+            sigma = self.rough.gust * (self.mass * physics.G * self.vehicle.arm_length) * 0.15 * np.minimum(control / max(control[:2]), 1.0)
             self._gust = decay * self._gust + math.sqrt(max(0.0, 1.0 - decay * decay)) * sigma * self._rng.normal(size=3)
             moment = moment + self._gust
         accel = rot @ force_body / self.mass
