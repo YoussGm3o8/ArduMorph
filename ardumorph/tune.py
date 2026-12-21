@@ -187,6 +187,11 @@ def _soft_min(x, soft):
     return low - soft * xp.log(xp.exp((low[..., None] - x) / soft).sum(-1))
 
 
+def _on_negative_axis(a, b):
+    """Where the segment a to b (which changes the sign of the imaginary part) crosses the real axis at Re < 0."""
+    return (b.real * a.imag - a.real * b.imag) * (a.imag - b.imag) < 0
+
+
 def margins(loop, soft=None, signed=False):
     """Phase margin (deg), gain margin (dB) and closed-loop stability from the open-loop response [B, M].
 
@@ -201,7 +206,7 @@ def margins(loop, soft=None, signed=False):
     a, b, la, lb = loop[:, :-1][cross], loop[:, 1:][cross], xp.log(size[:, :-1][cross] + 1e-24), xp.log(size[:, 1:][cross] + 1e-24)
     pm[cross] = abs(xp.rad2deg(xp.angle(-(a + la / (la - lb) * (b - a)))))
     # phase crossings: L goes through the negative real axis
-    cross = (loop.imag[:, :-1] * loop.imag[:, 1:] < 0) & ((loop.real[:, :-1] < 0) | (loop.real[:, 1:] < 0))
+    cross = (loop.imag[:, :-1] * loop.imag[:, 1:] < 0) & _on_negative_axis(loop[:, :-1], loop[:, 1:])
     a, b = loop[:, :-1][cross], loop[:, 1:][cross]
     real = a.real + a.imag / (a.imag - b.imag) * (b.real - a.real)
     db = 20 * xp.log10(xp.clip(-real, 1e-9, None))
@@ -525,7 +530,7 @@ def _margins_with_slopes(loop, signed, stable=True):
     dt = (kappa * (ca - cb)).real / (la - lb) ** 2  # d pm / dt, over (la - lb)^2
     pm_a, pm_b = np.conj(kappa * (t - 1)) - 2 * dt * lb / sa * ca, np.conj(-kappa * t) + 2 * dt * la / sb * cb
     # gain margin at the phase crossings: L on the negative real axis
-    phase = (a.imag * b.imag < 0) & ((a.real < 0) | (b.real < 0))
+    phase = (a.imag * b.imag < 0) & _on_negative_axis(a, b)
     r_gm, m_gm = np.nonzero(phase)
     pa, pb = a[r_gm, m_gm], b[r_gm, m_gm]
     u = pa.imag / (pa.imag - pb.imag)

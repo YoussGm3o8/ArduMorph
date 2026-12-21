@@ -269,3 +269,10 @@ def test_plant_response_with_a_blade_flap_equals_the_direct_solve():
     r = sim.plant_response(d, z)
     for name, state, column in (("u_gyro", sim.L_, 0), ("u_angle", sim.TH_, 0), ("d_gyro", sim.L_, 1), ("d_angle", sim.TH_, 1), ("n_gyro", sim.L_, 2)):
         assert getattr(r, name) == pytest.approx(x[:, :, state, column], rel=1e-9), name
+
+
+def test_signed_gain_margin_ignores_a_segment_that_crosses_the_positive_real_axis():
+    """A segment with one end at Re < 0 that crosses the positive real axis is no phase crossing: it must not count as the
+    first one. Before, the true first crossing (at -2: +6.02 dB) counted as the second and had the sign of an unstable side."""
+    loop = np.array([[-0.1 + 1j, 2 - 0.1j, 1 + 0.5j, -2 + 0.5j, -2 - 0.5j]])
+    assert tune.margins(loop, signed=True)[1] == pytest.approx([20 * np.log10(2.0)])
