@@ -1541,6 +1541,34 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void ChangingTheMotorNumberOfACantedOverrideKeepsTheCantOutward()
+    {
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view);
+        var quadX = JsonNode.Parse("""
+        {
+            "name": "x", "frame": {"class": 1, "type": 1, "size_m": 0.5},
+            "mass": {"min_kg": 1.2, "max_kg": 1.6},
+            "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+            "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+            "battery": {"cells": 4},
+            "motors": [{"index": 1, "axis": [0.1, 0.34202, -0.93969]}]
+        }
+        """)!.AsObject();
+        Assert.True(view.Load(quadX));
+        Assert.Equal("20", view.OverrideCantForTest(0));
+
+        // Motor 2 is on the other side: the box still says 20 outward, so the axis tilts to the other side.
+        view.SetOverrideIndexForTest(0, "2");
+        var (spec, error) = view.Read();
+        Assert.Null(error);
+        var axis = spec!["motors"]![0]!["axis"]!.AsArray();
+        Assert.Equal(0.1, AsDouble(axis[0]), 4);  // an untouched component stays
+        Assert.Equal(-0.34202, AsDouble(axis[1]), 4);
+        Assert.Equal(-0.93969, AsDouble(axis[2]), 4);
+    }
+
+    [AvaloniaFact]
     public void ATomlWithWrongValueTypesLoadsAndTheFormStaysEditable()
     {
         var root = RepoRoot();

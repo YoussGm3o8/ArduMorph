@@ -294,6 +294,8 @@ public partial class MainView
                 if (val is null) return (null, $"Motor override #{(int)idx.Value}: {key} must be a number.");
                 m[key] = val.Value;
             }
+            if (!r.CantEdited && m["axis"] is JsonArray { Count: 3 } kept && OutSign((int)idx.Value) != r.OutSign && AsDouble(kept[1]) is double ay)
+                m["axis"] = new JsonArray(kept[0]?.DeepClone(), -ay, kept[2]?.DeepClone());  // the other side of the frame: the same outward cant mirrors
             if (r.CantEdited || r.Extra["axis"] == null)
             {
                 var cantTxt = (r.CantDeg.Text ?? "").Trim();
@@ -589,7 +591,7 @@ public partial class MainView
             Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
             Child = content,
         };
-        var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh, cantDeg, extra);
+        var row = new OverrideRow(content, idx, propIn, pitchIn, kv, sd, sh, cantDeg, extra) { OutSign = OutSign(motorNum, source) };
         remove.Click += (_, _) => { overrideTable.Children.Remove(box); overrideRows.Remove(row); Changed(); };
         cantDeg.TextChanging += (_, _) => { if (!loading) row.CantEdited = true; Changed(); };
         foreach (var b in new[] { idx, propIn, pitchIn, kv, sd, sh }) b.TextChanging += (_, _) => Changed();
@@ -800,6 +802,7 @@ public partial class MainView
     internal System.Threading.Tasks.Task OpenExportMenuForTest() => openUploadMenu?.Invoke() ?? System.Threading.Tasks.Task.CompletedTask;
     internal (int Number, string Letter)[] ShownMotorsForTest => [.. shown.Select((m, i) => (m.Number > 0 ? m.Number : i + 1, m.TestLetter))];
     internal string OverrideCantForTest(int row) => overrideRows[row].CantDeg.Text ?? "";
+    internal void SetOverrideIndexForTest(int row, string text) { overrideRows[row].Index.Text = text; Changed(); }
     internal void SetOverrideCantForTest(int row, string text) { overrideRows[row].CantDeg.Text = text; overrideRows[row].CantEdited = true; Changed(); }
 
     void MotorsChanged()

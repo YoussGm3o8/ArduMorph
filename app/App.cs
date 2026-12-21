@@ -130,6 +130,7 @@ public partial class MainView : UserControl
         public TextBox CantDeg { get; } = cantDeg;
         public JsonObject Extra { get; } = extra;
         public bool CantEdited { get; set; }
+        public double OutSign { get; init; }  // the side of the motor that the axis in Extra was written for
     }
     record WingRow(Border Row, TextBlock Header, TextBox[] Boxes, JsonObject Extra);
     internal record SurfaceRow(Border Row, ComboBox Type, TextBox WingIdx, TextBox SpanStart, TextBox SpanEnd, TextBox ChordFrac, TextBox MaxDeg, TextBox TauMs, JsonObject Extra);
