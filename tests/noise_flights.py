@@ -113,6 +113,20 @@ CASES = {
     "new_quadplane_mode": case("quadplane", 86, mode=1.0, db=12),
     "new_quadplane_low25": case("quadplane", 87, notch=0.75, db=None),
     "new_wing45_mode": case("wing45", 88, mode=0.8, db=12),
+    # second holdout, for the weak modes: flown after MODE_DB was set
+    "weak_quad10": case("quad10", 201, mode=0.75, db=-2),
+    "weak_quad5": case("quad5", 202, mode=0.6, db=-3),
+    "weak_hexa15": case("hexa15", 203, mode=1.0, db=0),
+    "weak_y6": case("y6", 204, mode=1.05, db=-2),
+    "weak_tricopter": case("tricopter", 205, mode=0.8, db=-1),
+    "weak_deadcat7": case("deadcat7", 206, mode=0.75, db=-2),
+    "weak_tquad": case("tquad", 207, mode=0.8, db=0),
+    "weak_none_quad10": case("quad10", 211, mode=0, db=8),
+    "weak_none_quad5": case("quad5", 212, mode=0, db=6),
+    "weak_none_hexa15": case("hexa15", 213, mode=0, db=10),
+    "weak_none_x8": case("x8_coax", 214, mode=0, db=8),
+    "weak_none_deadcat7": case("deadcat7", 215, noise=0.03, db=None),
+    "weak_none_tricopter": case("tricopter", 216, mode=0, db=5, vibration=0.4),
 }
 
 # vehicles with a mode 25% or more away from 15 / arm length, for `compare`; the second value is the tune profile

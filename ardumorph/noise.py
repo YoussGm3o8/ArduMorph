@@ -11,7 +11,10 @@ import numpy as np
 
 from . import logs
 
-MIN_DB = 4.0  # height of a peak over the noise near it. A mode of 6 dB reads about 2 dB less: the window is as wide as a mode of 20 Hz
+MIN_DB = 4.0  # height of a motor line over the noise near it
+MODE_DB = 3.0  # height of a mode in the mean of the 3 axes over the noise near it; on one axis 2 dB more. In the reference
+# logs with 100 windows or more, false peaks of the mean are below 2 dB and those of one axis below 4.4 dB
+EDGE_DB = 1.5  # a mode is this high over the higher one of its two sides: an edge of a filter is not
 STAYS = 3.0  # dB. When the motors change speed, a motor line loses more than this at its place, and a mode loses less. SITL
 # reference set (tests/noise_flights.py): modes -1.5 to 2.3 dB, motor lines 3.7 dB and more
 MODE_BAND = (10.0, 250.0)  # Hz: below is the motion of the vehicle, above no mode has an effect on the control loop
@@ -187,10 +190,15 @@ def _notch_gain(notches, f, hz):
 # ---- the lines
 
 
-def _floor(f, level):
-    """Noise level (dB) near each frequency: the larger of the two sides, each with its low third. Lines do not change it."""
+def _sides(f, level):
+    """Noise level (dB) below and above each frequency, each with its low third: lines do not change it."""
     side = lambda low, high: np.array([np.percentile(level[a:b], 33) if b - a > 2 else np.nan for a, b in zip(np.searchsorted(f, low * f), np.searchsorted(f, high * f))])
-    return np.fmax(side(1 / 1.6, 1 / 1.13), side(1.13, 1.6))
+    return side(1 / 1.6, 1 / 1.13), side(1.13, 1.6)
+
+
+def _floor(f, level):
+    """Noise level (dB) near each frequency: the larger of the two sides."""
+    return np.fmax(*_sides(f, level))
 
 
 def _peaks(f, level, floor, need):
@@ -476,14 +484,24 @@ def lines(flight) -> dict:
     why: why there is no mode. doubt: why there are no motors, when the log has lines that can be a false answer."""
     f, steady = flight.f, flight.steady
 
-    def peaks(spectra, axes):  # the median over the windows: a line of one stick movement is not in it
+    def peaks(spectra, floor, need):  # the median over the windows: a line of one stick movement is not in it
         level = db(np.median(spectra[steady], 0))
-        error = 5.4 / math.sqrt(0.6 * steady.sum() * axes)  # of the median (dB), with half overlap
-        need = max(MIN_DB if axes == 3 else MIN_DB + 1, 5 * error)
-        return [p | {"loss": _loss(flight, spectra, p["hz"]), "over": p["db"] - need} for p in _peaks(f, level, _floor(f, level), need)]
+        return [p | {"loss": _loss(flight, spectra, p["hz"]), "over": p["db"] - need} for p in _peaks(f, level, floor(level), need)]
+
+    error = lambda axes: 5.4 / math.sqrt(0.6 * steady.sum() * axes)  # of the median (dB), with half overlap
+
+    def bumps(axis):
+        """The peaks that can be a mode. The noise often has a slope: the mean of the two sides is the noise at the peak."""
+        need = max(MODE_DB, 5 * error(3)) if axis is None else max(MODE_DB + 2, 5 * error(1))
+
+        def floor(level):
+            low, high = _sides(f, level)
+            return np.fmax(np.where(np.isnan(low + high), np.fmax(low, high), 0.5 * (low + high)), np.fmax(low, high) - need + EDGE_DB)
+
+        return peaks(mean if axis is None else flight.before[:, axis], floor, need)
 
     mean = flight.before.mean(1)
-    every = peaks(mean, 3)
+    every = peaks(mean, lambda level: _floor(f, level), max(MIN_DB, 5 * error(3)))
     comb = _comb(flight, mean)
     motors = _rotors(flight, mean, comb) or _motors(every)
     if doubt := _doubt(flight, mean, motors, comb):
@@ -503,7 +521,7 @@ def lines(flight) -> dict:
         return any(abs(x - p["hz"]) < max(0.03 * p["hz"], 2.5 * f[1]) for x in folded)
 
     for axis in (None, 0, 1, 2):
-        for p in every if axis is None else peaks(flight.before[:, axis], 1):
+        for p in bumps(axis):
             if not MODE_BAND[0] <= p["hz"] <= min(MODE_BAND[1], 0.42 * flight.hz) or not MIN_WIDTH < p["width"] / p["hz"] < MAX_WIDTH or of_motor(p):
                 continue
             if p["loss"] is None:
