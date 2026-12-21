@@ -2,10 +2,13 @@
 
     python tests/noise_flights.py fly --out ~/am_noise_runs/ref --instance 200 --jobs 2
     python tests/noise_flights.py score ~/am_noise_runs/ref
+    python tests/noise_flights.py fly --out ~/am_noise_runs/tune --set tune     # then: compare --out ~/am_noise_runs/tune
 
 Each flight: ArduMorph tune, takeoff to 10 m, 40 s of hover, the stick doublets of docs/flight-test.md section 4 on roll, pitch and
 yaw. OUT/<case>/log.bin is the log and OUT/<case>/truth.json the truth of the plant: the speed of each rotor in the hover, the
 bending mode and how far it is above the rest of the gyro signal (dB, from the signals of the plant, not from the log).
+`compare` calibrates each vehicle of the set `tune` with its log, tunes it with and without the found bending mode, and flies the
+standard test flight (chirps) with the two tunes in the same plant.
 A case with a truth.json is not flown again. Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py.
 
 The hover of the default rough plant does not excite its bending mode: in quad10 seed 1 the peak is 20 dB below the white gyro noise.
@@ -86,6 +89,11 @@ CASES = {
     "hexa15_weak8": case("hexa15", 62, mode=1.3, db=8),
     "y6_weak7": case("y6", 63, mode=0.8, db=7),
     "quad5_weak3": case("quad5", 64, mode=0.7, db=3),
+    "quad10_weak1": case("quad10", 65, mode=0.8, db=1),
+    "hexa15_weak1": case("hexa15", 66, mode=1.3, db=1),
+    "y6_weak1": case("y6", 67, mode=0.8, db=1),
+    "quad5_weak-1": case("quad5", 68, mode=0.7, db=-1),
+    "tquad_weak1": case("tquad", 69, mode=0.7, db=1),
     # holdout: flown after the limits of ardumorph/noise.py were set with the cases above
     "new_tricopter_mode": case("tricopter", 71, mode=0.7, db=14),
     "new_tricopter_rigid": case("tricopter", 72, mode=0, db=14),
@@ -105,6 +113,16 @@ CASES = {
     "new_quadplane_mode": case("quadplane", 86, mode=1.0, db=12),
     "new_quadplane_low25": case("quadplane", 87, notch=0.75, db=None),
     "new_wing45_mode": case("wing45", 88, mode=0.8, db=12),
+}
+
+# vehicles with a mode 25% or more away from 15 / arm length, for `compare`; the second value is the tune profile
+TUNE = {
+    "tune_quad10_soft": (case("quad10", 101, mode=0.3, db=14), "sport"),
+    "tune_quad10_stiff": (case("quad10", 102, mode=1.9, db=14), "standard"),
+    "tune_hexa15_soft": (case("hexa15", 103, mode=0.4, db=14), "sport"),
+    "tune_y6_soft": (case("y6", 104, mode=0.3, db=14), "sport"),
+    "tune_deadcat7_soft": (case("deadcat7", 105, mode=0.35, db=12), "standard"),
+    "tune_x8_soft": (case("x8_coax", 106, mode=0.6, db=14), "standard"),
 }
 
 
@@ -208,25 +226,65 @@ def fly(name, c, instance, out):
     print(name, json.dumps({k: truth[k] for k in ("rotor_hz", "mode_hz", "guard", "seconds")} | {"mode_db": truth.get("mode_db")}, default=float), flush=True)
 
 
-def worker(jobs, instance, out):
+def compare(name, instance, out):
+    """Tune with and without the mode that the log shows, fly the two tunes, and write OUT/<case>/compare.json."""
+    import copy
+    import tomllib
+
+    from ardumorph import calibrate, sitl, validate
+    from ardumorph.predict import predict
+    from ardumorph.spec import parse_spec
+
+    c, profile = TUNE[name]
+    given = tomllib.loads((ROOT / f"examples/{c['vehicle']}.toml").read_text(encoding="utf-8"))
+    low, high = given["mass"]["min_kg"], given["mass"]["max_kg"]
+    given["mass"]["max_kg"] = round(low + 0.5 * (high - low), 3)  # the weak rotors of some seeds do not lift the full payload within the throttle limit
+    after, measured = calibrate.calibrate(given, out / name / "log.bin")
+    before = copy.deepcopy(after)
+    before["mass"].pop("bending_hz", None)
+    truth = json.loads((out / name / "truth.json").read_text())
+    result, base = {"true_hz": truth["mode_hz"], "estimate_hz": truth["arm_hz"], "found_hz": measured.bending_hz, "profile": profile}, sitl.Airframe
+    for key, d in (("before", before), ("after", after)):
+        prediction = predict(parse_spec(d), profile=profile)
+        gains = {k: v for k, v in prediction.values.items() if k.startswith(("ATC_RAT_RLL_", "ATC_RAT_PIT_", "ATC_ANG_RLL_P", "ATC_ANG_PIT_P"))}
+        if key == "after" and gains == result["before"]["gains"]:
+            result["after"] = "same tune"
+            break
+        sitl.Airframe = plant(c | {"db": None}, base)
+        try:
+            flown = validate.run(prediction, out / name / key, instance=instance, rough=sitl.Rough(seed=c["seed"], noise=c["noise"], vibration=c["vibration"]))
+        finally:
+            sitl.Airframe = base
+        result[key] = {"gains": gains} | {k: round(v, 2) for k, v in flown.items() if k.startswith(("pm_", "gm_", "rate_error_"))}
+    (out / name / "compare.json").write_text(json.dumps(result, indent=1))
+    low = lambda r, k: min(v for n, v in r.items() if n.startswith(k) and not n.endswith("yaw"))
+    show = lambda r: r if isinstance(r, str) else f"P {r['gains']['ATC_RAT_RLL_P']:.4f} D {r['gains']['ATC_RAT_RLL_D']:.5f} lowest margins {low(r, 'pm_'):.1f} deg {low(r, 'gm_'):.1f} dB"
+    print(f"{name} ({profile}): mode {result['true_hz']:.1f} Hz, estimate {result['estimate_hz']:.1f}, found {result['found_hz']}; before: {show(result['before'])}; after: {show(result['after'])}", flush=True)
+
+
+def worker(jobs, instance, out, what):
     for name in jobs:
         try:
-            fly(name, CASES[name], instance, out)
+            if what == "compare":
+                compare(name, instance, out)
+            else:
+                fly(name, CASES[name] if name in CASES else TUNE[name][0], instance, out)
         except Exception as error:
             print(name, "FAILED", type(error).__name__, str(error)[:300], flush=True)
 
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("fly", "score"))
+    ap.add_argument("what", choices=("fly", "score", "compare"))
     ap.add_argument("folder", nargs="?", type=Path)
     ap.add_argument("--out", type=Path)
     ap.add_argument("--only", default="")
+    ap.add_argument("--set", choices=("reference", "tune"), default="reference")
     ap.add_argument("--instance", type=int, default=200)
     ap.add_argument("--jobs", type=int, default=2)
     a = ap.parse_args(argv)
     out = a.out or a.folder
-    names = [n for n in CASES if not a.only or n in a.only.split(",")]
+    names = [n for n in (TUNE if a.set == "tune" or a.what == "compare" else CASES) if not a.only or n in a.only.split(",")]
     if a.what == "score":
         return score(out, names)
     import ardumorph
@@ -234,9 +292,9 @@ def main(argv):
     if not Path(ardumorph.__file__).resolve().is_relative_to(ROOT):
         sys.exit(f"ardumorph is imported from {ardumorph.__file__}, not from {ROOT}: set PYTHONPATH={ROOT}")
     out.mkdir(parents=True, exist_ok=True)
-    todo = [n for n in names if not (out / n / "truth.json").exists()]
+    todo = [n for n in names if not (out / n / ("compare.json" if a.what == "compare" else "truth.json")).exists()]
     print(len(todo), "flights", flush=True)
-    procs = [multiprocessing.get_context("fork").Process(target=worker, args=(todo[k :: a.jobs], a.instance + k, out)) for k in range(a.jobs)]
+    procs = [multiprocessing.get_context("fork").Process(target=worker, args=(todo[k :: a.jobs], a.instance + k, out, a.what)) for k in range(a.jobs)]
     for p in procs:
         p.start()
     for p in procs:

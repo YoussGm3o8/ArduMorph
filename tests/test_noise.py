@@ -3,6 +3,7 @@
 import json
 import math
 import struct
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from ardumorph import calibrate, cli, noise, tune
 from ardumorph.physics import FLEX_HZ_M, analyze
 from ardumorph.spec import SpecError, parse_spec, to_toml
 
+DATA = Path(__file__).parent / "data"
 HZ = 1000.0  # gyro
 PARAMS = {"INS_RAW_LOG_OPT": 9, "INS_GYRO_FILTER": 40, "INS_HNTCH_ENABLE": 1, "INS_HNTCH_MODE": 1, "INS_HNTCH_FREQ": 80, "INS_HNTCH_BW": 40, "INS_HNTCH_REF": 0.3,
           "INS_HNTCH_ATT": 40, "INS_HNTCH_HMNCS": 3, "INS_HNTCH_OPTS": 0, "MOT_PWM_MIN": 1000, "MOT_PWM_MAX": 2000, "MOT_SPIN_MIN": 0.15, "MOT_SPIN_MAX": 0.95, "MOT_THST_EXPO": 0.65,
@@ -231,6 +233,40 @@ def test_calibrate_writes_the_bending_mode_and_the_tuner_uses_it(tmp_path, monke
             parse_spec(d | {"mass": d["mass"] | {"bending_hz": wrong}})
 
 
-def test_the_notch_formula_agrees_with_the_filter_of_the_firmware():
-    """INS_HNTCH as in the simulated flight quad10_default: |after / before| of the raw gyro log at some frequencies."""
-    pytest.skip("filled from the reference flight")
+def test_the_filter_formula_agrees_with_the_firmware():
+    """ArduCopter 4.7.3 SITL, flight quad5_default of noise_flights.py, 40 s of hover: the cross spectrum of the raw gyro before and
+    after the filters (INS_RAW_LOG_OPT 9), with coherence 1.000. Notch at 143 Hz, 71.5 Hz wide, 40 dB, harmonics 1 and 3."""
+    hz, size, phase = np.array([[9.8, 0.9986, -13.2], [20.0, 0.9946, -27.6], [40.0, 0.9444, -58.3], [60.1, 0.7941, -91.7], [69.8, 0.6893, -107.9],
+                                [100.1, 0.3626, -154.4], [120.1, 0.1785, 173.0], [200.2, 0.0815, -125.3], [299.8, 0.0267, -165.3]]).T
+    gain = noise.notch_response(hz, 1000.0, 143.0, 71.5, 40.0, 5, 0) * noise.lowpass_response(hz, 1000.0, 72.0)
+    assert np.abs(gain) == pytest.approx(size, rel=0.01)
+    assert np.abs(np.degrees(np.angle(gain * np.exp(-1j * np.radians(phase))))).max() < 1.0
+
+
+def sitl_log(path, params=()):
+    """data/hover_quad10_mode.npz as a log: the last 14 s of the hover and the stick doublets of the flight quad10_mode."""
+    part = np.load(DATA / "hover_quad10_mode.npz")
+    values = dict(zip(part["names"].tolist(), part["values"].tolist())) | dict(params)
+    t = 10_000_000 + int(part["first_us"]) + np.r_[0, np.cumsum(part["step_us"].astype(int))]
+    rate_t, out_t = (10_000_000 + 1000 * part[k].astype(int) for k in ("rate_ms", "rcou_ms"))
+    rows = [message(51, "PARM", "QNf", {"TimeUS": np.zeros(len(values)), "Name": np.array([k.encode() for k in values]), "Value": np.array(list(values.values()))}),
+            message(50, "RATE", "Qffffffffff", {"TimeUS": rate_t} | {k: 0 * rate_t for k in ("RDes", "R", "PDes", "P", "YDes", "Y")} | dict(zip(("ROut", "POut", "YOut", "AOut"), part["rate"]))),
+            message(52, "RCOU", "QHHHH", {"TimeUS": out_t} | {f"C{k + 1}": x for k, x in enumerate(part["rcou"])}),
+            message(53, "GYR", "QBQfff", {"TimeUS": t, "I": 0 * t, "SampleUS": t} | dict(zip(noise.GYRO, part["gyro"] / 5000.0)))]
+    path.write_bytes(b"".join(rows))
+    return path, part
+
+
+@pytest.mark.parametrize("notch", [1.0, 0.75, 1.25, 0.0])
+def test_a_sitl_flight_gives_its_true_motors_mode_and_notch(tmp_path, notch):
+    _, part = sitl_log(tmp_path / "right.bin")
+    given = dict(zip(part["names"].tolist(), part["values"].tolist()))
+    params = {k: given[k] * notch for k in ("INS_HNTCH_FREQ", "INS_HNTCH_BW")} if notch else {"INS_HNTCH_ENABLE": 0}
+    result = noise.analyse(sitl_log(tmp_path / "log.bin", params)[0])
+    assert near(result["motors"], part["rotor_hz"])
+    assert result["mode"] == pytest.approx(float(part["mode_hz"]), rel=0.05)
+    new = {name: value for name, _, value in result["changes"]}
+    if notch == 1:
+        assert result["wrong"] == "" and not new
+    else:
+        assert new["INS_HNTCH_FREQ"] == pytest.approx(part["rotor_hz"].mean(), rel=0.05)

@@ -78,10 +78,12 @@ def _messages(data: bytes, at: np.ndarray, size: np.ndarray, last: bool) -> tupl
     """Positions of the messages in a part of a log, and where the next part starts. at: _sync_places. size: [256] bytes of each
     message number, 0 = unknown."""
     raw = np.frombuffer(data, "u1")
-    at = at[size[raw[at + 2]] > 0]
+    length = size[raw[at + 2]]
+    known = length > 0
+    at = at[known]
     if not len(at):
         return at, len(data) if last else max(len(data) - 2, 0)
-    end = at + size[raw[at + 2]]
+    end = at + length[known]
     # a message starts where the one before it ends. The two sync bytes can also be in the data of a message: such a place breaks the
     # chain, and the walk below goes over it.
     stops = np.append(np.flatnonzero(end[:-1] != at[1:]), len(at) - 1)
@@ -134,7 +136,8 @@ def _scan(path, types: tuple[str, ...]) -> dict:
             if not block:
                 break
             data = data[rest:]
-    return {name: Table(np.concatenate(rows[number]).view(dtype), scales) for number, (name, dtype, scales) in layout.items() if rows[number]}
+    del data
+    return {name: Table(np.concatenate(rows.pop(number)).view(dtype), scales) for number, (name, dtype, scales) in layout.items() if rows[number]}  # pop: frees the parts
 
 
 def read_params(path) -> dict[str, float]:
