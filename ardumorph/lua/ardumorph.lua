@@ -32,11 +32,9 @@ local AC = {
     STICK_STEP = 0.05, -- change of a stick between two updates that counts as a pilot input (a held stick is no input)
     STICK_CAP = 2.0, -- s. A pilot who moves the sticks for longer than this does not hold off the guard: an oscillation goes on.
     VIEW_C = math.cos(DATA.view), VIEW_S = math.sin(DATA.view),
-    CUTS = {0.80, 0.65},  -- guard factor after the first and the second trip of an axis; the next trips use GUARD_STEP
-    RECOVER = 15.0,       -- s of calm flight with no count before the factor of an axis goes back to 1 (after the first trip only)
+    CUTS = {0.80, 0.65},  -- guard factor after the first and the second trip of an axis; the next trips use GUARD_STEP. A cut stays until the disarm.
     DIFF = 0.3,           -- a gyro-only count needs an oscillation: the power of the change between two updates is this part of the AC power (about 2.3 Hz at 25 Hz). A smooth S-turn has 0.06.
     OSC_DEFAULT = 5,      -- AMRF_OSC default. The gyro-only floor AC.MIN scales with AMRF_OSC above it.
-    LATCH = 2,            -- trips on one axis in a flight after which the factor stays down
 }
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)
 local OSC_TC = 5.0           -- s, low-pass on the slew-rate level
@@ -178,8 +176,8 @@ local reboot_warned = false
 local hover = INIT_HOVER
 local guard = {RLL = 1, PIT = 1, YAW = 1}
 local osc_time = {RLL = 0, PIT = 0, YAW = 0}
--- per axis: trips in this flight, s of calm with no count, and the path of the count (slew, ac, fast) for the AMRG log
-local gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, quiet = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
+-- per axis: trips in this flight and the path of the count (slew, ac, fast) for the AMRG log
+local gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
 local osc_level = {}  -- slew rate of each axis in normal flight; initialized after OSC_WARMUP airborne
 local osc_rate_buf = {}  -- pre-allocated buffer to avoid per-tick table allocations at 25 Hz
 local osc_body = 0       -- (rad/s)^2, 1 s mean square body rate for quiet-level gating
@@ -408,21 +406,8 @@ local function update_guard(flying)
                 gstate.trips[axis] = n
                 guard[axis] = AC.CUTS[n] or math.max(guard[axis] * GUARD_STEP, GUARD_MIN)
                 osc_time[axis] = 0
-                gstate.quiet[axis] = 0
                 gcs:send_text(4, string.format("ArduMorph: %s osc, factor %.2f, land and disarm", axis, guard[axis]))
                 guard_event(axis, gstate.why[axis])
-            end
-            -- recovery: calm flight with no count for AC.RECOVER; the second trip on an axis stays
-            if calm and osc_time[axis] == 0 then
-                gstate.quiet[axis] = gstate.quiet[axis] + DT
-            elseif osc_time[axis] > 0 or not calm then
-                gstate.quiet[axis] = 0
-            end
-            if guard[axis] < 1 and gstate.trips[axis] < AC.LATCH and gstate.quiet[axis] > AC.RECOVER then
-                guard[axis] = 1
-                gstate.quiet[axis] = 0
-                gcs:send_text(4, string.format("ArduMorph: %s recovered, factor %.2f", axis, guard[axis]))
-                guard_event(axis, "recover")
             end
         end
     end
@@ -539,7 +524,7 @@ local function update()
         armed_prev = false
         -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
         guard = {RLL = 1, PIT = 1, YAW = 1}
-        gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, quiet = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
+        gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
         osc_time, osc_level, osc_body, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
         ogs, stick.time, stick.run = new_gyro_state(), 0, 0
         lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false

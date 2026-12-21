@@ -953,43 +953,23 @@ def test_lua_guard_cuts_in_graded_steps():
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
-def test_lua_guard_recovers_after_15_s_of_quiet_after_the_first_trip():
+def test_lua_guard_cut_stays_after_30_s_of_calm_and_the_next_trip_cuts_further():
+    """No recovery in flight: a cut stays until the disarm, whatever the calm time after it."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
     init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
     scenario = GUARD_STEPS + """
     ring(2.2)
     local cut = gr()
-    calm(12)
-    local early = gr()
-    calm(6)
-    print(string.format('{"cut":%.3f,"early":%.3f,"late":%.3f,"amrg":%s}', cut, early, gr(), amrg()))
+    calm(30)
+    local after = gr()
+    ring(2.2)
+    print(string.format('{"cut":%.3f,"after":%.3f,"second":%.3f,"amrg":%s}', cut, after, gr(), amrg()))
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["cut"] == pytest.approx(0.80, abs=1e-3)
-    assert out["early"] == pytest.approx(0.80, abs=1e-3)  # not yet 15 s of quiet
-    assert out["late"] == pytest.approx(1.0)
-    assert [r[1] for r in out["amrg"]] == ["ac", "recover"]
-    assert out["amrg"][1][2] == pytest.approx(1.0)
-
-
-@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
-def test_lua_guard_latches_after_the_second_trip_on_an_axis():
-    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
-    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
-    scenario = GUARD_STEPS + """
-    ring(2.2)       -- trip 1: 0.80
-    calm(18)        -- recovery to 1
-    local rec = gr()
-    ring(2.2)       -- trip 2: the cut is 0.65 and it stays
-    local cut = gr()
-    calm(40)
-    print(string.format('{"rec":%.3f,"cut":%.3f,"after":%.3f,"amrg":%s}', rec, cut, gr(), amrg()))
-    """
-    out = _run_lua(p.script, scenario, init=init)
-    assert out["rec"] == pytest.approx(1.0)
-    assert out["cut"] == pytest.approx(0.65, abs=1e-3)
-    assert out["after"] == pytest.approx(0.65, abs=1e-3)
-    assert [r[1] for r in out["amrg"]] == ["ac", "recover", "ac"]
+    assert out["after"] == pytest.approx(0.80, abs=1e-3)
+    assert out["second"] == pytest.approx(0.65, abs=1e-3)
+    assert [r[1] for r in out["amrg"]] == ["ac", "ac"]
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")

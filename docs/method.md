@@ -625,14 +625,12 @@ The count of the gyro alone has three limits. The AC power must exceed the floor
 The fast trip tests each axis. The AC rate of that axis must reach 45 deg/s RMS and must oscillate. A flip has a one-sided AC rate and does not fast-trip any axis.
 An oscillation near 25 Hz aliases to 0 Hz in the gyro samples. The count of the slew rate then does not see movement, because it uses the AC part. A steady turn gives the same signal, so the script does not count such a case.
 The guard cuts in steps. The first trip of an axis sets the factor of that axis to 0.80. The second trip sets it to 0.65. Each later trip multiplies it by 0.7. The minimum is 0.25.
-After the first trip, the factor goes back to 1 when the axis has 15 s of calm flight with no count (`AC.RECOVER`). Calm flight means no pilot input, no flip and no turn. The second trip on an axis in one flight latches the factor: the axis gets no more recovery until disarm.
-If the oscillation comes back after a recovery, that is the second trip. The factor goes to 0.65 and stays.
+A cut stays until the disarm. The script has no recovery in flight. A recovery fixed none of the oscillations in the bench, and a false trip does not happen there.
 The cut is the same for all causes. A cut of D alone for high-frequency noise was not added.
 The tuner floor of angle P (3.0) applies to the value before the guard factor. The guard then multiplies angle P by the same factor as rate P, down to 0.5. Angle P does not stay at 3.0, and the angle loop stays below the rate crossover.
 The script multiplies rate P, rate D, rate FF, and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
 The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each trip. `<axis>` is `RLL`, `PIT` or `YAW`.
-For each recovery, it sends `ArduMorph: <axis> recovered, factor 1.00`.
-The `AMRF` log message does not change. The `AMRG` log message has one row for each trip and each recovery: `Axis` (`RLL`, `PIT` or `YAW`), `Why` and `Fac` (the new factor). `Why` is `slew` (the slew rate count), `ac` (the gyro count, with a low slew rate), `fast` (the fast trip) or `recover`.
+The `AMRF` log message does not change. The `AMRG` log message has one row for each trip: `Axis` (`RLL`, `PIT` or `YAW`), `Why` and `Fac` (the new factor). `Why` is `slew` (the slew rate count), `ac` (the gyro count, with a low slew rate) or `fast` (the fast trip).
 
 The guard is for a vehicle that has more loop gain than the model, for example from wrong specification data.
 Gyro noise and rotor vibration give a high slew rate, but the body rate stays low. Thus they go into the level, and the guard does not operate.
