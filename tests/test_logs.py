@@ -180,8 +180,8 @@ def test_a_chirp_that_noise_hides_is_not_measured():
 
 @pytest.mark.parametrize("stopped", [False, True])
 def test_a_mixer_chirp_is_measured_only_in_its_own_time(tmp_path, capsys, stopped):
-    """Motor clipping 20 s after a SYSID roll chirp also makes out differ from pid. Before, the analysis of the chirp ran to
-    the clipping too, and the 20 s without log rows between them read as lost rows: "fly the chirp again".
+    """Motor clipping 5 s after a SYSID roll chirp also makes out differ from pid. Before, the analysis of the chirp ran to
+    the clipping too, and the 5 s without log rows between them read as lost rows: "fly the chirp again".
     TR is the whole chirp, fades included. stopped: the pilot stops a 70 s chirp after 30 s; the SIDD samples show the end."""
     from ardumorph import cli
 
@@ -192,7 +192,7 @@ def test_a_mixer_chirp_is_measured_only_in_its_own_time(tmp_path, capsys, stoppe
 
     flight = chirp_flight()
     us = np.arange(1, len(flight.t) + 1) * 2500
-    clip_us = us[-1] + 20_000_000 + np.arange(1, 801) * 2500  # 2 s of clipped motors, 20 s later
+    clip_us = us[-1] + 5_000_000 + np.arange(1, 801) * 2500  # 2 s of clipped motors, 5 s later: before TFin + TC + TR + TFout
     t_us = np.concatenate([us, clip_us])
     pid = np.concatenate([flight.pid, np.zeros(len(clip_us))])
     out = np.concatenate([flight.out, np.full(len(clip_us), -0.1)])

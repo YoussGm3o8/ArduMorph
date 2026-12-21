@@ -82,8 +82,10 @@ def _analyze(args):
         if "TR" in settings:
             end = min(end, start + settings["TR"][i] + 1.5)
         if samples is not None and "Targ" in samples:
-            sent = samples["t"][(samples["t"] >= start) & (samples["t"] <= end) & (np.abs(samples["Targ"]) > 1e-6)]
-            end = min(end, sent[-1] + 0.1) if len(sent) else end
+            here = (samples["t"] >= start) & (samples["t"] <= end)
+            sent = samples["t"][here & (np.abs(samples["Targ"]) > 1e-6)]
+            if here.any():  # stopped before the first sample: no chirp
+                end = min(end, sent[-1] + 0.1) if len(sent) else start
         return start, end
 
     surfaces = [] if settings is None else np.flatnonzero(np.isin(settings["Ax"], (22, 23)))  # chirps of a Plane in forward flight
