@@ -635,3 +635,54 @@ def test_span_points_are_the_strips_of_the_aero_model(name, sweep, dihedral):
             w["dihedral_deg"] = dihedral
     for w in parse_spec(raw).wings:
         assert aero.span_points(w, aero._STRIP_FRAC) == pytest.approx(aero.wing_geom(w)[4], abs=1e-12)
+
+
+def _part_surface(wing, kind, span_fraction, dihedral=None, offset_halves=False):
+    def change(raw):
+        if offset_halves:
+            _vtail_halves(raw)
+        if dihedral is not None:
+            raw["wings"][wing]["dihedral_deg"] = dihedral
+        for s in raw["surfaces"]:
+            if s["type"] == kind:
+                s["span_fraction"] = list(span_fraction)
+    return _swept("plane", change)
+
+
+@pytest.mark.parametrize("raw", [
+    _part_surface(1, "ruddervator", (0.0, 0.5), offset_halves=True),
+    _part_surface(2, "rudder", (0.0, 0.5)),
+    _part_surface(2, "rudder", (0.0, 0.5), dihedral=-90.0),
+], ids=["vtail_half_ruddervator", "fin_lower_rudder", "fin_down_lower_rudder"])
+def test_a_surface_on_part_of_an_offset_panel_sits_on_its_span_as_in_the_aero_strips(tmp_path, raw):
+    # A fin or an offset V-tail half is one panel from root to tip (aero.panel_coord): a surface over part of it, and the
+    # fixed rest, have the area and the centre of the strips that aero.surface_weights gives. Before, Gazebo put the surface
+    # at the middle of the panel and the fixed part at the root, as for two halves of a centred wing.
+    from ardumorph import aero
+
+    s = parse_spec(raw)
+    root = ET.parse(gazebo_export.export(s, tmp_path / "m")["model"]).getroot()
+    lift = [p for p in root.findall("./model/plugin")
+            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
+    checked = 0
+    for wi, w in enumerate(s.wings):
+        if aero._centered(float(w.position[1]), float(w.dihedral)):
+            continue
+        strips = aero.span_points(w, aero._STRIP_FRAC)
+        line = np.array([gazebo_export._flu(q) for q in aero.span_points(w, np.linspace(-0.5, 0.5, 2001))])
+        mine = [p for p in lift if np.linalg.norm(line - _parse_vec(p.findtext("cp")), axis=1).min() < 1e-3]
+        shares = [(f"{surf.kind}_{si}_joint", aero.surface_weights(w, surf.span_fraction, rudder=surf.kind == "rudder"))
+                  for si, surf in enumerate(s.surfaces) if surf.wing == wi]
+        shares.append((None, 1.0 - sum(share for _, share in shares)))
+        for joint, share in shares:
+            plugs = [p for p in mine if p.findtext("control_joint_name") == joint]
+            if share.sum() < 1e-9:
+                assert not plugs
+                continue
+            area = np.array([float(p.findtext("area")) for p in plugs])
+            cp = np.array([_parse_vec(p.findtext("cp")) for p in plugs])
+            assert area.sum() == pytest.approx(w.area * share.mean(), rel=1e-3)
+            assert area @ cp / area.sum() == pytest.approx(gazebo_export._flu(share @ strips / share.sum()), abs=2e-3)
+            checked += 1
+    assert checked >= 2
+

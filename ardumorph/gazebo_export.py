@@ -962,8 +962,15 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         # a centered wing with dihedral is two half-wings that lean in, as in aero._wing_geom; a fin or an offset panel is one plate
         mirrored = abs(float(wing.position[1])) < 1e-3 and 0.0 < abs(wing.dihedral) < math.radians(85.0)
 
+        # a fin or an offset panel is one panel from root to tip (aero.panel_coord): a piece (u0, u1) is one plate at its own centre.
+        # A rudder counts along the signed span from the bottom of the fin (aero.surface_weights).
+        panel = not aero._centered(float(wing.position[1]), float(wing.dihedral))
+        tip = 1.0 if any(s["name"].startswith("rudder_") for s in wing_surfs) else aero._tip_sign(float(wing.position[1]), float(wing.dihedral))
+
         def piece_cp(u0, u1, side):
             """Centre of the span from u0 to u1 (fractions of the half span from the centre line) on one side (+1: left)."""
+            if panel:
+                return _flu(aero.span_points(wing, [tip * (0.5 * (u0 + u1) - 0.5)])[0])
             return _flu(aero.span_points(wing, [-side * 0.25 * (u0 + u1)])[0])
 
         split = mirrored or bool(wing.sweep)  # else the two halves of a piece have their centre at the root
@@ -971,6 +978,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         def lift(area, pieces, joint=None, rad_to_cl=0.0):
             """Lift plugins of the pieces (u0, u1) of each half span, on both halves. A flat unswept wing is one plate."""
             length = sum(u1 - u0 for u0, u1 in pieces)
+            if panel:
+                return [_wing_lift_drag_xml(area * (u1 - u0) / length, aspect, wing.incidence, wing.dihedral, piece_cp(u0, u1, 0.0), spec.cd0, joint, rad_to_cl)
+                        for u0, u1 in pieces]
             if not split:
                 return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0, joint, rad_to_cl)]
             return [_wing_lift_drag_xml(0.5 * area * (u1 - u0) / length, aspect, wing.incidence, -side * wing.dihedral if mirrored else wing.dihedral,
@@ -1012,7 +1022,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         for s in wing_surfs:
             u0, u1 = s["span_fraction"]
             if s["side"] == 0.0:  # one piece (an elevator, a rudder, a single V-tail half): its area is the span that it hinges
-                plugins_xml += lift(wing.area * (u1 - u0), [(u0, u1)], hinge(s, cp_base), s["rad_to_cl"])
+                plugins_xml += lift(wing.area * (u1 - u0), [(u0, u1)], hinge(s, piece_cp(u0, u1, 0.0) if panel else cp_base), s["rad_to_cl"])
             else:  # one of a pair (aileron, elevon): its own half only. side +1: left (FLU +y)
                 side, cp = s["side"], piece_cp(u0, u1, s["side"])
                 plugins_xml.append(_wing_lift_drag_xml(0.5 * wing.area * (u1 - u0), aspect, wing.incidence,
