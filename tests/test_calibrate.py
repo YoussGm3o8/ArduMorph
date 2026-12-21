@@ -558,3 +558,16 @@ def test_a_spec_with_a_tau_s_on_every_motor_is_calibrated_for_the_sport_profile(
     out, _ = calibrate.calibrate(raw, "unused.bin")
     assert all(m["tau_s"] == pytest.approx(0.045) for m in out["motors"])
     predict(parse_spec(out), iters=20, profile="sport")  # ValueError: the sport profile needs a calibrated specification
+
+
+def test_a_steady_hover_lean_above_5_degrees_still_gives_the_hover_throttle(tmp_path):
+    """A constant lean (steady wind or CG trim) makes the 20th percentile of the tilt equal to its minimum: the strict
+    test left no sample and the hover throttle was NaN."""
+    d = example("quad10")
+    hover_log(tmp_path / "base.bin", d, seconds=30.0)
+    t_att = np.arange(1.0, 31.0, 0.01)
+    att_rows = [(int(ti * 1e6), 0.0, 6.0, 0.0, 0.0) for ti in t_att]
+    log_path = tmp_path / "lean.bin"
+    log_path.write_bytes((tmp_path / "base.bin").read_bytes() + _pack_message(52, "ATT", "Qffff", ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch"], att_rows))
+    _, hover, _ = calibrate._flight(log_path, use_att=True)
+    assert hover == pytest.approx(analyze(parse_spec(d)).min.hover, abs=0.01)

@@ -86,7 +86,7 @@ def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
         pitch_med = abs(float(np.median(np.interp(flight["t"], att["t"], att["Pitch"]))))
         if pitch_med < 15.0:
             tilt = np.interp(flight["t"], att["t"], np.hypot(att["Roll"], att["Pitch"]))
-            level = level & (tilt < max(5.0, np.percentile(tilt[level], 20)))
+            level = level & (tilt <= max(5.0, np.percentile(tilt[level], 20)))
             att_dt = float(np.median(np.diff(att["t"]))) if len(att["t"]) >= 2 else 0.0
             if att_dt > 0.0 and (1.0 / att_dt) >= 25.0 and "DesRoll" in att and "DesPitch" in att:
                 att_des = {k: np.interp(flight["t"], att["t"], att[k]) for k in ("DesRoll", "DesPitch")}
