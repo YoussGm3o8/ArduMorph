@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Upload (fix): every upload to ArduPlane with the Lua script failed with "the firmware does not have 1 parameters (SCR_HEAP_SIZE)". Just after a reboot, ArduPlane lists only some of its parameters, so the upload did not send `SCR_HEAP_SIZE`. Now the parameter list is used only before the first reboot.
+- Upload (fix): a bicopter tiltrotor on a new ArduPlane stopped with a config error after the upload. `Q_FRAME_CLASS = 10` was set one boot before `Q_TILT_TYPE = 3`, and at that boot ArduPlane saved `Q_TAILSIT_ENABLE = 1`. Now `Q_FRAME_CLASS` is set in the same pass as `Q_TILT_TYPE`. If an earlier upload already saved `Q_TAILSIT_ENABLE = 1`, set it to 0, then upload again.
+- Tiltrotors (fix): `Q_TILT_RATE_UP` and `Q_TILT_RATE_DN` are whole numbers. The firmware keeps only whole numbers, so the upload reported another value.
+- Custom frames (fix): with different propellers on the motors, the mixer factors of `FRAME_CLASS = 17` now include the thrust of each motor for one unit of output. Before, roll and pitch had up to 15 % cross-coupling and the hover had a small moment.
+- Log analysis (fix): `ardumorph analyze` and the SITL check match the plane chirp rows (`SIDD`, `SIDP`) by time. Before, one dropped row moved all later rows, and a 77 deg phase margin read as 51 deg.
+- Gazebo export (fix): motor 13 gets function 160. A wing with paired and unpaired surfaces keeps all of them. A rudder on a fin with negative dihedral turns the correct direction. A bicopter tailsitter with control surfaces uses the ArduPlane tailsitter servo functions (73 to 76).
+- Tailsitters (fix): a frame class 10 tailsitter exports `Q_A_RAT_PIT_FF = 0` and `Q_A_RAT_YAW_FF = 0`. ArduPlane sets 0.2 on this frame, and the tune has no feed-forward there.
+- Tuner (fix): the stability test of the optimizer uses the same Nyquist rule as the margin check. A stable yaw-damper loop is no longer seen as unstable. No example tune changes.
+- App (fix): planes and flying wings no longer show the "Model-space verified only" warning.
+- Development: `bench/golden.py` and `tests/test_golden.py` compare the output of every example with a snapshot. `bench/flights.py` flies fixed vehicle sets in SITL and can continue after a stop. The SITL tests run on every pull request. `docs/development.md` gives one command for each check.
+
 - Bicopter tiltrotors: `frame.class = 10` with `[vtol] type = "tiltrotor"` is now supported. ArduPlane flies it with `Q_TILT_TYPE = 3` (the default on this frame), `ThrottleLeft`/`ThrottleRight` (73/74) and `TiltMotorLeft`/`TiltMotorRight` (75/76). `[tilt] max_deg` is exported as `Q_TILT_YAW_ANGLE` (at most 30 deg, default 30 deg). The SITL plant and the Gazebo export use a linear tilt servo: 90 deg forward at 1000 us, up at the trim, back by `Q_TILT_YAW_ANGLE` at 2000 us. The report gives the servo setup (`docs/wing.md`). New example: `examples/bicopter_tiltrotor.toml`. Stock ArduPlane 4.6 and later (ArduPilot PR 26249) cut the forward thrust of this frame when the transition ends; the report warns. With a one-line firmware fix it flies the full SITL flight (`docs/wing.md`).
 - Bicopter CG warning: when the hover trim of a bicopter (Copter or tiltrotor) needs more than a quarter of the tilt range, the report warns. A bicopter has no differential thrust in pitch, so a CG that is not under the rotors uses tilt range.
 - SITL plant (fix): a servo with its trim off the middle of its PWM range scales each side of the trim by its own span.
