@@ -369,7 +369,7 @@ public partial class MainView
     {
         var count = Number(vehicles.Text);
         var start = Number(seed.Text);
-        if (count is not (>= 10 and <= 100000) || count % 1 != 0 || start is null || start % 1 != 0)
+        if (count is not (>= 10 and <= 100000) || count % 1 != 0 || start is not (>= 0 and <= 9007199254740992) || start % 1 != 0)  // up to 2^53: a double holds it exactly
         {
             trained.Text = "Enter an integer vehicle count (10–100000) and integer seed.";
             return;
@@ -377,7 +377,7 @@ public partial class MainView
         var file = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new() { SuggestedFileName = "surrogate.npz", DefaultExtension = "npz" });
         if (file?.TryGetLocalPath() is not string path) return;
         trained.Text = "Training surrogate model…";
-        var (r, problem) = await Long("train", [JsonValue.Create((int)count), JsonValue.Create((int)start), JsonValue.Create(path)]);
+        var (r, problem) = await Long("train", [JsonValue.Create((int)count), JsonValue.Create((long)start), JsonValue.Create(path)]);
         if (r == null) { trained.Text = problem; return; }
         model = (string)r["path"]!;
         trained.Text = $"Active model: {model}";
