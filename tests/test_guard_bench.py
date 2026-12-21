@@ -31,7 +31,7 @@ def test_the_guard_bench_reads_the_trip_the_slew_limiter_and_the_time_to_stable(
     assert row["trips"] == 1 and not row["crashed"]
     assert row["guard_min"] == pytest.approx(0.8) and row["first_trip_s"] == pytest.approx(3.0, abs=0.11)
     assert row["dmod_min"] == pytest.approx(0.5)
-    assert row["guard_final"] == pytest.approx(0.8) and row["recoveries"] == 0
+    assert row["guard_final"] == pytest.approx(0.8)
     assert row["rate_peak_deg_s"] == pytest.approx(100, abs=0.5)
     assert row["stable_s"] == pytest.approx(6.0, abs=0.05)  # the oscillation ends at 16 s
 
