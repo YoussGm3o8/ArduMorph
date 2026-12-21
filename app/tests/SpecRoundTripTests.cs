@@ -1023,7 +1023,7 @@ public class SpecRoundTripTests
     public void TheMenuListsComeFromTheWarmWorker()
     {
         // The upload menu (ports) and the motor list (motors) open on a click. Before, each started a new Python process.
-        foreach (var name in new[] { "check", "read", "write", "ports", "motors" })
+        foreach (var name in new[] { "check", "read", "write", "ports", "motors", "parts" })
             Assert.True(DesktopTuner.UsesWorker(name, null));
         Assert.False(DesktopTuner.UsesWorker("tune", null));
         Assert.False(DesktopTuner.UsesWorker("check", [1]));
