@@ -405,7 +405,7 @@ def _vectored_yaw(spec: Spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray
     max_rad = math.radians(vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0)
     channels = motor_channels(spec.frame_class, len(spec.rotors))
     tilt_idx = [i for i, ch in enumerate(channels) if vt.tilt_mask & (1 << ch)]
-    ka_y = sum(float(t_hover[i]) * math.sin(max_rad) * max(abs(float(spec.rotors[i].position[1] - cg[1])), 0.05) for i in tilt_idx) / j[2]
+    ka_y = sum(float(t_hover[i]) * math.sin(max_rad) * abs(float(spec.rotors[i].position[1] - cg[1])) for i in tilt_idx) / j[2]
     return ka_y, vt.tilt_tau
 
 
