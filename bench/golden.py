@@ -48,7 +48,7 @@ def cases(upset_check=False):
     out = {p.stem: (lambda p=p: predict.predict(spec.load_spec(p))) for p in sorted((ROOT / "examples").glob("*.toml"))}
     out["quad10_first_flight"] = lambda: predict.predict(spec.load_spec(ROOT / "examples/quad10.toml"), first_flight=True)
     if upset_check:
-        out["hwing_check"] = _hwing
+        out["hwing_check"] = lambda: predict.predict(_hwing())
     return out
 
 
