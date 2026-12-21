@@ -33,3 +33,14 @@ def test_the_guard_bench_reads_the_trip_the_slew_limiter_and_the_time_to_stable(
     assert row["dmod_min"] == pytest.approx(0.5)
     assert row["rate_peak_deg_s"] == pytest.approx(100, abs=0.5)
     assert row["stable_s"] == pytest.approx(6.0, abs=0.05)  # the oscillation ends at 16 s
+
+
+def test_the_stable_limit_follows_the_vibration_of_the_plant_before_the_injection(tmp_path):
+    # A rough plant vibrates at 15 deg/s RMS before and after a short oscillation: it is stable when the oscillation ends.
+    t = 5 + np.arange(10000) / 400  # 5 s before the injection at t = 10 s, 20 s after
+    roll = 15 * np.sqrt(2) * np.sin(2 * np.pi * 80 * t) + np.where((t >= 10) & (t < 13), 100 * np.sin(2 * np.pi * 5 * t), 0.0)
+    log = tmp_path / "rough.bin"
+    log.write_bytes(pack(50, "RATE", ["TimeUS", "R", "P", "Y"], [(int(x * 1e6), float(r), 0.0, 0.0) for x, r in zip(t, roll)]))
+    row = guard.measure(log, [], 10.0, False)
+    assert row["rate_before_deg_s"] == pytest.approx(15, rel=0.02)
+    assert row["stable_s"] == pytest.approx(3.0, abs=0.2)  # a 1 s window with a little of the oscillation is under 2 x 15

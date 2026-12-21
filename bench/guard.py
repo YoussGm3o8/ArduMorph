@@ -8,7 +8,8 @@ Cases: aggressive (full-stick reversals, full yaw, punch-out and chop, a flip; e
 make the tuned loop wrong in flight: gainN (the inertia divided by 10^(N/20), so N dB more loop gain) and flexF (an arm
 bending mode at F Hz that the tune does not know). A row has the trips, the lowest guard factor (AMRF GR GP GY), the lowest
 Dmod of the firmware slew limiter (PIDR PIDP PIDY), the peak body rate, the time to the first trip and the time to stable
-(body rate below 10 deg/s RMS over 1 s) after the injection. Plants: calm (gust 0) and rough (sitl.Rough).
+(body rate RMS over 1 s below 10 deg/s, or below twice its level in the 5 s before the injection on a rough plant) after
+the injection. Plants: calm (gust 0) and rough (sitl.Rough).
 Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py. A case in OUT/guard.jsonl is not flown again.
 """
 import argparse
@@ -27,7 +28,7 @@ import flights  # noqa: E402
 
 NAMES = ("quad5", "quad10", "hexa15", "x8_coax", "deadcat7", "tquad")
 CASES = ("aggressive", "gain6", "gain12", "gain20", "flex15", "flex25", "flex40")
-STABLE = 10.0  # deg/s RMS body rate over 1 s
+STABLE = 10.0  # deg/s RMS body rate over 1 s; a rough plant vibrates more: twice its level before the injection
 WATCH = 20.0  # s of flight after an injection
 
 
@@ -66,13 +67,17 @@ def measure(log, texts, start, crashed) -> dict:
     pids = [m[k] for k in ("PIDR", "PIDP", "PIDY") if k in m and "Dmod" in m[k]]
     row["dmod_min"] = float(min(p["Dmod"][p["t"] >= start].min(initial=1.0) for p in pids)) if pids else None
     r = m["RATE"]
+    level = r["R"] ** 2 + r["P"] ** 2 + r["Y"] ** 2
+    before = level[(r["t"] >= start - 5.0) & (r["t"] < start)]
+    limit = max(STABLE, 2.0 * float(np.sqrt(before.mean()))) if len(before) else STABLE
+    row["rate_before_deg_s"] = float(np.sqrt(before.mean())) if len(before) else None
     after = r["t"] >= start
     t, w = r["t"][after], np.sqrt(r["R"][after] ** 2 + r["P"][after] ** 2 + r["Y"][after] ** 2)  # deg/s
     row["rate_peak_deg_s"] = float(w.max()) if len(w) else None
     n = max(int(1.0 / max(float(np.median(np.diff(t))), 1e-3)), 1) if len(t) > 2 else 1
     rms = np.sqrt(np.convolve(w**2, np.ones(n) / n, "valid")) if len(w) >= n else np.array([])
     # stable from the start of the first 1 s window after which every window is under the limit; None: never
-    unstable = np.flatnonzero(rms >= STABLE)
+    unstable = np.flatnonzero(rms >= limit)
     row["stable_s"] = 0.0 if not len(unstable) else (float(t[unstable[-1] + 1] - start) if unstable[-1] + 1 < len(rms) else None)
     return row
 
