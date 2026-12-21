@@ -56,6 +56,33 @@ Set `ARDUMORPH_SITL_BIN` to the `arducopter` binary. Then run:
 pytest -m sitl
 ```
 
+## SITL flight benchmark
+
+`bench/flights.py` flies fixed sets of vehicles in SITL. It writes one JSON line for each flight to `OUT/flights.jsonl`. Run it in a Linux shell. On Windows, use WSL. Set `ARDUMORPH_SITL_BIN` to the `arducopter` binary.
+
+```
+python bench/flights.py --set smoke --plant calm --out runs/smoke
+python bench/flights.py --table runs/smoke
+```
+
+Sets:
+
+- `smoke`: `quad5`, `quad10` and `hexa15`. One seed in calm air takes less than 10 minutes on one core.
+- `scorecard`: the five examples of section 1 of the results page.
+- `random100`: the 100 random multirotors of section 1 (generator seed 12345).
+
+Options:
+
+- `--plant calm,gust`: `calm` has no gust. `gust` has the default gust of 0.05.
+- `--method ardumorph,quicktune,autotune`: the firmware tuners start from the prop-size rules and tune at maximum mass.
+- `--seeds 0,1,2`: one random plant for each seed.
+- `--jobs K`: fly K flights at the same time. Job n uses SITL instance `--instance` plus n.
+- `--vehicles a,b`: fly only these vehicles of the set.
+
+The run is restartable. A flight is done when its row is in `flights.jsonl`. Start the same command again to skip the finished flights. A flight that stopped with an error that is not a refusal flies again.
+
+`--table OUT` prints the summary for each plant and method: the number of flights that meet 45 deg and 6 dB, and the worst and median lowest margins. It also lists the spread of the lowest margins over the seeds of each vehicle. A vehicle marked FLAKY has seeds on both sides of a limit.
+
 ## App size
 
 Publish the app. Then give the publish folder to the size script. The script prints the total size and the eight largest files as a Markdown table.
