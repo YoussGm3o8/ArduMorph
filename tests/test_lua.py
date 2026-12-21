@@ -16,7 +16,7 @@ LUA_BIN = shutil.which("lua5.3") or shutil.which("lua")
 
 HARNESS = r"""
 local state = {
-    params = {},
+    params = {RCMAP_ROLL = 1, RCMAP_PITCH = 2, RCMAP_YAW = 4},
     texts = {},
     logs = {},
     loaded_factors = {},
@@ -31,7 +31,9 @@ local state = {
     airspeed = 0,
     accel_z = -9.80665,
     up_z = -1,
-    gyro_len = 0.02,
+    gyro_len = 0.02,  -- rad/s, amplitude of a gyro that changes sign on every update: an oscillation of the body rate
+    gyro_dc = 0,      -- rad/s, steady body rate (a flip, a turn)
+    stick = 0,        -- pilot roll, pitch and yaw input outside the dead zone
     srate = {0.5, 0.5, 0.5},
     fw_type = 2,
     in_vtol = true,
@@ -130,6 +132,7 @@ arming = {is_armed = function() return state.armed end}
 vehicle = {get_likely_flying = function() return state.flying end, get_mode = function() return state.mode or 0 end}
 FWVersion = {type = function() return state.fw_type end}
 rc = {
+    get_channel = function() return {norm_input_dz = function() return state.stick end} end,
     find_channel_for_option = function(_, opt)
         if opt == 300 and state.dial_norm ~= nil then
             return {norm_input_ignore_trim = function() return state.dial_norm end}
@@ -151,7 +154,12 @@ ahrs = {
         return out
     end,
     airspeed_estimate = function() return state.airspeed end,
-    get_gyro = function() local v = Vector3f(); v:x(state.gyro_len); return v end,
+    get_gyro = function()
+        state.gyro_calls = (state.gyro_calls or 0) + 1
+        local v = Vector3f()
+        v:x(state.gyro_dc + (state.gyro_calls % 2 == 0 and 1 or -1) * state.gyro_len)
+        return v
+    end,
     get_relative_position_D_home = function() return state.rel_d end,
 }
 AC_AttitudeControl = {
@@ -346,7 +354,7 @@ def test_lua_guard_fast_trips_on_severe_oscillation():
     local gr_doublet = state.logs[#state.logs].vals[3]
     -- Severe oscillation (> 5x limit and > 45 deg/s RMS) for 0.6 s must fast-trip before OSC_DELAY
     state.srate = {40.0, 0.2, 0.2}
-    state.gyro_len = 0.9
+    state.gyro_len = 1.2  -- the 1 Hz high-pass keeps 86% of a change of sign on every update: 1.0 rad/s AC, 57 deg/s
     for _ = 1, 15 do update() end
     local gr_severe = state.logs[#state.logs].vals[3]
     print(string.format('{"gr_d":%.3f,"gr_s":%.3f}', gr_doublet, gr_severe))
@@ -382,6 +390,84 @@ def test_lua_guard_ignores_the_slew_rate_tail_of_one_sharp_gust():
     out = _run_lua(p.script, scenario, init=init)
     assert out["calm"] == pytest.approx(1.0)
     assert out["moving"] <= 0.71
+
+
+GUARD_PREFIX = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 5 do update() end  -- 5 s of calm flight: the level of normal flight is learned
+    local function gains() return state.logs[#state.logs].vals[3] + state.logs[#state.logs].vals[4] + state.logs[#state.logs].vals[5] end
+"""
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_ignores_a_flip_and_a_sustained_turn():
+    """A flip and a long turn have a high steady body rate and a high slew rate, and no oscillation: the guard looks at the AC part."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    local before = gains()
+    -- flip: 0.2 s ramp to 6.3 rad/s (360 deg/s), 0.6 s of steady spin, 0.2 s ramp back; the slew rate is high all the time
+    state.srate = {25.0, 0.2, 0.2}
+    for i = 1, 5 do state.gyro_dc = 6.3 * i / 5; update() end
+    for _ = 1, 15 do update() end
+    for i = 4, 0, -1 do state.gyro_dc = 6.3 * i / 5; update() end
+    state.srate = {0.2, 0.2, 0.2}
+    state.gyro_dc = 0
+    for _ = 1, 25 * 4 do update() end
+    local flip = gains()
+    -- sustained turn: 57 deg/s for 6 s (1 s ramp) with a slew rate above AMRF_OSC
+    state.srate = {0.2, 0.2, 8.0}
+    for i = 1, 25 do state.gyro_dc = 1.0 * i / 25; update() end
+    for _ = 1, 25 * 6 do update() end
+    local turn = gains()
+    print(string.format('{"before":%.3f,"flip":%.3f,"turn":%.3f}', before, flip, turn))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["before"] == pytest.approx(3.0)
+    assert out["flip"] == pytest.approx(3.0)
+    assert out["turn"] == pytest.approx(3.0)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_trips_on_a_gyro_oscillation_with_a_low_slew_rate():
+    """A loop gain error of 12 dB can oscillate above the 12.5 Hz that the script samples, with a slew rate under the limit: the gyro shows it."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    local before = gains()
+    state.gyro_len = 0.15  -- 8.6 deg/s on one axis, the slew rate stays 0.2
+    for _ = 1, 25 * 5 do update() end
+    print(string.format('{"before":%.3f,"after":%.3f,"gr":%.3f}', before, gains(), state.logs[#state.logs].vals[3]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["before"] == pytest.approx(3.0)
+    assert out["gr"] <= 0.71
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_gyro_count_waits_for_the_pilot_sticks():
+    """The vehicle follows a pilot who moves the sticks: a high AC body rate is no oscillation until half a second after the last input."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.gyro_len = 0.15
+    state.stick = 0.5
+    for _ = 1, 25 * 5 do update() end
+    local sticks = gains()
+    state.stick = 0
+    for _ = 1, 12 do update() end  -- the hold after the input (0.5 s)
+    local hold = gains()
+    for _ = 1, 25 * 5 do update() end
+    print(string.format('{"sticks":%.3f,"hold":%.3f,"after":%.3f}', sticks, hold, gains()))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["sticks"] == pytest.approx(3.0)
+    assert out["hold"] == pytest.approx(3.0)
+    assert out["after"] < 3.0
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")

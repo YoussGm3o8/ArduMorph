@@ -19,8 +19,13 @@ local QUASI_STATIC_ACCEL = 0.5              -- m/s^2
 local QUASI_STATIC_TILT = math.rad(10)
 local OSC_HOLD = 1.5         -- s. The firmware slew-rate estimate decays in about 1 s after one large step.
 local OSC_FAST_HOLD = 0.4    -- s, fast-trip hold for severe (> 5x limit and > 45 deg/s RMS) oscillations
-local OSC_FAST_BODY = math.rad(45)  -- rad/s, RMS body rate for fast-trip path
-local OSC_FAST_TC = 0.2      -- s, fast RMS body-rate low-pass so severe divergence trips promptly
+local OSC_FAST_BODY = math.rad(45)  -- rad/s, RMS AC body rate for fast-trip path
+local OSC_FAST_TC = 0.2      -- s, fast low-pass on the AC body-rate power so severe divergence trips promptly
+local OSC_HP_TC = 0.16       -- s, the gyro high-pass (1 Hz): a flip or a turn is a steady rate, not an oscillation
+local OSC_AC_TC = 0.25       -- s, low-pass on the AC power of each axis
+local OSC_AC_MIN = math.rad(3)  -- rad/s, lowest AC body rate (RMS, one axis) that counts as oscillation without a high slew rate
+local OSC_TURN = math.rad(90)  -- rad/s, steady body rate (the 1 Hz low-pass of the gyro) of a flip or a spin: no count
+local MANOEUVRE_HOLD = 0.5   -- s after the last pilot input or turn: the vehicle rings and settles after a command
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)
 local OSC_TC = 5.0           -- s, low-pass on the slew-rate level
 local OSC_QUIET = math.rad(6)  -- rad/s, RMS body rate (all axes, 1 s low-pass). Above it the level stops: an oscillation or a manoeuvre.
@@ -164,12 +169,21 @@ local osc_time = {RLL = 0, PIT = 0, YAW = 0}
 local osc_level = {}  -- slew rate of each axis in normal flight; initialized after OSC_WARMUP airborne
 local osc_rate_buf = {}  -- pre-allocated buffer to avoid per-tick table allocations at 25 Hz
 local osc_body = 0       -- (rad/s)^2, 1 s mean square body rate for quiet-level gating
-local osc_body_fast = 0  -- (rad/s)^2, 0.2 s mean square body rate for fast-trip gating
+local osc_ac_fast = 0    -- (rad/s)^2, 0.2 s mean square AC body rate (all axes) for the fast trip and the movement test
+local osc_hp = {RLL = 0, PIT = 0, YAW = 0}       -- rad/s, the gyro low-pass of each axis (the DC part)
+local osc_ac = {RLL = 0, PIT = 0, YAW = 0}       -- (rad/s)^2, 0.5 s mean square AC body rate of each axis
+local osc_ac_level = {}      -- (rad/s)^2, osc_ac of each axis in normal flight, learned like osc_level
+local gyro_buf = {}          -- body rate in the frame of the attitude controller
+local calm_time = 0          -- s since the pilot moved roll, pitch or yaw, or the vehicle turned above OSC_TURN
 local osc_flying = 0     -- s since lift-off
 local vtol_off = 0       -- s since the VTOL rate controller stopped
 local trim_lp = {0, 0}
 local cg_demand_buf = {0, 0}
 local dial_channel = rc:find_channel_for_option(DIAL_OPTION)
+local stick_params = {}      -- RCMAP_ROLL, RCMAP_PITCH, RCMAP_YAW
+for _, name in ipairs({"RCMAP_ROLL", "RCMAP_PITCH", "RCMAP_YAW"}) do
+    stick_params[#stick_params + 1] = bind_opt(name)
+end
 local log_count = 0
 
 local function clamp(x, lo, hi)
@@ -264,32 +278,71 @@ local function segment()
     return n, 0
 end
 
+-- The pilot moves roll, pitch or yaw outside the dead zone.
+local function stick_moved()
+    for _, p in ipairs(stick_params) do
+        local channel = p:get() and rc:get_channel(p:get())
+        if channel and channel:norm_input_dz() ~= 0 then
+            return true
+        end
+    end
+    return false
+end
+
 -- Gyro noise and rotor vibration give a high slew rate but no oscillation. The guard compares the slew rate with its level in
 -- normal flight. The level learns only while airborne past OSC_WARMUP with low body rate: a real oscillation moves the vehicle and does not become the level.
+-- The body rate of the movement test is the AC part (gyro minus its 1 Hz low-pass): a flip or a long turn has a high steady rate and no oscillation.
+-- A second count needs no slew rate: an axis with a high AC body rate for OSC_HOLD (an oscillation above the 12.5 Hz that the script samples
+-- shows in the gyro at a lower frequency, but with a low slew rate at the rate controller output).
+-- Both counts wait MANOEUVRE_HOLD after a pilot input on roll, pitch or yaw, or a turn above OSC_TURN: they lift the slew rate and the AC body rate.
 local function update_guard(flying)
     osc_rate_buf.RLL, osc_rate_buf.PIT, osc_rate_buf.YAW = AC_AttitudeControl:get_rpy_srate()
-    local w = ahrs:get_gyro():length()
+    local gyro = ahrs:get_gyro()
+    local w = gyro:length()
     osc_body = osc_body + DT * (w * w - osc_body)  -- 1 s low-pass
-    osc_body_fast = osc_body_fast + DT / OSC_FAST_TC * (w * w - osc_body_fast)
+    gyro_buf.RLL = gyro:x() * math.cos(DATA.view) + gyro:z() * math.sin(DATA.view)
+    gyro_buf.PIT = gyro:y()
+    gyro_buf.YAW = gyro:z() * math.cos(DATA.view) - gyro:x() * math.sin(DATA.view)
+    local turning = false
+    for axis, g in pairs(gyro_buf) do
+        osc_hp[axis] = osc_hp[axis] + DT / OSC_HP_TC * (g - osc_hp[axis])
+        gyro_buf[axis] = g - osc_hp[axis]  -- the AC part
+        turning = turning or math.abs(osc_hp[axis]) > OSC_TURN
+    end
+    calm_time = (turning or stick_moved()) and 0 or calm_time + DT
+    local calm = calm_time > MANOEUVRE_HOLD
+    local ac_sum = 0
+    for axis, ac in pairs(gyro_buf) do
+        -- the power starts again after a manoeuvre: the high-pass rings after a flip, and the ring is no oscillation
+        osc_ac[axis] = calm and osc_ac[axis] + DT / OSC_AC_TC * (ac * ac - osc_ac[axis]) or 0
+        ac_sum = ac_sum + ac * ac
+    end
+    osc_ac_fast = osc_ac_fast + DT / OSC_FAST_TC * (ac_sum - osc_ac_fast)
     osc_flying = flying and osc_flying + DT or 0
     local quiet = osc_body < OSC_QUIET * OSC_QUIET
-    local severe_body = osc_body_fast > OSC_FAST_BODY * OSC_FAST_BODY
+    local severe_body = osc_ac_fast > OSC_FAST_BODY * OSC_FAST_BODY and not turning
+    local moving = osc_ac_fast > OSC_QUIET * OSC_QUIET
     for axis, value in pairs(osc_rate_buf) do
         if not flying then
             osc_time[axis] = 0
         else
+            local base = osc_level[axis] or 0
+            local limit = math.max(OSC:get(), OSC_RATIO * base)
+            local ac_limit = math.max(OSC_AC_MIN * OSC_AC_MIN, OSC_RATIO * OSC_RATIO * (osc_ac_level[axis] or 0))
             if osc_flying >= OSC_WARMUP and quiet then
                 if osc_level[axis] == nil then
                     osc_level[axis] = value
                 else
                     osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
                 end
+                -- a gyro oscillation under the body-rate gate of quiet flight does not become the level
+                if calm and osc_ac[axis] < ac_limit then
+                    osc_ac_level[axis] = (osc_ac_level[axis] or osc_ac[axis]) * (1 - DT / OSC_TC) + osc_ac[axis] * DT / OSC_TC
+                end
             end
-            local base = osc_level[axis] or 0
-            local limit = math.max(OSC:get(), OSC_RATIO * base)
             if value > 5 * limit and severe_body and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
-            elseif value > limit and osc_flying > OSC_DELAY and osc_body_fast > OSC_QUIET * OSC_QUIET then
+            elseif osc_flying > OSC_DELAY and calm and ((value > limit and moving) or osc_ac[axis] > ac_limit) then
                 -- the vehicle must move: the firmware slew-rate estimate holds its peak 0.3 s and decays in 1 s after one sharp gust
                 osc_time[axis] = osc_time[axis] + DT
             else
@@ -413,7 +466,8 @@ local function update()
     else
         -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
         guard = {RLL = 1, PIT = 1, YAW = 1}
-        osc_time, osc_level, osc_body, osc_body_fast, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0, 0
+        osc_time, osc_level, osc_body, osc_ac_fast, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0, 0
+        osc_hp, osc_ac, osc_ac_level, calm_time = {RLL = 0, PIT = 0, YAW = 0}, {RLL = 0, PIT = 0, YAW = 0}, {}, 0
         lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
         if dynamic_mixer and (cg_loaded[1] ~= 0 or cg_loaded[2] ~= 0) then
             load_factors()

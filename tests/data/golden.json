@@ -159,7 +159,7 @@
    "PSC_D_ACC_I": 0.06833,
    "PSC_D_ACC_P": 0.03416,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "bicopter_tiltrotor": {
@@ -537,7 +537,7 @@
    "PSC_D_ACC_I": 0.07411,
    "PSC_D_ACC_P": 0.03706,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "deadcat7": {
@@ -869,7 +869,7 @@
    "PSC_D_ACC_I": 0.0509,
    "PSC_D_ACC_P": 0.02545,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "hexa15": {
@@ -1032,7 +1032,7 @@
    "PSC_D_ACC_I": 0.06363,
    "PSC_D_ACC_P": 0.03181,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "plane": {
@@ -1241,7 +1241,7 @@
    "PSC_D_ACC_I": 0.0475,
    "PSC_D_ACC_P": 0.02375,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "quad10_first_flight": {
@@ -1404,7 +1404,7 @@
    "PSC_D_ACC_I": 0.0475,
    "PSC_D_ACC_P": 0.02375,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "quad5": {
@@ -1567,7 +1567,7 @@
    "PSC_D_ACC_I": 0.025,
    "PSC_D_ACC_P": 0.0125,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "quadplane": {
@@ -1939,7 +1939,7 @@
    "PSC_D_ACC_I": 0.09927,
    "PSC_D_ACC_P": 0.04964,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "tandem": {
@@ -3438,7 +3438,7 @@
    "PSC_D_ACC_I": 0.05885,
    "PSC_D_ACC_P": 0.02943,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "tricopter_tiltrotor": {
@@ -4773,7 +4773,7 @@
    "PSC_D_ACC_I": 0.08416,
    "PSC_D_ACC_P": 0.04208,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  },
  "y6": {
@@ -4936,7 +4936,7 @@
    "PSC_D_ACC_I": 0.02739,
    "PSC_D_ACC_P": 0.0137,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 81920
+   "SCR_HEAP_SIZE": 102400
   }
  }
 }

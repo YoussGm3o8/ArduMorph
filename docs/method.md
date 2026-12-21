@@ -187,7 +187,7 @@ The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |
 | `ATC_ACC_R_MAX`, `ATC_ACC_P_MAX`, `ATC_ACC_Y_MAX` | `0.5 * ka * sat`. Maximum 1800, 1800 and 720 deg/s^2. |
 | `ATC_INPUT_TC` | 0.15 s. |
-| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 81920 for standard multirotors and helicopters; 102400 for winged vehicles or `FRAME_CLASS` = 17 custom mixers (omitted on rotorless fixed-wing planes). |
+| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 102400 (omitted on rotorless fixed-wing planes). |
 | `FRAME_CLASS`, `FRAME_TYPE` | From `[frame]`. Without `[frame]`: `FRAME_CLASS` = 17. |
 
 Values in the parameter file have 4 significant digits and a maximum of 9 decimal places.

@@ -90,12 +90,11 @@ def fixed(vehicle: Vehicle) -> dict:
     spec = vehicle.spec
     out = {f"ATC_RAT_{axis}_FLTT": hz for axis, hz in zip(AXES, vehicle.target_filter_hz())}
     out |= notch(vehicle, spec.esc_telemetry)
-    heap = 102400 if (spec.wings or spec.frame_class is None) else 81920
     out |= {
         "ATC_INPUT_TC": INPUT_TC,
         "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
         "SCR_ENABLE": 1,
-        "SCR_HEAP_SIZE": heap,
+        "SCR_HEAP_SIZE": 102400,  # a small multirotor script with its data does not fit in 81920
     }
     if spec.heli is None:
         out |= {
