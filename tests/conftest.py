@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from ardumorph import predict, upset
@@ -5,6 +7,10 @@ from ardumorph import predict, upset
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "upset: runs the large-disturbance check of a tailsitter tune in predict (slow)")
+    # An editable install of another checkout (the WSL venv points at the main checkout) makes a worktree test that code.
+    if not Path(predict.__file__).resolve().is_relative_to(Path(config.rootpath).resolve()):
+        raise pytest.UsageError(f"ardumorph is imported from {predict.__file__}, not from {config.rootpath}: "
+                                "run python -m pytest from the checkout, or set PYTHONPATH to it")
 
 
 @pytest.fixture(autouse=True)

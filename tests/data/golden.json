@@ -1,0 +1,4942 @@
+{
+ "bicopter": {
+  "checks": {
+   "maximum mass": [
+    [
+     51.19353346555652,
+     50.7280598065987,
+     50.844900081045346
+    ],
+    [
+     9.433775715547483,
+     8.666256644627166,
+     8.621359982082831
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     52.811701880705975,
+     54.98024289773415,
+     55.172850504116475
+    ],
+    [
+     9.49059190842956,
+     8.777491854781978,
+     8.734406659970055
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     47.113041522738236,
+     49.654014390403404,
+     47.22966873009815
+    ],
+    [
+     8.413790451167511,
+     7.848134976906027,
+     9.820955896434056
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     48.52232129313413,
+     52.33197945709746,
+     51.95571940808258
+    ],
+    [
+     8.473331100221563,
+     7.959596862404748,
+     9.935719181118188
+    ]
+   ],
+   "middle mass": [
+    [
+     51.32312169286896,
+     50.31756468060732,
+     51.01977115884977
+    ],
+    [
+     9.473529249190143,
+     8.818775001824353,
+     8.621238765821884
+    ]
+   ],
+   "minimum mass": [
+    [
+     51.13932674663121,
+     50.68017802275864,
+     50.91828341266204
+    ],
+    [
+     9.421376297211065,
+     8.613122098411587,
+     8.687250607786302
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     53.110526356626785,
+     55.23886110404202,
+     54.934364653441314
+    ],
+    [
+     9.488155136097538,
+     8.720023715129877,
+     8.80176740800329
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     49.68984015025464,
+     48.578339136322704,
+     47.241140504407284
+    ],
+    [
+     9.263851626732206,
+     9.43173046111207,
+     7.487772422183589
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     52.86189318207777,
+     53.414959429498865,
+     49.60110073484447
+    ],
+    [
+     10.37071518785929,
+     9.536296230454912,
+     7.600194090128275
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 720.0,
+   "ATC_ANG_PIT_P": 4.527,
+   "ATC_ANG_RLL_P": 3.912,
+   "ATC_ANG_YAW_P": 4.28,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.007108,
+   "ATC_RAT_PIT_FLTD": 18.18,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 27.0,
+   "ATC_RAT_PIT_I": 0.7964,
+   "ATC_RAT_PIT_P": 0.1284,
+   "ATC_RAT_RLL_D": 0.008502,
+   "ATC_RAT_RLL_FLTD": 21.83,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 27.0,
+   "ATC_RAT_RLL_I": 0.545,
+   "ATC_RAT_RLL_P": 0.08597,
+   "ATC_RAT_YAW_D": 0.008839,
+   "ATC_RAT_YAW_FLTD": 13.18,
+   "ATC_RAT_YAW_FLTE": 0.0,
+   "ATC_RAT_YAW_FLTT": 27.0,
+   "ATC_RAT_YAW_I": 0.9201,
+   "ATC_RAT_YAW_P": 0.1508,
+   "FRAME_CLASS": 10,
+   "FRAME_TYPE": 0,
+   "INS_GYRO_FILTER": 54,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 53.98,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 108.0,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.3416,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.37,
+   "MOT_THST_HOVER": 0.3416,
+   "PSC_D_ACC_I": 0.06833,
+   "PSC_D_ACC_P": 0.03416,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "bicopter_tiltrotor": {
+  "checks": {
+   "fixed-wing envelope": [
+    [
+     67.17276373841851,
+     67.07347337646866,
+     76.39474520217568
+    ],
+    [
+     20.515403659971767,
+     24.20326381878185,
+     20.77450923427667
+    ]
+   ],
+   "maximum mass": [
+    [
+     50.76032992309707,
+     49.85981544150174,
+     50.01537840166366
+    ],
+    [
+     9.721246675552525,
+     13.211600522449595,
+     14.415680467485712
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     51.237491869971976,
+     53.06523252092822,
+     50.01537840166367
+    ],
+    [
+     9.739911039922465,
+     13.335521010441717,
+     14.415680467485712
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     48.629342520791596,
+     38.3519275465985,
+     47.57799286118698
+    ],
+    [
+     9.092184412570086,
+     10.140060458996603,
+     16.189920131406552
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     48.95779361787991,
+     41.526121316607664,
+     47.57799286118699
+    ],
+    [
+     9.11111880560483,
+     10.729890532115942,
+     16.189920131406552
+    ]
+   ],
+   "middle mass": [
+    [
+     50.72665954313209,
+     51.26741908456722,
+     48.4448071056455
+    ],
+    [
+     9.765894996234316,
+     14.181051631612975,
+     15.578446968604716
+    ]
+   ],
+   "minimum mass": [
+    [
+     50.82233417482178,
+     50.29489991654573,
+     46.552185291516835
+    ],
+    [
+     9.759458288366025,
+     14.421154024543876,
+     16.705546578783995
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     52.866154217420586,
+     53.6872924890085,
+     46.55218529151684
+    ],
+    [
+     9.838670970805989,
+     14.76205453913481,
+     16.705546578783995
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     50.675043282692734,
+     58.363004213984325,
+     48.32837844830943
+    ],
+    [
+     10.06435432943523,
+     12.498270142783115,
+     14.931694513899687
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     52.76027852927383,
+     61.612416971675174,
+     48.32837844830944
+    ],
+    [
+     10.45374926667488,
+     12.616933745405612,
+     14.931694513899687
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 16.0,
+   "AIRSPEED_MAX": 22,
+   "AIRSPEED_MIN": 13,
+   "ATC_ACC_P_MAX": 290.6,
+   "ATC_ACC_R_MAX": 1314.0,
+   "ATC_ACC_Y_MAX": 495.1,
+   "ATC_ANG_PIT_P": 3.615,
+   "ATC_ANG_RLL_P": 3.49,
+   "ATC_ANG_YAW_P": 3.0,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.04428,
+   "ATC_RAT_PIT_FLTD": 5.0,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 19.5,
+   "ATC_RAT_PIT_I": 0.5771,
+   "ATC_RAT_PIT_P": 0.5,
+   "ATC_RAT_RLL_D": 0.01779,
+   "ATC_RAT_RLL_FLTD": 7.159,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 19.5,
+   "ATC_RAT_RLL_I": 0.8799,
+   "ATC_RAT_RLL_P": 0.1814,
+   "ATC_RAT_YAW_D": 0.02,
+   "ATC_RAT_YAW_FLTD": 14.58,
+   "ATC_RAT_YAW_FLTE": 0.0,
+   "ATC_RAT_YAW_FLTT": 19.5,
+   "ATC_RAT_YAW_I": 0.5592,
+   "ATC_RAT_YAW_P": 0.5058,
+   "FRAME_CLASS": 10,
+   "FRAME_TYPE": 0,
+   "INS_GYRO_FILTER": 39,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 39.43,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 78.85,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.3768,
+   "LOG_BITMASK": 1114111,
+   "MIXING_GAIN": 0.5,
+   "MOT_BAT_VOLT_MAX": 25.2,
+   "MOT_BAT_VOLT_MIN": 19.8,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.38,
+   "MOT_THST_HOVER": 0.3768,
+   "PSC_D_ACC_I": 0.07535,
+   "PSC_D_ACC_P": 0.03768,
+   "PTCH2SRV_TCONST": 0.4,
+   "PTCH_RATE_D": 0.003042,
+   "PTCH_RATE_FF": 0.4621,
+   "PTCH_RATE_FLTD": 11.5,
+   "PTCH_RATE_FLTE": 0.0,
+   "PTCH_RATE_FLTT": 5.0,
+   "PTCH_RATE_I": 0.6,
+   "PTCH_RATE_P": 0.0123,
+   "PTCH_TRIM_DEG": 2.08,
+   "Q_ASSIST_SPEED": 11.0,
+   "Q_ENABLE": 1,
+   "Q_P_D_POS_P": 1.69,
+   "Q_P_D_VEL_P": 6.08,
+   "Q_TILT_ENABLE": 1,
+   "Q_TILT_MASK": 3,
+   "Q_TILT_MAX": 45.0,
+   "Q_TILT_RATE_DN": 55.9,
+   "Q_TILT_RATE_UP": 60.0,
+   "Q_TILT_TYPE": 3,
+   "Q_TILT_YAW_ANGLE": 25.0,
+   "Q_TRANSITION_MS": 3500,
+   "Q_TRANS_DECEL": 2.53,
+   "Q_VFWD_GAIN": 0.05,
+   "RLL2SRV_TCONST": 0.4,
+   "RLL_RATE_D": 0.0005717,
+   "RLL_RATE_FF": 0.3347,
+   "RLL_RATE_FLTD": 16.05,
+   "RLL_RATE_FLTE": 0.0,
+   "RLL_RATE_FLTT": 5.0,
+   "RLL_RATE_I": 0.6,
+   "RLL_RATE_P": 0.1317,
+   "SCALING_SPEED": 16.0,
+   "SCHED_LOOP_RATE": 400,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400,
+   "YAW2SRV_DAMP": 0.5,
+   "YAW2SRV_INT": 0.0,
+   "YAW2SRV_RLL": 1.0
+  }
+ },
+ "coax": {
+  "checks": {
+   "maximum mass": [
+    [
+     50.80436244310347,
+     50.83470762375327,
+     51.45712547573793
+    ],
+    [
+     8.533766315158921,
+     8.530614812878154,
+     11.18856231603903
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     56.598809061977875,
+     56.65168792321005,
+     59.61170314880138
+    ],
+    [
+     8.645928442350424,
+     8.642707176667045,
+     11.460864293709028
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     48.55669104009418,
+     48.56523500361418,
+     49.88112383579016
+    ],
+    [
+     9.317191959003077,
+     9.331198306059225,
+     10.439734658359212
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     54.718999130040444,
+     54.75845144368782,
+     57.425135407394464
+    ],
+    [
+     9.42985816678642,
+     9.44645915954435,
+     10.715409719942265
+    ]
+   ],
+   "middle mass": [
+    [
+     50.85310584632794,
+     50.874239138656485,
+     51.313553626542905
+    ],
+    [
+     8.535451289153187,
+     8.534312786094416,
+     11.147752732911576
+    ]
+   ],
+   "minimum mass": [
+    [
+     50.81794985031739,
+     50.83032847560279,
+     51.18878529911602
+    ],
+    [
+     8.551393468528712,
+     8.555756749643352,
+     11.10449930974565
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     56.677609406583365,
+     56.689319698922574,
+     59.66104487185645
+    ],
+    [
+     8.671713955801957,
+     8.678527564223717,
+     11.395106271161993
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     50.08479771861977,
+     49.96024177558141,
+     51.40086161597449
+    ],
+    [
+     7.76811417527041,
+     7.755361266381131,
+     11.853676445792258
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     53.747124986872436,
+     53.61593750542114,
+     61.57754507286629
+    ],
+    [
+     7.887908352977519,
+     7.874921801889087,
+     12.140612949228524
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 678.6,
+   "ATC_ANG_PIT_P": 5.232,
+   "ATC_ANG_RLL_P": 5.258,
+   "ATC_ANG_YAW_P": 8.952,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.004398,
+   "ATC_RAT_PIT_FLTD": 24.2,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 28.0,
+   "ATC_RAT_PIT_I": 0.4856,
+   "ATC_RAT_PIT_P": 0.08141,
+   "ATC_RAT_RLL_D": 0.004291,
+   "ATC_RAT_RLL_FLTD": 25.14,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 28.0,
+   "ATC_RAT_RLL_I": 0.4772,
+   "ATC_RAT_RLL_P": 0.07974,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 28.0,
+   "ATC_RAT_YAW_FLTE": 20.0,
+   "ATC_RAT_YAW_FLTT": 28.0,
+   "ATC_RAT_YAW_I": 0.3815,
+   "ATC_RAT_YAW_P": 0.3141,
+   "FRAME_CLASS": 9,
+   "FRAME_TYPE": 0,
+   "INS_GYRO_FILTER": 56,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 56.06,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 112.1,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.3706,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.37,
+   "MOT_THST_HOVER": 0.3706,
+   "PSC_D_ACC_I": 0.07411,
+   "PSC_D_ACC_P": 0.03706,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "deadcat7": {
+  "checks": {
+   "maximum mass": [
+    [
+     45.47233540418035,
+     46.84358422909532,
+     45.97363616100038
+    ],
+    [
+     7.947338377935493,
+     7.778923055093251,
+     8.26493056447548
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     47.801354942763,
+     49.078650673995554,
+     52.46503265897767
+    ],
+    [
+     8.019226567574252,
+     7.868826429525048,
+     8.58819986175747
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     44.85256222691706,
+     32.975242338248435,
+     32.54777336342935
+    ],
+    [
+     8.085089865060626,
+     5.058794126291879,
+     5.480387065538429
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     47.254722228185,
+     34.46094916117808,
+     37.10466482407272
+    ],
+    [
+     8.158878264773048,
+     5.155302975324975,
+     5.808682038612111
+    ]
+   ],
+   "middle mass": [
+    [
+     45.40116853820854,
+     47.49879245533625,
+     46.17483071477096
+    ],
+    [
+     8.16530138960599,
+     8.368333643920913,
+     8.226350831987157
+    ]
+   ],
+   "minimum mass": [
+    [
+     45.16227572680785,
+     45.5169103602337,
+     45.00507459353136
+    ],
+    [
+     8.40780791514111,
+     8.263731845846223,
+     7.915674598268424
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     46.94164176591558,
+     47.087962136755834,
+     51.74785794106275
+    ],
+    [
+     8.457586812811597,
+     8.31464370496587,
+     8.229991248221298
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     45.848473096786165,
+     40.387935692044834,
+     54.76867173458909
+    ],
+    [
+     8.267765577244141,
+     10.25262015356696,
+     10.69955155844805
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     47.57595416783953,
+     43.39120982501638,
+     64.20794358187158
+    ],
+    [
+     8.316827300236532,
+     11.01245528553207,
+     11.010756858535133
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 228.0,
+   "ATC_ANG_PIT_P": 3.966,
+   "ATC_ANG_RLL_P": 4.103,
+   "ATC_ANG_YAW_P": 10.67,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.002285,
+   "ATC_RAT_PIT_FLTD": 40.73,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 32.5,
+   "ATC_RAT_PIT_I": 0.3009,
+   "ATC_RAT_PIT_P": 0.04041,
+   "ATC_RAT_RLL_D": 0.00183,
+   "ATC_RAT_RLL_FLTD": 53.44,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 32.5,
+   "ATC_RAT_RLL_I": 0.2689,
+   "ATC_RAT_RLL_P": 0.03405,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 32.5,
+   "ATC_RAT_YAW_FLTE": 20.0,
+   "ATC_RAT_YAW_FLTT": 32.5,
+   "ATC_RAT_YAW_I": 0.4284,
+   "ATC_RAT_YAW_P": 0.2173,
+   "FRAME_CLASS": 17,
+   "INS_GYRO_FILTER": 65,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 32.32,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 64.65,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 3,
+   "INS_HNTCH_REF": 1.0,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 25.2,
+   "MOT_BAT_VOLT_MIN": 17.4,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.44,
+   "MOT_THST_HOVER": 0.125,
+   "PSC_D_ACC_I": 0.025,
+   "PSC_D_ACC_P": 0.0125,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400
+  }
+ },
+ "flying_wing": {
+  "checks": {
+   "fixed-wing envelope": [
+    [
+     52.86087922303503,
+     58.44214395175191,
+     180.0
+    ],
+    [
+     12.712267662431973,
+     10.132449828686012,
+     60.0
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 19.0,
+   "AIRSPEED_MAX": 28,
+   "AIRSPEED_MIN": 13,
+   "INS_GYRO_FILTER": 20,
+   "MIXING_GAIN": 0.5,
+   "PTCH2SRV_TCONST": 0.4,
+   "PTCH_RATE_D": 0.001319,
+   "PTCH_RATE_FF": 0.3144,
+   "PTCH_RATE_FLTD": 22.5,
+   "PTCH_RATE_FLTE": 0.0,
+   "PTCH_RATE_FLTT": 5.0,
+   "PTCH_RATE_I": 0.3225,
+   "PTCH_RATE_P": 0.02615,
+   "PTCH_TRIM_DEG": 0.14,
+   "RLL2SRV_TCONST": 0.4,
+   "RLL_RATE_D": 0.001414,
+   "RLL_RATE_FF": 0.2427,
+   "RLL_RATE_FLTD": 22.5,
+   "RLL_RATE_FLTE": 0.0,
+   "RLL_RATE_FLTT": 5.0,
+   "RLL_RATE_I": 0.6,
+   "RLL_RATE_P": 0.05332,
+   "SCALING_SPEED": 19.0,
+   "SCHED_LOOP_RATE": 50,
+   "YAW2SRV_DAMP": 0.0,
+   "YAW2SRV_INT": 0.0,
+   "YAW2SRV_RLL": 1.0
+  }
+ },
+ "heli500": {
+  "checks": {
+   "maximum mass": [
+    [
+     54.2342655348016,
+     50.49087993663893,
+     49.18841348555813
+    ],
+    [
+     9.228691376036505,
+     8.464932195420749,
+     13.275679868978692
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     64.20445395936693,
+     62.36449524627956,
+     55.107939000908125
+    ],
+    [
+     9.68476692702982,
+     9.016302773764828,
+     13.659772914437303
+    ]
+   ],
+   "middle mass": [
+    [
+     58.189795434989655,
+     54.52886263467577,
+     47.639325771420125
+    ],
+    [
+     8.046149530202511,
+     7.5298864787541,
+     13.019406041570775
+    ]
+   ],
+   "middle mass, gentle": [
+    [
+     67.49893967028912,
+     65.92809278070676,
+     53.42549537994829
+    ],
+    [
+     8.398843182690005,
+     7.996543295371433,
+     13.408612574483005
+    ]
+   ],
+   "minimum mass": [
+    [
+     63.50105849251779,
+     60.27528611856901,
+     46.01294179691753
+    ],
+    [
+     6.107291358182277,
+     6.072445943852606,
+     12.750578487340762
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     71.83505984909529,
+     70.8372822637692,
+     51.66677376769132
+    ],
+    [
+     6.327935824536793,
+     6.429918087423012,
+     13.14570362431091
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 720.0,
+   "ATC_ANG_PIT_P": 4.877,
+   "ATC_ANG_RLL_P": 4.773,
+   "ATC_ANG_YAW_P": 4.072,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.001491,
+   "ATC_RAT_PIT_FF": 0.07674,
+   "ATC_RAT_PIT_FLTD": 49.26,
+   "ATC_RAT_PIT_FLTE": 50.0,
+   "ATC_RAT_PIT_FLTT": 36.5,
+   "ATC_RAT_PIT_I": 0.5015,
+   "ATC_RAT_PIT_P": 0.0568,
+   "ATC_RAT_RLL_D": 0.001192,
+   "ATC_RAT_RLL_FF": 0.07674,
+   "ATC_RAT_RLL_FLTD": 50.0,
+   "ATC_RAT_RLL_FLTE": 50.0,
+   "ATC_RAT_RLL_FLTT": 36.5,
+   "ATC_RAT_RLL_I": 0.4163,
+   "ATC_RAT_RLL_P": 0.04394,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FF": 0.0,
+   "ATC_RAT_YAW_FLTD": 36.5,
+   "ATC_RAT_YAW_FLTE": 20.0,
+   "ATC_RAT_YAW_FLTT": 36.5,
+   "ATC_RAT_YAW_I": 0.2,
+   "ATC_RAT_YAW_P": 0.1413,
+   "FRAME_CLASS": 6,
+   "FRAME_TYPE": 0,
+   "INS_GYRO_FILTER": 73,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 18.33,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 36.67,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 0,
+   "INS_HNTCH_REF": 1.0,
+   "LOG_BITMASK": 180223,
+   "PSC_D_ACC_I": 0.0509,
+   "PSC_D_ACC_P": 0.02545,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "hexa15": {
+  "checks": {
+   "maximum mass": [
+    [
+     48.28954050381261,
+     48.72330678237116,
+     46.44122976298794
+    ],
+    [
+     9.76051079090708,
+     9.652146043891337,
+     12.921743176415532
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     49.85773442840705,
+     50.80038415453738,
+     59.659398098143804
+    ],
+    [
+     9.825705728378816,
+     9.72319458127145,
+     13.388078167931504
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     36.858939533291114,
+     37.94770301937751,
+     45.358221621075614
+    ],
+    [
+     6.849560291747384,
+     6.812670533814497,
+     10.555453855980046
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     37.939996958926876,
+     39.27760937256347,
+     55.80754938894957
+    ],
+    [
+     6.919712681608534,
+     6.889191957582402,
+     11.034439394926164
+    ]
+   ],
+   "middle mass": [
+    [
+     47.755199000961774,
+     48.18140762419655,
+     47.104682839694426
+    ],
+    [
+     9.861289859980813,
+     9.71624138808118,
+     12.473749694314895
+    ]
+   ],
+   "minimum mass": [
+    [
+     46.84196348146634,
+     47.08227580571091,
+     47.7461150384184
+    ],
+    [
+     9.295741876887945,
+     9.141192513095923,
+     11.892503963435253
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     48.362124208548906,
+     48.727449654258585,
+     59.722655825155414
+    ],
+    [
+     9.361380289073772,
+     9.20586381053919,
+     12.362252356712505
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     42.60980616352523,
+     43.309579615701914,
+     45.26429110431658
+    ],
+    [
+     7.86484591726769,
+     7.933596455423887,
+     14.259973093430787
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     45.03819551490213,
+     46.00678097779883,
+     58.4492580491128
+    ],
+    [
+     8.40108932306062,
+     8.538368311868203,
+     14.713802658967946
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 68.96,
+   "ATC_ANG_PIT_P": 3.611,
+   "ATC_ANG_RLL_P": 3.54,
+   "ATC_ANG_YAW_P": 8.846,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.01967,
+   "ATC_RAT_PIT_FLTD": 16.31,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 15.0,
+   "ATC_RAT_PIT_I": 0.5991,
+   "ATC_RAT_PIT_P": 0.1407,
+   "ATC_RAT_RLL_D": 0.02139,
+   "ATC_RAT_RLL_FLTD": 14.07,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 15.0,
+   "ATC_RAT_RLL_I": 0.6224,
+   "ATC_RAT_RLL_P": 0.1509,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 15.0,
+   "ATC_RAT_YAW_FLTE": 12.61,
+   "ATC_RAT_YAW_FLTT": 15.0,
+   "ATC_RAT_YAW_I": 0.1802,
+   "ATC_RAT_YAW_P": 1.394,
+   "FRAME_CLASS": 2,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 30,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 14.85,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 29.71,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 3,
+   "INS_HNTCH_REF": 1.0,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 25.2,
+   "MOT_BAT_VOLT_MIN": 19.8,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.42,
+   "MOT_THST_HOVER": 0.3181,
+   "PSC_D_ACC_I": 0.06363,
+   "PSC_D_ACC_P": 0.03181,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "plane": {
+  "checks": {
+   "fixed-wing envelope": [
+    [
+     60.03457331237146,
+     50.297047407345644,
+     50.66502136127286
+    ],
+    [
+     11.117775550433214,
+     9.964590834020033,
+     8.643183572328105
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 18.0,
+   "AIRSPEED_MAX": 28,
+   "AIRSPEED_MIN": 12,
+   "INS_GYRO_FILTER": 20,
+   "PTCH2SRV_TCONST": 0.4,
+   "PTCH_RATE_D": 0.001283,
+   "PTCH_RATE_FF": 0.1636,
+   "PTCH_RATE_FLTD": 8.63,
+   "PTCH_RATE_FLTE": 0.0,
+   "PTCH_RATE_FLTT": 5.0,
+   "PTCH_RATE_I": 0.4577,
+   "PTCH_RATE_P": 0.03859,
+   "PTCH_TRIM_DEG": 0.57,
+   "RLL2SRV_TCONST": 0.4,
+   "RLL_RATE_D": 0.001608,
+   "RLL_RATE_FF": 0.2819,
+   "RLL_RATE_FLTD": 22.5,
+   "RLL_RATE_FLTE": 0.0,
+   "RLL_RATE_FLTT": 5.0,
+   "RLL_RATE_I": 0.6,
+   "RLL_RATE_P": 0.08154,
+   "SCALING_SPEED": 18.0,
+   "SCHED_LOOP_RATE": 50,
+   "YAW2SRV_DAMP": 0.35,
+   "YAW2SRV_INT": 0.0,
+   "YAW2SRV_RLL": 1.0
+  }
+ },
+ "quad10": {
+  "checks": {
+   "maximum mass": [
+    [
+     47.542900227326264,
+     46.16977374165671,
+     51.448568864094675
+    ],
+    [
+     8.487735174513425,
+     8.199478630337248,
+     10.825563982766326
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     49.19047727371053,
+     47.588918039841225,
+     59.75079650070526
+    ],
+    [
+     8.546576447687851,
+     8.256413341146711,
+     11.108916831088958
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     34.699104476151525,
+     33.025554747224895,
+     43.87320930706125
+    ],
+    [
+     5.706710717561241,
+     5.491504532225648,
+     8.203565495219177
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     35.84481924234334,
+     34.02880046684512,
+     50.06281578031321
+    ],
+    [
+     5.773205547186806,
+     5.554731020675035,
+     8.500286658519444
+    ]
+   ],
+   "middle mass": [
+    [
+     48.87966576861865,
+     48.4189855952981,
+     48.14088083435289
+    ],
+    [
+     8.773031038100514,
+     8.641621942517077,
+     10.672018646587457
+    ]
+   ],
+   "minimum mass": [
+    [
+     46.34455839557692,
+     46.2809886059972,
+     45.06019521658341
+    ],
+    [
+     8.024049266944006,
+     8.059880782276691,
+     10.421771221221746
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     49.331308072122624,
+     49.37565430089593,
+     56.5782943621584
+    ],
+    [
+     8.11834294917223,
+     8.161820631301822,
+     10.867486981728543
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     46.17370122300901,
+     46.44801251673134,
+     43.303560547352255
+    ],
+    [
+     8.60956536704618,
+     8.635422096700564,
+     13.058290093975842
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     51.82238498331177,
+     52.22453493175575,
+     56.184444678288905
+    ],
+    [
+     10.37624481410582,
+     10.396743697723734,
+     13.485825199721578
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 175.2,
+   "ATC_ANG_PIT_P": 4.661,
+   "ATC_ANG_RLL_P": 4.636,
+   "ATC_ANG_YAW_P": 12.0,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.009176,
+   "ATC_RAT_PIT_FLTD": 36.28,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 20.0,
+   "ATC_RAT_PIT_I": 0.5326,
+   "ATC_RAT_PIT_P": 0.09216,
+   "ATC_RAT_RLL_D": 0.008753,
+   "ATC_RAT_RLL_FLTD": 40.65,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 20.0,
+   "ATC_RAT_RLL_I": 0.524,
+   "ATC_RAT_RLL_P": 0.08938,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 20.0,
+   "ATC_RAT_YAW_FLTE": 20.0,
+   "ATC_RAT_YAW_FLTT": 20.0,
+   "ATC_RAT_YAW_I": 0.3387,
+   "ATC_RAT_YAW_P": 0.5856,
+   "FRAME_CLASS": 1,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 40,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 40.1,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 80.2,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.2375,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.4,
+   "MOT_THST_HOVER": 0.2375,
+   "PSC_D_ACC_I": 0.0475,
+   "PSC_D_ACC_P": 0.02375,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "quad10_first_flight": {
+  "checks": {
+   "maximum mass": [
+    [
+     57.24223887469252,
+     55.483629732874014,
+     58.59486964710152
+    ],
+    [
+     9.098105764191576,
+     8.852457662236105,
+     14.190747884160299
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     57.24223887469252,
+     55.483629732874014,
+     68.66944048728176
+    ],
+    [
+     9.098105764191576,
+     8.852457662236105,
+     14.371030217217706
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     42.06571032336824,
+     40.251514137572286,
+     60.67097402750824
+    ],
+    [
+     6.342210603244544,
+     6.167297348562114,
+     11.579354906199162
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     42.06571032336824,
+     40.251514137572286,
+     67.0778416025188
+    ],
+    [
+     6.342210603244544,
+     6.167297348562114,
+     11.765042793292817
+    ]
+   ],
+   "middle mass": [
+    [
+     58.67776128134112,
+     58.01644637154154,
+     56.31803284421013
+    ],
+    [
+     9.282832162413671,
+     9.17344898832457,
+     14.084668413698855
+    ]
+   ],
+   "minimum mass": [
+    [
+     55.25401119296249,
+     55.28804458474736,
+     55.21784308447121
+    ],
+    [
+     8.482611268015264,
+     8.536771506614064,
+     13.886299317003202
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     55.7043018868077,
+     55.78123424265799,
+     67.57385331511087
+    ],
+    [
+     8.494897967974465,
+     8.551480847086108,
+     14.157846238713747
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     66.1815585783958,
+     66.32726918377364,
+     48.74069469504006
+    ],
+    [
+     11.194452463119891,
+     11.165835884610209,
+     16.50748969256283
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     67.18053794316383,
+     67.40996988979887,
+     59.961884194959154
+    ],
+    [
+     11.20526960948536,
+     11.178837057853645,
+     16.765272992165613
+    ]
+   ]
+  },
+  "factor": 0.7,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 175.2,
+   "ATC_ANG_PIT_P": 3.262,
+   "ATC_ANG_RLL_P": 3.245,
+   "ATC_ANG_YAW_P": 8.4,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.009176,
+   "ATC_RAT_PIT_FLTD": 36.28,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 20.0,
+   "ATC_RAT_PIT_I": 0.261,
+   "ATC_RAT_PIT_P": 0.06452,
+   "ATC_RAT_RLL_D": 0.008753,
+   "ATC_RAT_RLL_FLTD": 40.65,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 20.0,
+   "ATC_RAT_RLL_I": 0.2568,
+   "ATC_RAT_RLL_P": 0.06256,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 20.0,
+   "ATC_RAT_YAW_FLTE": 20.0,
+   "ATC_RAT_YAW_FLTT": 20.0,
+   "ATC_RAT_YAW_I": 0.166,
+   "ATC_RAT_YAW_P": 0.4099,
+   "FRAME_CLASS": 1,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 40,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 40.1,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 80.2,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.2375,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.4,
+   "MOT_THST_HOVER": 0.2375,
+   "PSC_D_ACC_I": 0.0475,
+   "PSC_D_ACC_P": 0.02375,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "quad5": {
+  "checks": {
+   "maximum mass": [
+    [
+     46.21993661606941,
+     45.43040183918387,
+     46.078030697723364
+    ],
+    [
+     6.952803970923821,
+     6.57584868489011,
+     7.399588664681174
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     50.72509143397839,
+     48.600745391247806,
+     52.45945084139584
+    ],
+    [
+     7.028426210039741,
+     6.665775258345561,
+     7.697815683600662
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     45.404040454211,
+     39.74073502133826,
+     39.51314656136489
+    ],
+    [
+     6.640984766784125,
+     5.500668932159904,
+     6.131999998110987
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     48.43411436666468,
+     42.363631525872435,
+     44.81124150811021
+    ],
+    [
+     6.720858471836186,
+     5.598475611247604,
+     6.4350981001221665
+    ]
+   ],
+   "middle mass": [
+    [
+     45.781066727355125,
+     45.51737344013422,
+     46.29389880221845
+    ],
+    [
+     7.0149990498925945,
+     6.661686744961807,
+     7.5114334321264735
+    ]
+   ],
+   "minimum mass": [
+    [
+     45.501174472969765,
+     45.064519547760355,
+     46.21212722990187
+    ],
+    [
+     7.034202532468413,
+     6.601223628869145,
+     7.595340970850245
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     50.61052182535444,
+     48.51583608875036,
+     53.21103903543214
+    ],
+    [
+     7.118152391199684,
+     6.701890484683042,
+     7.910987348664102
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     45.2858092997463,
+     42.52071887247066,
+     50.920315046526376
+    ],
+    [
+     7.345864229919953,
+     7.672207665966654,
+     8.86267403099125
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     50.599272100352515,
+     48.22058266053972,
+     59.25196854946137
+    ],
+    [
+     7.425752377796375,
+     7.767789961746291,
+     9.176382291049274
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 555.6,
+   "ATC_ANG_PIT_P": 6.51,
+   "ATC_ANG_RLL_P": 6.25,
+   "ATC_ANG_YAW_P": 11.18,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.001075,
+   "ATC_RAT_PIT_FLTD": 48.65,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 36.0,
+   "ATC_RAT_PIT_I": 0.2811,
+   "ATC_RAT_PIT_P": 0.02306,
+   "ATC_RAT_RLL_D": 0.0009094,
+   "ATC_RAT_RLL_FLTD": 64.4,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 36.0,
+   "ATC_RAT_RLL_I": 0.2444,
+   "ATC_RAT_RLL_P": 0.01992,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 36.0,
+   "ATC_RAT_YAW_FLTE": 18.14,
+   "ATC_RAT_YAW_FLTT": 36.0,
+   "ATC_RAT_YAW_I": 0.4011,
+   "ATC_RAT_YAW_P": 0.08175,
+   "FRAME_CLASS": 1,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 72,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 35.76,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 71.52,
+   "INS_HNTCH_HMNCS": 5,
+   "INS_HNTCH_MODE": 3,
+   "INS_HNTCH_REF": 1.0,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 25.2,
+   "MOT_BAT_VOLT_MIN": 19.8,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.39,
+   "MOT_THST_HOVER": 0.125,
+   "PSC_D_ACC_I": 0.025,
+   "PSC_D_ACC_P": 0.0125,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "quadplane": {
+  "checks": {
+   "fixed-wing envelope": [
+    [
+     73.88660494271723,
+     60.77195567632497,
+     63.701682273671125
+    ],
+    [
+     16.30714266589827,
+     14.275624079208518,
+     17.047244193560058
+    ]
+   ],
+   "maximum mass": [
+    [
+     67.79316609482174,
+     65.31918216033172,
+     50.53332356778118
+    ],
+    [
+     11.914486005467573,
+     11.317851770176851,
+     25.233282607774537
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     72.08646004295744,
+     66.60630568672518,
+     50.53332356778118
+    ],
+    [
+     11.773282056209066,
+     11.374597950835302,
+     25.233282607774537
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     66.34567036758597,
+     60.63322210088588,
+     53.72470225607726
+    ],
+    [
+     12.32856057630514,
+     12.125155876307224,
+     24.388370047018682
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     69.77000182264895,
+     61.78652358068994,
+     53.72470225607726
+    ],
+    [
+     12.195535124851597,
+     12.185835376468127,
+     24.388370047018682
+    ]
+   ],
+   "middle mass": [
+    [
+     67.85091217028386,
+     65.14566507961212,
+     50.20781147324538
+    ],
+    [
+     11.632318308050028,
+     11.347002296243208,
+     24.80054012173326
+    ]
+   ],
+   "minimum mass": [
+    [
+     66.89475018166924,
+     64.50331728264266,
+     50.14946124771236
+    ],
+    [
+     11.38581934017263,
+     11.475413123972817,
+     24.33749890688301
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     70.18128332037472,
+     64.99348750258343,
+     52.98004238119905
+    ],
+    [
+     11.247277990702402,
+     11.522309249276105,
+     24.44738219030231
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     68.83993992444665,
+     69.03242691569831,
+     46.97714592226689
+    ],
+    [
+     10.96894676474898,
+     10.67386830176925,
+     25.182084509007026
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     72.97785064954248,
+     69.58210154366732,
+     49.81825311498898
+    ],
+    [
+     10.82677237984576,
+     10.716782475683338,
+     25.292278650533238
+    ]
+   ]
+  },
+  "factor": 0.7,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 19.0,
+   "AIRSPEED_MAX": 28,
+   "AIRSPEED_MIN": 13,
+   "ATC_ACC_P_MAX": 1589.0,
+   "ATC_ACC_R_MAX": 811.2,
+   "ATC_ACC_Y_MAX": 30.45,
+   "ATC_ANG_PIT_P": 3.129,
+   "ATC_ANG_RLL_P": 3.679,
+   "ATC_ANG_YAW_P": 3.544,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.02451,
+   "ATC_RAT_PIT_FLTD": 6.854,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 24.5,
+   "ATC_RAT_PIT_I": 0.2975,
+   "ATC_RAT_PIT_P": 0.109,
+   "ATC_RAT_RLL_D": 0.04141,
+   "ATC_RAT_RLL_FLTD": 5.0,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 24.5,
+   "ATC_RAT_RLL_I": 0.305,
+   "ATC_RAT_RLL_P": 0.1448,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 24.5,
+   "ATC_RAT_YAW_FLTE": 5.668,
+   "ATC_RAT_YAW_FLTT": 24.5,
+   "ATC_RAT_YAW_I": 0.009472,
+   "ATC_RAT_YAW_P": 1.75,
+   "FRAME_CLASS": 1,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 49,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 48.7,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 97.4,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.4874,
+   "LOG_BITMASK": 1114111,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.44,
+   "MOT_THST_HOVER": 0.4874,
+   "PSC_D_ACC_I": 0.09748,
+   "PSC_D_ACC_P": 0.04874,
+   "PTCH2SRV_TCONST": 0.4,
+   "PTCH_RATE_D": 0.0006018,
+   "PTCH_RATE_FF": 0.1897,
+   "PTCH_RATE_FLTD": 18.22,
+   "PTCH_RATE_FLTE": 0.0,
+   "PTCH_RATE_FLTT": 5.0,
+   "PTCH_RATE_I": 0.6,
+   "PTCH_RATE_P": 0.1105,
+   "PTCH_TRIM_DEG": 0.38,
+   "Q_ASSIST_SPEED": 11.0,
+   "Q_ENABLE": 1,
+   "Q_P_D_POS_P": 1.54,
+   "Q_P_D_VEL_P": 5.77,
+   "Q_TAILSIT_ENABLE": 0,
+   "Q_TILT_ENABLE": 0,
+   "Q_TRANSITION_MS": 4450,
+   "Q_TRANS_DECEL": 2.31,
+   "Q_VFWD_GAIN": 0.05,
+   "RLL2SRV_TCONST": 0.4,
+   "RLL_RATE_D": 0.0002807,
+   "RLL_RATE_FF": 0.2964,
+   "RLL_RATE_FLTD": 5.0,
+   "RLL_RATE_FLTE": 0.0,
+   "RLL_RATE_FLTT": 5.0,
+   "RLL_RATE_I": 0.6,
+   "RLL_RATE_P": 0.14,
+   "SCALING_SPEED": 19.0,
+   "SCHED_LOOP_RATE": 400,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400,
+   "YAW2SRV_DAMP": 0.5,
+   "YAW2SRV_INT": 0.0,
+   "YAW2SRV_RLL": 1.0
+  }
+ },
+ "single": {
+  "checks": {
+   "maximum mass": [
+    [
+     50.98263193061822,
+     50.97142679217506,
+     50.90165231133483
+    ],
+    [
+     8.584902644147208,
+     8.599418606383312,
+     8.512161414619836
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     55.30113501777991,
+     55.25891510937523,
+     55.788895502101745
+    ],
+    [
+     8.688619855145696,
+     8.7054968530319,
+     8.608962410843434
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     49.14463429937719,
+     49.21581983854454,
+     51.32336179896797
+    ],
+    [
+     7.750212557695302,
+     7.782384018544459,
+     8.271596385374393
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     51.875789003432764,
+     51.902018963546425,
+     54.95616182808542
+    ],
+    [
+     7.8559726299904655,
+     7.890602581898602,
+     8.369898759362082
+    ]
+   ],
+   "middle mass": [
+    [
+     50.98247142855819,
+     51.003325096125444,
+     51.010806104300315
+    ],
+    [
+     8.583888078867302,
+     8.58888217547046,
+     8.484322117880673
+    ]
+   ],
+   "minimum mass": [
+    [
+     50.95923828542421,
+     51.01585141229441,
+     50.9813584256496
+    ],
+    [
+     8.592221674911034,
+     8.58772890917112,
+     8.515842821405935
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     55.699058216766275,
+     55.595406602367625,
+     56.02035676891097
+    ],
+    [
+     8.707638902531102,
+     8.702311346618696,
+     8.628688780840564
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     48.763265851531465,
+     48.91815534236862,
+     50.53059963762331
+    ],
+    [
+     9.4260583287035,
+     9.403860665751326,
+     8.757365554295545
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     53.95467637672147,
+     54.09837625667934,
+     56.02831634774591
+    ],
+    [
+     9.541426641893773,
+     9.518456619166747,
+     8.867567967061056
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 720.0,
+   "ATC_ANG_PIT_P": 4.726,
+   "ATC_ANG_RLL_P": 4.733,
+   "ATC_ANG_YAW_P": 4.999,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.004375,
+   "ATC_RAT_PIT_FLTD": 19.4,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 32.0,
+   "ATC_RAT_PIT_I": 0.5329,
+   "ATC_RAT_PIT_P": 0.07975,
+   "ATC_RAT_RLL_D": 0.004278,
+   "ATC_RAT_RLL_FLTD": 20.0,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 32.0,
+   "ATC_RAT_RLL_I": 0.5269,
+   "ATC_RAT_RLL_P": 0.07827,
+   "ATC_RAT_YAW_D": 0.003831,
+   "ATC_RAT_YAW_FLTD": 25.91,
+   "ATC_RAT_YAW_FLTE": 0.0,
+   "ATC_RAT_YAW_FLTT": 32.0,
+   "ATC_RAT_YAW_I": 0.4879,
+   "ATC_RAT_YAW_P": 0.07276,
+   "FRAME_CLASS": 8,
+   "FRAME_TYPE": 0,
+   "INS_GYRO_FILTER": 64,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 64.25,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 128.5,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.4964,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.37,
+   "MOT_THST_HOVER": 0.4964,
+   "PSC_D_ACC_I": 0.09927,
+   "PSC_D_ACC_P": 0.04964,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "tandem": {
+  "checks": {
+   "10.3 m/s, maximum mass": [
+    [
+     51.22596321795847,
+     51.10981590926463,
+     50.81656957950597
+    ],
+    [
+     10.452289090666733,
+     17.872640529487178,
+     11.507166897496543
+    ]
+   ],
+   "10.3 m/s, maximum mass gains at minimum mass": [
+    [
+     49.759533219646066,
+     54.807137997198794,
+     47.63119865384031
+    ],
+    [
+     10.583538241405437,
+     18.211979601242305,
+     10.131294185004869
+    ]
+   ],
+   "10.3 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     55.642385880175134,
+     65.0110409036545,
+     61.29137670240895
+    ],
+    [
+     10.95840515628022,
+     19.07181349156954,
+     11.060807397299765
+    ]
+   ],
+   "10.3 m/s, maximum mass, gentle": [
+    [
+     55.71357551648221,
+     59.79395242729518,
+     65.32809771939694
+    ],
+    [
+     10.777167384992389,
+     18.69659401859087,
+     12.39942975499651
+    ]
+   ],
+   "12.0 m/s, minimum mass": [
+    [
+     50.315506905804135,
+     50.459062442948735,
+     50.153651078196305
+    ],
+    [
+     13.191379370217998,
+     12.318822041821537,
+     9.185304245372993
+    ]
+   ],
+   "12.0 m/s, minimum mass gains at maximum mass": [
+    [
+     59.47599044451721,
+     48.0078155995972,
+     48.86177826133239
+    ],
+    [
+     13.201867262561516,
+     12.641682647013923,
+     10.15155830548567
+    ]
+   ],
+   "12.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     65.14868349853715,
+     58.994254888034945,
+     59.164291987805356
+    ],
+    [
+     13.40095847936935,
+     13.106584573887645,
+     10.708832023381571
+    ]
+   ],
+   "12.0 m/s, minimum mass, gentle": [
+    [
+     56.77051301374726,
+     60.579506073628956,
+     59.528431071613625
+    ],
+    [
+     13.40943518754623,
+     12.814035493718334,
+     9.737103682557558
+    ]
+   ],
+   "12.9 m/s, middle mass": [
+    [
+     50.908220501724585,
+     51.28618493606716,
+     49.926467290019374
+    ],
+    [
+     13.534269418290998,
+     12.062214864746736,
+     9.32879217286007
+    ]
+   ],
+   "13.7 m/s, maximum mass": [
+    [
+     50.27785887357501,
+     51.971987152954235,
+     50.21212986009512
+    ],
+    [
+     13.892429917434425,
+     11.835950303387586,
+     9.460794534239511
+    ]
+   ],
+   "13.7 m/s, maximum mass gains at minimum mass": [
+    [
+     41.01323882433544,
+     50.5979539330589,
+     51.88013598585164
+    ],
+    [
+     14.003790240199807,
+     11.480157051382898,
+     8.482016821939398
+    ]
+   ],
+   "13.7 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     49.583656999396794,
+     59.49537263250396,
+     60.30197373946805
+    ],
+    [
+     14.281132242571047,
+     12.03228505069072,
+     8.989949700732119
+    ]
+   ],
+   "13.7 m/s, maximum mass, gentle": [
+    [
+     58.11067397675857,
+     61.97709735789837,
+     59.58014596413835
+    ],
+    [
+     14.17161328706256,
+     12.355105259095398,
+     9.97028964169049
+    ]
+   ],
+   "18.0 m/s, minimum mass": [
+    [
+     50.23742280256127,
+     49.10884152560285,
+     50.311293006088164
+    ],
+    [
+     15.007921386547176,
+     13.294276247446575,
+     9.967875564242618
+    ]
+   ],
+   "18.0 m/s, minimum mass gains at maximum mass": [
+    [
+     57.32160878333774,
+     46.01301631532373,
+     51.34164094987623
+    ],
+    [
+     15.440285201297701,
+     14.121562321601646,
+     11.185887704480447
+    ]
+   ],
+   "18.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     64.12723794767456,
+     59.127314120050066,
+     61.772640002710325
+    ],
+    [
+     15.698775935731192,
+     14.93210405177024,
+     11.630143756662964
+    ]
+   ],
+   "18.0 m/s, minimum mass, gentle": [
+    [
+     57.886093311415,
+     62.232487554660835,
+     59.42494750746422
+    ],
+    [
+     15.273229696108363,
+     14.169573004313538,
+     10.413130429472607
+    ]
+   ],
+   "19.3 m/s, middle mass": [
+    [
+     51.544134773947704,
+     51.71342293726171,
+     51.21615111807044
+    ],
+    [
+     15.110772671474486,
+     13.099027549928513,
+     11.11123042044931
+    ]
+   ],
+   "20.5 m/s, maximum mass": [
+    [
+     50.68594570893891,
+     52.459225005853995,
+     51.379203885134274
+    ],
+    [
+     15.189672057062925,
+     12.920407990285877,
+     12.279238314809406
+    ]
+   ],
+   "20.5 m/s, maximum mass gains at minimum mass": [
+    [
+     44.56904199174377,
+     52.12477810125656,
+     51.3309822681959
+    ],
+    [
+     14.685047660601127,
+     12.122058662511746,
+     11.055126779586457
+    ]
+   ],
+   "20.5 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     55.538233167321906,
+     64.16317081769736,
+     62.99435888936908
+    ],
+    [
+     15.071714177839091,
+     12.878748292817104,
+     11.534685492328126
+    ]
+   ],
+   "20.5 m/s, maximum mass, gentle": [
+    [
+     61.740453116878435,
+     64.98262407667185,
+     64.8709081731876
+    ],
+    [
+     15.563244058335863,
+     13.623288270455232,
+     12.755295390399937
+    ]
+   ],
+   "6.0 m/s, minimum mass": [
+    [
+     51.08890979933251,
+     51.210898238989486,
+     51.043149356256926
+    ],
+    [
+     10.261031907587002,
+     11.32074015816424,
+     11.878994557216224
+    ]
+   ],
+   "6.0 m/s, minimum mass gains at maximum mass": [
+    [
+     53.571340587159774,
+     53.364907410112124,
+     51.820927433725345
+    ],
+    [
+     10.307771141248288,
+     11.45653034855681,
+     12.896250471268402
+    ]
+   ],
+   "6.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     58.9176008869678,
+     60.70846260185388,
+     66.70044915614085
+    ],
+    [
+     10.59285826916227,
+     11.708250449713272,
+     13.569126160966007
+    ]
+   ],
+   "6.0 m/s, minimum mass, gentle": [
+    [
+     57.34724470252779,
+     58.50907861158128,
+     64.4597177789586
+    ],
+    [
+     10.561492621572949,
+     11.585779521296827,
+     12.563756320044384
+    ]
+   ],
+   "6.4 m/s, middle mass": [
+    [
+     51.369035821548025,
+     51.34654656264813,
+     55.90082175888863
+    ],
+    [
+     10.146426538288441,
+     11.340078639600485,
+     12.16625591986513
+    ]
+   ],
+   "6.8 m/s, maximum mass": [
+    [
+     51.24381638748874,
+     51.44626341920225,
+     59.71157426568185
+    ],
+    [
+     10.042149137876981,
+     11.361823909404446,
+     12.372510105292703
+    ]
+   ],
+   "6.8 m/s, maximum mass gains at minimum mass": [
+    [
+     47.451316494732644,
+     49.286227635800714,
+     58.19045572683588
+    ],
+    [
+     10.022323197444813,
+     11.219342294555084,
+     11.374965085482277
+    ]
+   ],
+   "6.8 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     52.888297955763704,
+     56.993779578708434,
+     68.91106081507465
+    ],
+    [
+     10.264217941386185,
+     11.517809105456529,
+     11.758698425850513
+    ]
+   ],
+   "6.8 m/s, maximum mass, gentle": [
+    [
+     55.663334077813495,
+     59.204581549722086,
+     71.43920501717066
+    ],
+    [
+     10.272443941230076,
+     11.64409073099935,
+     12.748454727808102
+    ]
+   ],
+   "8.5 m/s, minimum mass": [
+    [
+     51.20651261167777,
+     50.815680405896586,
+     51.527503272651714
+    ],
+    [
+     9.953700356105898,
+     11.423914041508441,
+     13.126148845109311
+    ]
+   ],
+   "8.5 m/s, minimum mass gains at maximum mass": [
+    [
+     52.04315564375518,
+     52.69499680545941,
+     50.18227188914549
+    ],
+    [
+     9.932863188073801,
+     11.485893164956822,
+     14.236827764394677
+    ]
+   ],
+   "8.5 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     56.199644448257814,
+     59.81163733224993,
+     65.292644956365
+    ],
+    [
+     10.20014108505698,
+     11.741786080795517,
+     15.086059960118842
+    ]
+   ],
+   "8.5 m/s, minimum mass, gentle": [
+    [
+     55.91465928500995,
+     57.98494766751,
+     66.72110789753486
+    ],
+    [
+     10.239827537799812,
+     11.693144556520313,
+     13.99180822345637
+    ]
+   ],
+   "9.0 m/s, minimum mass": [
+    [
+     51.216028062076205,
+     50.35877418408795,
+     53.32491892977669
+    ],
+    [
+     10.432924614795665,
+     15.619951380126555,
+     10.617500855347629
+    ]
+   ],
+   "9.0 m/s, minimum mass gains at maximum mass": [
+    [
+     49.26383022544234,
+     47.25642933852288,
+     56.72273158257814
+    ],
+    [
+     10.272040432613437,
+     15.202112586123755,
+     11.965661542231146
+    ]
+   ],
+   "9.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     52.008235110082936,
+     53.274659263637695,
+     70.31718194145056
+    ],
+    [
+     10.559135016251322,
+     15.714168781950482,
+     12.65551647272467
+    ]
+   ],
+   "9.0 m/s, minimum mass, gentle": [
+    [
+     53.829220265945025,
+     57.10601387209454,
+     66.04103170633512
+    ],
+    [
+     10.76453295361789,
+     16.14350191575116,
+     11.339332855115307
+    ]
+   ],
+   "9.1 m/s, middle mass": [
+    [
+     51.21687658013782,
+     51.033162661811446,
+     52.27980340564926
+    ],
+    [
+     9.924544593641203,
+     11.681455694555236,
+     12.795097209301652
+    ]
+   ],
+   "9.7 m/s, maximum mass": [
+    [
+     51.17377736248415,
+     51.16798920228229,
+     52.70889026755434
+    ],
+    [
+     9.912306288045889,
+     11.960559857412981,
+     12.495077072811196
+    ]
+   ],
+   "9.7 m/s, maximum mass gains at minimum mass": [
+    [
+     47.5491978702924,
+     49.164452577108605,
+     51.79431689520236
+    ],
+    [
+     8.630516127034142,
+     11.890016745733053,
+     11.389942286754575
+    ]
+   ],
+   "9.7 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     53.87115703713367,
+     56.89502596333322,
+     65.36482100600583
+    ],
+    [
+     9.682872372697165,
+     12.188175851750717,
+     12.091206537904638
+    ]
+   ],
+   "9.7 m/s, maximum mass, gentle": [
+    [
+     55.45067349375566,
+     58.85871198625386,
+     67.26103269491766
+    ],
+    [
+     10.138447147512032,
+     12.24287254347594,
+     13.182353333334209
+    ]
+   ],
+   "9.7 m/s, middle mass": [
+    [
+     51.34784259483372,
+     50.616520671304805,
+     52.52006412815139
+    ],
+    [
+     10.415411639640581,
+     16.86597973351029,
+     11.125729246553345
+    ]
+   ],
+   "between 10.3 m/s and 13.7 m/s, maximum mass": [
+    [
+     57.39569979981143,
+     62.07519435828682,
+     51.629618046882875
+    ],
+    [
+     13.112524570826626,
+     16.60020901872067,
+     10.74313485431004
+    ]
+   ],
+   "between 12.0 m/s and 18.0 m/s, minimum mass": [
+    [
+     49.58384738272113,
+     49.52239215862205,
+     50.67675808414499
+    ],
+    [
+     14.173607133924698,
+     13.264290730372183,
+     9.567520760182763
+    ]
+   ],
+   "between 13.7 m/s and 20.5 m/s, maximum mass": [
+    [
+     50.69296083972203,
+     51.33612516113751,
+     52.042239672715766
+    ],
+    [
+     14.620562904930631,
+     12.72642407778016,
+     10.905487171230686
+    ]
+   ],
+   "between 6.0 m/s and 8.5 m/s, minimum mass": [
+    [
+     53.76785570980081,
+     52.369028725914845,
+     52.02623233941883
+    ],
+    [
+     10.288760495442164,
+     11.380379990442066,
+     12.56798611756649
+    ]
+   ],
+   "between 6.8 m/s and 9.7 m/s, maximum mass": [
+    [
+     54.37801062612707,
+     52.839628321467515,
+     56.80537240905272
+    ],
+    [
+     10.183885631337121,
+     11.684823454053818,
+     12.510774747260934
+    ]
+   ],
+   "between 9.0 m/s and 12.0 m/s, minimum mass": [
+    [
+     55.53807942453998,
+     60.02638630049246,
+     55.11327182380507
+    ],
+    [
+     12.800198969912662,
+     15.15401248270565,
+     10.26635544471657
+    ]
+   ],
+   "between hover and 6.0 m/s, minimum mass": [
+    [
+     51.1782395440066,
+     51.817145076194734,
+     52.41307319207675
+    ],
+    [
+     9.740041081840472,
+     9.78168097095314,
+     12.228010516286423
+    ]
+   ],
+   "between hover and 6.8 m/s, maximum mass": [
+    [
+     51.343712115418164,
+     51.871409447943705,
+     58.18002908898179
+    ],
+    [
+     9.458034824237886,
+     9.84216596278068,
+     12.5370562838067
+    ]
+   ],
+   "hover gains at 10.3 m/s, maximum mass": [
+    [
+     26.090576143750845,
+     50.08179883662292,
+     62.07853863619317
+    ],
+    [
+     5.130676145393105,
+     11.115151435873614,
+     10.736726072246821
+    ]
+   ],
+   "hover gains at 12.0 m/s, minimum mass": [
+    [
+     40.108059361755075,
+     68.32441616538567,
+     69.89464547237733
+    ],
+    [
+     15.137117016747954,
+     13.417003693797751,
+     13.278747374376447
+    ]
+   ],
+   "hover gains at 13.7 m/s, maximum mass": [
+    [
+     45.796273115138845,
+     59.6651255774913,
+     72.32377671314272
+    ],
+    [
+     14.730206361852975,
+     13.316429311160906,
+     13.315885127946665
+    ]
+   ],
+   "hover gains at 18.0 m/s, minimum mass": [
+    [
+     55.88136856518126,
+     62.09327557171667,
+     64.16865217086348
+    ],
+    [
+     15.58134657961312,
+     10.159230854141956,
+     16.187564140075786
+    ]
+   ],
+   "hover gains at 20.5 m/s, maximum mass": [
+    [
+     55.622258205862344,
+     52.78205626290272,
+     67.38198838446345
+    ],
+    [
+     15.497740786366958,
+     8.404721286624877,
+     16.388938247029017
+    ]
+   ],
+   "hover gains at 6.0 m/s, minimum mass": [
+    [
+     48.01791974921864,
+     59.85790992194112,
+     61.087869942209934
+    ],
+    [
+     11.086171017017746,
+     10.093383055021972,
+     12.144644594084504
+    ]
+   ],
+   "hover gains at 6.8 m/s, maximum mass": [
+    [
+     49.50593349489959,
+     59.06572655226471,
+     65.1994755848191
+    ],
+    [
+     10.691500572570673,
+     10.026636823788774,
+     12.294104959223908
+    ]
+   ],
+   "hover gains at 8.5 m/s, minimum mass": [
+    [
+     31.659302144164414,
+     61.8593687566934,
+     63.89728790516104
+    ],
+    [
+     5.2548428093664405,
+     11.084306310072904,
+     11.876322887127472
+    ]
+   ],
+   "hover gains at 9.0 m/s, minimum mass": [
+    [
+     24.675739729901306,
+     55.908492027376525,
+     56.38696424204825
+    ],
+    [
+     4.872235937944239,
+     11.71129638966093,
+     10.27023856608114
+    ]
+   ],
+   "hover gains at 9.7 m/s, maximum mass": [
+    [
+     34.44415204532679,
+     60.62395176188932,
+     67.6304949359043
+    ],
+    [
+     6.169390010233665,
+     10.950014097287655,
+     12.099437440376736
+    ]
+   ],
+   "hover, maximum mass": [
+    [
+     51.220434537955335,
+     51.372886820160254,
+     54.98768482781158
+    ],
+    [
+     9.438025708633493,
+     8.850269418780472,
+     12.465922136960458
+    ]
+   ],
+   "hover, maximum mass gains at minimum mass": [
+    [
+     48.99929038165681,
+     49.18721557023301,
+     55.59983632826017
+    ],
+    [
+     9.387340379683536,
+     8.64440732861672,
+     11.542703184101942
+    ]
+   ],
+   "hover, maximum mass gains at minimum mass, gentle": [
+    [
+     51.803941648785056,
+     53.759447278486874,
+     64.30193055032616
+    ],
+    [
+     9.49355269816609,
+     8.822198614592882,
+     11.863908048778457
+    ]
+   ],
+   "hover, maximum mass, gentle": [
+    [
+     53.640136660819465,
+     56.16061178478431,
+     66.2760788930033
+    ],
+    [
+     9.536779436194031,
+     9.017112533377025,
+     12.780511801812933
+    ]
+   ],
+   "hover, middle mass": [
+    [
+     51.19621493892647,
+     51.46052036449381,
+     53.014377117224164
+    ],
+    [
+     9.599669342306878,
+     8.837276243488292,
+     12.410950472049809
+    ]
+   ],
+   "hover, minimum mass": [
+    [
+     51.21250712322532,
+     51.424200257597654,
+     51.12613269568522
+    ],
+    [
+     9.778619505132038,
+     8.814094829762775,
+     12.333227622497882
+    ]
+   ],
+   "hover, minimum mass gains at maximum mass": [
+    [
+     53.40723797573393,
+     53.006126414463544,
+     49.35676429899076
+    ],
+    [
+     9.833662377965931,
+     9.024330748885914,
+     13.260152022671933
+    ]
+   ],
+   "hover, minimum mass gains at maximum mass, gentle": [
+    [
+     56.253468733089846,
+     56.065481007944044,
+     61.73197315189363
+    ],
+    [
+     9.969087560340453,
+     9.105814018875101,
+     13.68878770223266
+    ]
+   ],
+   "hover, minimum mass, gentle": [
+    [
+     54.53158568030814,
+     53.599815862815426,
+     63.49603800269024
+    ],
+    [
+     9.919319292921221,
+     8.898391085259318,
+     12.76665506394712
+    ]
+   ],
+   "through the stall, between 8.5 m/s and 9.0 m/s, minimum mass": [
+    [
+     42.763351582987596,
+     39.21098315459252,
+     52.94564774220082
+    ],
+    [
+     8.879153075136937,
+     13.10084360768615,
+     12.338315097863132
+    ]
+   ],
+   "through the stall, between 9.7 m/s and 10.3 m/s, maximum mass": [
+    [
+     43.6881148874113,
+     34.897291221518735,
+     50.97332258002714
+    ],
+    [
+     7.049862392354783,
+     14.408045692765953,
+     12.443930348578592
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 18,
+   "AIRSPEED_MAX": 23,
+   "AIRSPEED_MIN": 14,
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1743.0,
+   "ATC_ACC_Y_MAX": 119.4,
+   "ATC_ANGLE_MAX": 42.0,
+   "ATC_ANG_PIT_P": 3.89,
+   "ATC_ANG_RLL_P": 3.962,
+   "ATC_ANG_YAW_P": 8.268,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.009612,
+   "ATC_RAT_PIT_FLTD": 14.56,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 20.0,
+   "ATC_RAT_PIT_I": 0.7305,
+   "ATC_RAT_PIT_P": 0.08847,
+   "ATC_RAT_RLL_D": 0.01361,
+   "ATC_RAT_RLL_FLTD": 8.708,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 20.0,
+   "ATC_RAT_RLL_I": 0.6864,
+   "ATC_RAT_RLL_P": 0.1058,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 20.0,
+   "ATC_RAT_YAW_FLTE": 11.03,
+   "ATC_RAT_YAW_FLTT": 20.0,
+   "ATC_RAT_YAW_I": 0.08073,
+   "ATC_RAT_YAW_P": 0.942,
+   "ATC_THR_MIX_MAN": 0.9,
+   "ATC_THR_MIX_MAX": 0.9,
+   "FRAME_CLASS": 1,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 40,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 40.49,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 80.97,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.2891,
+   "LOG_BITMASK": 1114111,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.35,
+   "MOT_THST_HOVER": 0.2891,
+   "PSC_D_ACC_I": 0.05782,
+   "PSC_D_ACC_P": 0.02891,
+   "PTCH_TRIM_DEG": 6.46,
+   "Q_ASSIST_SPEED": 12.1,
+   "Q_P_D_POS_P": 1.89,
+   "Q_P_D_VEL_P": 6.48,
+   "Q_TAILSIT_RAT_FW": 20.0,
+   "Q_TAILSIT_RAT_VT": 52.9,
+   "Q_TAILSIT_THR_VT": 23,
+   "Q_TRANSITION_MS": 3500,
+   "Q_TRANS_DECEL": 2.47,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400
+  }
+ },
+ "tiltrotor": {
+  "checks": {
+   "fixed-wing envelope": [
+    [
+     70.2534454748341,
+     68.85806145048214,
+     73.1970218799832
+    ],
+    [
+     19.885151542652263,
+     22.420719206112235,
+     19.198461392245495
+    ]
+   ],
+   "maximum mass": [
+    [
+     59.1757261941004,
+     59.10272000152002,
+     50.106137236422256
+    ],
+    [
+     10.865563217158268,
+     10.024073752836763,
+     18.673887382971166
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     68.72002498234025,
+     66.29513253041718,
+     50.106137236422256
+    ],
+    [
+     11.11157264735833,
+     10.25660596197542,
+     18.673887382971166
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     57.18255719566076,
+     54.16902811167788,
+     48.003288964841765
+    ],
+    [
+     11.041485126161191,
+     9.132395941697386,
+     20.41833554607048
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     65.21660478339258,
+     60.30101160493456,
+     48.003288964841765
+    ],
+    [
+     11.427012085593,
+     9.376680364847232,
+     20.41833554607048
+    ]
+   ],
+   "middle mass": [
+    [
+     59.2017451746382,
+     59.10574193524074,
+     47.68984824269163
+    ],
+    [
+     10.849816017997435,
+     10.031114474310032,
+     20.01442953669062
+    ]
+   ],
+   "minimum mass": [
+    [
+     59.18226510619723,
+     58.93438025506209,
+     45.44758257202119
+    ],
+    [
+     10.855408911486734,
+     9.951655402262535,
+     20.943710005585054
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     68.39207078585567,
+     65.53970560374066,
+     45.44758257202119
+    ],
+    [
+     11.066534135296495,
+     10.165297590513468,
+     20.943710005585054
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     60.351855767726185,
+     59.15312878632856,
+     46.22831429074484
+    ],
+    [
+     10.488680310771528,
+     10.776735841240573,
+     19.207656357410517
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     69.83814267298814,
+     67.91458340000538,
+     46.22831429074484
+    ],
+    [
+     10.680579897942843,
+     11.034351820424357,
+     19.207656357410517
+    ]
+   ]
+  },
+  "factor": 0.85,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 16.0,
+   "AIRSPEED_MAX": 17,
+   "AIRSPEED_MIN": 13,
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 893.4,
+   "ATC_ACC_Y_MAX": 172.8,
+   "ATC_ANG_PIT_P": 5.494,
+   "ATC_ANG_RLL_P": 5.047,
+   "ATC_ANG_YAW_P": 3.0,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.01508,
+   "ATC_RAT_PIT_FLTD": 13.43,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 18.0,
+   "ATC_RAT_PIT_I": 0.3341,
+   "ATC_RAT_PIT_P": 0.1035,
+   "ATC_RAT_RLL_D": 0.02903,
+   "ATC_RAT_RLL_FLTD": 6.028,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 18.0,
+   "ATC_RAT_RLL_I": 0.4198,
+   "ATC_RAT_RLL_P": 0.1525,
+   "ATC_RAT_YAW_D": 0.01113,
+   "ATC_RAT_YAW_FLTD": 12.45,
+   "ATC_RAT_YAW_FLTE": 0.0,
+   "ATC_RAT_YAW_FLTT": 18.0,
+   "ATC_RAT_YAW_I": 0.01274,
+   "ATC_RAT_YAW_P": 0.932,
+   "FRAME_CLASS": 1,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 36,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 35.82,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 71.63,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.4125,
+   "LOG_BITMASK": 1114111,
+   "MIXING_GAIN": 0.5,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.32,
+   "MOT_THST_HOVER": 0.4125,
+   "PSC_D_ACC_I": 0.0825,
+   "PSC_D_ACC_P": 0.04125,
+   "PTCH2SRV_TCONST": 0.4,
+   "PTCH_RATE_D": 0.004405,
+   "PTCH_RATE_FF": 0.4777,
+   "PTCH_RATE_FLTD": 9.359,
+   "PTCH_RATE_FLTE": 0.0,
+   "PTCH_RATE_FLTT": 5.0,
+   "PTCH_RATE_I": 0.6,
+   "PTCH_RATE_P": 0.02702,
+   "PTCH_TRIM_DEG": 2.08,
+   "Q_ASSIST_SPEED": 11.0,
+   "Q_ENABLE": 1,
+   "Q_P_D_POS_P": 1.62,
+   "Q_P_D_VEL_P": 5.95,
+   "Q_TILT_ENABLE": 1,
+   "Q_TILT_MASK": 5,
+   "Q_TILT_MAX": 45.0,
+   "Q_TILT_RATE_DN": 51.0,
+   "Q_TILT_RATE_UP": 60.0,
+   "Q_TILT_TYPE": 2,
+   "Q_TILT_YAW_ANGLE": 30.0,
+   "Q_TRANSITION_MS": 3600,
+   "Q_TRANS_DECEL": 2.53,
+   "Q_VFWD_GAIN": 0.05,
+   "RLL2SRV_TCONST": 0.4,
+   "RLL_RATE_D": 0.0005687,
+   "RLL_RATE_FF": 0.3353,
+   "RLL_RATE_FLTD": 26.94,
+   "RLL_RATE_FLTE": 0.0,
+   "RLL_RATE_FLTT": 5.0,
+   "RLL_RATE_I": 0.6,
+   "RLL_RATE_P": 0.1262,
+   "SCALING_SPEED": 16.0,
+   "SCHED_LOOP_RATE": 400,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400,
+   "YAW2SRV_DAMP": 0.5,
+   "YAW2SRV_INT": 0.0,
+   "YAW2SRV_RLL": 1.0
+  }
+ },
+ "tquad": {
+  "checks": {
+   "maximum mass": [
+    [
+     62.06193523923953,
+     65.67869793638297,
+     59.591578310496296
+    ],
+    [
+     10.250500856287335,
+     11.646765972073148,
+     14.843729669986141
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     63.64253647283813,
+     65.67869793638297,
+     68.3222370112474
+    ],
+    [
+     10.301224745959205,
+     11.646765972073148,
+     15.053455059062077
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     42.051176486222815,
+     58.08378338812703,
+     62.316534172842005
+    ],
+    [
+     6.5121431067210676,
+     10.217656805110702,
+     12.879970070565339
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     42.99493565250724,
+     58.08378338812703,
+     68.30287456597375
+    ],
+    [
+     6.565797527368769,
+     10.217656805110702,
+     13.093693671776055
+    ]
+   ],
+   "middle mass": [
+    [
+     63.88568828421095,
+     65.10835056901355,
+     60.324206751494266
+    ],
+    [
+     10.530965369243159,
+     11.697500999301475,
+     14.688590554813693
+    ]
+   ],
+   "minimum mass": [
+    [
+     61.078527982941424,
+     63.40789669319234,
+     61.16812492843161
+    ],
+    [
+     9.871875840521838,
+     11.44922780555698,
+     14.466304667167318
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     61.8089509597079,
+     63.824955981186335,
+     71.45660679586629
+    ],
+    [
+     9.89086592731447,
+     11.463244225301983,
+     14.692034454472651
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     61.09492406766286,
+     69.08781986274309,
+     55.29176171491673
+    ],
+    [
+     9.435069210149148,
+     12.891558542439288,
+     16.428088535292964
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     62.41223224697317,
+     69.78574871499549,
+     65.53135822819999
+    ],
+    [
+     9.70759450806318,
+     12.903785311510065,
+     16.649676421638596
+    ]
+   ]
+  },
+  "factor": 0.7,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1568.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 175.6,
+   "ATC_ANG_PIT_P": 3.135,
+   "ATC_ANG_RLL_P": 3.317,
+   "ATC_ANG_YAW_P": 5.104,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.01133,
+   "ATC_RAT_PIT_FLTD": 13.34,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 21.5,
+   "ATC_RAT_PIT_I": 0.1107,
+   "ATC_RAT_PIT_P": 0.06996,
+   "ATC_RAT_RLL_D": 0.008722,
+   "ATC_RAT_RLL_FLTD": 26.03,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 21.5,
+   "ATC_RAT_RLL_I": 0.1966,
+   "ATC_RAT_RLL_P": 0.05408,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 21.5,
+   "ATC_RAT_YAW_FLTE": 11.77,
+   "ATC_RAT_YAW_FLTT": 21.5,
+   "ATC_RAT_YAW_I": 0.49,
+   "ATC_RAT_YAW_P": 0.6383,
+   "FRAME_CLASS": 17,
+   "INS_GYRO_FILTER": 43,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 43.39,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 86.78,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.3694,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.4,
+   "MOT_THST_HOVER": 0.3694,
+   "PSC_D_ACC_I": 0.07389,
+   "PSC_D_ACC_P": 0.03694,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400
+  }
+ },
+ "tricopter": {
+  "checks": {
+   "maximum mass": [
+    [
+     51.286600409906825,
+     51.305398697752544,
+     50.095341976594334
+    ],
+    [
+     9.15443972129055,
+     9.089681137883408,
+     12.973163561462552
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     51.286600409906825,
+     51.30539869775255,
+     50.095341976594334
+    ],
+    [
+     9.15443972129055,
+     9.089681137883408,
+     12.973163561462552
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     44.051336193425065,
+     44.7630707781032,
+     45.330713704985214
+    ],
+    [
+     7.368287743498968,
+     7.4576948118219555,
+     12.959811058062643
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     44.051336193425065,
+     44.7630707781032,
+     45.330713704985214
+    ],
+    [
+     7.368287743498968,
+     7.4576948118219555,
+     12.959811058062643
+    ]
+   ],
+   "middle mass": [
+    [
+     51.07631471355244,
+     51.12849416300414,
+     50.102034805515395
+    ],
+    [
+     9.281631098655158,
+     9.207125526593225,
+     13.620015062331174
+    ]
+   ],
+   "minimum mass": [
+    [
+     51.40270079432475,
+     51.352953195369615,
+     50.01124439287936
+    ],
+    [
+     9.135849953647977,
+     9.076682975874375,
+     14.45828982519872
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     51.40270079432475,
+     51.352953195369615,
+     50.01124439287936
+    ],
+    [
+     9.135849953647977,
+     9.076682975874375,
+     14.45828982519872
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     46.21491028839309,
+     47.04681807070733,
+     51.24528765754772
+    ],
+    [
+     8.878130249649148,
+     9.110954061376589,
+     12.240951079909987
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     46.21491028839309,
+     47.04681807070733,
+     51.24528765754772
+    ],
+    [
+     8.878130249649148,
+     9.11095406137659,
+     12.240951079909987
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 633.1,
+   "ATC_ANG_PIT_P": 3.0,
+   "ATC_ANG_RLL_P": 3.0,
+   "ATC_ANG_YAW_P": 3.0,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.008281,
+   "ATC_RAT_PIT_FLTD": 30.28,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 22.0,
+   "ATC_RAT_PIT_I": 0.5876,
+   "ATC_RAT_PIT_P": 0.08644,
+   "ATC_RAT_RLL_D": 0.008631,
+   "ATC_RAT_RLL_FLTD": 27.46,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 22.0,
+   "ATC_RAT_RLL_I": 0.5953,
+   "ATC_RAT_RLL_P": 0.0886,
+   "ATC_RAT_YAW_D": 0.02,
+   "ATC_RAT_YAW_FLTD": 6.386,
+   "ATC_RAT_YAW_FLTE": 0.0,
+   "ATC_RAT_YAW_FLTT": 22.0,
+   "ATC_RAT_YAW_I": 0.4916,
+   "ATC_RAT_YAW_P": 0.401,
+   "FRAME_CLASS": 7,
+   "FRAME_TYPE": 0,
+   "INS_GYRO_FILTER": 44,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 44.08,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 88.15,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.2943,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.4,
+   "MOT_THST_HOVER": 0.2943,
+   "MOT_YAW_SV_ANGLE": 30.0,
+   "PSC_D_ACC_I": 0.05885,
+   "PSC_D_ACC_P": 0.02943,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "tricopter_tiltrotor": {
+  "checks": {
+   "fixed-wing envelope": [
+    [
+     76.49856171355175,
+     59.66777883352753,
+     62.4521961512545
+    ],
+    [
+     14.503242995398002,
+     15.294470140567979,
+     16.43811140215844
+    ]
+   ],
+   "maximum mass": [
+    [
+     49.97785037838675,
+     50.91006676147199,
+     49.332530125496824
+    ],
+    [
+     10.32595496224432,
+     9.774794737612794,
+     17.19042832931155
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     52.745430457443874,
+     50.91006676147199,
+     49.332530125496824
+    ],
+    [
+     11.028296664453308,
+     9.774794737612794,
+     17.19042832931155
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     49.42480102370652,
+     47.821635872066246,
+     47.95034123986551
+    ],
+    [
+     10.623821116787164,
+     8.907748147285412,
+     18.798661544824867
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     52.183760412288976,
+     47.821635872066246,
+     47.950341239865516
+    ],
+    [
+     10.865938174248075,
+     8.907748147285412,
+     18.798661544824867
+    ]
+   ],
+   "middle mass": [
+    [
+     49.9096358098002,
+     50.80313758111413,
+     48.763508964549835
+    ],
+    [
+     10.209516166258958,
+     9.855067206133212,
+     17.370513958385526
+    ]
+   ],
+   "minimum mass": [
+    [
+     49.91725199266355,
+     50.96947640708439,
+     48.20070249899366
+    ],
+    [
+     10.129776779896513,
+     9.858589675513388,
+     17.6660392175775
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     53.54099202769979,
+     52.260550154945825,
+     48.200702498993664
+    ],
+    [
+     10.953416558972691,
+     9.902254643266733,
+     17.6660392175775
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     50.147718211188455,
+     49.44372004997201,
+     48.7353088246405
+    ],
+    [
+     9.819703189600217,
+     9.468051571175176,
+     16.057803697408765
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     53.73052624915022,
+     50.78342246355233,
+     48.7353088246405
+    ],
+    [
+     10.635389788889034,
+     9.890416868885595,
+     16.057803697408765
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 19.0,
+   "AIRSPEED_MAX": 28,
+   "AIRSPEED_MIN": 13,
+   "ATC_ACC_P_MAX": 1704.0,
+   "ATC_ACC_R_MAX": 626.9,
+   "ATC_ACC_Y_MAX": 203.7,
+   "ATC_ANG_PIT_P": 3.319,
+   "ATC_ANG_RLL_P": 3.796,
+   "ATC_ANG_YAW_P": 3.0,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.0148,
+   "ATC_RAT_PIT_FLTD": 9.137,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 21.0,
+   "ATC_RAT_PIT_I": 0.7285,
+   "ATC_RAT_PIT_P": 0.1383,
+   "ATC_RAT_RLL_D": 0.0273,
+   "ATC_RAT_RLL_FLTD": 5.0,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 21.0,
+   "ATC_RAT_RLL_I": 1.054,
+   "ATC_RAT_RLL_P": 0.2599,
+   "ATC_RAT_YAW_D": 0.02,
+   "ATC_RAT_YAW_FLTD": 5.671,
+   "ATC_RAT_YAW_FLTE": 0.0,
+   "ATC_RAT_YAW_FLTT": 21.0,
+   "ATC_RAT_YAW_I": 0.1988,
+   "ATC_RAT_YAW_P": 0.9763,
+   "FRAME_CLASS": 7,
+   "FRAME_TYPE": 0,
+   "INS_GYRO_FILTER": 42,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 56.8,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 68.22,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.3531,
+   "LOG_BITMASK": 1114111,
+   "MOT_BAT_VOLT_MAX": 25.2,
+   "MOT_BAT_VOLT_MIN": 19.8,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.36,
+   "MOT_THST_HOVER": 0.3531,
+   "PSC_D_ACC_I": 0.07062,
+   "PSC_D_ACC_P": 0.03531,
+   "PTCH2SRV_TCONST": 0.4,
+   "PTCH_RATE_D": 0.0006838,
+   "PTCH_RATE_FF": 0.169,
+   "PTCH_RATE_FLTD": 18.57,
+   "PTCH_RATE_FLTE": 0.0,
+   "PTCH_RATE_FLTT": 5.0,
+   "PTCH_RATE_I": 0.6,
+   "PTCH_RATE_P": 0.09228,
+   "PTCH_TRIM_DEG": 0.59,
+   "Q_ASSIST_SPEED": 11.0,
+   "Q_ENABLE": 1,
+   "Q_P_D_POS_P": 1.75,
+   "Q_P_D_VEL_P": 6.2,
+   "Q_TILT_ENABLE": 1,
+   "Q_TILT_MASK": 3,
+   "Q_TILT_MAX": 45.0,
+   "Q_TILT_RATE_DN": 40.0,
+   "Q_TILT_RATE_UP": 34.6,
+   "Q_TILT_TYPE": 2,
+   "Q_TILT_YAW_ANGLE": 25.0,
+   "Q_TRANSITION_MS": 3500,
+   "Q_TRANS_DECEL": 2.31,
+   "Q_VFWD_GAIN": 0.05,
+   "RLL2SRV_TCONST": 0.4,
+   "RLL_RATE_D": 0.0001662,
+   "RLL_RATE_FF": 0.2811,
+   "RLL_RATE_FLTD": 12.01,
+   "RLL_RATE_FLTE": 0.0,
+   "RLL_RATE_FLTT": 5.0,
+   "RLL_RATE_I": 0.6,
+   "RLL_RATE_P": 0.1573,
+   "SCALING_SPEED": 19.0,
+   "SCHED_LOOP_RATE": 400,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400,
+   "YAW2SRV_DAMP": 0.5,
+   "YAW2SRV_INT": 0.0,
+   "YAW2SRV_RLL": 1.0
+  }
+ },
+ "wing45": {
+  "checks": {
+   "10.2 m/s, middle mass": [
+    [
+     51.1297560352258,
+     49.72252969877607,
+     51.274071911929354
+    ],
+    [
+     12.486547246246435,
+     10.083823656796616,
+     10.8931734070092
+    ]
+   ],
+   "10.3 m/s, maximum mass": [
+    [
+     51.09173230446135,
+     51.362170634858764,
+     58.58691899759261
+    ],
+    [
+     9.85450267527413,
+     9.393136174277219,
+     12.189744597325
+    ]
+   ],
+   "10.3 m/s, maximum mass gains at minimum mass": [
+    [
+     49.3487481684071,
+     47.598621817250404,
+     55.51188435797248
+    ],
+    [
+     9.221121494843244,
+     8.422503099135962,
+     11.256680077961303
+    ]
+   ],
+   "10.3 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     49.48068352296519,
+     52.797267056451666,
+     67.02469221314155
+    ],
+    [
+     8.8896032052879,
+     8.597878125197,
+     11.702175364510591
+    ]
+   ],
+   "10.3 m/s, maximum mass, gentle": [
+    [
+     51.11871964884282,
+     57.69589056143596,
+     71.08302117627275
+    ],
+    [
+     9.342597941205055,
+     9.560197995668121,
+     12.620580870360987
+    ]
+   ],
+   "10.9 m/s, maximum mass": [
+    [
+     50.68541440244337,
+     51.21891867525873,
+     50.87237767927695
+    ],
+    [
+     12.647543891027293,
+     9.761795316816224,
+     10.766634655866907
+    ]
+   ],
+   "10.9 m/s, maximum mass gains at minimum mass": [
+    [
+     45.06738519816733,
+     46.82176328540116,
+     49.33761702741379
+    ],
+    [
+     12.554148356990058,
+     8.87369168805657,
+     9.872641851651386
+    ]
+   ],
+   "10.9 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     52.191439661516306,
+     51.769376382774944,
+     61.32885353277081
+    ],
+    [
+     12.878473626475337,
+     9.153012159556337,
+     10.557490410364132
+    ]
+   ],
+   "10.9 m/s, maximum mass, gentle": [
+    [
+     57.41338158212022,
+     57.038677179242036,
+     63.78362140812694
+    ],
+    [
+     12.967543372651658,
+     10.027468729679095,
+     11.438650432598374
+    ]
+   ],
+   "12.0 m/s, minimum mass": [
+    [
+     50.45524897022101,
+     50.344400833940355,
+     50.39688120592911
+    ],
+    [
+     15.018798788856508,
+     11.679108446122124,
+     10.149313593779857
+    ]
+   ],
+   "12.0 m/s, minimum mass gains at maximum mass": [
+    [
+     60.784921135780735,
+     35.28026190943112,
+     48.902482232041294
+    ],
+    [
+     15.13617115569806,
+     12.742043874356622,
+     10.909050848077053
+    ]
+   ],
+   "12.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     66.65721081869509,
+     44.241628583592004,
+     61.13452648408795
+    ],
+    [
+     15.475750802051936,
+     13.005235622570574,
+     11.487263347244125
+    ]
+   ],
+   "12.0 m/s, minimum mass, gentle": [
+    [
+     57.85528198948848,
+     57.58028760973411,
+     61.82122876349044
+    ],
+    [
+     15.336622473066937,
+     11.958693410119912,
+     10.715279816571543
+    ]
+   ],
+   "12.9 m/s, middle mass": [
+    [
+     51.27666376239102,
+     51.18158306952793,
+     50.07573322224246
+    ],
+    [
+     15.013135902538295,
+     10.557857136937825,
+     10.315994677022431
+    ]
+   ],
+   "13.7 m/s, maximum mass": [
+    [
+     50.41224098517309,
+     51.58858825108925,
+     50.48635956999795
+    ],
+    [
+     15.01468975589888,
+     9.551394972014908,
+     10.496161227082242
+    ]
+   ],
+   "13.7 m/s, maximum mass gains at minimum mass": [
+    [
+     40.62473098435024,
+     45.42493798608198,
+     52.74108579328049
+    ],
+    [
+     14.913099213156391,
+     8.461509452999307,
+     9.716209399557382
+    ]
+   ],
+   "13.7 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     50.329338987364814,
+     50.11063590636135,
+     62.928088292007935
+    ],
+    [
+     15.45555129897102,
+     8.743070071695158,
+     10.208436624577555
+    ]
+   ],
+   "13.7 m/s, maximum mass, gentle": [
+    [
+     58.90944197626038,
+     57.36690940862283,
+     61.5355124181347
+    ],
+    [
+     15.579426330943258,
+     9.817166922602443,
+     10.994296995969785
+    ]
+   ],
+   "18.0 m/s, minimum mass": [
+    [
+     50.30206330782845,
+     50.660251130594865,
+     50.80247045606156
+    ],
+    [
+     15.730251703199997,
+     10.549943111295212,
+     11.03743945737592
+    ]
+   ],
+   "18.0 m/s, minimum mass gains at maximum mass": [
+    [
+     55.14917925768479,
+     30.550690273042886,
+     52.50493527718044
+    ],
+    [
+     16.643513157117287,
+     9.609296379509928,
+     12.26005158217664
+    ]
+   ],
+   "18.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     62.86478952776248,
+     39.35559664386182,
+     64.33750181904723
+    ],
+    [
+     17.158921182469584,
+     12.284753607357203,
+     12.652742508641413
+    ]
+   ],
+   "18.0 m/s, minimum mass, gentle": [
+    [
+     58.578847370254465,
+     59.201864852833154,
+     61.07256550006946
+    ],
+    [
+     16.3231839976368,
+     10.914260621266468,
+     11.434873899620694
+    ]
+   ],
+   "19.4 m/s, middle mass": [
+    [
+     50.59970494991132,
+     52.68002200449749,
+     51.13188653689438
+    ],
+    [
+     15.769008849402034,
+     10.041677340882165,
+     11.918049376699058
+    ]
+   ],
+   "20.6 m/s, maximum mass": [
+    [
+     50.28525922721736,
+     52.04816938028612,
+     51.366506266487136
+    ],
+    [
+     15.823084382526,
+     9.514547331865929,
+     12.784446492209602
+    ]
+   ],
+   "20.6 m/s, maximum mass gains at minimum mass": [
+    [
+     46.13602944113589,
+     41.95394403734502,
+     49.81659220925651
+    ],
+    [
+     14.849889633979274,
+     7.868932464811033,
+     11.55855476011713
+    ]
+   ],
+   "20.6 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     50.34644621510581,
+     45.91834978729038,
+     60.09441979188099
+    ],
+    [
+     15.194332936506417,
+     8.186558170480815,
+     11.969371432202054
+    ]
+   ],
+   "20.6 m/s, maximum mass, gentle": [
+    [
+     54.18871711942486,
+     57.90997128354276,
+     63.1671450003475
+    ],
+    [
+     16.116541280896904,
+     9.810736929283891,
+     13.184726528859578
+    ]
+   ],
+   "6.0 m/s, minimum mass": [
+    [
+     51.150961934520126,
+     51.053554608467515,
+     53.88440554248511
+    ],
+    [
+     10.444436007061908,
+     8.437508038133668,
+     11.96505954680217
+    ]
+   ],
+   "6.0 m/s, minimum mass gains at maximum mass": [
+    [
+     53.19654073462103,
+     45.88546508944245,
+     55.96632553979197
+    ],
+    [
+     10.723956744923361,
+     7.8396827502334485,
+     12.894764764312301
+    ]
+   ],
+   "6.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     58.35382370940402,
+     51.670055016438674,
+     70.43570674255743
+    ],
+    [
+     10.96755272002601,
+     9.570601956688257,
+     13.402103581478409
+    ]
+   ],
+   "6.0 m/s, minimum mass, gentle": [
+    [
+     56.56208087998462,
+     55.697174902859665,
+     66.9769413989962
+    ],
+    [
+     10.700941166434678,
+     8.605848613534501,
+     12.486038980408335
+    ]
+   ],
+   "6.5 m/s, middle mass": [
+    [
+     51.277526441271135,
+     51.39937942129288,
+     52.474040736858186
+    ],
+    [
+     10.368412191280822,
+     8.612570728910972,
+     11.554878022777498
+    ]
+   ],
+   "6.9 m/s, maximum mass": [
+    [
+     51.20746154872643,
+     51.403823198980916,
+     50.475671372999976
+    ],
+    [
+     10.283867682794853,
+     8.66578251906206,
+     11.21616845778711
+    ]
+   ],
+   "6.9 m/s, maximum mass gains at minimum mass": [
+    [
+     48.77421477769968,
+     46.57707716021406,
+     47.12608496001305
+    ],
+    [
+     9.992242940491725,
+     7.695266024634271,
+     10.268377011895675
+    ]
+   ],
+   "6.9 m/s, maximum mass gains at minimum mass, gentle": [
+    [
+     52.29207572432352,
+     50.49249284464042,
+     57.68197086326568
+    ],
+    [
+     10.199260653819977,
+     7.85445058442896,
+     10.868158299799726
+    ]
+   ],
+   "6.9 m/s, maximum mass, gentle": [
+    [
+     54.94992172100717,
+     55.90524924032142,
+     61.97943909771131
+    ],
+    [
+     10.479552711176499,
+     8.813772059044366,
+     11.802207322132103
+    ]
+   ],
+   "9.0 m/s, minimum mass": [
+    [
+     51.24078376735544,
+     51.44752874654351,
+     52.2140925066971
+    ],
+    [
+     9.833105340915132,
+     8.96417389462707,
+     11.628633585122381
+    ]
+   ],
+   "9.0 m/s, minimum mass gains at maximum mass": [
+    [
+     52.9855152938138,
+     46.02989983547366,
+     55.0720594201275
+    ],
+    [
+     10.30690951119238,
+     6.927614020312461,
+     12.575592790397964
+    ]
+   ],
+   "9.0 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     53.01290787872263,
+     52.36370326997756,
+     69.36959619285355
+    ],
+    [
+     9.98709941205967,
+     8.887117713779627,
+     13.159119112074205
+    ]
+   ],
+   "9.0 m/s, minimum mass, gentle": [
+    [
+     51.38120321718202,
+     57.12353741154822,
+     65.57960161233568
+    ],
+    [
+     9.460429052632373,
+     9.153992084794039,
+     12.228683057154123
+    ]
+   ],
+   "9.5 m/s, minimum mass": [
+    [
+     50.91676303847262,
+     48.61169419791687,
+     51.897941780056854
+    ],
+    [
+     12.34510967689177,
+     10.343371483188548,
+     11.024262342224167
+    ]
+   ],
+   "9.5 m/s, minimum mass gains at maximum mass": [
+    [
+     56.387114377399264,
+     44.83748947293238,
+     53.37787141648401
+    ],
+    [
+     12.45649930201398,
+     11.224472110188017,
+     11.919442735256144
+    ]
+   ],
+   "9.5 m/s, minimum mass gains at maximum mass, gentle": [
+    [
+     61.45630289263038,
+     52.28574395587254,
+     68.58539545905023
+    ],
+    [
+     12.683393459691422,
+     11.491786472766865,
+     12.620971690268824
+    ]
+   ],
+   "9.5 m/s, minimum mass, gentle": [
+    [
+     56.46626070901058,
+     56.22577895253879,
+     66.11304622798703
+    ],
+    [
+     12.575365826383106,
+     10.62366810992433,
+     11.738499191375602
+    ]
+   ],
+   "9.7 m/s, middle mass": [
+    [
+     51.280334042222236,
+     51.40684393392127,
+     55.47985231551249
+    ],
+    [
+     9.89681641715086,
+     9.253739748023957,
+     11.935009440458833
+    ]
+   ],
+   "between 10.9 m/s and 13.7 m/s, maximum mass": [
+    [
+     57.38537237193695,
+     51.5424571138906,
+     50.75188329419097
+    ],
+    [
+     14.770618235461994,
+     9.706832648424085,
+     10.736500818610246
+    ]
+   ],
+   "between 12.0 m/s and 18.0 m/s, minimum mass": [
+    [
+     51.336026340391115,
+     50.64523761208285,
+     50.19633803438274
+    ],
+    [
+     15.410786413006694,
+     11.062180367139394,
+     10.539411577614022
+    ]
+   ],
+   "between 13.7 m/s and 20.6 m/s, maximum mass": [
+    [
+     50.839587226639516,
+     51.91126853491364,
+     51.00243050965201
+    ],
+    [
+     15.394521125056261,
+     9.494726990965233,
+     11.598987005802696
+    ]
+   ],
+   "between 6.0 m/s and 9.0 m/s, minimum mass": [
+    [
+     56.11268145591699,
+     50.930247649862785,
+     53.47557676111309
+    ],
+    [
+     10.56991565156315,
+     8.658826891209184,
+     11.828377566761601
+    ]
+   ],
+   "between 6.9 m/s and 10.3 m/s, maximum mass": [
+    [
+     56.54947013202906,
+     51.540837144028316,
+     55.349622792329065
+    ],
+    [
+     10.468707442637772,
+     9.002497734102038,
+     11.7245282203724
+    ]
+   ],
+   "between 9.5 m/s and 12.0 m/s, minimum mass": [
+    [
+     54.934229302168895,
+     51.96651218603462,
+     52.36528479873901
+    ],
+    [
+     14.544365621148307,
+     11.046331960308194,
+     10.694639558217522
+    ]
+   ],
+   "between hover and 6.0 m/s, minimum mass": [
+    [
+     51.796844239159675,
+     50.727879559356374,
+     54.26858725264281
+    ],
+    [
+     9.962922188092701,
+     8.265449251776744,
+     12.29019397985103
+    ]
+   ],
+   "between hover and 6.9 m/s, maximum mass": [
+    [
+     51.93789020195749,
+     50.71167160431321,
+     55.534438283402935
+    ],
+    [
+     9.736917156394604,
+     8.355430413424518,
+     12.028702308679511
+    ]
+   ],
+   "hover gains at 10.3 m/s, maximum mass": [
+    [
+     37.381507555877974,
+     35.557887902132094,
+     69.91470764279907
+    ],
+    [
+     6.655448584064723,
+     5.895341804708174,
+     12.974610488836264
+    ]
+   ],
+   "hover gains at 10.9 m/s, maximum mass": [
+    [
+     46.06248952428657,
+     40.79903296436481,
+     70.70687273183862
+    ],
+    [
+     13.973377600778571,
+     11.897500845042323,
+     12.229169592744908
+    ]
+   ],
+   "hover gains at 12.0 m/s, minimum mass": [
+    [
+     54.92582619901692,
+     59.71654353423773,
+     70.27418552552639
+    ],
+    [
+     15.903343677074961,
+     12.094581893145893,
+     13.861392059994671
+    ]
+   ],
+   "hover gains at 13.7 m/s, maximum mass": [
+    [
+     58.27046155880705,
+     50.26036783326552,
+     74.2573496703276
+    ],
+    [
+     15.604521426506201,
+     12.060868376876616,
+     13.816534070610636
+    ]
+   ],
+   "hover gains at 18.0 m/s, minimum mass": [
+    [
+     70.9740202222909,
+     70.81604612761203,
+     66.0279629486237
+    ],
+    [
+     16.376490847778392,
+     11.639479634791929,
+     16.750468883411948
+    ]
+   ],
+   "hover gains at 20.6 m/s, maximum mass": [
+    [
+     67.33178846497937,
+     47.332745380593984,
+     70.20658176789073
+    ],
+    [
+     16.46198212530756,
+     11.677160150385168,
+     17.07267472348701
+    ]
+   ],
+   "hover gains at 6.0 m/s, minimum mass": [
+    [
+     53.94723757036148,
+     48.44583034800715,
+     61.8865097851225
+    ],
+    [
+     11.168434508854157,
+     9.395890875165176,
+     12.677498902564503
+    ]
+   ],
+   "hover gains at 6.9 m/s, maximum mass": [
+    [
+     53.86078001895311,
+     46.780573090257676,
+     67.88125536499992
+    ],
+    [
+     10.86808100186776,
+     9.330799303427277,
+     12.894878490141652
+    ]
+   ],
+   "hover gains at 9.0 m/s, minimum mass": [
+    [
+     37.62217901975446,
+     40.439707825435875,
+     63.91784815660403
+    ],
+    [
+     6.454786593279329,
+     8.632620387039733,
+     12.757729514366936
+    ]
+   ],
+   "hover gains at 9.5 m/s, minimum mass": [
+    [
+     43.05331343305108,
+     42.42792475246978,
+     66.23655804841667
+    ],
+    [
+     14.422502625129956,
+     12.103943862732038,
+     12.094183368521405
+    ]
+   ],
+   "hover, maximum mass": [
+    [
+     51.195933069320716,
+     51.440259329618286,
+     55.13344333962939
+    ],
+    [
+     9.659231862298695,
+     8.525861618803884,
+     12.747437961237999
+    ]
+   ],
+   "hover, maximum mass gains at minimum mass": [
+    [
+     49.11928507319584,
+     46.64078684213519,
+     56.021398565100974
+    ],
+    [
+     9.405833493085801,
+     7.5341698544498525,
+     11.85189633535913
+    ]
+   ],
+   "hover, maximum mass gains at minimum mass, gentle": [
+    [
+     51.055521726561544,
+     50.648257693753784,
+     64.7101281240426
+    ],
+    [
+     9.511178609557689,
+     7.683390941165975,
+     12.183925284331142
+    ]
+   ],
+   "hover, maximum mass, gentle": [
+    [
+     53.60745108510776,
+     56.04680896581749,
+     66.35742877336907
+    ],
+    [
+     9.756542111599128,
+     8.669003067554346,
+     13.073255333348119
+    ]
+   ],
+   "hover, middle mass": [
+    [
+     51.146581431394424,
+     51.304135069257576,
+     53.000772503381704
+    ],
+    [
+     9.805150084128929,
+     8.60445342115432,
+     12.629111554797127
+    ]
+   ],
+   "hover, minimum mass": [
+    [
+     51.211698097806384,
+     51.35861791005726,
+     50.921439609345704
+    ],
+    [
+     9.868308546025839,
+     8.559930113971252,
+     12.479099251567952
+    ]
+   ],
+   "hover, minimum mass gains at maximum mass": [
+    [
+     52.791050122438826,
+     49.36841875468382,
+     49.238439488441166
+    ],
+    [
+     10.098122000484144,
+     9.549414571280725,
+     13.378469878904466
+    ]
+   ],
+   "hover, minimum mass gains at maximum mass, gentle": [
+    [
+     56.85854468520957,
+     56.16237580581226,
+     61.58822861950722
+    ],
+    [
+     10.33253495942854,
+     9.684637202407435,
+     13.832782528797756
+    ]
+   ],
+   "hover, minimum mass, gentle": [
+    [
+     54.72106318888182,
+     55.95299006177331,
+     63.26884063682258
+    ],
+    [
+     10.088929107197105,
+     8.701490412600382,
+     12.941027675380912
+    ]
+   ],
+   "through the stall, between 10.3 m/s and 10.9 m/s, maximum mass": [
+    [
+     26.02780248381315,
+     47.70154970481251,
+     53.83532230144872
+    ],
+    [
+     3.9945673994322997,
+     5.177923985014946,
+     11.68377499570401
+    ]
+   ],
+   "through the stall, between 9.0 m/s and 9.5 m/s, minimum mass": [
+    [
+     30.0323155334519,
+     41.52704259651615,
+     49.670814853485034
+    ],
+    [
+     4.803183149649529,
+     4.878291084173235,
+     11.48138188745624
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "AIRSPEED_CRUISE": 18,
+   "AIRSPEED_MAX": 23,
+   "AIRSPEED_MIN": 15,
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1643.0,
+   "ATC_ACC_Y_MAX": 105.3,
+   "ATC_ANGLE_MAX": 42.4,
+   "ATC_ANG_PIT_P": 5.358,
+   "ATC_ANG_RLL_P": 3.989,
+   "ATC_ANG_YAW_P": 7.891,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.006933,
+   "ATC_RAT_PIT_FLTD": 26.42,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 20.0,
+   "ATC_RAT_PIT_I": 0.5812,
+   "ATC_RAT_PIT_P": 0.07078,
+   "ATC_RAT_RLL_D": 0.01456,
+   "ATC_RAT_RLL_FLTD": 8.41,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 20.0,
+   "ATC_RAT_RLL_I": 0.6852,
+   "ATC_RAT_RLL_P": 0.1103,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 20.0,
+   "ATC_RAT_YAW_FLTE": 9.729,
+   "ATC_RAT_YAW_FLTT": 20.0,
+   "ATC_RAT_YAW_I": 0.09057,
+   "ATC_RAT_YAW_P": 1.06,
+   "ATC_THR_MIX_MAN": 0.9,
+   "ATC_THR_MIX_MAX": 0.9,
+   "FRAME_CLASS": 1,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 40,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 39.87,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 79.74,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.2795,
+   "LOG_BITMASK": 1114111,
+   "MOT_BAT_VOLT_MAX": 16.8,
+   "MOT_BAT_VOLT_MIN": 13.2,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.35,
+   "MOT_THST_HOVER": 0.2795,
+   "PSC_D_ACC_I": 0.0559,
+   "PSC_D_ACC_P": 0.02795,
+   "PTCH_TRIM_DEG": 5.47,
+   "Q_ASSIST_SPEED": 13.0,
+   "Q_P_D_POS_P": 1.92,
+   "Q_P_D_VEL_P": 6.54,
+   "Q_TAILSIT_RAT_FW": 20.0,
+   "Q_TAILSIT_RAT_VT": 52.9,
+   "Q_TAILSIT_THR_VT": 23,
+   "Q_TRANSITION_MS": 3500,
+   "Q_TRANS_DECEL": 2.57,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 102400
+  }
+ },
+ "x8_coax": {
+  "checks": {
+   "maximum mass": [
+    [
+     50.36729326358262,
+     45.508329771978524,
+     46.42905229287544
+    ],
+    [
+     9.57333987805557,
+     10.15707475138081,
+     10.233558547337736
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     57.16787260000665,
+     45.508329771978524,
+     53.61702345132838
+    ],
+    [
+     9.751691616731184,
+     10.15707475138081,
+     10.694156383342413
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     35.35057336994781,
+     33.99411403759277,
+     36.486537885151684
+    ],
+    [
+     5.473856418028923,
+     6.058102557589219,
+     7.622696619175466
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     38.40837584524623,
+     33.99411403759277,
+     41.89993565004753
+    ],
+    [
+     5.666331989254728,
+     6.058102557589219,
+     8.088314132004404
+    ]
+   ],
+   "middle mass": [
+    [
+     48.95790187155763,
+     45.986257622770125,
+     49.253144935641096
+    ],
+    [
+     9.295294604521011,
+     9.714528447313139,
+     10.056387388552182
+    ]
+   ],
+   "minimum mass": [
+    [
+     47.372872365816285,
+     47.13492647624109,
+     47.29731122970525
+    ],
+    [
+     8.05350550941882,
+     8.046673000610658,
+     10.202759022802407
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     48.389535470071635,
+     48.221023458858795,
+     60.19171571981041
+    ],
+    [
+     8.095368769884425,
+     8.090624568194828,
+     10.693530893677806
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     37.06042390635178,
+     37.23536887047534,
+     44.27301818592968
+    ],
+    [
+     7.602870586262229,
+     7.617056584308529,
+     12.821582858836035
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     38.68957291389938,
+     38.96073827426947,
+     57.06493638103889
+    ],
+    [
+     8.02808762062556,
+     8.060158607588232,
+     13.289765748813043
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1696.0,
+   "ATC_ACC_R_MAX": 1727.0,
+   "ATC_ACC_Y_MAX": 75.11,
+   "ATC_ANG_PIT_P": 3.369,
+   "ATC_ANG_RLL_P": 3.348,
+   "ATC_ANG_YAW_P": 8.315,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.02382,
+   "ATC_RAT_PIT_FLTD": 14.89,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 10.0,
+   "ATC_RAT_PIT_I": 0.7055,
+   "ATC_RAT_PIT_P": 0.1933,
+   "ATC_RAT_RLL_D": 0.02355,
+   "ATC_RAT_RLL_FLTD": 15.65,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 10.0,
+   "ATC_RAT_RLL_I": 0.706,
+   "ATC_RAT_RLL_P": 0.1924,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 10.0,
+   "ATC_RAT_YAW_FLTE": 11.11,
+   "ATC_RAT_YAW_FLTT": 10.0,
+   "ATC_RAT_YAW_I": 0.538,
+   "ATC_RAT_YAW_P": 1.63,
+   "FRAME_CLASS": 4,
+   "FRAME_TYPE": 1,
+   "INS_GYRO_FILTER": 20,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 9.439,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 18.88,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 3,
+   "INS_HNTCH_REF": 1.0,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 50.4,
+   "MOT_BAT_VOLT_MIN": 39.6,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.45,
+   "MOT_THST_HOVER": 0.4208,
+   "PSC_D_ACC_I": 0.08416,
+   "PSC_D_ACC_P": 0.04208,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ },
+ "y6": {
+  "checks": {
+   "maximum mass": [
+    [
+     45.64981643460078,
+     46.25182353428435,
+     45.839907039525805
+    ],
+    [
+     7.624257061070688,
+     7.96324182123443,
+     8.534630167078209
+    ]
+   ],
+   "maximum mass, gentle": [
+    [
+     47.13953165538447,
+     47.3588519838477,
+     54.62485756846201
+    ],
+    [
+     7.687653965824883,
+     8.013474457897406,
+     8.9337150840887
+    ]
+   ],
+   "maximum-mass gains at minimum mass": [
+    [
+     40.71423547562789,
+     40.245131079957424,
+     40.41003029182884
+    ],
+    [
+     6.648395012394904,
+     6.746566378220262,
+     7.142364129475862
+    ]
+   ],
+   "maximum-mass gains at minimum mass, gentle": [
+    [
+     42.02795299803793,
+     41.19070184208129,
+     47.880735524050124
+    ],
+    [
+     6.717300334730913,
+     6.801460242041763,
+     7.550847464156113
+    ]
+   ],
+   "middle mass": [
+    [
+     46.103863731327564,
+     46.93618883883079,
+     48.572686504774076
+    ],
+    [
+     7.849240230443996,
+     8.21581387042752,
+     8.818556137885775
+    ]
+   ],
+   "minimum mass": [
+    [
+     45.83725957450484,
+     46.06026883626166,
+     50.35091032866988
+    ],
+    [
+     7.932346129686049,
+     8.286680084904582,
+     9.083746323013415
+    ]
+   ],
+   "minimum mass, gentle": [
+    [
+     50.80065408276964,
+     51.730055329211126,
+     58.113729368372084
+    ],
+    [
+     8.117693542531846,
+     8.483746729084567,
+     9.357225859627514
+    ]
+   ],
+   "minimum-mass gains at maximum mass": [
+    [
+     44.93938810111297,
+     43.71115980230766,
+     53.01413501733096
+    ],
+    [
+     8.128292068643217,
+     8.028628893727372,
+     10.468622207957312
+    ]
+   ],
+   "minimum-mass gains at maximum mass, gentle": [
+    [
+     52.24908745191814,
+     51.07021539466227,
+     63.018571909822676
+    ],
+    [
+     9.079477861344861,
+     9.67996733065521,
+     10.732801234474028
+    ]
+   ]
+  },
+  "factor": 1.0,
+  "takeoff": 1.0,
+  "values": {
+   "ATC_ACC_P_MAX": 1800.0,
+   "ATC_ACC_R_MAX": 1800.0,
+   "ATC_ACC_Y_MAX": 144.5,
+   "ATC_ANG_PIT_P": 5.511,
+   "ATC_ANG_RLL_P": 5.734,
+   "ATC_ANG_YAW_P": 8.529,
+   "ATC_INPUT_TC": 0.15,
+   "ATC_RAT_PIT_D": 0.006179,
+   "ATC_RAT_PIT_FLTD": 18.2,
+   "ATC_RAT_PIT_FLTE": 0.0,
+   "ATC_RAT_PIT_FLTT": 18.0,
+   "ATC_RAT_PIT_I": 0.3733,
+   "ATC_RAT_PIT_P": 0.06279,
+   "ATC_RAT_RLL_D": 0.005837,
+   "ATC_RAT_RLL_FLTD": 21.03,
+   "ATC_RAT_RLL_FLTE": 0.0,
+   "ATC_RAT_RLL_FLTT": 18.0,
+   "ATC_RAT_RLL_I": 0.3788,
+   "ATC_RAT_RLL_P": 0.05972,
+   "ATC_RAT_YAW_D": 0.0,
+   "ATC_RAT_YAW_FLTD": 18.0,
+   "ATC_RAT_YAW_FLTE": 19.98,
+   "ATC_RAT_YAW_FLTT": 18.0,
+   "ATC_RAT_YAW_I": 0.9969,
+   "ATC_RAT_YAW_P": 0.2862,
+   "FRAME_CLASS": 5,
+   "FRAME_TYPE": 10,
+   "INS_GYRO_FILTER": 36,
+   "INS_HNTCH_ATT": 40,
+   "INS_HNTCH_BW": 36.37,
+   "INS_HNTCH_ENABLE": 1,
+   "INS_HNTCH_FREQ": 72.74,
+   "INS_HNTCH_HMNCS": 3,
+   "INS_HNTCH_MODE": 1,
+   "INS_HNTCH_REF": 0.137,
+   "LOG_BITMASK": 180223,
+   "MOT_BAT_VOLT_MAX": 25.2,
+   "MOT_BAT_VOLT_MIN": 19.8,
+   "MOT_HOVER_LEARN": 0,
+   "MOT_SPIN_MAX": 0.95,
+   "MOT_SPIN_MIN": 0.15,
+   "MOT_THST_EXPO": 0.48,
+   "MOT_THST_HOVER": 0.137,
+   "PSC_D_ACC_I": 0.02739,
+   "PSC_D_ACC_P": 0.0137,
+   "SCR_ENABLE": 1,
+   "SCR_HEAP_SIZE": 81920
+  }
+ }
+}
