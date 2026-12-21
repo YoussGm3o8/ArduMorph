@@ -176,3 +176,34 @@ def test_a_chirp_that_noise_hides_is_not_measured():
     pm_true, _ = logs.margins(true_loop(np.geomspace(3.0, 90.0, 4000)))
     assert pm == pytest.approx(pm_true, abs=3.0) and gm > 6
     assert all(np.isnan(validate.chirp_margins(chirp_flight(noise=n), (2.0, 100.0))).all() for n in (0.2, 0.5))
+
+
+def test_a_mixer_chirp_is_measured_only_in_its_own_time(tmp_path, capsys):
+    """Motor clipping 20 s after a SYSID roll chirp also makes out differ from pid. Before, the analysis of the chirp ran to
+    the clipping too, and the 20 s without log rows between them read as lost rows: "fly the chirp again"."""
+    from ardumorph import cli
+
+    def pack(num, name, cols, codes, rows):
+        rs = struct.Struct("<" + codes)
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), codes.encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    flight = chirp_flight()
+    us = np.arange(1, len(flight.t) + 1) * 2500
+    clip_us = us[-1] + 20_000_000 + np.arange(1, 801) * 2500  # 2 s of clipped motors, 20 s later
+    t_us = np.concatenate([us, clip_us])
+    pid = np.concatenate([flight.pid, np.zeros(len(clip_us))])
+    out = np.concatenate([flight.out, np.full(len(clip_us), -0.1)])
+    rate = np.concatenate([flight.rate, np.zeros(len(clip_us))])
+    rate_rows = [(int(u), 0.0, float(np.degrees(r)), float(o), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for u, r, o in zip(t_us, rate, out)]
+    p = tmp_path / "copter.bin"
+    p.write_bytes(
+        pack(50, "SIDS", ["TimeUS", "Ax", "Mag", "FSt", "FSp", "TFin", "TC", "TR", "TFout"], "QBfffffff",
+             [(int(us[0]), 10, 0.05, 2.0, 100.0, 0.0, 0.0, 30.0, 0.0)])
+        + pack(51, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], "Qfffffffff", rate_rows)
+        + b"".join(pack(52 + i, name, ["TimeUS", "P", "I", "D", "FF"], "Qffff",
+                        [(int(u), float(x) if name == "PIDR" else 0.0, 0.0, 0.0, 0.0) for u, x in zip(t_us, pid)])
+                   for i, name in enumerate(("PIDR", "PIDP", "PIDY"))))
+    cli.main(["analyze", str(p)])
+    pm, gm = logs.margins(logs.open_loop(flight, (2.0, 100.0))[1])
+    assert f"phase margin {pm:.1f} deg, gain margin {gm:.1f} dB" in capsys.readouterr().out
