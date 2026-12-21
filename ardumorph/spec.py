@@ -795,6 +795,8 @@ def _validate_spec(spec: Spec, frame: dict):
     if spec.cells * spec.cell_v_min < 2.0 or spec.cells * spec.cell_v_max > 63.0:  # MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX ranges
         raise SpecError(f"battery.cells * cell_v_min ({spec.cells * spec.cell_v_min:g} V) must be at least 2 V and "
                         f"battery.cells * cell_v_max ({spec.cells * spec.cell_v_max:g} V) at most 63 V (the firmware ranges of MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX)")
+    if len(spec.rotors) > 16:
+        raise SpecError(f"{len(spec.rotors)} motors are too many: ArduPilot has 16 servo channels")
     if not (isinstance(spec.name, str) and re.fullmatch(r"[\w.-]+", spec.name)
             and spec.name not in (".", "..") and ".." not in spec.name):
         raise SpecError("name can have only letters, digits, '_', '.' and '-', and cannot contain '..'")
