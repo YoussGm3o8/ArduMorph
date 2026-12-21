@@ -108,11 +108,12 @@ def test_wing_prediction_has_an_airspeed_schedule():
 
 def test_a_guard_cut_on_a_correct_vehicle_keeps_margin(prediction):
     """The oscillation guard can operate on noise. The smallest guard factor of ardumorph.lua must not make the vehicle oscillate."""
-    assert 'power = term == "I" and 2 or 1' in prediction.script and "GUARD_MIN = 0.25" in prediction.script
+    assert 'power = term == "I" and 2 or 1' in prediction.script and "GUARD_MIN = 0.25" in prediction.script and "ANGLE_P_SAFE = 0.5" in prediction.script
     both = np.concatenate([prediction.tuned["min"], prediction.tuned["max"]])
     plant = surrogate.plants_of([prediction.vehicle])
+    both[:, 5] = np.maximum(both[:, 5], tune.BOUNDS_RP[5][0])  # as the script: the tuner floor, then the guard factor
     cut = both * np.array([0.25, 0.25**2, 0.25, 1.0, 1.0, 0.25])
-    cut[:, 5] = np.maximum(cut[:, 5], tune.BOUNDS_RP[5][0])
+    cut[:, 5] = np.maximum(cut[:, 5], 0.5)  # ANGLE_P_SAFE
     assert tune.check(plant, cut).pm.min() > tune.PM_CROSS_LIMIT
     plain = both * np.array([0.4, 0.4, 0.4, 1.0, 1.0, 1.0])  # the guard of the first edition
     assert tune.check(plant, plain).pm.min() < tune.PM_CROSS_LIMIT
