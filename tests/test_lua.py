@@ -1149,3 +1149,59 @@ def test_lua_guard_fast_trip_ignores_a_flip_with_a_slew_rate_far_above_the_limit
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["g"] == pytest.approx([1.0, 1.0, 1.0])
+
+
+def _guard_gains_after(scenario_body: str) -> list:
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + scenario_body + """
+    local v = state.logs[#state.logs].vals
+    print(string.format('{"g":[%.3f,%.3f,%.3f]}', v[3], v[4], v[5]))
+    """
+    return _run_lua(p.script, scenario, init=init)["g"]
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trip_ignores_a_flip_with_a_short_steady_spin():
+    """A flip with a 0.4 s steady spin and a slew rate of 50 (10 x the limit) has the one sign change of the ramp down: no oscillation."""
+    g = _guard_gains_after("""
+    state.srate = {50.0, 50.0, 50.0}
+    for i = 1, 5 do state.gyro_dc = 6.3 * i / 5; update() end
+    for _ = 1, 10 do update() end
+    for i = 4, 0, -1 do state.gyro_dc = 6.3 * i / 5; update() end
+    for _ = 1, 12 do update() end
+    state.srate = {0.2, 0.2, 0.2}
+    for _ = 1, 25 * 3 do update() end
+    """)
+    assert g == pytest.approx([1.0, 1.0, 1.0])
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trip_ignores_one_hard_stick_reversal():
+    """One reversal from +200 to -200 deg/s with a slew rate of 50 has a single change of the sign of the AC rate: no oscillation."""
+    g = _guard_gains_after("""
+    state.srate = {50.0, 50.0, 50.0}
+    state.gyro_dc = 3.49
+    for _ = 1, 15 do update() end
+    state.gyro_dc = -3.49
+    for _ = 1, 15 do update() end
+    state.gyro_dc = 0
+    for _ = 1, 12 do update() end
+    state.srate = {0.2, 0.2, 0.2}
+    for _ = 1, 25 * 3 do update() end
+    """)
+    assert g == pytest.approx([1.0, 1.0, 1.0])
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trips_a_violent_oscillation_at_1_hz():
+    """A 1 Hz oscillation at 120 deg/s with a slew rate of 40 has two reversals within the window: it trips."""
+    g = _guard_gains_after("""
+    state.srate = {40.0, 0.2, 0.2}
+    state.gyro_len = 0
+    for i = 1, 50 do
+        state.gyro_dc = 2.09 * math.sin(2 * math.pi * 1.0 * i / 25)
+        update()
+    end
+    """)
+    assert g[0] < 1.0

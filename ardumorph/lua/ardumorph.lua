@@ -19,6 +19,8 @@ local QUASI_STATIC_ACCEL = 0.5              -- m/s^2
 local QUASI_STATIC_TILT = math.rad(10)
 local OSC_HOLD = 1.5         -- s. The firmware slew-rate estimate decays in about 1 s after one large step.
 local OSC_FAST_HOLD = 0.4    -- s, fast-trip hold for severe (> 5x limit and > 45 deg/s RMS) oscillations
+local OSC_FAST_REV = 0.6     -- s, the fast trip needs the latest reversal of the AC rate this young, and the one before it within OSC_FAST_SPAN
+local OSC_FAST_SPAN = 1.2    -- s. A reversal counts only if the AC rate was above OSC_QUIET on both sides: noise and one flip or stick reversal are no cycle.
 local OSC_FAST_BODY = math.rad(45)  -- rad/s, RMS AC body rate for fast-trip path
 local OSC_FAST_TC = 0.2      -- s, fast low-pass on the AC body-rate power so severe divergence trips promptly
 -- The gyro part of the guard (a Lua chunk holds at most 100 local variables: the constants are in one table, the state in two)
@@ -185,7 +187,9 @@ local function new_gyro_state()  -- per axis of the attitude controller unless n
     local function zeros() return {RLL = 0, PIT = 0, YAW = 0} end
     return {hp = zeros(),  -- rad/s, low-pass of the gyro (the DC part)
             fast_axis = zeros(),  -- (rad/s)^2, 0.2 s mean square AC rate of each axis, for the fast trip
-            rev = zeros(),  -- s since the AC rate of the axis changed sign
+            rev = {RLL = math.huge, PIT = math.huge, YAW = math.huge},  -- s since the last reversal of the AC rate (above the OSC_QUIET deadband on both sides)
+            rev_prev = {RLL = math.huge, PIT = math.huge, YAW = math.huge},  -- s since the reversal before that
+            side = zeros(),  -- sign of the last AC rate above the deadband
             diff = zeros(),  -- (rad/s)^2, mean square change of the AC rate between two updates
             prev = zeros(),  -- rad/s, the AC rate of the update before
             turn = zeros(),  -- rad/s, slow low-pass of the gyro (the turn rate)
@@ -349,7 +353,12 @@ local function update_guard(flying)
         ogs.buf[axis] = g - ogs.hp[axis]  -- the AC part
         local ac = ogs.buf[axis]
         ogs.diff[axis] = ogs.diff[axis] + DT / AC.TC * ((ac - ogs.prev[axis]) ^ 2 - ogs.diff[axis])
-        ogs.rev[axis] = ac * ogs.prev[axis] < 0 and 0 or ogs.rev[axis] + DT
+        ogs.rev[axis], ogs.rev_prev[axis] = ogs.rev[axis] + DT, ogs.rev_prev[axis] + DT
+        if math.abs(ac) > OSC_QUIET then
+            local sign = ac > 0 and 1 or -1
+            if ogs.side[axis] ~= 0 and sign ~= ogs.side[axis] then ogs.rev_prev[axis], ogs.rev[axis] = ogs.rev[axis], 0 end
+            ogs.side[axis] = sign
+        end
         ogs.prev[axis] = ac
         ogs.fast_axis[axis] = ogs.fast_axis[axis] + DT / OSC_FAST_TC * (ac * ac - ogs.fast_axis[axis])
         turning = turning or math.abs(ogs.turn[axis]) > AC.TURN
@@ -396,8 +405,8 @@ local function update_guard(flying)
             -- a flip or a spin: the steady part of the body rate is most of it
             local steady = math.abs(ogs.turn[axis]) > AC.TURN and ogs.raw[axis] < 0.25 * ogs.turn[axis] ^ 2
             -- the fast trip needs this axis to oscillate: a flip rings all axes with one sign of the AC rate, an oscillation changes the sign
-            -- within the hold (the slew rate above 5 x the limit shows the rest: it needs no minimum frequency, as the gyro count has)
-            local severe_body = ogs.fast_axis[axis] > OSC_FAST_BODY * OSC_FAST_BODY and ogs.rev[axis] < OSC_FAST_HOLD
+            -- twice within OSC_FAST_SPAN (the slew rate above 5 x the limit shows the rest: it needs no minimum frequency, as the gyro count has)
+            local severe_body = ogs.fast_axis[axis] > OSC_FAST_BODY * OSC_FAST_BODY and ogs.rev[axis] < OSC_FAST_REV and ogs.rev_prev[axis] < OSC_FAST_SPAN
             if value > 5 * limit and severe_body and not steady and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
                 gstate.why[axis] = "fast"
