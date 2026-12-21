@@ -12,6 +12,7 @@ pytest.importorskip("mcp.client", reason="needs the mcp extra")
 from mcp import Client, StdioServerParameters  # noqa: E402
 
 from ardumorph import mcp_server, upload  # noqa: E402
+from ardumorph.spec import KEYS  # noqa: E402
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
@@ -38,7 +39,7 @@ def test_the_tools_tell_a_client_which_of_them_change_something():
     tools = {t.name: t for t in asyncio.run(run())}
     assert set(tools) == {"spec_guide", "find_parts", "check_airframe", "tune_airframe", "calibrate_airframe", "analyze_log", "preview_upload", "upload_tune"}
     assert all(t.description and all("description" in p for p in t.input_schema["properties"].values()) for t in tools.values())
-    assert {n for n, t in tools.items() if t.annotations.destructive_hint} == {"upload_tune"}
+    assert {n for n, t in tools.items() if t.annotations.destructive_hint} == {"tune_airframe", "calibrate_airframe", "upload_tune"}  # they replace files
     assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {"spec_guide", "find_parts", "check_airframe", "analyze_log"}
 
 
@@ -52,7 +53,9 @@ def test_the_guide_has_the_format_and_the_examples():
 
 def test_parts_are_found_by_words_and_limited():
     found = one("find_parts", kind="motors", query="emax 1106 4500")
-    assert found["matches"] == 1 and found["parts"][0]["kv"] == 4500
+    assert found["matches"] == 1 and found["parts"][0]["motor"]["kv"] == 4500
+    for kind, table in (("motors", "motor"), ("props", "prop"), ("batteries", "battery")):  # the table goes into the specification as it is
+        assert all(set(p[table]) <= KEYS[table] for p in one("find_parts", kind=kind, limit=50)["parts"])
     many = one("find_parts", kind="props", query="", limit=3)
     assert len(many["parts"]) == 3 and many["matches"] > 3
 
@@ -74,19 +77,52 @@ def test_a_tune_writes_the_files_and_reports_the_margins(tmp_path):
     assert "report" not in r and len(json.dumps(r)) < 6000  # short: the files hold the rest
 
 
-def test_an_upload_needs_the_confirmation_and_the_preview_sets_nothing(monkeypatch, tmp_path):
+def test_an_upload_needs_the_token_of_a_preview_of_the_same_files_and_device(monkeypatch, tmp_path):
+    """A bare confirm=true from the agent is no proof that the user saw anything: the token ties the upload to one preview."""
     seen = []
-    monkeypatch.setattr(upload, "upload", lambda folder, device, **kw: seen.append(kw["dry_run"]) or {"set": 0, "script": None, "backup": "b", "warnings": [], "changes": [["A", None, 1.0]]})
-    (tmp_path / "ardumorph.param").write_text("A,1\n", encoding="utf-8")
+    changes = [["SCR_HEAP_SIZE", 65536.0, 131072.0], ["A", None, 0.123456], ["LOG_BITMASK", 176126.0, 65535.0]]
+    monkeypatch.setattr(upload, "upload", lambda folder, device, **kw: seen.append((device, kw["dry_run"])) or {"set": 3, "script": "ardumorph.lua", "backup": "b", "warnings": [], "changes": changes})
+    param = tmp_path / "ardumorph.param"
+    param.write_text("A,1\n", encoding="utf-8")
     where = {"out_dir": str(tmp_path), "device": "COM3"}
-    assert one("preview_upload", **where)["changes"] == [["A", None, 1.0]] and seen == [True]
-    error, text = use(("upload_tune", where))[0]
-    assert error and "confirm" in text and seen == [True]
-    one("upload_tune", **where, confirm=True)
-    assert seen == [True, False]
-    assert "ports" in one("preview_upload", out_dir=str(tmp_path))
+    first = one("preview_upload", **where)
+    assert first["changes"] == changes and first["script"] == "ardumorph.lua"  # no rounding: the user approves these values
+    go = {"token": first["token"]}
+    refused = use(("upload_tune", where), ("upload_tune", where | {"token": "x"}), ("upload_tune", where | go | {"device": "COM4"}))
+    param.write_text("A,2\n", encoding="utf-8")  # another tune in the same folder
+    refused += use(("upload_tune", where | go))
+    assert all(error for error, _ in refused) and all("preview_upload" in text for _, text in refused[1:])
+    param.write_text("A,1\n", encoding="utf-8")
+    assert one("upload_tune", **where, **go)["set"] == 3
+    assert use(("upload_tune", where | go))[0][0]  # one upload for one preview
+    assert seen == [("COM3", True), ("COM3", False)]
     error, text = use(("preview_upload", where | {"out_dir": str(tmp_path / "none")}))[0]
     assert error and "ardumorph.param" in text
+
+
+def test_the_serial_ports_need_no_tune(monkeypatch):
+    monkeypatch.setattr(mcp_server.app, "ports", lambda: ["COM7"])
+    assert one("preview_upload") == {"ports": ["COM7"]}
+
+
+def test_a_calibration_does_not_replace_its_own_specification(monkeypatch, tmp_path):
+    spec = tmp_path / "a.toml"
+    spec.write_text("x = 1", encoding="utf-8")
+    error, text = use(("calibrate_airframe", {"spec": str(spec), "log": "x.bin", "out": str(tmp_path / "." / "a.toml")}))[0]
+    assert error and "another path" in text and spec.read_text(encoding="utf-8") == "x = 1"
+
+
+def test_a_tailsitter_that_touches_the_ground_has_its_own_check():
+    r = {"phase_margin": [50.0], "gain_margin": [8.0], "limits": [45.0, 6.0],
+         "disturbance": {"ok": False, "error": 20.0, "limit": 45.0, "dash": 15.0, "dash_limit": 30.0, "ground": True}}
+    assert [c["check"] for c in mcp_server._checks(r) if not c["ok"]] == ["stays above the ground, large disturbance"]
+
+
+def test_a_path_can_hold_an_equals_sign(tmp_path):
+    p = tmp_path / "m=2kg.toml"
+    p.write_text((EXAMPLES / "quad5.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    assert "hover_throttle" in one("check_airframe", spec=f"{p}\n")
+    assert use(("check_airframe", {"spec": " "}))[0][0]
 
 
 def test_two_tunes_at_the_same_time_do_not_mix(monkeypatch, tmp_path):

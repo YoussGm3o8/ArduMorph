@@ -911,7 +911,7 @@ public class SpecRoundTripTests
             dry.Add(sent.Count > 2 && (bool)sent[2]!);
             if ((string)sent[1]! == "COM9") return Task.FromResult("""{"error":"the vehicle did not send its full parameter list"}""");
             return Task.FromResult(dry[^1]
-                ? """{"result":{"set":0,"script":null,"backup":"C:/b.param","warnings":["BATT_MONITOR is 0"],"changes":[["ATC_RAT_RLL_P",0.13500000536441803,0.1],["AMRF_ENABLE",null,1]]}}"""
+                ? """{"result":{"set":0,"script":"ardumorph.lua","backup":"C:/b.param","warnings":["BATT_MONITOR is 0"],"changes":[["ATC_RAT_RLL_P",0.13500000536441803,0.1],["AMRF_ENABLE",null,1]]}}"""
                 : """{"result":{"set":46,"script":"/APM/scripts/ardumorph.lua"}}""");
         };
         var view = new MainView(autoCheck: false);
@@ -922,6 +922,7 @@ public class SpecRoundTripTests
             Assert.Equal([true], dry);
             Assert.Contains("ATC_RAT_RLL_P: 0.135 → 0.1", view.ResultTextForTest);
             Assert.Contains("AMRF_ENABLE: 1 (new)", view.ResultTextForTest);
+            Assert.Contains("It also writes ardumorph.lua", view.ResultTextForTest);
             Assert.Contains("Warning: BATT_MONITOR is 0", view.ResultTextForTest);
             Assert.Equal("Upload to COM3", view.UploadButtonForTest);
             await view.ConfirmUploadForTest();

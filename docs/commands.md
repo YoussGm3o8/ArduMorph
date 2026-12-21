@@ -29,6 +29,7 @@ ardumorph upload OUT_DIR DEVICE [--baud 115200] [--dry-run]
 - The vehicle must be disarmed. The command sets each parameter and reads it back, reboots for new parameters, writes the script with MAVFTP and reboots.
 - Before the first set, the command writes all parameters of the vehicle to `OUT_DIR/backup_<date>_<time>.param` (Mission Planner format). Load this file to restore the old values. The desktop app writes it to `~/ArduMorph/backups`.
 - The command prints each change as `NAME: old -> new`. It warns when `BATT_MONITOR` is 0 and the tune sets `MOT_BAT_VOLT_MAX`: the voltage compensation does not work without a battery monitor.
+- If the upload fails after the backup, the error message gives the path of the backup.
 - `--dry-run`: Write the backup and print the changes. Set nothing, write no script, do not reboot.
 
 ## `calibrate`
@@ -135,7 +136,7 @@ For a client with a JSON configuration:
 | `tune_airframe` | The safety checks and the gains | Writes `ardumorph.param`, `ardumorph.lua` and `report.md` |
 | `calibrate_airframe` | The measured values against the expected values | Writes a new specification |
 | `analyze_log` | The guard cuts, rate errors and stability margins of a flight | Nothing |
-| `preview_upload` | The parameters that an upload changes, or the serial ports | Writes a backup to `~/ArduMorph/backups` |
+| `preview_upload` | The parameters that an upload changes, the script and a token. Without a device: the serial ports | Writes a backup to `~/ArduMorph/backups` |
 | `upload_tune` | The number of parameters set | **Sets the parameters of the vehicle and reboots it** |
 
-`upload_tune` refuses to work without `confirm = true`. Let your client ask you before each call of this tool. Remove the propellers before the upload.
+`upload_tune` needs the token of `preview_upload`. The token is valid for one upload of the same files to the same device. Let your client ask you before each call of this tool. Remove the propellers before the upload.

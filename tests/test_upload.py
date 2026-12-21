@@ -141,6 +141,22 @@ def test_dry_run_writes_the_backup_and_sets_nothing(monkeypatch, tmp_path):
     assert result["changes"][0] == ["ATC_RAT_RLL_P", 0.2, 0.1]
 
 
+def test_a_failed_upload_names_the_backup_and_a_dry_run_names_the_script(monkeypatch, tmp_path):
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    (tmp_path / "ardumorph.lua").write_text("-- x", encoding="utf-8")
+    lines = []
+    assert upload.upload(tmp_path, "fake", log=lines.append, dry_run=True)["script"] == "ardumorph.lua"
+    assert any("ardumorph.lua" in line for line in lines)
+
+    def full(*_):
+        raise RuntimeError("the script was not written")
+
+    monkeypatch.setattr(upload, "_put_script", full)
+    with pytest.raises(RuntimeError, match=r"the script was not written.*backup_.*\.param"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None)
+
+
 def test_an_incomplete_list_means_no_backup_and_the_upload_goes_on(monkeypatch, tmp_path):
     link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
     link.param_fetch_all = lambda: setattr(link, "listing", [_msg(param_id="SCR_ENABLE", param_count=9, param_index=0, param_value=1.0)])

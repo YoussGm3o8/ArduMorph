@@ -24,13 +24,15 @@ def _connect(device, baud, timeout=60.0):
 
     end = time.time() + timeout
     while True:
+        m = None
         try:
             m = mavutil.mavlink_connection(device, baud=baud, source_system=254)
             if _autopilot_heartbeat(m, 10.0):
                 return m
-            m.close()
         except OSError:
             pass
+        if m is not None:
+            m.close()  # also after an error of the link: an open serial port refuses the next try
         if time.time() > end:
             raise RuntimeError(f"no heartbeat from {device}")
         time.sleep(2)
@@ -177,12 +179,12 @@ WAIT = {"Q_FRAME_CLASS": ("Q_TILT_TYPE",)}
 def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=False) -> dict:
     """Set every parameter of out_dir/ardumorph.param, write out_dir/ardumorph.lua, and reboot. The vehicle must be disarmed.
     Before the first set, all parameters of the vehicle go to backup_dir (default out_dir) and the changes go to the log.
-    dry_run: only the backup and the log, nothing is set, no script, no reboot. The result then has "changes": [[name, old or None, new]].
+    dry_run: only the backup and the log, nothing is set, no script, no reboot. The result then has the name of the script and "changes": [[name, old or None, new]].
     Returns {"set": n, "script": remote path or None, "backup": path or None, "warnings": [text]}."""
     out = Path(out_dir)
     values = read_param_file(out / "ardumorph.param")
     script = out / "ardumorph.lua"
-    m = _connect(device, baud)
+    m, backup = _connect(device, baud), None
     try:
         if m.motors_armed():
             raise RuntimeError("the vehicle is armed: disarm before the upload")
@@ -207,7 +209,9 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                     log(f"warning: {text}")
                 if dry_run:
                     m.close()
-                    return {"set": 0, "script": None, "backup": backup, "warnings": warnings, "changes": changes}
+                    if script.is_file():
+                        log("an upload also writes ardumorph.lua")
+                    return {"set": 0, "script": script.name if script.is_file() else None, "backup": backup, "warnings": warnings, "changes": changes}
             answers = {name: _set(m, name, values[name]) if names is None or name in names else None
                        for name in missing if name not in WAIT}
             for name in WAIT.keys() & missing:  # after the others of this pass: it waits while one of its own is unset
@@ -230,6 +234,8 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
         _reboot(m, device, baud).close()  # the script and the reboot-only parameters start
         log("rebooted: the vehicle is ready")
         return {"set": len(values), "script": remote, "backup": backup, "warnings": warnings}
-    except BaseException:
+    except BaseException as error:
         m.close()  # the current link (a reboot makes a new one): the serial port is free for the next try
+        if backup and isinstance(error, RuntimeError):
+            raise RuntimeError(f"{error}. The old parameters are in {backup}") from error
         raise
