@@ -279,7 +279,7 @@ Evidence for each tool:
 Axes where ArduMorph is below 10, largest gap first:
 
 1. **Trust (4).** No flight on real hardware. The SITL plant shares the physics of the tuner; Gazebo, a second physics engine, gives margins above the limits on 9 of 9 vehicles (section 4), but both use the same airframe numbers. Closing step: the flights of [flight-test.md](flight-test.md) on three airframes, with chirp margins against the model.
-2. **Ease of use (7).** The motor catalog has 173 motors (128 MAD Components). The propeller and battery catalogs are mostly for FPV sizes. The upload is tested in SITL only.
+2. **Ease of use (7).** The motor catalog has 187 motors (128 MAD Components). The propeller and battery catalogs are mostly for FPV sizes. The upload is tested in SITL only.
 3. **Tune quality (7).** The gust plant meets both limits on 3 of 8. The disturbance rejection is lower than the in-flight tuners: this is the margin against performance trade. The sport profile closes part of the gap (section 6).
 4. **Pre-build insight (8).** No ESC or motor temperature. Against 102 MAD thrust-stand tables, the hover current has a 6.3 % median error (section 4). The hover rotors of tailsitters and tiltrotors keep the static rotor speed in the top-speed estimate.
 5. **Spec errors (7).** Motor lag and inertia errors give the largest margin loss: 57 of 91 random vehicles meet both limits from the specification, 40 of 41 after one calibration hover (section 1). No calibration from forward flight.

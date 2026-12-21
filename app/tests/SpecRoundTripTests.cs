@@ -23,7 +23,8 @@ public static class TestApp
     public static AppBuilder BuildAvaloniaApp()
     {
         App.Tuner = (_, _, _, _, _) => Task.FromResult("""{"result":null,"error":"stub"}""");
-        return AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+        return AppBuilder.Configure<App>().UseSkia().WithInterFont()  // real text sizes and images, the same font on every machine
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
     }
 }
 
@@ -48,14 +49,7 @@ public class SpecRoundTripTests
         return dir?.FullName ?? throw new DirectoryNotFoundException("Could not find repository root containing examples/.");
     }
 
-    static string? FindPython(string root)
-    {
-        var venvUnix = Path.Combine(root, ".venv", "bin", "python");
-        if (File.Exists(venvUnix)) return venvUnix;
-        var venvWin = Path.Combine(root, ".venv", "Scripts", "python.exe");
-        if (File.Exists(venvWin)) return venvWin;
-        return "python3";
-    }
+    static string? FindPython(string root) => DesktopTuner.ResolvePython(cwd: root);  // the Python of the app: also in a git worktree
 
     static JsonObject LoadTomlAsJson(string root, string tomlPath)
     {

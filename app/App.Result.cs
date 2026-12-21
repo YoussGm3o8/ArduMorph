@@ -446,7 +446,7 @@ public partial class MainView
         else
         {
             var changes = r["changes"]!.AsArray();
-            result.Text = (changes.Count == 0 ? $"{device} already has all the parameters of this tune." : $"The upload changes {changes.Count} parameters of {device}:")
+            result.Text = (changes.Count == 0 ? $"{device} already has all the parameters of this tune." : $"The upload changes {changes.Count} parameter{(changes.Count == 1 ? "" : "s")} of {device}:")
                 + (r["script"] is JsonValue s ? $"\nIt also writes {(string)s!}." : "")
                 + string.Concat((r["warnings"]?.AsArray() ?? []).Select(w => $"\nWarning: {(string)w!}"))
                 + string.Concat(changes.Select(c => c![1] is { } old ? $"\n{(string)c[0]!}: {G(old)} → {G(c[2]!)}" : $"\n{(string)c[0]!}: {G(c[2]!)} (new)"));

@@ -64,6 +64,10 @@ static class UiTheme
     public static void ApplyTo(Application app)
     {
         app.Styles.Add(new FluentTheme());
+        // The templates fade the placeholder to 50 %: a contrast of 2.0, and "auto" and the estimates are information.
+        // Not(":disabled"): a selector with a state wins over the value in the template.
+        app.Styles.Add(new Style(x => x.OfType<TextBox>().Not(y => y.Class(":disabled")).Template().OfType<TextBlock>()) { Setters = { new Setter(Visual.OpacityProperty, 1.0) } });
+        app.Styles.Add(new Style(x => x.OfType<ComboBox>().Not(y => y.Class(":disabled")).Template().OfType<TextBlock>()) { Setters = { new Setter(Visual.OpacityProperty, 1.0) } });
         // Secondary buttons and the off state of toggle buttons: the panel color with a hairline border, not the Fluent grey fill,
         // which reads as a disabled button. The on state of a toggle button keeps the accent.
         foreach (var dark in new[] { false, true })
@@ -96,6 +100,9 @@ static class UiTheme
                 keys["ToggleButtonForegroundChecked" + state] = PrimaryFg(dark);
                 keys["ToggleButtonBorderBrushChecked" + state] = Brushes.Transparent;
             }
+            foreach (var key in new[] { "TextControlPlaceholderForeground", "ComboBoxPlaceHolderForeground" })  // "auto" and the estimates are information: a readable grey
+                foreach (var state in new[] { "", "PointerOver", "Focused", "Pressed", "FocusedPressed" })
+                    keys[key + state] = Muted(dark);
             keys["ExpanderContentBackground"] = Brushes.Transparent;
             keys["ExpanderContentBorderBrush"] = Brushes.Transparent;
             app.Resources.ThemeDictionaries[dark ? ThemeVariant.Dark : ThemeVariant.Light] = keys;

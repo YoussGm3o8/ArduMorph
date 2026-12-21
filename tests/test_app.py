@@ -332,3 +332,21 @@ def test_the_app_can_compare_the_tune_with_the_vehicle_before_the_upload(monkeyp
     assert seen["dry_run"] is True and r["changes"] == [["A", 2.0, 1.0], ["B", None, 1.0]]
     call("upload", {"ardumorph.param": "A,1\n"}, "COM3")
     assert seen["dry_run"] is False
+
+
+def test_a_motor_with_the_stator_size_only_in_its_name_is_in_the_catalog():
+    """The product pages of T-Motor, iFlight and BrotherHobby do not state the stator size: Velox V2207 and XING2 2306 were not in the app."""
+    motors = {m["name"]: m for m in app.motors()}
+    velox = motors["T-Motor Velox V2207 V3 1950KV"]
+    assert (velox["stator_diameter_mm"], velox["stator_height_mm"]) == (22, 7) and "motor name" in velox["notes"]
+    assert motors["BrotherHobby Avenger 2207.5 V3 1900KV"]["stator_height_mm"] == 7.5
+    assert not [n for n in motors if "XC3000" in n or "M6C06" in n]  # these numbers are not a stator size
+
+
+def test_the_name_of_a_motor_gives_its_stator_size():
+    """The rule against each motor with a published size: 98 % agree, and no diameter is more than 3 mm off."""
+    data = json.loads((Path(app.__file__).parent / "data" / "motors.json").read_text(encoding="utf-8"))
+    pairs = [(app.stator_size(m["name"]), (m["stator_diameter_mm"], m["stator_height_mm"])) for m in data if "stator_height_mm" in m and "stator_diameter_mm" in m]
+    pairs = [(a, b) for a, b in pairs if a]
+    assert len(pairs) > 150 and sum(a == b for a, b in pairs) >= 0.97 * len(pairs)
+    assert all(abs(a[0] - b[0]) <= 3 for a, b in pairs)

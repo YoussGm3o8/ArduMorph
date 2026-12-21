@@ -346,8 +346,8 @@ public partial class MainView
         loading = true;
         try
         {
-            motorCatalog.SelectedIndex = -1;  // a new specification: the motor of the catalog shows again only when it is picked
-            propCatalog.SelectedIndex = batteryCatalog.SelectedIndex = -1;
+            motorCatalog.Index = -1;  // a new specification: the motor of the catalog shows again only when it is picked
+            propCatalog.Index = batteryCatalog.Index = -1;
             if (d["wing"] is JsonObject one)
             {
                 var aero = d["aero"] as JsonObject ?? new JsonObject();
@@ -436,10 +436,10 @@ public partial class MainView
             mot.Remove("no_load_current_a");
             ShowBanner("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.", isError: false);
         }
-        if (path.StartsWith("motor.") && motorCatalog.SelectedIndex >= 0) { loading = true; motorCatalog.SelectedIndex = -1; loading = false; }  // no longer the catalog motor
+        if (path.StartsWith("motor.")) motorCatalog.Index = -1;  // no longer the catalog motor
         if (path is "battery.mass_kg" or "battery.cells" && spec["battery"] is JsonObject pack) pack.Remove("size_m");  // the hidden size of the pack that a catalog pick or a file gave
         foreach (var (prefix, box) in new[] { ("prop.", propCatalog), ("battery.", batteryCatalog) })
-            if (path.StartsWith(prefix) && box.SelectedIndex >= 0) { loading = true; box.SelectedIndex = -1; loading = false; }
+            if (path.StartsWith(prefix)) box.Index = -1;
         Changed(source, clearsCalibration: !CalibrationPreservingPaths.Contains(path));
     }
 
@@ -788,15 +788,15 @@ public partial class MainView
     internal bool OutputDrawerVisibleForTest => outputDrawer.IsVisible;
     internal System.Threading.Tasks.Task InvokeCheckForTest() => Check();
     internal System.Threading.Tasks.Task InvokeTuneForTest() => Tune();
-    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(); motorCatalog.SelectedIndex = i; }
-    internal int CatalogSelectedForTest => motorCatalog.SelectedIndex;
+    internal async System.Threading.Tasks.Task PickMotorForTest(int i) { await LoadCatalog(); motorCatalog.Pick(motorCatalog.Names[i]); }
+    internal int CatalogSelectedForTest => motorCatalog.Index;
     internal async System.Threading.Tasks.Task PickPartForTest(bool battery, int i)
     {
         var box = battery ? batteryCatalog : propCatalog;
         await LoadPart(box, battery ? "batteries" : "props");
-        box.SelectedIndex = i;
+        box.Pick(box.Names[i]);
     }
-    internal string[] CatalogNamesForTest => (motorCatalog.ItemsSource as string[]) ?? [];
+    internal string[] CatalogNamesForTest => motorCatalog.Names;
     internal void ApplyCalibrationForTest(JsonNode r) => ApplyCalibration(r);
     internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);
     internal System.Threading.Tasks.Task InvokeCompareForTest(string device, JsonObject files) => CompareWith(device, files);

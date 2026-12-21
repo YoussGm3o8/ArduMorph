@@ -13,6 +13,9 @@
 - New command `ardumorph mcp`: an MCP server with eight tools, so that an AI agent can check, tune, calibrate, analyze and upload. An upload needs a confirmation.
 - `ardumorph predict` removes the `ardumorph.lua` of an older tune from the output folder when the new tune has no script.
 - App: **Upload to flight controller** first shows each parameter that changes, with its old and new value. It sets nothing until you confirm.
+- App: the motor, propeller and battery catalogs have a search: type words of the name in any order. A pick of one part keeps the names of the other parts.
+- Motor catalog (fix): 14 motors whose maker does not give the stator size are now in the list (T-Motor Velox and MN, iFlight XING2, BrotherHobby Avenger). The size comes from the motor name.
+- App (fix): the checkbox of the fast rate loop showed `FSTRATEENABLE`, not `FSTRATE_ENABLE`. The grey text in empty fields is easier to read. Four controls without a name have one for screen readers.
 - App: the new **Log** tab shows the results of `ardumorph analyze` for a flight log: guard cuts, stability margins, rate errors and the lowest `Dmod`.
 - App: the **Airframe** tab shows the hover time, the currents, the lean limit, the motor heat and the speeds before a tune.
 - Report of a plane (fix): it has no authority and no invariants of the placeholder rotors, it does not ask for `mass.arm_kg`, it says that `battery.mass_kg` is an estimate, and the gain table has the rate FF.

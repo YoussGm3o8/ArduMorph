@@ -143,13 +143,13 @@ public partial class MainView : UserControl
     CancellationTokenSource stopping = new();
     CancellationTokenSource? checkCts;
 
-    // the motor catalog (ardumorph/data/motors.json): read from the tuner when the list first opens
-    readonly ComboBox motorCatalog = new() { PlaceholderText = "Motor from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
+    // the motor catalog (ardumorph/data/motors.json): read from the tuner when the box first gets the focus
+    readonly PartBox motorCatalog = new("Motor");
     JsonArray? catalog;
-    // the propeller and battery catalogs (ardumorph/data/props.json, batteries.json, from FPV-DB): read when a list first opens
-    readonly ComboBox propCatalog = new() { PlaceholderText = "Propeller from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
-    readonly ComboBox batteryCatalog = new() { PlaceholderText = "Battery from the catalog (optional)", HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Margin = new Thickness(0, 0, 0, 8) };
-    readonly Dictionary<ComboBox, JsonArray> parts = [];
+    // the propeller and battery catalogs (ardumorph/data/props.json, batteries.json, from FPV-DB): read when a box first gets the focus
+    readonly PartBox propCatalog = new("Propeller");
+    readonly PartBox batteryCatalog = new("Battery");
+    readonly Dictionary<PartBox, JsonArray> parts = [];
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 190, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox frame = new() { ItemsSource = Frames.Select(f => f.Name).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     internal readonly ComboBox vtolMode = new() { ItemsSource = VtolModes.Select(v => v.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
@@ -161,7 +161,7 @@ public partial class MainView : UserControl
     Grid vtolRow = new();  // VTOL type: hidden on a fixed-wing plane
     readonly StackPanel surfaceSection = new() { Spacing = UiTheme.SpaceSm };  // hidden on a motor-only tailsitter
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
-    readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE_ENABLE)", FontSize = 12 };
+    readonly CheckBox fastRate = new() { Content = "Fast rate loop (FSTRATE__ENABLE)", FontSize = 12 };
     readonly CheckBox telemetry = new() { Content = "ESC RPM telemetry / DShot", FontSize = 12 };
     readonly CheckBox hasWing = new() { Content = "Enable wings", FontSize = 12 };
     readonly CheckBox sport = new() { Content = "Sport", IsChecked = false, IsVisible = false, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -708,6 +708,8 @@ public partial class MainView : UserControl
 
     void WireEvents()
     {
+        foreach (var (control, name) in new (Control, string)[] { (preset, "Example"), (vtolMode, "VTOL type"), (vehicles, "Vehicles"), (seed, "Seed") })
+            AutomationProperties.SetName(control, name);
         themeBtn.Click += (_, _) => { darkMode = !darkMode; ApplyTheme(); };
         preset.SelectionChanged += (_, _) =>
         {
@@ -773,21 +775,22 @@ public partial class MainView : UserControl
             if (loading) return;
             if (spec["battery"] is JsonObject b && new[] { "cell_v_max", "cell_v_min", "resistance_mohm" }.Count(b.Remove) > 0)
                 ShowBanner("Battery chemistry changed; hidden cell voltages and resistance were cleared so the chemistry defaults apply.", isError: false);
-            if (batteryCatalog.SelectedIndex >= 0) { loading = true; batteryCatalog.SelectedIndex = -1; loading = false; }  // no longer the catalog pack
+            batteryCatalog.Index = -1;  // no longer the catalog pack
             Changed();
         };
-        Avalonia.Automation.AutomationProperties.SetName(motorCatalog, "Motor from the catalog");
         ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
-        motorCatalog.DropDownOpened += async (_, _) => await Safe(LoadCatalog);
-        motorCatalog.SelectionChanged += (_, _) =>
-        {
-            if (!loading && catalog != null && motorCatalog.SelectedIndex >= 0)
-                ApplyMotor(catalog[motorCatalog.SelectedIndex]!.AsObject());
-        };
+        motorCatalog.Fill = () => Safe(LoadCatalog);
+        motorCatalog.Picked += i => ApplyMotor(catalog![i]!.AsObject());
         WirePart(propCatalog, "props", "prop", ["diameter_in", "pitch_in", "blades", "mass_kg"], ["thrust_max_n", "torque_scale"],
             "Fills diameter, pitch, blades and mass. Data from FPV-DB (fpv-db.com), CC BY 4.0.");
         WirePart(batteryCatalog, "batteries", "battery", ["chemistry", "cells", "capacity_mah", "c_rating", "mass_kg", "size_m"], ["cell_v_max", "cell_v_min", "resistance_mohm"],
             "Fills chemistry, cells, capacity, rating, mass and size. Data from FPV-DB (fpv-db.com), CC BY 4.0. A LiPo C rating from a shop is often a burst rate.");
+        foreach (var (box, part) in new[] { (motorCatalog, "motor"), (propCatalog, "propeller"), (batteryCatalog, "battery") })
+            box.NotFound += words =>
+            {
+                outputDrawer.IsVisible = true;
+                result.Text = $"No {part} in the catalog has \"{words}\" in its name. Try fewer words, or type the values in the fields.";
+            };
         firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
         sport.IsCheckedChanged += (_, _) =>
         {

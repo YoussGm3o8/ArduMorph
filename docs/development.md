@@ -30,6 +30,20 @@ Build the site. The build fails on any broken link or warning.
 uvx --with mkdocs-material mkdocs build --strict
 ```
 
+## App tests
+
+```
+dotnet test app/tests
+```
+
+`EaseOfUseTests.cs` uses the app as a person does: real mouse and keyboard input on a rendered window, with the Python tuner. Only the flight controller is not real. It has three parts:
+
+- **Journey**: from a parts list to an uploaded tune. The test has a budget of clicks and keys. It fails when a control is hidden, covered or disabled.
+- **Speed**: the time from an edit to the new figures. The limit is 1 s.
+- **Audit**: each tab in two window sizes, light and dark. The audit finds small targets, low contrast, cut text, controls without a name and controls that the Tab key does not reach.
+
+Set `ARDUMORPH_SHOTS` to a folder to get an image of each screen and the numbers in `ease-of-use.txt`. Look at the images after a change of the app: the audit does not find a wrong value or a bad layout.
+
 ## Golden snapshot
 
 `tests/data/golden.json` holds the parameters and margins that `predict` gives for each example. `tests/test_golden.py` compares them with a small tolerance.

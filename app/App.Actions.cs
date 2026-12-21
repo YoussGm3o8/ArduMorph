@@ -26,9 +26,7 @@ public partial class MainView
         var (r, error) = await Call("motors", []);
         if (r is not JsonArray list) throw new InvalidOperationException(error ?? "The motor catalog did not load.");  // the next opening tries again
         catalog = list;
-        loading = true;
-        motorCatalog.ItemsSource = catalog.Select(m => (string)m!["name"]!).ToArray();
-        loading = false;
+        motorCatalog.Names = [.. catalog.Select(m => (string)m!["name"]!)];
     }
 
     // The motor values replace the motor table; the propeller and the battery stay. A calibration of the old motor is cleared.
@@ -37,7 +35,7 @@ public partial class MainView
         var (d, error) = Read();
         if (d == null)
         {
-            loading = true; motorCatalog.SelectedIndex = -1; loading = false;  // not applied: the same motor can be picked again
+            motorCatalog.Index = -1;  // not applied: the same motor can be picked again
             outputDrawer.IsVisible = true; result.Text = error; return;
         }
         var motor = new JsonObject();
@@ -48,10 +46,7 @@ public partial class MainView
         if (d["motors"] is JsonArray rowsJson)
             foreach (var e in rowsJson.OfType<JsonObject>()) { e.Remove("thrust_max_n"); e.Remove("tau_s"); }
         var name = (string?)m["name"];
-        if (!Load(d)) { loading = true; motorCatalog.SelectedIndex = -1; loading = false; return; }
-        loading = true;  // show the name without a second ApplyMotor
-        motorCatalog.SelectedItem = name;
-        loading = false;
+        if (!LoadParts(d, motorCatalog, Array.IndexOf(motorCatalog.Names, name))) return;
         var cells = AsDouble(Get(d, "battery.cells"));
         var lo = AsDouble(m["cells_min"]);
         var hi = AsDouble(m["cells_max"]);
@@ -61,32 +56,37 @@ public partial class MainView
         result.Text = $"Motor: {name}. Values from {(string?)m["source"]}." + (m["notes"] is JsonNode n ? $"\nNote: {(string?)n}" : "") + range;
     }
 
-    async Task LoadPart(ComboBox box, string kind)
+    // Load clears the names of the three parts. A pick changes one part, so the two other names are still correct.
+    bool LoadParts(JsonObject d, PartBox picked, int index)
+    {
+        var names = new[] { motorCatalog, propCatalog, batteryCatalog }.Select(b => (Box: b, Index: b == picked ? index : b.Index)).ToArray();
+        if (!Load(d)) { picked.Index = -1; return false; }
+        foreach (var (box, i) in names) box.Index = i;
+        return true;
+    }
+
+    async Task LoadPart(PartBox box, string kind)
     {
         if (parts.ContainsKey(box)) return;
         var (r, error) = await Call("parts", [JsonValue.Create(kind)]);
         if (r is not JsonArray list) throw new InvalidOperationException(error ?? $"The {kind} catalog did not load.");  // the next opening tries again
         parts[box] = list;
-        loading = true;
-        box.ItemsSource = list.Select(m => (string)m!["name"]!).ToArray();
-        loading = false;
+        box.Names = [.. list.Select(m => (string)m!["name"]!)];
     }
 
     // A propeller or battery from the catalog: its values replace the keys of one table, the keys in clear go (voltages that
     // the chemistry sets), the flight-log calibration of the old parts goes, and the rest of the table (the battery position) stays.
-    void WirePart(ComboBox box, string kind, string table, string[] keys, string[] clear, string tip)
+    void WirePart(PartBox box, string kind, string table, string[] keys, string[] clear, string tip)
     {
-        Avalonia.Automation.AutomationProperties.SetName(box, box.PlaceholderText!.Replace(" (optional)", ""));
         ToolTip.SetTip(box, tip);
-        box.DropDownOpened += async (_, _) => await Safe(() => LoadPart(box, kind));
-        box.SelectionChanged += (_, _) =>
+        box.Fill = () => Safe(() => LoadPart(box, kind));
+        box.Picked += i =>
         {
-            if (loading || !parts.TryGetValue(box, out var list) || box.SelectedIndex < 0) return;
-            var m = list[box.SelectedIndex]!.AsObject();
+            var m = parts[box][i]!.AsObject();
             var (d, error) = Read();
             if (d == null)
             {
-                loading = true; box.SelectedIndex = -1; loading = false;  // not applied: the same part can be picked again
+                box.Index = -1;  // not applied: the same part can be picked again
                 outputDrawer.IsVisible = true; result.Text = error; return;
             }
             var t = d[table] as JsonObject ?? new JsonObject();
@@ -98,10 +98,7 @@ public partial class MainView
             if (d["motors"] is JsonArray rows)
                 foreach (var e in rows.OfType<JsonObject>()) { e.Remove("thrust_max_n"); e.Remove("tau_s"); }
             var name = (string?)m["name"];
-            if (!Load(d)) { loading = true; box.SelectedIndex = -1; loading = false; return; }
-            loading = true;  // show the name without a second pick
-            box.SelectedItem = name;
-            loading = false;
+            if (!LoadParts(d, box, i)) return;
             outputDrawer.IsVisible = true;
             result.Text = $"{Capitalize(table == "prop" ? "propeller" : table)}: {name}. Values from {(string?)m["source"]}, "
                 + "through FPV-DB (fpv-db.com, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/), changed to the units of ArduMorph.";
