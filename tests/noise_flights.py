@@ -284,6 +284,8 @@ def main(argv):
     ap.add_argument("--jobs", type=int, default=2)
     a = ap.parse_args(argv)
     out = a.out or a.folder
+    if unknown := set(filter(None, a.only.split(","))) - {*CASES, *TUNE}:
+        sys.exit(f"unknown cases: {', '.join(sorted(unknown))}")
     names = [n for n in (TUNE if a.set == "tune" or a.what == "compare" else CASES) if not a.only or n in a.only.split(",")]
     if a.what == "score":
         return score(out, names)
@@ -306,12 +308,13 @@ def score(out, names):
     above the rest of the signal and "not found" elsewhere, and each wrong notch corrected (within 5% of the motors) with no change of a right one."""
     from ardumorph import noise
 
-    bad = []
+    bad, count = [], 0
     print("case                  rotors (Hz)    error %   mode true (dB) -> found         notch  verdict")
     for name in names:
         file = out / name / "truth.json"
         if not file.exists():
             continue
+        count += 1
         truth = json.loads(file.read_text())
         result, rotors = noise.analyse(out / name / "log.bin"), np.array(truth["rotor_hz"])
         lines = np.array(result["motors"] or [math.nan])
@@ -328,7 +331,7 @@ def score(out, names):
         mode = (f"{true:6.1f} ({over:5.1f})" if true else "  none        ") + f" -> {f'{found:.1f}' if found else '-':6s}"
         change = f"{new['INS_HNTCH_FREQ']:.1f} Hz, true {middle:.1f}" if "INS_HNTCH_FREQ" in new else result["wrong"] or "right"
         print(f"{name:20s} {rotors.min():6.1f} {rotors.max():6.1f}  {error:6.1f}    {mode}      {factor:4.2f}  {change}  {' '.join(fails)}", flush=True)
-    print(f"{len(bad)} logs with an error: {'; '.join(bad)}" if bad else "all criteria met")
+    print(f"{count} logs, " + (f"{len(bad)} with an error: {'; '.join(bad)}" if bad else "all criteria met" if count else "nothing to score"))
 
 
 if __name__ == "__main__":

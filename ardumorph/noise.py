@@ -391,28 +391,65 @@ def gain(flight, f, speed=None, notches=None, lowpass=None):
     return np.array([out[s] for s in np.round(speed, 2)])
 
 
-def _rotors(flight, spectra) -> list[dict]:
-    """The line of each motor from its own output, or [] when the spectra [W, F] do not agree with the outputs.
-
-    The speed of motor i is K times its commanded speed. One K must put all motors on a line, each in its own spectrum: the median
-    over the windows with the frequency scaled to the speed of this motor. Rotors with almost the same speed, and rotors that change
-    their speed in the wind, then have their own line."""
-    f, command = flight.f, flight.commands
-    hover = np.array([np.median(c[flight.steady]) for c in command])
+def _comb(flight, spectra):
+    """(speed of each motor in the hover, height over the noise [motors, F]). The spectrum of a motor is the median over the windows
+    with the frequency scaled to the speed of this motor. None: the log has no motor outputs."""
+    f, hover = flight.f, np.array([np.median(c[flight.steady]) for c in flight.commands])
     if len(hover) < 2 or not hover.min() > 0:
-        return []
-    top, height = 0.42 * flight.hz, []
-    for c, middle in zip(command, hover):
+        return None
+    height = []
+    for c, middle in zip(flight.commands, hover):
         ratio = c / middle
         use = np.flatnonzero(flight.good & (np.abs(ratio - 1) < 0.3))
         level = db(np.median([np.interp(f * ratio[w], f, spectra[w]) for w in use], 0))
-        height.append(level - _floor(f, level))
-    scales = np.arange(math.log(12 / hover.min()), math.log(top / hover.max()), 0.0025)
+        height.append(np.nan_to_num(level - _floor(f, level), nan=-20.0))
+    return hover, np.array(height)
+
+
+def _teeth(flight, comb, scales):
+    """(Hz of each motor, height at it) [scales, motors] when the motors turn at exp(scales) times their commanded speed."""
+    at = np.exp(scales)[:, None] * comb[0]
+    return at, np.minimum(np.stack([np.interp(at[:, i], flight.f, h) for i, h in enumerate(comb[1])], 1), 40.0)
+
+
+def _doubt(flight, spectra, motors, comb) -> str:
+    """Why the motor lines of a RATE log can be wrong, or "". The filters take the true lines away, and a line above half the
+    sample rate shows at a lower place."""
+    if flight.source != RATE_ONLY or not motors:
+        return ""
+    hz, centres = np.array([p["hz"] for p in motors]), [c for k in flight.notches for c in k["centres"][:1]]
+    if any(abs(c / hz.mean() - 1) < 0.1 for c in centres):
+        return ""  # the lines are where the notch is
+    if comb is not None:
+        for centre in centres:
+            teeth = _teeth(flight, comb, np.log(centre / comb[0].mean()) + np.linspace(-0.08, 0.08, 65))[1]
+            if (teeth.mean(1)[teeth.min(1) > MIN_DB] > 10).any():
+                return "the filters hide a part of the noise"
+    changed = np.flatnonzero(flight.good & (np.abs(flight.speed - 1) > CHANGED))
+    if not len(changed):
+        return "the motor speed did not change"
+
+    def height(window, x):
+        near, level = np.abs(flight.f - x), db(spectra[window])
+        return level[near <= max(0.015 * x, flight.f[1])].max() - np.median(level[near < 0.15 * x]) if 5 < x < flight.f[-1] - 1 else -20.0
+
+    direct, folded = (np.median([[height(w, place(x, flight.speed[w])) for x in hz] for w in changed])
+                      for place in (lambda x, speed: x * speed, lambda x, speed: flight.hz - (flight.hz - x) * speed))
+    return "the motors turn faster than half the log rate" if folded > direct + 5 else ""
+
+
+def _rotors(flight, spectra, comb) -> list[dict]:
+    """The line of each motor from its own output, or [] when the spectra [W, F] do not agree with the outputs.
+
+    The speed of motor i is K times its commanded speed. One K must put all motors on a line, each in its own spectrum (_comb).
+    Rotors with almost the same speed, and rotors that change their speed in the wind, then have their own line."""
+    if comb is None:
+        return []
+    f, (hover, height) = flight.f, comb
+    scales = np.arange(math.log(12 / hover.min()), math.log(0.42 * flight.hz / hover.max()), 0.0025)
     if not len(scales):
         return []
-    at = np.exp(scales)[:, None] * hover  # [scales, motors] Hz
-    teeth = np.stack([np.interp(at[:, i], f, np.nan_to_num(h, nan=-20.0)) for i, h in enumerate(height)], 1)
-    teeth = np.minimum(teeth, 40.0)
+    at, teeth = _teeth(flight, comb, scales)
     score = np.where(teeth.min(1) > MIN_DB, teeth.mean(1), -1.0)
     best = int(np.argmax(score))
     if score[best] < 10:
@@ -428,7 +465,7 @@ def _rotors(flight, spectra) -> list[dict]:
     out, width = [], max(0.01 * float(at[best].mean()), f[1])
     for hz, h in zip(at[best], height):  # motors are not equal: up to 4% from the common scale, 1% costs 1 dB and 3% cost 9 dB
         off = np.linspace(-0.04, 0.04, 81)
-        level = np.interp(hz * (1 + off), f, np.nan_to_num(h, nan=-20.0))
+        level = np.interp(hz * (1 + off), f, h)
         k = int(np.argmax(level - (100 * off) ** 2))
         out.append({"hz": float(hz * (1 + off[k])), "db": float(level[k]), "width": width})
     return sorted(out, key=lambda p: p["hz"])
@@ -436,7 +473,7 @@ def _rotors(flight, spectra) -> list[dict]:
 
 def lines(flight) -> dict:
     """What the spectra before the filters show: motors: the motor lines (peaks). mode: the bending mode (a peak) or None.
-    why: why there is no mode."""
+    why: why there is no mode. doubt: why there are no motors, when the log has lines that can be a false answer."""
     f, steady = flight.f, flight.steady
 
     def peaks(spectra, axes):  # the median over the windows: a line of one stick movement is not in it
@@ -447,7 +484,10 @@ def lines(flight) -> dict:
 
     mean = flight.before.mean(1)
     every = peaks(mean, 3)
-    motors = _rotors(flight, mean) or _motors(every)
+    comb = _comb(flight, mean)
+    motors = _rotors(flight, mean, comb) or _motors(every)
+    if doubt := _doubt(flight, mean, motors, comb):
+        return {"motors": [], "mode": None, "why": doubt, "doubt": doubt, "peaks": every}
     found, why = [], ""
 
     def of_motor(p):
@@ -471,7 +511,7 @@ def lines(flight) -> dict:
             elif p["loss"] < STAYS:
                 found.append(p)
     best = max(found, key=lambda p: p["over"], default=None)
-    return {"motors": motors, "mode": best, "why": "" if best else why or "no peak that stays when the motors change speed", "peaks": every}
+    return {"motors": motors, "mode": best, "why": "" if best else why or "no peak that stays when the motors change speed", "doubt": "", "peaks": every}
 
 
 # ---- the verdict
@@ -576,6 +616,8 @@ def analyse(path) -> dict:
         out |= {"crossover": _round(at[0]), "axis": at[1], "phase": _round(-math.degrees(float(np.angle(gain(flight, np.array([at[0]])))[0])))}
     if not all(k["centres"] for k in flight.notches):
         out["unsure"] = "the log has no FCNS message with the frequency of the notch"
+    elif found["doubt"]:
+        out["unsure"] = found["doubt"]
     elif motors:
         wrong, new = _corrected(flight, motors)
         old = {name: _round(params[name]) if name in params else None for name in new}  # the log has 32-bit values: 0.3 reads 0.30000001
@@ -594,7 +636,7 @@ def text(result) -> list[str]:
         show_hz = ", ".join(f"{x:.1f}" for x in hz) if len(hz) < 5 else f"{hz[0]:.1f} to {hz[-1]:.1f}"
         out.append(f"motor lines: {show_hz} Hz, {result['motor_db']:.0f} dB over the noise")
     else:
-        out.append("motor lines: cannot tell, no line in the hover follows the motors")
+        out.append(f"motor lines: cannot tell, {result['unsure'] or 'no line in the hover follows the motors'}")
     out.append(f"bending mode: {result['mode']:.1f} Hz, {result['mode_db']:.0f} dB over the noise" if result["mode"] else f"bending mode: not found ({result['why']})")
     phase = f": {result['phase']:.0f} deg of phase at the {result['axis']} crossover of about {result['crossover']:.0f} Hz" if result["crossover"] else ""
     out.append(f"filters: gyro noise {result['before']:.3g} -> {result['after']:.3g} deg/s, delay {result['delay_ms']:.1f} ms{phase}")

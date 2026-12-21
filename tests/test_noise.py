@@ -32,10 +32,12 @@ def message(number, name, codes, columns: dict) -> bytes:
 
 
 def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone=0.15, blade=0.7, params=(), kind="raw", seconds=40.0, climb=True, sticks=True, throttle=0.3,
-              plane=False, keep=None, gyro_hz=HZ, clock=None, extra=None):
+              plane=False, keep=None, gyro_hz=HZ, clock=None, extra=None, other=0.0):
     """A hover with a climb, stick doublets and a landing. mode: (Hz, dB over the white noise, damping). kind: the gyro data of the
-    log ("raw": before and after, "post", "batch", "rate", "none"). keep: which raw samples the log has. clock: their time stamps."""
+    log ("raw": before and after, "post", "batch", "rate", "none"). keep: which raw samples the log has. clock: their time stamps.
+    other: speed of a part that turns with the motors (a belt, a bearing cage), over the motor speed."""
     params = PARAMS | dict(params)
+    gyro_hz = 1200.0 if kind in ("rate", "none") else gyro_hz  # RATE is each third sample: 400 Hz
     n, random = int(seconds * gyro_hz), np.random.default_rng(1)
     t = np.arange(n) / gyro_hz
     up = np.interp(t, [0, 2, 2.2, 5, 5.5, seconds - 3, seconds - 2.8, seconds - 0.5, seconds - 0.4], [0, 0, 1.25, 1.25, 1, 1, 0.85, 0.85, 0]) if climb else \
@@ -55,6 +57,7 @@ def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone
     for i, p in enumerate(phase):
         for axis, shift in enumerate((0.0, 1.6, 0.7)):
             gyro[axis] += running * tone / 2 * (np.sin(p + shift + i) + blade * np.sin(2 * p + shift - i))
+        gyro += running * tone / 2 * np.sin(other * p + i + np.arange(3)[:, None]) * (other > 0)
     f = np.fft.rfftfreq(n, 1 / gyro_hz)
     s = 2j * np.pi * np.maximum(f, 1e-3)
     shaped = lambda gain: np.fft.irfft(np.fft.rfft(random.normal(size=(3, n))) * gain, n) * running
@@ -133,6 +136,38 @@ def test_a_rigid_frame_has_no_mode(tmp_path, kind, rotors):
         assert near(result["motors"], rotors)
 
 
+@pytest.mark.parametrize("kind", ["raw", "rate"])
+def test_a_part_that_turns_with_the_motors_is_not_a_mode(tmp_path, kind):
+    """Its line at 0.6 of the motor speed is as wide as a mode and is no harmonic. Only its change with the motor speed shows what it is."""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", other=0.6, kind=kind, params={"INS_RAW_LOG_OPT": 9 if kind == "raw" else 0}))
+    assert result["mode"] is None and result["wrong"] == ""
+    if kind == "raw":
+        assert near(result["motors"], (76.0, 78.0, 81.0, 83.0))
+    else:  # the notch took the motor lines, and the other line is the largest: no answer is better than 48 Hz
+        assert result["motors"] == [] and "hide" in result["unsure"]
+
+
+def test_motors_above_half_the_log_rate_give_no_answer(tmp_path):
+    """Motor lines at 210 to 226 Hz are at 174 to 190 Hz in a log of 400 Hz: they go down when the motors go up."""
+    params = {"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": 218, "INS_HNTCH_BW": 109, "INS_GYRO_FILTER": 109}
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(210.0, 214.0, 221.0, 226.0), kind="rate", params=params))
+    assert result["motors"] == [] and result["changes"] == [] and "half the log rate" in result["unsure"]
+    assert result["next"] == [["INS_RAW_LOG_OPT", 0.0, 9]]
+
+
+def test_a_folded_blade_pass_line_is_not_a_mode(tmp_path, monkeypatch):
+    """The blade-pass lines at 296 to 299 Hz are at 101 to 104 Hz in the RATE messages of 400 Hz. The check of the motor speed is off
+    here: the place of the line alone must show what it is."""
+    monkeypatch.setattr(noise, "STAYS", 99.0)
+    params = {"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": 149, "INS_HNTCH_BW": 60, "INS_HNTCH_HMNCS": 1, "INS_GYRO_FILTER": 110}
+    flight = noise.load(hover_log(tmp_path / "a.bin", rotors=(148.0, 148.5, 149.0, 149.5), kind="rate", params=params))
+    assert flight.source == noise.RATE_ONLY
+    found = noise.lines(flight)
+    assert any(98 < p["hz"] < 107 for p in found["peaks"])
+    assert near([m["hz"] for m in found["motors"]], (148.0, 148.5, 149.0, 149.5))
+    assert found["mode"] is None
+
+
 def test_a_mode_at_the_motor_frequency_is_not_reported_as_another_frequency(tmp_path):
     result = noise.analyse(hover_log(tmp_path / "a.bin", mode=(80.0, 14.0, 0.03)))
     assert result["mode"] is None or result["mode"] == pytest.approx(80.0, rel=0.05)
@@ -162,9 +197,10 @@ def test_lost_samples_and_bursts_of_time_stamps(tmp_path):
 
 @pytest.mark.parametrize("params,words", [
     ({"INS_HNTCH_ENABLE": 0, "INS_HNTCH_FREQ": 81}, "notch is off"), ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30}, "notch is at 60 Hz"), ({"INS_HNTCH_FREQ": 100, "INS_HNTCH_BW": 50}, "notch is at 100 Hz"),
-    ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30, "INS_HNTCH_MODE": 0, "INS_HNTCH_REF": 0}, "notch is at 60 Hz")])
+    ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30, "INS_HNTCH_MODE": 0, "INS_HNTCH_REF": 0}, "notch is at 60 Hz"),
+    ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30, "INS_RAW_LOG_OPT": 0}, "notch is at 60 Hz")])
 def test_a_wrong_notch_gets_its_correction(tmp_path, params, words):
-    result = noise.analyse(hover_log(tmp_path / "a.bin", params=params))
+    result = noise.analyse(hover_log(tmp_path / "a.bin", params=params, kind="raw" if params.get("INS_RAW_LOG_OPT", 9) else "rate"))
     new = {name: (old, value) for name, old, value in result["changes"]}
     assert words in result["wrong"]
     assert new["INS_HNTCH_FREQ"][1] == pytest.approx(79.5, rel=0.03)
