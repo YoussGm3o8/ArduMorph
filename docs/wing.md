@@ -28,8 +28,8 @@ incidence_deg = 2.0             # -10 to 90 deg for planes, QuadPlanes and tiltr
 dihedral_deg = 0.0              # Symmetric V-dihedral on centered wings (|y| = 0, |deg| < 85); 90 deg vertical fin; +-35 deg offset V-tail halves
 sweep_deg = 0.0                 # Optional wingtip sweepback angle (deg, positive aft; e.g. 15-30 deg on flying wings)
 cm0 = 0.0                       # Optional zero-lift pitching moment coefficient (positive nose up; reflex airfoils 0.0 to 0.03, cambered -0.05 to -0.1)
-position_m = [0.02, 0.0, 0.0]
-mass_kg = 0.45                  # Required: mass of this wing panel (kg)
+position_m = [0.02, 0.0, 0.0]    # Quarter chord at the root (the centre of the span). A swept wing goes aft from here.
+mass_kg = 0.45                  # Required: mass of this wing panel (kg); spread evenly over the swept span
 ```
 
 ## Control surfaces (`[[surfaces]]`)

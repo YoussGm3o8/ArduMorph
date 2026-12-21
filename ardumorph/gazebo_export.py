@@ -962,17 +962,25 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         # a centered wing with dihedral is two half-wings that lean in, as in aero._wing_geom; a fin or an offset panel is one plate
         mirrored = abs(float(wing.position[1])) < 1e-3 and 0.0 < abs(wing.dihedral) < math.radians(85.0)
 
-        def fixed_part(area, half_span):
-            """Lift of the fixed part of a wing that spans half_span to each side of the centre line."""
-            if not mirrored:
+        def fixed_part(area, pieces=((0.0, 1.0),)):
+            """Lift of the fixed part of a wing: pieces are (start, end) fractions of each half span from the centre line,
+            each at its own span with the sweep, as the strips of aero._wing_geom. A flat unswept wing is one plate."""
+            if not (mirrored or wing.sweep):
                 return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0)]
-            y = 0.5 * half_span  # the centre of each half
-            return [_wing_lift_drag_xml(0.5 * area, aspect, wing.incidence, -side * wing.dihedral,
-                                        cp_base + np.array([-y * math.tan(wing.sweep), side * y * math.cos(wing.dihedral), y * math.sin(wing.dihedral)]), spec.cd0)
-                    for side in (1.0, -1.0)]
+            pieces = [(f0, f1) for f0, f1 in pieces if f1 > f0] or [(0.0, 1.0)]
+            length = sum(f1 - f0 for f0, f1 in pieces)
+            out = []
+            for f0, f1 in pieces:
+                y = 0.25 * (f0 + f1) * wing.span  # the centre of the piece on each half
+                for side in (1.0, -1.0):  # a mirrored wing has both tips up; a fin or an offset panel is one plate
+                    up = y * math.sin(wing.dihedral) * (1.0 if mirrored else side)
+                    cp = cp_base + np.array([-y * math.tan(wing.sweep), side * y * math.cos(wing.dihedral), up])
+                    out.append(_wing_lift_drag_xml(0.5 * area * (f1 - f0) / length, aspect, wing.incidence,
+                                                   -side * wing.dihedral if mirrored else wing.dihedral, cp, spec.cd0))
+            return out
 
         if not wing_surfs:
-            plugins_xml += fixed_part(wing.area, 0.5 * wing.span)
+            plugins_xml += fixed_part(wing.area)
             continue
 
         def unpaired_surface(s, area):
@@ -1010,7 +1018,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             ctrl_frac = sf1 - sf0
             center_frac = max(0.0, 1.0 - ctrl_frac - sum(u["span_fraction"][1] - u["span_fraction"][0] for u in wing_surfs if u["side"] == 0.0))
             if center_frac > 0.01:
-                plugins_xml += fixed_part(wing.area * center_frac, center_frac * 0.5 * wing.span)
+                plugins_xml += fixed_part(wing.area * center_frac, ((0.0, sf0), (sf1, 1.0)))
             y_mid = 0.5 * (sf0 + sf1) * (0.5 * wing.span)
             panel_area = 0.5 * wing.area * ctrl_frac
             for s in paired:
@@ -1049,7 +1057,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         else:  # one-piece surfaces only: the rest of the span is fixed
             fixed_frac = 1.0 - sum(s["span_fraction"][1] - s["span_fraction"][0] for s in wing_surfs)
             if fixed_frac > 0.01:
-                plugins_xml += fixed_part(wing.area * fixed_frac, 0.5 * wing.span)
+                plugins_xml += fixed_part(wing.area * fixed_frac)
         for s in wing_surfs:
             if s["side"] == 0.0:  # its area is the piece of the span that it hinges
                 unpaired_surface(s, wing.area * (s["span_fraction"][1] - s["span_fraction"][0]))

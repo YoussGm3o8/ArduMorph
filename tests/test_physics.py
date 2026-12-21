@@ -182,6 +182,30 @@ def test_short_spec_and_extreme_rpm_bounds():
         assert 20 <= v.gyro_filter_hz <= 256
 
 
+@pytest.mark.parametrize("dihedral", [0.0, 6.0])
+def test_a_swept_wing_has_its_mass_where_the_aero_model_has_its_strips(dihedral):
+    """The aero model moves each strip aft by |y| tan(sweep). Before, the mass model kept the whole wing at the root: the
+    flying wing CG was 38 mm too far forward, more than its static margin."""
+    from ardumorph import aero
+
+    d = example("flying_wing")
+    d["wings"][0]["dihedral_deg"] = dihedral
+    s = parse_spec(copy.deepcopy(d))
+    d["wings"][0]["sweep_deg"] = 0.0
+    flat = parse_spec(d)
+    (m, cg, inertia), (_, cg0, inertia0) = mass_properties(s, 0.0), mass_properties(flat, 0.0)
+    w = s.wings[0]
+    strips, flat_strips = aero.wing_geom(w)[4], aero.wing_geom(flat.wings[0])[4]
+    assert cg - cg0 == pytest.approx(w.mass / m * (strips.mean(axis=0) - flat_strips.mean(axis=0)), abs=1e-6)
+    # the inertia change is that of the wing as point masses at its strips, and of the rest of the vehicle about the new CG
+    point = lambda mass, r: mass * (r @ r * np.eye(3) - np.outer(r, r))
+    rest = (m * cg0 - w.mass * flat_strips.mean(axis=0)) / (m - w.mass)  # the CG of the rest, the same in both
+    change = (sum(point(w.mass / len(strips), p - cg) for p in strips) + point(m - w.mass, rest - cg)
+              - sum(point(w.mass / len(strips), p - cg0) for p in flat_strips) - point(m - w.mass, rest - cg0))
+    spread = w.mass * (0.5 * w.span) ** 2 / 12 * (1 + math.tan(w.sweep) ** 2)  # 6 strips on a half miss 3 % of it
+    assert np.diag(inertia - inertia0) == pytest.approx(np.diag(change), abs=0.05 * spread)
+
+
 def test_a_centered_wing_with_dihedral_is_symmetric_in_the_inertia():
     """Both tips of a centered wing with dihedral go up (two mirrored halves): no roll-yaw or roll-pitch product of inertia."""
     d = example("plane")

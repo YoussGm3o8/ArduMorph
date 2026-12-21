@@ -576,3 +576,27 @@ def test_a_one_piece_surface_moves_only_its_span(tmp_path):
     moving = [float(p.findtext("area")) for p in lift if "elevator" in (p.findtext("control_joint_name") or "")]
     assert moving == pytest.approx([0.5 * plane.wings[1].area], rel=1e-3)
     assert sum(float(p.findtext("area")) for p in lift) == pytest.approx(sum(w.area for w in plane.wings), rel=1e-3)
+
+
+@pytest.mark.parametrize("name, dihedral", [("flying_wing", 0.0), ("flying_wing", 6.0), ("plane", None)])
+def test_the_wing_lift_sits_where_the_aero_strips_are(tmp_path, name, dihedral):
+    # The fixed part of a wing and its control panels together put the lift where the strips of aero.py put it. Before,
+    # the fixed part of the swept flying wing sat at the root, 12 cm ahead of the strips: unstable in Gazebo.
+    from ardumorph import aero
+
+    raw = example(name)
+    if dihedral is not None:
+        raw["wings"][0]["dihedral_deg"] = dihedral
+    s = parse_spec(raw)
+    root = ET.parse(gazebo_export.export(s, tmp_path / name)["model"]).getroot()
+    lift = [p for p in root.findall("./model/plugin")
+            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
+    wing = s.wings[0]
+    joints = {f"{x['name']}_joint" for x in gazebo_export._surface_plan(s) if x["wing"] == 0}
+    reach = 0.5 * wing.span * abs(math.tan(wing.sweep)) + wing.area / wing.span  # the wing plates lie this close to the root in x
+    near = lambda p: abs(_parse_vec(p.findtext("cp"))[0] - wing.position[0]) <= reach and _parse_vec(p.findtext("upward"))[2] > 0.5
+    mine = [p for p in lift if p.findtext("control_joint_name") in joints or (p.findtext("control_joint_name") is None and near(p))]
+    area = np.array([float(p.findtext("area")) for p in mine])
+    x = np.array([_parse_vec(p.findtext("cp"))[0] for p in mine])
+    assert area.sum() == pytest.approx(wing.area, rel=1e-3)
+    assert area @ x / area.sum() == pytest.approx(aero.wing_geom(wing)[4][:, 0].mean(), abs=0.01 * wing.span)
