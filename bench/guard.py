@@ -59,8 +59,8 @@ def smooth(s, seconds=8.0, hz=0.3, amplitude=250):
     """Continuous S-turns: roll and pitch sticks in a sine with a step under 0.05 (norm) between two script updates (40 ms), so no stick gate."""
     t = 0.0
     while t < seconds:
-        s.rc[0] = 1500 + amplitude * math.sin(2 * math.pi * hz * t)
-        s.rc[1] = 1500 + amplitude * math.cos(2 * math.pi * hz * t)
+        s.rc[0] = round(1500 + amplitude * math.sin(2 * math.pi * hz * t))
+        s.rc[1] = round(1500 + amplitude * math.cos(2 * math.pi * hz * t))
         s.pump(0.04)
         t += 0.04
     s.rc[0] = s.rc[1] = 1500
