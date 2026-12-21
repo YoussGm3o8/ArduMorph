@@ -128,7 +128,7 @@ telemetry = false               # true enables ESC RPM notch mode (INS_HNTCH_MOD
 | `lihv` | 4.35 V | 3.30 V | 1x | 35 Ah/kg |
 | `liion` | 4.20 V | 2.80 V | 3.7x | 55 Ah/kg |
 | `semisolid` | 4.20 V | 3.00 V | 2.6x (makers do not publish it) | 70 Ah/kg |
-| `lifepo4` | 3.60 V | 2.80 V | 2.8x | 30 Ah/kg |
+| `lifepo4` | 3.40 V (rested full cell; 3.60 V is the charge cutoff) | 2.80 V | 4x | 30 Ah/kg |
 
 A Li-ion pack of the same mass sags more under load than a LiPo. Give `chemistry = "liion"` (or the measured `resistance_mohm`), or ArduMorph shows too much thrust at the end of the pack. Li-ion and semi-solid packs often have a low continuous rating: give `c_rating` to check the hover current.
 

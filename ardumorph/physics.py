@@ -826,8 +826,8 @@ def warnings(vehicle: Vehicle) -> list[str]:
             limit = spec.battery_c_rating * battery_capacity(spec)
             hover = pack_ends(vehicle, vehicle.max).hover_current_empty
             if hover > limit:
-                out.append(f"The battery cannot carry the hover current: {hover:.0f} A at maximum mass and an empty pack, above the "
-                           f"continuous {limit:.0f} A of the pack (c_rating x capacity). It overheats and sags. Use a pack with a higher rating or more cells in parallel.")
+                out.append(f"The battery cannot carry the hover current: {hover:.1f} A at maximum mass and an empty pack, above the "
+                           f"continuous {limit:.1f} A of the pack (c_rating x capacity). It overheats and sags. Use a pack with a higher rating or more cells in parallel.")
         if vehicle.max.twr < 1.6:
             out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
         if vehicle.min.twr > 18:

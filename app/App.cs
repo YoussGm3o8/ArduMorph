@@ -768,7 +768,14 @@ public partial class MainView : UserControl
             Changed();
         };
         heliHead.SelectionChanged += (_, _) => Changed();
-        chemistry.SelectionChanged += (_, _) => Changed();
+        chemistry.SelectionChanged += (_, _) =>
+        {
+            if (loading) return;
+            if (spec["battery"] is JsonObject b && new[] { "cell_v_max", "cell_v_min", "resistance_mohm" }.Count(b.Remove) > 0)
+                ShowBanner("Battery chemistry changed; hidden cell voltages and resistance were cleared so the chemistry defaults apply.", isError: false);
+            if (batteryCatalog.SelectedIndex >= 0) { loading = true; batteryCatalog.SelectedIndex = -1; loading = false; }  // no longer the catalog pack
+            Changed();
+        };
         Avalonia.Automation.AutomationProperties.SetName(motorCatalog, "Motor from the catalog");
         ToolTip.SetTip(motorCatalog, "Fills KV, stator size, resistance, no-load current and mass from the maker's data sheet. The source is shown after you pick.");
         motorCatalog.DropDownOpened += async (_, _) => await Safe(LoadCatalog);

@@ -291,14 +291,15 @@ def _box(kg: float, density: float, shape: tuple) -> list[float]:
 
 # Battery chemistry: (cell_v_max at rest, cell_v_min under the hover load at landing, ohm kg = internal resistance of one
 # cell times its mass, Ah per kg of cell). Pack-level values from maker data sheets (local/research, 2026-12-21): LiPo
-# 4-6 mohm at 5 Ah; Li-ion 21700 (Molicel P45B/P50B) 13-15 mohm DC at 70 g; LiFePO4 (A123 26650) 10 mohm at 76 g.
+# 4-6 mohm at 5 Ah; Li-ion 21700 (Molicel P45B/P50B) 13-15 mohm DC at 70 g; LiFePO4 (A123 26650) about 14 mohm DC at 76 g.
+# The LiFePO4 cell rests at 3.4 V when full: 3.6 V is the charge cutoff.
 # The semi-solid resistance is not published: ~2.5x LiPo, from its 3 C continuous rating.
 CHEMISTRIES = {
     "lipo": (4.20, 3.30, 2.7e-4, 33.0),
     "lihv": (4.35, 3.30, 2.7e-4, 35.0),
     "liion": (4.20, 2.80, 1.0e-3, 55.0),
     "semisolid": (4.20, 3.00, 7.0e-4, 70.0),
-    "lifepo4": (3.60, 2.80, 7.6e-4, 30.0),
+    "lifepo4": (3.40, 2.80, 1.1e-3, 30.0),
 }
 
 PROPULSION_KEYS = {"motor": "kv", "prop": "diameter_in", "battery": "cells"}  # the field that makes a table propulsion data
@@ -936,7 +937,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     body_size = _vec(mass, "body_size_m", "mass")
     battery_size = _vec(batt, "size_m", "battery")
     chemistry = batt.get("chemistry", "lipo")
-    if chemistry not in CHEMISTRIES:
+    if not isinstance(chemistry, str) or chemistry not in CHEMISTRIES:
         raise SpecError(f"battery.chemistry must be one of {', '.join(CHEMISTRIES)}, got {chemistry!r}")
     stator_diameter = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm") * 1e-3
     if not wings and rotors and heli is None and "body_drag_area" not in aero:

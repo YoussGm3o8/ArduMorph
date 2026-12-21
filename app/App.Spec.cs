@@ -328,6 +328,13 @@ public partial class MainView
             ShowBanner("This frame class/type is not in the dropdown. Use Custom layout or the CLI.", isError: true);
             return false;
         }
+        var chem = Get(d, "battery.chemistry");
+        var cIdx = chem == null ? 0 : chem is JsonValue cv && cv.TryGetValue(out string? chemKey) ? Array.FindIndex(Chemistries, c => c.Key == chemKey) : -1;
+        if (cIdx < 0)
+        {
+            ShowBanner($"battery.chemistry {chem!.ToJsonString()} is not one of {string.Join(", ", Chemistries.Select(c => c.Key))}.", isError: true);
+            return false;
+        }
         edits++;
         loading = true;
         motorCatalog.SelectedIndex = -1;  // a new specification: the motor of the catalog shows again only when it is picked
@@ -375,7 +382,7 @@ public partial class MainView
         var ht = (string?)Get(d, "heli.head_type");
         var hIdx = Array.IndexOf(HeliHeads, ht ?? "fbl");
         heliHead.SelectedIndex = hIdx >= 0 ? hIdx : 0;
-        chemistry.SelectedIndex = Math.Max(0, Array.FindIndex(Chemistries, c => c.Key == (string?)Get(d, "battery.chemistry")));
+        chemistry.SelectedIndex = cIdx;
         for (var i = 0; i < Fields.Length; i++)
         {
             var (_, _, _, path, scale, size, _, _) = Fields[i];
@@ -408,7 +415,7 @@ public partial class MainView
     }
 
     static readonly string[] CalibrationPreservingPaths =
-        ["payload", "mass.payload_position_m", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
+        ["payload", "mass.payload_position_m", "battery.capacity_mah", "battery.c_rating", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
 
     void OnFieldChanged(string path, TextBox source)
     {

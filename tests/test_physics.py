@@ -263,10 +263,11 @@ def test_battery_chemistry_sets_the_cell_voltages_and_the_estimates():
     assert physics.pack_ends(ion, ion.max).twr_empty < physics.pack_ends(lipo, lipo.max).twr_empty
     d["battery"] |= {"chemistry": "lifepo4", "cell_v_min": 3.0}
     s = parse_spec(d)
-    assert (s.cell_v_max, s.cell_v_min, s.battery_chemistry) == (3.6, 3.0, "lifepo4")
-    d["battery"]["chemistry"] = "nimh"
-    with pytest.raises(SpecError, match="battery.chemistry"):
-        parse_spec(d)
+    assert (s.cell_v_max, s.cell_v_min, s.battery_chemistry) == (3.4, 3.0, "lifepo4")  # the rested full cell, not the charge cutoff
+    for bad in ("nimh", ["lipo"], 1):
+        d["battery"]["chemistry"] = bad
+        with pytest.raises(SpecError, match="battery.chemistry"):
+            parse_spec(d)
 
 
 def test_a_pack_that_cannot_carry_the_hover_current_is_warned():

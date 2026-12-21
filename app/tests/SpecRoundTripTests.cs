@@ -224,6 +224,23 @@ public class SpecRoundTripTests
         view.chemistry.SelectedIndex = 4;  // the dropdown writes the key
         (d, _) = view.Read();
         Assert.Equal("lifepo4", (string?)d!["battery"]!["chemistry"]);
+
+        // Hidden cell voltages and resistance of the old pack go when the chemistry changes: they would win over its defaults.
+        quad["battery"]!["cell_v_min"] = 3.7;
+        quad["battery"]!["resistance_mohm"] = 9.0;
+        Assert.True(view.Load(quad));
+        view.chemistry.SelectedIndex = 4;
+        (d, error) = view.Read();
+        Assert.Null(error);
+        Assert.Null(d!["battery"]!["cell_v_min"]);
+        Assert.Null(d["battery"]!["resistance_mohm"]);
+
+        // An unknown chemistry is refused, not read as LiPo.
+        foreach (var bad in new JsonNode[] { "nimh", 1 })
+        {
+            quad["battery"]!["chemistry"] = bad.DeepClone();
+            Assert.False(view.Load(quad));
+        }
     }
 
     [AvaloniaFact]
@@ -1344,6 +1361,20 @@ public class SpecRoundTripTests
         Assert.Equal(0.04, AsDouble(rt!["motor"]!["tau_s"]), 6);
         Assert.Equal(11.0, AsDouble(rt["prop"]!["thrust_max_n"]), 6);
         Assert.Equal(1.2, AsDouble(rt["prop"]!["torque_scale"]), 6);
+    }
+
+    [AvaloniaFact]
+    public void EditingTheBatteryCapacityOrRatingKeepsTheCalibration()
+    {
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view);
+        Assert.True(view.Load(CalibratedQuad()));
+        view.SetFieldForTest("battery.capacity_mah", "5000");
+        view.SetFieldForTest("battery.c_rating", "30");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.Equal(0.04, AsDouble(rt!["motor"]!["tau_s"]), 6);  // the pack size does not change the dynamics
+        Assert.Equal(11.0, AsDouble(rt["prop"]!["thrust_max_n"]), 6);
     }
 
     [AvaloniaFact]
