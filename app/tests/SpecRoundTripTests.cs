@@ -832,6 +832,13 @@ public class SpecRoundTripTests
         view.SetFieldForTest("battery.mass_kg", "500");
         var (d, _) = view.Read();
         Assert.Null(d!["battery"]!["size_m"]);
+
+        // also after another catalog pick or a capacity edit has cleared the battery selection
+        await view.PickPartForTest(true, 0);
+        await view.PickPartForTest(false, 0);
+        view.SetFieldForTest("battery.cells", "3");
+        (d, _) = view.Read();
+        Assert.Null(d!["battery"]!["size_m"]);
     }
 
     [AvaloniaFact]
