@@ -217,44 +217,6 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
     return {"replica_gain_error_db": worst_db, "replica_phase_error_deg": worst_deg, "replica_step_error": worst_step}
 
 
-def adapter_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dict:
-    """Exercise the oscillation guard and the feel dial of the Lua adapter."""
-    vehicle = prediction.vehicle
-    values = prediction.values | {"RC8_OPTION": 300}
-    out = {}
-    with sitl.Sitl(vehicle, run_dir, values, prediction.script, payload=0.0, instance=instance, speedup=speedup) as s:
-        s.rc[7] = 2000  # dial at the tuned end
-        s.takeoff(10)
-        s.pump(5)
-        tuned = {n: s.get_param(n) for n in ("ATC_ANG_RLL_P", "ATC_ACC_R_MAX", "ATC_INPUT_TC", "ATC_RAT_RLL_P", "ATC_RAT_RLL_I")}
-        s.rc[7] = 1000  # gentle end
-        s.pump(5)
-        out["dial_angle_p"] = s.get_param("ATC_ANG_RLL_P") / tuned["ATC_ANG_RLL_P"]
-        out["dial_accel"] = s.get_param("ATC_ACC_R_MAX") / tuned["ATC_ACC_R_MAX"]
-        out["dial_input_tc"] = s.get_param("ATC_INPUT_TC") / tuned["ATC_INPUT_TC"]
-        s.rc[7] = 2000
-        s.pump(5)
-        out["guard_events_nominal"] = sum("osc, factor" in t for t in s.texts)  # the plant of the tune: must be 0
-
-        # a plant that is not the modelled one: 10 times less inertia, so 10 times the loop gain (20 dB)
-        rates = []
-        s.on_tick = lambda: rates.append(float(np.degrees(np.linalg.norm(s.airframe.omega))))
-        s.airframe.scale_inertia(10)
-        for pwm in (1600, 1500):  # a small stick step starts the oscillation
-            s.rc[0] = pwm
-            s.pump(0.5)
-        s.pump(12)
-        out["guard_events"] = sum("osc, factor" in t for t in s.texts)
-        out["guard_rate_peak_deg_s"] = max(rates)
-        out["guard_rate_end_deg_s"] = max(rates[-40:])  # last 2 s
-        for key, n in (("p", "ATC_RAT_RLL_P"), ("i", "ATC_RAT_RLL_I"), ("angle_p", "ATC_ANG_RLL_P")):
-            out[f"guard_roll_{key}_factor"] = s.get_param(n) / tuned[n]
-        s.land()
-    return out
-
-
-
-
 # --- vehicles with a wing ---------------------------------------------------
 
 CHIRP_RATE = math.radians(20.0)  # rad/s: largest body rate of a chirp at airspeed

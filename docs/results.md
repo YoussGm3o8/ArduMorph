@@ -172,7 +172,7 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
 ## 3. Payload drop and oscillation guard
 
 - **Payload drop**: Across the 100 random multirotors, median rate-error settle time (< 2 deg/s) is **0.41 s** (90th percentile **1.34 s**); median mass-schedule settle time is **2.2 s**. Motor thrust lag (30–130 ms) sets the physical recovery floor.
-- **Oscillation guard**: When plant inertia drops by 10x in flight (+20 dB loop gain), the guard cuts gains and arrests the oscillation to `0.2–1.2 deg/s` on all five example frames. On a nominal vehicle, a forced cut to the minimum guard factor (`0.25`) retains `35.0–48.5 deg` PM and `>= 8.7 dB` GM.
+- **Oscillation guard**: On a nominal vehicle, a forced cut to the minimum guard factor (`0.25`) retains `35.0–48.5 deg` PM and `>= 8.7 dB` GM.
 - **Guard bench**: 144 flights in ArduCopter SITL at commit `7f93d00`, with `bench/guard.py`. Six frames fly each case on three plants: calm, rough (noise and vibration) and gust (rough with a gust).
 
   | Case | Flights | Flights with a trip | Crashes | First trip, median (range) | Settled in 20 s |

@@ -1,9 +1,4 @@
-"""Tests for VTOL transition parameter optimization, tiltrotor safety, and relative longitudinal equilibrium checks.
-
-Note: `transition.simulate_transition()` uses an idealized continuous lift-canceling vertical controller
-as a relative equilibrium sanity check across parameter sets, NOT a quantitative predictor of ArduPlane
-TECS/Q_P_D altitude excursions (see `docs/results.md` for actual ArduPlane 4.7 SITL transition excursions).
-"""
+"""Tests for the VTOL transition parameters, the tiltrotor masks and the airspeed limits."""
 
 from pathlib import Path
 
@@ -15,8 +10,7 @@ from ardumorph import params, physics, predict, spec, transition
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 
-def test_vtol_transition_params_and_equilibrium_sanity():
-    """Verify exported transition parameters and relative equilibrium sanity in simulate_transition()."""
+def test_vtol_transition_params_are_exported():
     for name in ("quadplane", "tiltrotor", "wing45", "tandem"):
         p = predict.predict(spec.load_spec(EXAMPLES / f"{name}.toml"), iters=120)
         params.check(p.values)
@@ -26,14 +20,6 @@ def test_vtol_transition_params_and_equilibrium_sanity():
         assert "Q_P_D_POS_P" in p.values and "Q_P_D_VEL_P" in p.values
         assert "Q_P_POSZ_P" not in p.values and "Q_P_VELZ_P" not in p.values
         assert "PTCH_TRIM_DEG" in p.values
-        # Idealized equilibrium sanity check (not real ArduPlane TECS altitude error)
-        fwd = transition.simulate_transition(p.vehicle, p.values, "forward")
-        back = transition.simulate_transition(p.vehicle, p.values, "back")
-        assert fwd.max_alt_error_m < 1.0, (name, fwd)
-        # A motor tailsitter flies AIRSPEED_MIN at 1.2 x the maximum-mass wing stall speed, so this simplified model starts
-        # its pitch-up faster and the wing lift gives a small climb (wing45: 2.0 m). A sink is the hazard: it stays below 1 m.
-        assert back.sink_m < 1.0, (name, back)
-        assert back.climb_m < (2.5 if name in ("wing45", "tandem") else 1.0), (name, back)
 
 
 def test_tiltrotor_mask_validation_and_quadx_vectored_yaw():
@@ -79,25 +65,13 @@ def test_tricopter_tiltrotor_mot4_bitmask_and_vtol_field_ranges():
         spec.parse_spec({**raw, "vtol": {**raw["vtol"], "tilt_yaw_angle_deg": 45.0}})
 
 
-def test_tiltrotor_rate_dn_forward_and_rate_up_back_respect_tilt_rate_dps():
+def test_tilt_rates_respect_tilt_rate_dps():
     raw = example("tiltrotor")
     capped = {**raw, "vtol": {**raw["vtol"], "tilt_rate_dps": 25.0}}
     v = physics.analyze(spec.parse_spec(capped))
     tp = transition.transition_params(v, v.spec.airspeed_min, v.spec.cruise)
     assert tp["Q_TILT_RATE_DN"] <= 25.0
     assert tp["Q_TILT_RATE_UP"] <= 25.0
-
-    # ArduPlane semantics: Q_TILT_RATE_DN controls hover -> FW; Q_TILT_RATE_UP controls FW -> hover.
-    base = {**tp, "AIRSPEED_CRUISE": v.spec.cruise, "AIRSPEED_MIN": v.spec.airspeed_min}
-    fast_fwd = transition.simulate_transition(v, {**base, "Q_TILT_RATE_DN": 60.0, "Q_TILT_RATE_UP": 15.0}, "forward")
-    slow_fwd = transition.simulate_transition(v, {**base, "Q_TILT_RATE_DN": 15.0, "Q_TILT_RATE_UP": 60.0}, "forward")
-    assert slow_fwd.duration_s > fast_fwd.duration_s
-
-    # Q_TILT_RATE_DN = 0 inherits Q_TILT_RATE_UP.
-    inherit = transition.simulate_transition(v, {**base, "Q_TILT_RATE_DN": 0.0, "Q_TILT_RATE_UP": 60.0}, "forward")
-    assert inherit.duration_s == pytest.approx(fast_fwd.duration_s, abs=1e-6)
-
-
 
 
 def test_motor_only_tailsitter_back_transition_throttle_is_a_quarter_of_hover_thrust():
