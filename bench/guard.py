@@ -10,7 +10,8 @@ bending mode at F Hz that the tune does not know). A row has the trips, the lowe
 Dmod of the firmware slew limiter (PIDR PIDP PIDY), the peak body rate, the time to the first trip and the time to stable
 (body rate RMS over 1 s below 10 deg/s, or below twice its level in the 5 s before the injection on a rough plant) after
 the injection. Plants: calm (gust 0), rough (sitl.Rough without gust) and gust (sitl.Rough with its default gust, same seeds).
-Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py. A case in OUT/guard.jsonl is not flown again.
+guard_final is the lowest factor of the three axes at the end of the watch; recoveries counts the "recovered" messages of
+the guard (phase 3). Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py. A case in OUT/guard.jsonl is not flown again.
 """
 import argparse
 import json
@@ -58,13 +59,14 @@ def measure(log, texts, start, crashed, end=np.inf) -> dict:
     from ardumorph import logs
 
     m = logs.read(log, ["AMRF", "RATE", "PIDR", "PIDP", "PIDY"])
-    row = {"trips": trips(texts), "crashed": crashed}
+    row = {"trips": trips(texts), "recoveries": sum("recovered, factor" in t for t in texts), "crashed": crashed}
     if "AMRF" in m:
         a = m["AMRF"]
         after = (a["t"] >= start) & (a["t"] <= end)
         row["guard_min"] = float(min(a[k][after].min() for k in ("GR", "GP", "GY"))) if after.any() else 1.0
         cut = a["t"][after & (np.minimum(np.minimum(a["GR"], a["GP"]), a["GY"]) < 1.0)]
         row["first_trip_s"] = float(cut[0] - start) if len(cut) else None
+        row["guard_final"] = float(min(a[k][after][-1] for k in ("GR", "GP", "GY"))) if after.any() else 1.0  # the factor at the end of the watch
     pids = [m[k] for k in ("PIDR", "PIDP", "PIDY") if k in m and "Dmod" in m[k]]
     row["dmod_min"] = float(min(p["Dmod"][(p["t"] >= start) & (p["t"] <= end)].min(initial=1.0) for p in pids)) if pids else None
     rates = [m[k] for k in ("PIDR", "PIDP", "PIDY") if k in m and "SRate" in m[k]]
@@ -139,16 +141,16 @@ def key(r):
 def table(out: Path):
     rows = {key(r): r for r in (json.loads(x) for x in (out / "guard.jsonl").read_text().splitlines() if x.strip())}
     fmt = lambda v, f="{:.2f}": "-" if v is None or (isinstance(v, float) and math.isnan(v)) else f.format(v)
-    print("| Vehicle | Plant | Case | Trips | Guard min | Dmod min | Peak rate (deg/s) | First trip (s) | Stable (s) | Crashed |")
-    print("|---|---|---|---:|---:|---:|---:|---:|---:|---|")
+    print("| Vehicle | Plant | Case | Trips | Guard min | Dmod min | Peak rate (deg/s) | First trip (s) | Stable (s) | Final factor | Recoveries | Crashed |")
+    print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     for k in sorted(rows):
         r = rows[k]
         if "error" in r:
-            print(f"| {k[0]} | {k[1]} | {k[2]} | error: {r['error'][:80]} |||||||")
+            print(f"| {k[0]} | {k[1]} | {k[2]} | error: {r['error'][:80]} |||||||||")
             continue
         print(f"| {k[0]} | {k[1]} | {k[2]} | {r['trips']} | {fmt(r.get('guard_min'))} | {fmt(r.get('dmod_min'))} | "
               f"{fmt(r.get('rate_peak_deg_s'), '{:.0f}')} | {fmt(r.get('first_trip_s'), '{:.1f}')} | "
-              f"{fmt(r.get('stable_s'), '{:.1f}')} | {'yes' if r['crashed'] else ''} |")
+              f"{fmt(r.get('stable_s'), '{:.1f}')} | {fmt(r.get('guard_final'))} | {r.get('recoveries', '-')} | {'yes' if r['crashed'] else ''} |")
     flown = [r for r in rows.values() if "error" not in r]
     false = [r for r in flown if r["case"] == "aggressive"]
     caught = [r for r in flown if r["case"] != "aggressive"]

@@ -19,6 +19,7 @@ local state = {
     params = {RCMAP_ROLL = 1, RCMAP_PITCH = 2, RCMAP_YAW = 4},
     texts = {},
     logs = {},
+    amrg = {},
     loaded_factors = {},
     mixer_ops = {},
     mixer_motors = 0,
@@ -144,7 +145,8 @@ rc = {
 gcs = {send_text = function(_, sev, text) state.texts[#state.texts + 1] = text end}
 logger = {
     write = function(_, name, cols, fmt, ...)
-        state.logs[#state.logs + 1] = {name = name, cols = cols, vals = {...}}
+        local into = name == "AMRG" and state.amrg or state.logs  -- the guard events: apart, so that the last AMRF row is state.logs[#state.logs]
+        into[#into + 1] = {name = name, cols = cols, vals = {...}}
     end
 }
 ahrs = {
@@ -362,7 +364,7 @@ def test_lua_guard_fast_trips_on_severe_oscillation():
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["gr_d"] == pytest.approx(1.0)
-    assert out["gr_s"] <= 0.71
+    assert out["gr_s"] <= 0.81
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
@@ -390,7 +392,7 @@ def test_lua_guard_ignores_the_slew_rate_tail_of_one_sharp_gust():
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["calm"] == pytest.approx(1.0)
-    assert out["moving"] <= 0.71
+    assert out["moving"] <= 0.81
 
 
 GUARD_PREFIX = """
@@ -446,7 +448,7 @@ def test_lua_guard_trips_on_a_gyro_oscillation_with_a_low_slew_rate():
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["before"] == pytest.approx(3.0)
-    assert out["gr"] <= 0.71
+    assert out["gr"] <= 0.81
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
@@ -464,7 +466,7 @@ def test_lua_guard_does_not_take_a_large_slow_oscillation_for_a_turn():
     print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
     """
     out = _run_lua(p.script, scenario, init=init)
-    assert out["gr"] <= 0.71
+    assert out["gr"] <= 0.81
 
 
 STICKS_MOVE = """
@@ -532,7 +534,7 @@ def test_lua_guard_pilot_who_fights_an_oscillation_does_not_hold_off_the_guard()
     print(string.format('{"before":%.3f,"after":%.3f}', before, gains()))
     """
     out = _run_lua(p.script, scenario, init=init)
-    assert out["after"] < out["before"] - 0.2
+    assert out["after"] < out["before"] - 0.15
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
@@ -548,7 +550,7 @@ def test_lua_guard_fast_trips_a_severe_oscillation_in_a_spin():
     print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
     """
     out = _run_lua(p.script, scenario, init=init)
-    assert out["gr"] <= 0.71
+    assert out["gr"] <= 0.81
 
 
 @pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
@@ -912,6 +914,110 @@ def test_lua_guard_cut_scales_the_angle_p_below_the_tuner_floor():
     assert out["rate1"] == pytest.approx(out["rate0"] * out["g"], rel=1e-2)
     assert out["ang1"] == pytest.approx(out["ang0"] * out["g"], rel=1e-2)
     assert out["ang1"] < 3.0
+
+
+GUARD_STEPS = GUARD_PREFIX + """
+    local function gr() return state.logs[#state.logs].vals[3] end
+    local function amrg()
+        local rows = {}
+        for _, l in ipairs(state.amrg) do
+            rows[#rows + 1] = string.format('["%s","%s",%.3f]', l.vals[1], l.vals[2], l.vals[3])
+        end
+        return "[" .. table.concat(rows, ",") .. "]"
+    end
+    local function ring(seconds) state.gyro_len = 0.15; for _ = 1, 25 * seconds do update() end end
+    local function calm(seconds) state.gyro_len = 0.02; for _ = 1, 25 * seconds do update() end end
+"""
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_cuts_in_graded_steps():
+    """The first trip of an axis cuts to 0.80, the second to 0.65, then the steps of 0.7 go on to the floor."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_STEPS + """
+    local seen = {}
+    state.gyro_len = 0.15
+    for _ = 1, 25 * 12 do
+        update()
+        if seen[#seen] ~= gr() then seen[#seen + 1] = gr() end
+    end
+    local parts = {}
+    for i, v in ipairs(seen) do parts[i] = string.format("%.3f", v) end
+    print('{"seen":[' .. table.concat(parts, ",") .. ']}')
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["seen"][:3] == pytest.approx([1.0, 0.80, 0.65], abs=1e-3)
+    assert out["seen"][3] == pytest.approx(0.455, abs=1e-3)
+    assert min(out["seen"]) >= 0.25 - 1e-6
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_recovers_after_15_s_of_quiet_after_the_first_trip():
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_STEPS + """
+    ring(2.2)
+    local cut = gr()
+    calm(12)
+    local early = gr()
+    calm(6)
+    print(string.format('{"cut":%.3f,"early":%.3f,"late":%.3f,"amrg":%s}', cut, early, gr(), amrg()))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["cut"] == pytest.approx(0.80, abs=1e-3)
+    assert out["early"] == pytest.approx(0.80, abs=1e-3)  # not yet 15 s of quiet
+    assert out["late"] == pytest.approx(1.0)
+    assert [r[1] for r in out["amrg"]] == ["ac", "recover"]
+    assert out["amrg"][1][2] == pytest.approx(1.0)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_latches_after_the_second_trip_on_an_axis():
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_STEPS + """
+    ring(2.2)       -- trip 1: 0.80
+    calm(18)        -- recovery to 1
+    local rec = gr()
+    ring(2.2)       -- trip 2: the cut is 0.65 and it stays
+    local cut = gr()
+    calm(40)
+    print(string.format('{"rec":%.3f,"cut":%.3f,"after":%.3f,"amrg":%s}', rec, cut, gr(), amrg()))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["rec"] == pytest.approx(1.0)
+    assert out["cut"] == pytest.approx(0.65, abs=1e-3)
+    assert out["after"] == pytest.approx(0.65, abs=1e-3)
+    assert [r[1] for r in out["amrg"]] == ["ac", "recover", "ac"]
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_writes_amrg_with_the_axis_the_reason_and_the_factor():
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    local function amrg()
+        local rows = {}
+        for _, l in ipairs(state.amrg) do
+            rows[#rows + 1] = string.format('["%s","%s",%.3f]', l.vals[1], l.vals[2], l.vals[3])
+        end
+        return "[" .. table.concat(rows, ",") .. "]"
+    end
+    -- slew path: a high slew rate on roll with the vehicle moving
+    state.srate = {25.0, 0.2, 0.2}
+    state.gyro_len = 0.3
+    for _ = 1, 25 * 2 do update() end
+    local slew = amrg()
+    -- fast path on pitch, after the roll count stops
+    state.srate = {0.2, 40.0, 0.2}
+    state.gyro_len = 1.2
+    for _ = 1, 25 * 1 do update() end
+    print('{"slew":' .. slew .. ',"all":' .. amrg() .. '}')
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["slew"][0][:2] == ["RLL", "slew"] and out["slew"][0][2] == pytest.approx(0.80, abs=1e-3)
+    assert any(r[1] == "fast" for r in out["all"])
 
 
 def test_lua_script_keeps_below_the_local_variable_limit():

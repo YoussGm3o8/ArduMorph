@@ -619,11 +619,15 @@ The limit is 3 times the level, or `AMRF_OSC` if `AMRF_OSC` is higher.
 The level updates only while the 1 s RMS body rate is below 6 deg/s.
 A leaky timer (`osc_time`) counts up while the slew rate exceeds the limit and decays at `-dt` otherwise (so beating oscillations still trip the guard). When it reaches 1.5 s, the script cuts the gains of that axis. Past the 1.0 s airborne warmup, during severe divergence (0.2 s RMS body rate 45 deg/s or more and slew rate above 5 times the limit), the guard fast-trips in 0.4 s instead of 1.5 s. In the first 3 s after lift-off, the normal 1.5 s path does not count time. The normal path also counts only while the vehicle moves: 0.2 s RMS body rate above 6 deg/s. After one sharp gust the firmware slew-rate signal holds its peak for 0.3 s and decays with a 1 s time constant. In SITL (`tandem`, a 4 m/s updraft that stops in one step) it stayed above the limit for 1.55 s after the vehicle was calm, and the guard cut the pitch gains. With the motion check the guard does not trip in that flight. With 20 dB of extra loop gain it still trips on `quad5`, `quad10`, `hexa15` and `deadcat7`.
 On ArduPlane the guard counts while the VTOL rate controller runs: a VTOL mode or Q assist (`quadplane:in_vtol_mode()` or `in_assisted_flight()`), whatever the throttle. At cruise in a VTOL mode, an updraft can take the throttle demand to zero while the rate controller still flies the vehicle. After 1 s of fixed-wing flight the guard restarts its warmup timer and its 3 s delay, so a back transition gets the same blanking as a lift-off. It keeps the slew-rate level of each axis. A shorter gap keeps the guard state.
-The guard factor is 0.7 after the first event. Each new event multiplies it by 0.7 again. The minimum is 0.25.
+The guard cuts in steps. The first trip of an axis sets the factor of that axis to 0.80. The second trip sets it to 0.65. Each later trip multiplies it by 0.7. The minimum is 0.25.
+After the first trip, the factor goes back to 1 when the axis has 15 s of calm flight with no count (`AC.RECOVER`). Calm flight means no pilot input, no flip and no turn. The second trip on an axis in one flight latches the factor: the axis gets no more recovery until disarm.
+If the oscillation comes back after a recovery, that is the second trip. The factor goes to 0.65 and stays.
+The cut is the same for all causes. A cut of D alone for high-frequency noise was not added.
 The tuner floor of angle P (3.0) applies to the value before the guard factor. The guard then multiplies angle P by the same factor as rate P, down to 0.5. Angle P does not stay at 3.0, and the angle loop stays below the rate crossover.
 The script multiplies rate P, rate D, rate FF, and angle P by the factor, and rate I by the square of the factor. Angle P stays at 3 or more.
-The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each event. `<axis>` is `RLL`, `PIT` or `YAW`.
-The factor stays until disarm.
+The script sends the message `ArduMorph: <axis> osc, factor <value>, land and disarm` for each trip. `<axis>` is `RLL`, `PIT` or `YAW`.
+For each recovery, it sends `ArduMorph: <axis> recovered, factor 1.00`.
+The `AMRF` log message does not change. The `AMRG` log message has one row for each trip and each recovery: `Axis` (`RLL`, `PIT` or `YAW`), `Why` and `Fac` (the new factor). `Why` is `slew` (the slew rate count), `ac` (the gyro count, with a low slew rate), `fast` (the fast trip) or `recover`.
 
 The guard is for a vehicle that has more loop gain than the model, for example from wrong specification data.
 Gyro noise and rotor vibration give a high slew rate, but the body rate stays low. Thus they go into the level, and the guard does not operate.
@@ -698,7 +702,7 @@ The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`
 | Loss from backpropagation through time rollouts. | The same loss, calculated in the frequency domain. A test compares it with the time simulation. |
 | Each mass case tuned separately. | The two mass cases are tuned together, with cross-case limits of 25 deg and 3 dB. |
 | Maiden factor of 0.70 on the gains. | A bandwidth factor of 0.70: rate P and angle P times 0.70, rate I times 0.49, rate D unchanged. |
-| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard uses the firmware slew-rate signal, relative to its level in normal flight. A 25 Hz script cannot measure fast oscillation in the gyro signal: it uses the gyro only to stop the level. It holds for 1.5 s, then cuts the rate gains and angle P. The cut stays until disarm. |
+| Oscillation guard from high-pass gyro energy, reaction in 100 ms. | The guard uses the firmware slew-rate signal, relative to its level in normal flight. A 25 Hz script cannot measure fast oscillation in the gyro signal: it uses the gyro only to stop the level. It holds for 1.5 s, then cuts the rate gains and angle P in steps. The cut of the first trip goes back after 15 s of calm flight. |
 | Frame stiffness class in the specification. | Not in the specification. Each tune is checked with a soft and a stiff arm mode. |
 | Slew limit `ATC_RAT_x_SMAX` set. | Stays at 0, the firmware default. |
 | Numbered Methodic Configurator files. | One parameter file in the same line format. |

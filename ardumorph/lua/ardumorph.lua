@@ -32,13 +32,16 @@ local AC = {
     STICK_STEP = 0.05, -- change of a stick between two updates that counts as a pilot input (a held stick is no input)
     STICK_CAP = 2.0, -- s. A pilot who moves the sticks for longer than this does not hold off the guard: an oscillation goes on.
     VIEW_C = math.cos(DATA.view), VIEW_S = math.sin(DATA.view),
+    CUTS = {0.80, 0.65},  -- guard factor after the first and the second trip of an axis; the next trips use GUARD_STEP
+    RECOVER = 15.0,       -- s of calm flight with no count before the factor of an axis goes back to 1 (after the first trip only)
+    LATCH = 2,            -- trips on one axis in a flight after which the factor stays down
 }
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)
 local OSC_TC = 5.0           -- s, low-pass on the slew-rate level
 local OSC_QUIET = math.rad(6)  -- rad/s, RMS body rate (all axes, 1 s low-pass). Above it the level stops: an oscillation or a manoeuvre.
 local OSC_DELAY = 3.0        -- s after lift-off with no count: the lift-off transient
 local VTOL_EXIT = 1.0        -- s out of VTOL flight before the guard restarts its blanking (a Q assist that drops out briefly)
-local GUARD_STEP = 0.7       -- gain factor for each oscillation event
+local GUARD_STEP = 0.7       -- gain factor for each oscillation event after AC.CUTS
 local ANGLE_P_SAFE = 0.5  -- lowest angle P that the guard sets; the tuner floor (DATA.floor) applies before the guard factor
 local GUARD_MIN = 0.25       -- 0.4 did not stop 20 dB of extra loop gain on 7 of 11 noisy vehicles; 0.2 lowers the margin of a correct vehicle more
 local CG_TC = 5.0            -- s, CG trim time constant
@@ -173,6 +176,8 @@ local reboot_warned = false
 local hover = INIT_HOVER
 local guard = {RLL = 1, PIT = 1, YAW = 1}
 local osc_time = {RLL = 0, PIT = 0, YAW = 0}
+-- per axis: trips in this flight, s of calm with no count, and the path of the count (slew, ac, fast) for the AMRG log
+local gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, quiet = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
 local osc_level = {}  -- slew rate of each axis in normal flight; initialized after OSC_WARMUP airborne
 local osc_rate_buf = {}  -- pre-allocated buffer to avoid per-tick table allocations at 25 Hz
 local osc_body = 0       -- (rad/s)^2, 1 s mean square body rate for quiet-level gating
@@ -320,6 +325,10 @@ end
 -- shows in the gyro at a lower frequency, but with a low slew rate at the rate controller output).
 -- Both counts wait AC.HOLD after a pilot input on roll, pitch or yaw, or a turn above AC.TURN: they lift the slew rate and the AC body rate.
 -- The pilot input holds the count off for AC.STICK_CAP at most. The severe path (fast trip) never waits for the pilot.
+local function guard_event(axis, why)
+    logger:write("AMRG", "Axis,Why,Fac", "nNf", axis, why, guard[axis])
+end
+
 local function update_guard(flying)
     osc_rate_buf.RLL, osc_rate_buf.PIT, osc_rate_buf.YAW = AC_AttitudeControl:get_rpy_srate()
     local gyro = ahrs:get_gyro()
@@ -373,17 +382,35 @@ local function update_guard(flying)
             local steady = math.abs(ogs.turn[axis]) > AC.TURN and ogs.raw[axis] < 0.25 * ogs.turn[axis] ^ 2
             if value > 5 * limit and severe_body and not steady and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
+                gstate.why[axis] = "fast"
             elseif osc_flying > OSC_DELAY and calm and ((value > limit and moving) or ogs.power[axis] > ac_limit) then
                 -- the vehicle must move: the firmware slew-rate estimate holds its peak 0.3 s and decays in 1 s after one sharp gust
                 osc_time[axis] = osc_time[axis] + DT
+                gstate.why[axis] = (value > limit and moving) and "slew" or "ac"
             else
                 -- leaky decay catches beating / amplitude-modulated oscillations
                 osc_time[axis] = math.max(0, osc_time[axis] - DT)
             end
             if osc_time[axis] > OSC_HOLD and guard[axis] > GUARD_MIN then
-                guard[axis] = math.max(guard[axis] * GUARD_STEP, GUARD_MIN)
+                local n = gstate.trips[axis] + 1
+                gstate.trips[axis] = n
+                guard[axis] = AC.CUTS[n] or math.max(guard[axis] * GUARD_STEP, GUARD_MIN)
                 osc_time[axis] = 0
+                gstate.quiet[axis] = 0
                 gcs:send_text(4, string.format("ArduMorph: %s osc, factor %.2f, land and disarm", axis, guard[axis]))
+                guard_event(axis, gstate.why[axis])
+            end
+            -- recovery: calm flight with no count for AC.RECOVER; the second trip on an axis stays
+            if calm and osc_time[axis] == 0 then
+                gstate.quiet[axis] = gstate.quiet[axis] + DT
+            elseif osc_time[axis] > 0 or not calm then
+                gstate.quiet[axis] = 0
+            end
+            if guard[axis] < 1 and gstate.trips[axis] < AC.LATCH and gstate.quiet[axis] > AC.RECOVER then
+                guard[axis] = 1
+                gstate.quiet[axis] = 0
+                gcs:send_text(4, string.format("ArduMorph: %s recovered, factor %.2f", axis, guard[axis]))
+                guard_event(axis, "recover")
             end
         end
     end
@@ -500,6 +527,7 @@ local function update()
         armed_prev = false
         -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
         guard = {RLL = 1, PIT = 1, YAW = 1}
+        gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, quiet = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
         osc_time, osc_level, osc_body, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
         ogs, stick.time, stick.run = new_gyro_state(), 0, 0
         lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
