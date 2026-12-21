@@ -63,6 +63,8 @@ A `Dmod` below 1 shows that the rate controller output went above `ATC_RAT_x_SMA
 An axis with no rate controller in the log (yaw of a flying wing) has a message in place of the metrics.
 A guard cut or a low `Dmod` in normal flight is a problem: examine the log before the next flight.
 
+The **Log** tab of the app shows the same results.
+
 ## `train`
 
 Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate (`--extra torch` required):

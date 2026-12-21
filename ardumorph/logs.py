@@ -240,3 +240,68 @@ def settle_time(data: AxisData, event: float, before=3.0, after=6.0) -> float:
         return 0.0
     last = float(data.t[late].max() - event)
     return math.inf if last > after - 0.1 else last  # still outside the band at the end of the window
+
+
+def summary(path) -> dict:
+    """What a flight log shows about the tune, for `ardumorph analyze` and the Log tab of the app.
+
+    guard: the cuts of the oscillation guard (Lua), each {"axis", "factor", "t", "why"}. dmod: {axis: lowest Dmod}: below 1, the
+    slew rate went above ATC_RAT_x_SMAX. surfaces: the chirps on the control surfaces of a Plane, {"axis", "pm", "gm"}.
+    axes: {"axis", "tracking"} and "pm", "gm" with a chirp on the mixer. An axis with no rate controller has no "tracking".
+    An axis with "problem" has data that cannot be used."""
+    vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
+    found = read(path, ["SIDS", "SIDD", "AMRG", "PIDR", "PIDP", "PIDY", *vtol])
+    settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
+    out = {"guard": [], "dmod": {}, "surfaces": [], "axes": []}
+    if "AMRG" in found:
+        g, names = found["AMRG"], dict(zip(("RLL", "PIT", "YAW"), AXES))
+        out["guard"] = [{"axis": names.get(a, a), "factor": float(f), "t": float(t), "why": w}
+                        for t, a, w, f in zip(g["t"], g["Axis"], g["Why"], g["Fac"])]
+    pids = [found.get(name) for name in (vtol if any(name in found for name in vtol) else ("PIDR", "PIDP", "PIDY"))]
+    out["dmod"] = {axis: float(p["Dmod"].min()) for axis, p in zip(AXES, pids) if p is not None and len(p.get("Dmod", ())) > 0}
+
+    def window(i):
+        """From the start of chirp i to its end: the next chirp, TR (the whole chirp with its fades, after the 1 s wait of
+        Copter) and the last chirp sample in SIDD (a chirp that the pilot stopped early), whichever comes first."""
+        start = settings["t"][i]
+        later = settings["t"][settings["t"] > start]
+        end = later.min() if len(later) else np.inf
+        if "TR" in settings:
+            end = min(end, start + settings["TR"][i] + 1.5)
+        if samples is not None and "Targ" in samples:
+            here = (samples["t"] >= start) & (samples["t"] <= end)
+            sent = samples["t"][here & (np.abs(samples["Targ"]) > 1e-6)]
+            if here.any():  # stopped before the first sample: no chirp
+                end = min(end, sent[-1] + 0.1) if len(sent) else start
+        return start, end
+
+    def chirp(rows, axis, where, data) -> dict:
+        """{"pm", "gm"} of the one chirp in rows; {} without a chirp. data: axis_data or surface_data."""
+        if len(rows) > 1:
+            raise ValueError(f"the log has {len(rows)} chirps on {where}: use one chirp for each axis in a log")
+        if not len(rows):
+            return {}
+        pm, gm = margins(open_loop(data(path, axis, window(rows[0])), (settings["FSt"][rows[0]], settings["FSp"][rows[0]]))[1])
+        return {"pm": pm, "gm": gm}
+
+    number = np.array([]) if settings is None else settings["Ax"]
+    for axis, k in (("roll", 22), ("pitch", 23)):  # chirps of a Plane in forward flight
+        try:
+            found_here = chirp(np.flatnonzero(number == k), axis, f"the {axis} surfaces", surface_data)
+        except ValueError as error:
+            found_here = {"problem": str(error)}
+        if found_here:
+            out["surfaces"].append({"axis": axis} | found_here)
+    if len(number) and np.isin(number, (22, 23)).all():
+        return out
+    for index, axis in enumerate(AXES):
+        row = {"axis": axis}
+        out["axes"].append(row)
+        if pids[index] is None and any(p is not None for p in pids):  # a flying wing has no yaw rate controller
+            continue
+        try:
+            row["tracking"] = tracking(axis_data(path, axis))
+            row |= chirp(np.flatnonzero(number == 10 + index), axis, axis, axis_data)  # mixer axes are 10, 11, 12
+        except ValueError as error:
+            row["problem"] = str(error)
+    return out

@@ -269,3 +269,17 @@ def test_analyze_reports_the_axes_that_the_log_has(tmp_path, capsys, names, othe
     assert "yaw: the log has no rate controller messages" in out
     with pytest.raises(ValueError, match="no RATE or P"):
         logs.axis_data(p, "yaw")
+
+
+def test_the_summary_keeps_the_good_axes_when_one_axis_has_a_problem(tmp_path, monkeypatch):
+    """`ardumorph analyze` stops at the first problem. The app shows the other axes too."""
+    zero = np.zeros(4)
+    monkeypatch.setattr(logs, "read", lambda path, types: {
+        "PIDR": {"t": zero, "Dmod": np.ones(4)}, "PIDP": {"t": zero, "Dmod": np.array([1, 0.4, 1, 1])}, "PIDY": {"t": zero},
+        "SIDS": {"t": np.array([1.0, 2.0]), "Ax": np.array([10, 10]), "FSt": np.ones(2), "FSp": np.ones(2)}})
+    monkeypatch.setattr(logs, "axis_data", lambda path, axis, window=None: axis)
+    monkeypatch.setattr(logs, "tracking", lambda data: {"rate_error_rms_deg_s": 1.0})
+    s = logs.summary("x.bin")
+    assert s["dmod"] == {"roll": 1.0, "pitch": 0.4} and s["guard"] == s["surfaces"] == []
+    assert "2 chirps on roll" in s["axes"][0]["problem"]
+    assert [a["axis"] for a in s["axes"] if "tracking" in a and "problem" not in a] == ["pitch", "yaw"]

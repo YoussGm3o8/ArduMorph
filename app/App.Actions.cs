@@ -312,40 +312,47 @@ public partial class MainView
 
     async Task Log()
     {
-        if (!tune.IsEnabled) { outputDrawer.IsVisible = true; result.Text = "Wait until the current operation ends."; return; }
         var mine = edits;  // before Read: an edit while the file picker is open must not pass as the airframe that was read
         var (d, error) = Read();
-        var picked = d == null ? [] : await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [new("Flight log") { Patterns = ["*.bin", "*.BIN"] }] });
-        if (d == null || picked.Count == 0) { if (error != null) { outputDrawer.IsVisible = true; result.Text = error; } return; }
+        if (d == null) { outputDrawer.IsVisible = true; result.Text = error; return; }
+        if (await CallWithLog("calibrate", [d]) is not var (r, problem, _)) return;
+        if (mine != edits) problem = "Airframe changed during calibration. Open the log again.";
+        if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
+        ApplyCalibration(r);
+    }
+
+    // Pick a flight log and call the tuner function `name` with the arguments and the log. Null: no log was picked.
+    async Task<(JsonNode? Result, string? Problem, string File)?> CallWithLog(string name, JsonNode?[] arguments)
+    {
+        if (!tune.IsEnabled) { outputDrawer.IsVisible = true; result.Text = "Wait until the current operation ends."; return null; }
+        var picked = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [new("Flight log") { Patterns = ["*.bin", "*.BIN"] }] });
+        if (picked.Count == 0) return null;
         outputDrawer.IsVisible = true;
         (JsonNode? r, string? problem) reply;
         if (Desktop && picked[0].TryGetLocalPath() is string localPath && File.Exists(localPath))
         {
             result.Text = "Analyzing flight log…";
-            reply = await Long("calibrate", [d, JsonValue.Create(localPath)], steps: false);
+            reply = await Long(name, [.. arguments, JsonValue.Create(localPath)], steps: false);
         }
         else
         {
             const long limit = 80L * 1024 * 1024;
-            const string tooBig = "This flight log is larger than 80 MB. Use the Desktop app or CLI (`ardumorph calibrate`) to avoid browser memory limits.";
+            var tooBig = $"This flight log is larger than 80 MB. Use the Desktop app or CLI (`ardumorph {name}`) to avoid browser memory limits.";
             var props = await picked[0].GetBasicPropertiesAsync();
-            if (props.Size > (ulong)limit) { result.Text = tooBig; return; }
+            if (props.Size > (ulong)limit) return (null, tooBig, picked[0].Name);
             await using var stream = await picked[0].OpenReadAsync();
             using var bytes = new MemoryStream();
             var chunk = new byte[1 << 16];
             int got;
             while ((got = await stream.ReadAsync(chunk)) > 0)  // the size can be missing: the limit holds while reading
             {
-                if (bytes.Length + got > limit) { result.Text = tooBig; return; }
+                if (bytes.Length + got > limit) return (null, tooBig, picked[0].Name);
                 bytes.Write(chunk, 0, got);
             }
             result.Text = "Analyzing flight log…";
-            reply = await Long("calibrate", [d], steps: false, log: bytes.ToArray());
+            reply = await Long(name, arguments, steps: false, log: bytes.ToArray());
         }
-        var (r, problem) = reply;
-        if (mine != edits) problem = "Airframe changed during calibration. Open the log again.";
-        if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
-        ApplyCalibration(r);
+        return (reply.r, reply.problem, picked[0].Name);
     }
 
     // A helicopter, SingleCopter, CoaxCopter or Bicopter calibration writes the inertia only (no motor.tau_s): the flag marks

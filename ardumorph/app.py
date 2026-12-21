@@ -204,6 +204,17 @@ def calibrate(d: dict, log: str) -> dict:
     return {"spec": out, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
 
 
+def analyze_log(log: str) -> dict:
+    """logs.summary of the dataflash log at the path log, for the Log tab. A gain margin that is infinite (no crossing in the band of
+    the chirp) or a margin that is not a number becomes null: JSON has no such numbers."""
+    from . import logs
+
+    out = logs.summary(log)
+    for row in out["surfaces"] + out["axes"]:
+        row |= {k: row[k] if math.isfinite(row[k]) else None for k in ("pm", "gm") if k in row}
+    return out
+
+
 def train(vehicles: int, seed: int, path: str, progress=None) -> dict:
     """Tune `vehicles` random vehicles and train the surrogate model on them (needs torch). path: the new model file."""
     import numpy as np
@@ -276,7 +287,7 @@ def upload(files: dict, device: str) -> dict:
             raise ValueError(str(error)) from error
 
 
-FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "train": train, "read": tomllib.loads, "write": spec.to_toml,
+FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": analyze_log, "train": train, "read": tomllib.loads, "write": spec.to_toml,
              "ports": ports, "upload": upload, "motors": motors, "parts": parts}
 
 

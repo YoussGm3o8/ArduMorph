@@ -308,3 +308,15 @@ def test_check_gives_the_pre_build_figures_without_a_tune():
     assert plane == ["Stall speed"]  # no motor data: no top speed
     assert [f["label"] for f in call("check", example("quadplane"))["result"]["figures"]][-2:] == ["Stall speed", "Top speed"]
     assert call("check", example("heli500"))["result"]["figures"] == []
+
+
+def test_the_app_analyzes_a_log(monkeypatch):
+    """The Log tab gets the results of `ardumorph analyze`. JSON has no infinity: a gain margin with no crossing becomes null."""
+    import math
+
+    from ardumorph import logs
+
+    monkeypatch.setattr(logs, "summary", lambda path: {"guard": [], "dmod": {"roll": 1.0}, "surfaces": [], "axes": [
+        {"axis": "roll", "tracking": {"rate_error_rms_deg_s": 2.0}, "pm": 51.0, "gm": math.inf}, {"axis": "yaw"}], "path": path})
+    r = call("analyze", "flight.bin")["result"]
+    assert r["path"] == "flight.bin" and r["axes"][0]["pm"] == 51.0 and r["axes"][0]["gm"] is None and "pm" not in r["axes"][1]

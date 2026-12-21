@@ -74,62 +74,23 @@ def _train(args):
 def _analyze(args):
     from . import logs
 
-    vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
-    found = logs.read(args.log, ["SIDS", "SIDD", "AMRG", "PIDR", "PIDP", "PIDY", *vtol])
-    settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
-    if "AMRG" in found:  # the cuts of the oscillation guard (Lua)
-        g = found["AMRG"]
-        names = dict(zip(("RLL", "PIT", "YAW"), logs.AXES))
-        events = [f"{names.get(a, a)} cut to {f:.2f} at {t:.1f} s ({w})"
-                  for t, a, w, f in zip(g["t"], g["Axis"], g["Why"], g["Fac"])]
-        print("guard: " + "; ".join(events))
-    pids = [found.get(name) for name in (vtol if any(name in found for name in vtol) else ("PIDR", "PIDP", "PIDY"))]
-    dmod = [f"{axis} {p['Dmod'].min():.2f}" for axis, p in zip(logs.AXES, pids) if p is not None and len(p.get("Dmod", ())) > 0]
-    if dmod:  # Dmod < 1: the slew rate went above ATC_RAT_x_SMAX. An axis with no rate controller has no rows.
-        print("slew limiter: lowest Dmod " + ", ".join(dmod))
+    s = logs.summary(args.log)
+    if s["guard"]:
+        print("guard: " + "; ".join(f"{e['axis']} cut to {e['factor']:.2f} at {e['t']:.1f} s ({e['why']})" for e in s["guard"]))
+    if s["dmod"]:
+        print("slew limiter: lowest Dmod " + ", ".join(f"{axis} {x:.2f}" for axis, x in s["dmod"].items()))
+    def margins(a):
+        if "problem" in a:
+            raise ValueError(a["problem"])
+        return f"phase margin {a['pm']:.1f} deg, gain margin {a['gm']:.1f} dB" if "pm" in a else "no SYSID chirp"
 
-    def window(i):
-        """From the start of chirp i to its end: the next chirp, TR (the whole chirp with its fades, after the 1 s wait of
-        Copter) and the last chirp sample in SIDD (a chirp that the pilot stopped early), whichever comes first."""
-        start = settings["t"][i]
-        later = settings["t"][settings["t"] > start]
-        end = later.min() if len(later) else np.inf
-        if "TR" in settings:
-            end = min(end, start + settings["TR"][i] + 1.5)
-        if samples is not None and "Targ" in samples:
-            here = (samples["t"] >= start) & (samples["t"] <= end)
-            sent = samples["t"][here & (np.abs(samples["Targ"]) > 1e-6)]
-            if here.any():  # stopped before the first sample: no chirp
-                end = min(end, sent[-1] + 0.1) if len(sent) else start
-        return start, end
-
-    surfaces = [] if settings is None else np.flatnonzero(np.isin(settings["Ax"], (22, 23)))  # chirps of a Plane in forward flight
-    for axis, number in (("roll", 22), ("pitch", 23)):
-        rows = [i for i in surfaces if settings["Ax"][i] == number]
-        if len(rows) > 1:
-            raise ValueError(f"the log has {len(rows)} chirps on the {axis} surfaces: use one chirp for each axis in a log")
-        if rows:
-            data = logs.surface_data(args.log, axis, window(rows[0]))
-            pm, gm = logs.margins(logs.open_loop(data, (settings["FSt"][rows[0]], settings["FSp"][rows[0]]))[1])
-            print(f"{axis} surfaces: phase margin {pm:.1f} deg, gain margin {gm:.1f} dB")
-    if len(surfaces) and len(surfaces) == len(settings["Ax"]):
-        return
-    for index, axis in enumerate(logs.AXES):
-        if pids[index] is None and any(p is not None for p in pids):  # a flying wing has no yaw rate controller
-            print(f"{axis}: the log has no rate controller messages")
-            continue
-        data = logs.axis_data(args.log, axis)
-        line = ", ".join(f"{k} {v:.4g}" for k, v in logs.tracking(data).items())
-        rows = [] if settings is None else np.flatnonzero(settings["Ax"] == 10 + index)  # mixer axes are 10, 11, 12
-        if len(rows) > 1:
-            raise ValueError(f"the log has {len(rows)} chirps on {axis}: use one chirp for each axis in a log")
-        if len(rows) == 1:
-            chirp = logs.axis_data(args.log, axis, window(rows[0]))  # logs.read keeps the log: no second read
-            pm, gm = logs.margins(logs.open_loop(chirp, (settings["FSt"][rows[0]], settings["FSp"][rows[0]]))[1])
-            line += f", phase margin {pm:.1f} deg, gain margin {gm:.1f} dB"
+    for a in s["surfaces"]:
+        print(f"{a['axis']} surfaces: {margins(a)}")
+    for a in s["axes"]:
+        if "tracking" in a or "problem" in a:
+            print(f"{a['axis']}: {', '.join(f'{k} {v:.4g}' for k, v in a.get('tracking', {}).items())}, {margins(a)}")
         else:
-            line += ", no SYSID chirp"
-        print(f"{axis}: {line}")
+            print(f"{a['axis']}: the log has no rate controller messages")
 
 
 def _sitl(args):

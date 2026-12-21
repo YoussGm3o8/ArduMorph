@@ -503,7 +503,9 @@ public partial class MainView : UserControl
         var tuneScroll = new ScrollViewer { Content = tunePanel };
         WatchTuneWidth(tuneScroll);
         tuneTab.Content = tuneScroll;
-        tabs.ItemsSource = new[] { airframeTab, tuneTab };
+        logTab.Content = new ScrollViewer { Content = logPanel };
+        RenderLog();
+        tabs.ItemsSource = new[] { airframeTab, tuneTab, logTab };
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);
         Grid.SetRow(tabs, 2);
@@ -586,7 +588,7 @@ public partial class MainView : UserControl
             else if (c is Border sub && sub.Classes.Contains("subpanel")) { sub.Background = subBg; sub.BorderBrush = hair; }
             else if (c is TextBlock t && t.Classes.Contains("muted")) t.Foreground = muted;
             if (c is Avalonia.Controls.Primitives.HeaderedContentControl h && h.Header is Control header) Walk(header);
-            if (c is TabControl tc) foreach (var item in tc.Items) if (item is Control tab) Walk(tab);  // the Airframe and Tune tabs
+            if (c is TabControl tc) foreach (var item in tc.Items) if (item is Control tab) Walk(tab);  // the Airframe, Tune and Log tabs
             if (c is Panel p) foreach (var ch in p.Children) Walk(ch);
             else if (c is ContentControl cc && cc.Content is Control inner) Walk(inner);
             else if (c is Decorator dec && dec.Child is Control child) Walk(child);
@@ -594,6 +596,7 @@ public partial class MainView : UserControl
         if (Content is Control root) Walk(root);
         Redraw();
         if (renderTune != null) renderTune(); else ClearTune();
+        RenderLog();
     }
 
     // The [vtol] type: "" for a plane (no VTOL), null without a wing or for a motor-only tailsitter (no control surfaces).

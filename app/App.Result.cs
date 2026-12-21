@@ -76,7 +76,7 @@ public partial class MainView
     void Section(string s, string help, Panel? into = null)
     {
         var host = into ?? tunePanel;
-        var paired = into != null && into != tunePanel;  // a column of the side-by-side layout: equal help heights keep the rows level
+        var paired = into != null && into != tunePanel && into != logPanel;  // a column of the side-by-side layout: equal help heights keep the rows level
         host.Children.Add(new TextBlock { Text = s, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = InkBrush, Margin = new Thickness(0, 24, 0, UiTheme.SpaceXs) });
         var line = Text(help, UiTheme.Muted(darkMode));
         line.Margin = new Thickness(0, 0, 0, UiTheme.SpaceSm);

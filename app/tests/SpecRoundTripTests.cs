@@ -621,6 +621,31 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public void TheLogTabShowsTheMarginsTheGuardCutsAndTheProblems()
+    {
+        var view = new MainView(autoCheck: false);
+        Assert.Contains(view.LogTextsForTest, t => t.StartsWith("Open a DataFlash log"));
+        view.ShowLogForTest(JsonNode.Parse("""
+            {"guard":[{"axis":"pitch","factor":0.65,"t":21.5,"why":"fast"}],"dmod":{"roll":0.42,"pitch":1.0},"surfaces":[],
+             "axes":[{"axis":"roll","tracking":{"rate_error_rms_deg_s":2.5,"rate_target_rms_deg_s":30.1},"pm":41.2,"gm":null},
+                     {"axis":"pitch","tracking":{"rate_error_rms_deg_s":3.0,"rate_target_rms_deg_s":28.0}},
+                     {"axis":"yaw","problem":"the log has 2 chirps on yaw: use one chirp for each axis in a log"}]}
+            """)!, "flight7.bin");
+        var texts = view.LogTextsForTest;
+        Assert.Contains("flight7.bin", texts);
+        Assert.Contains("Pitch: gains cut to 65% at 21.5 s, a severe oscillation", texts);
+        Assert.Contains("41.2°", texts);
+        Assert.Contains("No crossing", texts);
+        Assert.Contains("0.42", texts);
+        Assert.Contains("Yaw: the log has 2 chirps on yaw: use one chirp for each axis in a log", texts);
+        view.ToggleThemeForTest();  // the tab draws again in the other theme and keeps the log
+        Assert.Contains("41.2°", view.LogTextsForTest);
+        view.ShowLogForTest(null, "bad.bin", "The log has no RATE messages");
+        Assert.Contains("The log has no RATE messages", view.LogTextsForTest);
+        Assert.DoesNotContain("41.2°", view.LogTextsForTest);
+    }
+
+    [AvaloniaFact]
     public async Task PlaneHudHasNoHoverAndAFailedDisturbanceCheckWarns()
     {
         var root = RepoRoot();
