@@ -88,23 +88,22 @@ def _euler(q):
 
 def _quat(roll, pitch, yaw):
     cr, sr, cp, sp, cy, sy = (f(a / 2) for a in (roll, pitch, yaw) for f in (math.cos, math.sin))
-    return np.array([cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy])
+    return (cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy)
 
 
 def _qmul(a, b):
     w1, x1, y1, z1 = a
     w2, x2, y2, z2 = b
-    return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
-                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+    return (w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2)
 
 
 def _rotvec(q):
     """Rotation vector of a unit quaternion."""
-    q = q if q[0] >= 0 else -q
-    s = math.sqrt(q[1] ** 2 + q[2] ** 2 + q[3] ** 2)
-    if s < 1e-9:
-        return 2 * q[1:]
-    return 2 * math.atan2(s, q[0]) / s * q[1:]
+    w, x, y, z = q if q[0] >= 0 else (-q[0], -q[1], -q[2], -q[3])
+    s = math.sqrt(x**2 + y**2 + z**2)
+    k = 2.0 if s < 1e-9 else 2 * math.atan2(s, w) / s
+    return k * x, k * y, k * z
 
 
 class _Biquad:
@@ -220,8 +219,8 @@ class _Flight:
         self.air = air
         self.filter = [_Biquad(vehicle.gyro_filter_hz, dt) for _ in range(3)]
         self.st = {
-            "tgt": np.array([0.0, 0.0, 0.0]), "tgt_rate": np.zeros(3),
-            "fl_t": np.zeros(3), "fl_e": np.zeros(3), "der": np.zeros(3), "integ": np.zeros(3), "limit": np.zeros(3, bool),
+            "tgt": [0.0] * 3, "tgt_rate": [0.0] * 3,  # lists of floats: faster than arrays in the scalar arithmetic of a step
+            "fl_t": [0.0] * 3, "fl_e": [0.0] * 3, "der": [0.0] * 3, "integ": [0.0] * 3, "limit": [False] * 3,
             "alt_tgt": -air.pos[2], "vel_e": 0.0, "acc_e": 0.0, "acc_i": 0.0, "thr": self.hover_thr,
             "thr_lower": False, "thr_upper": False, "airspeed": 0.0,
         }
@@ -244,7 +243,7 @@ class _Flight:
         air, st, dt = self.air, self.st, self.dt
         st["airspeed"] += dt / AIRSPEED_TC * (_pitot(air, self.chord) - st["airspeed"])
         gv = self.gains(st["airspeed"])
-        gyro = np.array([f.apply(x) for f, x in zip(self.filter, air.gyro)])
+        gyro = [f.apply(x) for f, x in zip(self.filter, air.gyro.tolist())]
         err, rate_tgt = self._attitude(gv, stick_pitch)
         out = self._rate_pids(gv, rate_tgt, gyro)
         thr, thr_in = self._throttle(gv)
@@ -267,9 +266,9 @@ class _Flight:
             st["tgt"][i] += st["tgt_rate"][i] * dt
         st["tgt_rate"][2] = 0.0
         q_t = _quat(*st["tgt"])
-        q_c = np.array([air.quat[0], -air.quat[1], -air.quat[2], -air.quat[3]])
-        err = _rotvec(_qmul(q_c, q_t))
-        rate_tgt = np.empty(3)
+        w, x, y, z = air.quat.tolist()
+        err = _rotvec(_qmul((w, -x, -y, -z), q_t))
+        rate_tgt = [0.0] * 3
         for i in range(3):
             ang_p = float(gv[self.ang_keys[i]])
             lim = min(max(acc_max[i] / 2, self.acc_lim[i][0]), self.acc_lim[i][1])
@@ -280,7 +279,7 @@ class _Flight:
     def _rate_pids(self, gv, rate_tgt, gyro):
         """Rate PIDs (AC_PID::update_all), with the integrator held while the mixer limits the axis."""
         st, dt = self.st, self.dt
-        out = np.empty(3)
+        out = [0.0] * 3
         for i in range(3):
             k_p, k_i, k_d, k_fd, k_fe, k_imax = self.pid_keys[i]
             kp, ki, kd = float(gv[k_p]), float(gv[k_i]), float(gv[k_d])
@@ -333,7 +332,7 @@ class _Flight:
                 room = 1 - (best + rp[k]) if out[2] * factors[k, 2] > 0 else best + rp[k]
                 yaw_allowed = min(yaw_allowed, max(room, 0.0) / abs(factors[k, 2]))
         yaw_allowed = max(yaw_allowed, YAW_HEADROOM)
-        limit = np.zeros(3, bool)
+        limit = [False] * 3
         y = out[2]
         if abs(y) > yaw_allowed:
             y = math.copysign(yaw_allowed, y)
@@ -349,7 +348,7 @@ class _Flight:
         best = -lo
         adj = thr - best
         if scale < 1.0:
-            limit[:] = True
+            limit = [True] * 3
             st["thr_upper"] = st["thr_upper"] or adj > 0
             adj = 0.0
         elif adj < 0:

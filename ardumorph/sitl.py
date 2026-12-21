@@ -264,6 +264,7 @@ class Airframe:
         self.to_hover = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])  # firmware body frame to hover frame (AP_AHRS_View)
         self.view_quat = np.array([math.cos(view_pitch / 2), 0.0, math.sin(view_pitch / 2), 0.0])
         self.flex_hz = flex_hz
+        self._rotor_table = aero.rotor_table(vehicle) if self.spec.rotors else None
         self.set_payload(payload)
         self.pos, self.vel = np.zeros(3), np.zeros(3)
         self.wind = np.zeros(3)  # m/s, NED velocity of the air mass (a gust test sets it in flight)
@@ -581,7 +582,7 @@ class Airframe:
             if self._has_actuators:
                 rotor_axes, wing_deltas = self._step_actuators(pwm, dt)
                 force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel,
-                                                rotor_axes=rotor_axes, wing_deltas=wing_deltas)
+                                                rotor_axes=rotor_axes, wing_deltas=wing_deltas, table=self._rotor_table)
                 if self._cruise_ch is not None:
                     force_body = force_body + self._step_cruise_motor(pwm, dt, v_body)
                 if self._vane_servos:
@@ -589,7 +590,7 @@ class Airframe:
                     force_body = force_body + vf
                     moment = moment + vm
             else:
-                force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel)
+                force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel, table=self._rotor_table)
         if self.rough and self.rough.gust > 0:
             tau_g = 0.5  # s, correlation time of external wind gust moment
             decay = math.exp(-dt / tau_g)
@@ -636,8 +637,8 @@ class Airframe:
             self.vel += accel_total * dt
             self.pos += self.vel * dt
             self.accel_body = rot.T @ accel
-            w, x, y, z = self.quat
-            ox, oy, oz = self.omega
+            w, x, y, z = self.quat.tolist()
+            ox, oy, oz = self.omega.tolist()
             self.quat += 0.5 * dt * np.array([-x * ox - y * oy - z * oz, w * ox + y * oz - z * oy,
                                               w * oy - x * oz + z * ox, w * oz + x * oy - y * ox])
             self.quat /= math.sqrt(self.quat @ self.quat)  # np.linalg.norm of a vector, without its overhead

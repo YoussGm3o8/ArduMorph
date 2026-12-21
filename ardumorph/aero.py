@@ -54,6 +54,9 @@ def full_throttle_omega(pr, pitch: float, v_axial: float) -> float:
 def cross(a, b):
     """np.cross of vectors [..., 3]: np.cross is slow on small arrays, and the trims call it many times."""
     a, b = np.asarray(a), np.asarray(b)
+    if a.shape == b.shape == (3,):  # one pair of vectors, as in each plant step: plain floats are faster than the array machinery
+        (ax, ay, az), (bx, by, bz) = a.tolist(), b.tolist()
+        return np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx], float)
     out = np.empty(np.broadcast_shapes(a.shape, b.shape), np.result_type(a, b, float))
     out[..., 0] = a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1]
     out[..., 1] = a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2]
@@ -360,30 +363,38 @@ def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
     return wing_force, wing_moment
 
 
-def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, wing_deltas=None):
+def rotor_table(vehicle):
+    """The arrays of the rotors that loads reads at each call: positions, axes, spins, derate * k_t, k_q, rotor inertia, pitch.
+    A plant that calls loads at each step passes the table once made."""
+    spec, p = vehicle.spec, vehicle.prop
+    props = getattr(vehicle, "props", None)
+    if props is None:
+        k_t, k_q, j_r = p.k_t, p.k_q, p.rotor_inertia
+    else:
+        k_t = np.array([pr.k_t for pr in props])
+        k_q = np.array([pr.k_q for pr in props])
+        j_r = np.array([pr.rotor_inertia for pr in props])
+    pitch = np.array([pr.pitch for pr in props]) if props is not None and hasattr(props[0], "pitch") else spec.prop_pitch
+    return (np.array([x.position for x in spec.rotors]), np.array([x.axis for x in spec.rotors]),
+            np.array([x.spin for x in spec.rotors], dtype=float), vehicle.derate * k_t, k_q, j_r, pitch)
+
+
+def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, wing_deltas=None, table=None):
     """Force and moment about the CG. rotor: speed of each rotor (rad/s). rotor_accel: its rate of change.
     v_body, omega [..., 3] and rotor [..., rotors]: for a batch of states.
     rotor_axes: optional [rotors, 3] current unit thrust directions (e.g. tilted rotors).
-    wing_deltas: optional list of per-wing (d_cl, d_cm, d_cd) tuples from control surfaces."""
-    spec, p = vehicle.spec, vehicle.prop
+    wing_deltas: optional list of per-wing (d_cl, d_cm, d_cd) tuples from control surfaces.
+    table: rotor_table(vehicle), when the caller has it."""
+    spec = vehicle.spec
     v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
-    rotors = spec.rotors
-    if rotors:
-        r = np.array([x.position for x in rotors]) - cg
-        axis = np.array([x.axis for x in rotors]) if rotor_axes is None else np.asarray(rotor_axes, float)
-        spin = np.array([x.spin for x in rotors], dtype=float)
-        props = getattr(vehicle, "props", None)
-        if props is None:
-            k_t, k_q, j_r = p.k_t, p.k_q, p.rotor_inertia
-        else:
-            k_t = np.array([pr.k_t for pr in props])
-            k_q = np.array([pr.k_q for pr in props])
-            j_r = np.array([pr.rotor_inertia for pr in props])
-        thrust = vehicle.derate * k_t * rotor**2
+    if spec.rotors:
+        position, axis, spin, derated_k_t, k_q, j_r, pitch = rotor_table(vehicle) if table is None else table
+        r = position - cg
+        axis = axis if rotor_axes is None else np.asarray(rotor_axes, float)
+        thrust = derated_k_t * rotor**2
         if spec.wings:  # axial airflow lowers the thrust. Vehicles without a wing keep the static thrust (the stage 1 plant).
             axial = ((v_body[..., None, :] + cross(omega[..., None, :], r)) * axis).sum(-1)
-            pitch = np.array([pr.pitch for pr in props]) if props is not None and hasattr(props[0], "pitch") else spec.prop_pitch
-            thrust = np.maximum(thrust - vehicle.derate * k_t * rotor * axial * 2 * np.pi / (ZERO_THRUST_ADVANCE * pitch), 0.0)
+            thrust = np.maximum(thrust - derated_k_t * rotor * axial * 2 * np.pi / (ZERO_THRUST_ADVANCE * pitch), 0.0)
         reaction = spin * (k_q * rotor**2 + j_r * rotor_accel)
         force = (thrust[..., None] * axis).sum(-2)
         moment = (cross(r, thrust[..., None] * axis) - reaction[..., None] * axis).sum(-2)
