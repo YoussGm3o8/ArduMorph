@@ -1,12 +1,12 @@
 """Release version consistency and wheel packaging checks."""
 
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 import pytest
 

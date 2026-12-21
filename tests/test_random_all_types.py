@@ -1,6 +1,7 @@
 """Randomized stress tests covering all ArduPilot vehicle types, frame classes, and propulsion variants."""
 
 import math
+
 import numpy as np
 import pytest
 

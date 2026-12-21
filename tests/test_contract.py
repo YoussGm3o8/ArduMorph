@@ -2,11 +2,11 @@
 
 import copy
 import math
-import tomllib
 from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import aero, coupled, fixedwing, flight, physics, predict, tune
 from ardumorph.physics import analyze
@@ -15,57 +15,28 @@ from ardumorph.spec import SpecError, load_spec, parse_spec
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
-def raw(name):
-    return tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8"))
-
-
 # Firmware validity of the specification
 
 
-def test_fast_rate_is_refused_on_a_helicopter():
-    d = raw("heli500")
-    d["controller"] = {"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 4000}
-    with pytest.raises(SpecError, match="fast_rate"):
-        parse_spec(d)
+def _frame(**frame):
+    def edit(d):
+        d["frame"] = {k: v for k, v in d["frame"].items() if k != "type"} | frame
+    return edit
 
 
-@pytest.mark.parametrize("cls", [8, 9])
-def test_quadplane_refuses_single_and_coax_copter(cls):
-    d = raw("quadplane")
-    d["frame"]["class"] = cls
-    d["frame"].pop("type", None)
-    with pytest.raises(SpecError):
-        parse_spec(d)
-
-
-def test_frame_class_10_with_wings_needs_a_tailsitter():
-    d = raw("quadplane")
-    d["frame"]["class"] = 10
-    d["frame"].pop("type", None)
-    with pytest.raises(SpecError):
-        parse_spec(d)
-
-
-@pytest.mark.parametrize("blades", [0, 1, 17])
-def test_heli_blades_out_of_range(blades):
-    d = raw("heli500")
-    d["heli"]["blades"] = blades
-    with pytest.raises(SpecError, match="heli.blades"):
-        parse_spec(d)
-
-
-@pytest.mark.parametrize("name", [".", "..", "a..b"])
-def test_name_cannot_leave_the_output_directory(name):
-    d = raw("quad5")
-    d["name"] = name
-    with pytest.raises(SpecError, match="name"):
-        parse_spec(d)
-
-
-def test_motor_tau_in_milliseconds_is_refused():
-    d = raw("quad5")
-    d.setdefault("motor", {})["tau_s"] = 40.0
-    with pytest.raises(SpecError, match="tau_s"):
+@pytest.mark.parametrize("name, edit, match", [
+    ("heli500", lambda d: d.update(controller={"loop_hz": 1000, "fast_rate": True, "gyro_rate_hz": 4000}), "fast_rate"),
+    ("quadplane", _frame(**{"class": 8}), None),  # a QuadPlane refuses a single copter
+    ("quadplane", _frame(**{"class": 9}), None),  # and a coax copter
+    ("quadplane", _frame(**{"class": 10}), None),  # frame class 10 with wings needs a tailsitter
+    *[("heli500", lambda d, n=n: d["heli"].update(blades=n), "heli.blades") for n in (0, 1, 17)],
+    *[("quad5", lambda d, n=n: d.update(name=n), "name") for n in (".", "..", "a..b")],  # the name cannot leave the output directory
+    ("quad5", lambda d: d.setdefault("motor", {}).update(tau_s=40.0), "tau_s"),  # milliseconds are refused
+])
+def test_the_spec_is_refused_where_the_firmware_would_not_accept_it(name, edit, match):
+    d = example(name)
+    edit(d)
+    with pytest.raises(SpecError, match=match):
         parse_spec(d)
 
 
@@ -82,7 +53,7 @@ def test_straight_cruise_without_sideslip_has_no_side_force(name):
 
 @pytest.mark.parametrize("hz", [50, 200])
 def test_coupled_cost_matches_tune_performance_at_other_loop_rates(hz):
-    d = raw("wing45")
+    d = example("wing45")
     d["controller"] = {"loop_hz": hz}
     v = analyze(parse_spec(d))
     points = [(case, flight.trim(v, speed, payload)) for case, payload in ((v.min, 0.0), (v.max, v.spec.mass_max - v.spec.mass_min))
@@ -105,7 +76,7 @@ def test_non_integrating_yaw_damper_with_high_low_frequency_gain_is_stable():
 
 
 def test_override_rotor_does_not_inherit_the_measured_thrust_of_another_prop():
-    d = raw("tricopter_tiltrotor")
+    d = example("tricopter_tiltrotor")
     plain = analyze(parse_spec(copy.deepcopy(d)))
     d.setdefault("prop", {})["thrust_max_n"] = float(plain.prop.k_t * plain.prop.omega(1.0) ** 2)
     v = analyze(parse_spec(d))
@@ -116,7 +87,7 @@ def test_override_rotor_does_not_inherit_the_measured_thrust_of_another_prop():
 
 
 def test_per_motor_time_constant_sets_its_rotor_inertia_only():
-    d = raw("quad5")
+    d = example("quad5")
     plain = analyze(parse_spec(copy.deepcopy(d)))
     hover = plain.min.hover * plain.factors[:, 3]
     tau0 = float(plain.prop.tau(float(plain.prop.omega(plain.prop.duty(hover[0])))))
@@ -132,7 +103,7 @@ def test_per_motor_time_constant_sets_its_rotor_inertia_only():
 
 
 def test_helicopter_flies_one_gain_set_that_meets_the_full_limits_at_every_mass():
-    d = raw("heli500")
+    d = example("heli500")
     d["mass"]["max_kg"] = 3.2
     p = predict.predict(parse_spec(d), iters=40)
     assert np.array_equal(p.tuned["min"], p.tuned["max"])
@@ -195,19 +166,19 @@ def test_servo_functions_past_sixteen_channels_are_an_error():
 
 
 def test_bicopter_tiltrotor_defaults_to_tilt_type_3_and_refuses_the_others():
-    d = raw("bicopter_tiltrotor")
+    d = example("bicopter_tiltrotor")
     d["vtol"].pop("tilt_type")
     d.pop("tilt")
     s = parse_spec(d)
     assert s.vtol.tilt_type == 3 and math.isclose(math.degrees(s.tilt.max_deflection), 30.0)  # Q_TILT_YAW_ANGLE is 0 to 30
     for change, match in (({"vtol": {"tilt_type": 2}}, "tilt_type = 3"), ({"vtol": {"tilt_mask": 1}}, "tilt_mask"),
                           ({"tilt": {"max_deg": 35}}, "Q_TILT_YAW_ANGLE"), ({"vtol": {"tilt_yaw_angle_deg": 20}}, r"\[tilt\]")):
-        e = raw("bicopter_tiltrotor")
+        e = example("bicopter_tiltrotor")
         for section, values in change.items():
             e[section] |= values
         with pytest.raises(SpecError, match=match):
             parse_spec(e)
-    quad = raw("tiltrotor")
+    quad = example("tiltrotor")
     quad["vtol"]["tilt_type"] = 3
     with pytest.raises(SpecError, match="frame.class 10"):
         parse_spec(quad)
@@ -232,8 +203,8 @@ def test_a_frame_class_10_tailsitter_exports_the_hover_rate_feedforward_it_model
     there, so the export writes 0 explicitly; a multirotor and a bicopter tiltrotor keep the firmware default (no FF line)."""
     from ardumorph import export
 
-    b = raw("bicopter")
-    w = raw("wing45")
+    b = example("bicopter")
+    w = example("wing45")
     w.pop("motors", None)
     w |= {k: b[k] for k in ("frame", "mass", "battery", "motor", "prop", "tilt")} | {"vtol": {"type": "tailsitter"}}
     w["wing"] = w["wing"] | {"mass_kg": 0.1}
@@ -273,7 +244,7 @@ def test_bicopter_tiltrotor_sitl_servo_is_linear_from_full_forward_to_back():
 
 
 def test_bicopter_warnings_name_the_firmware_thrust_cut_and_an_off_centre_cg():
-    d = raw("bicopter_tiltrotor")
+    d = example("bicopter_tiltrotor")
     ws = physics.warnings(analyze(parse_spec(d)))
     assert any("cut the forward thrust" in w for w in ws) and not any("CG is not under the rotors" in w for w in ws)
     d["battery"]["position_m"] = [-0.05, 0.0, -0.08]  # 13 cm aft: about 30 deg of trim tilt for a 30 deg range

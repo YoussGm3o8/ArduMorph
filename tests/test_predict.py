@@ -1,11 +1,11 @@
 """Predict pipeline checks with the shipped surrogate model."""
 
 import math
-import tomllib
 from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import export, params, physics, surrogate, tune
 from ardumorph.predict import MAIDEN_FACTOR, _stall, kind, predict
@@ -74,7 +74,7 @@ def test_maiden_factor_outside_the_training_cohort(prediction, monkeypatch):
 def test_takeoff_factor_of_a_calibrated_maiden_tune(prediction, monkeypatch):
     """A calibrated specification with the maiden factor flies roll and pitch at the full bandwidth in the first seconds of a flight."""
     _everything_outside(monkeypatch)
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     v = prediction.vehicle
     d["motor"]["tau_s"] = float(v.min.tau_m)  # the calibration fields, at the model values
     d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
@@ -185,7 +185,7 @@ def test_takeoff_check_uses_the_gains_that_the_script_flies(prediction, monkeypa
     calls = []
     checks = pr._checks
     monkeypatch.setattr(pr, "_checks", lambda vehicle, plant, params, pair, **kw: calls.append(np.array(params)) or checks(vehicle, plant, params, pair, **kw))
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     v = prediction.vehicle
     d["motor"]["tau_s"] = float(v.min.tau_m)
     d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
@@ -212,7 +212,7 @@ def test_sport_profile_needs_a_calibrated_specification_and_gives_more_bandwidth
     A spec without the calibration fields is refused; the module limits are the standard ones again after the call."""
     with pytest.raises(ValueError, match="calibrate"):
         predict(load_spec(SPEC), iters=30, profile="sport")
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     v = prediction.vehicle
     d["motor"]["tau_s"] = float(v.min.tau_m)
     d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]
@@ -248,7 +248,7 @@ def test_a_sport_tune_is_not_scaled_down_as_a_maiden(monkeypatch, prediction):
 
     real = surrogate.predict
     monkeypatch.setattr(surrogate, "predict", lambda *a, **k: (lambda s, o: (s, np.ones_like(o, dtype=bool)))(*real(*a, **k)))
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     v = prediction.vehicle
     d["motor"]["tau_s"] = float(v.min.tau_m)
     d["mass"]["inertia_kgm2"] = [float(x) for x in np.diag(physics.mass_properties(v.spec, 0.0)[2])]

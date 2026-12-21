@@ -2,11 +2,11 @@
 
 import math
 import re
-import tomllib
 from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import export, params
 from ardumorph.physics import analyze
@@ -100,7 +100,7 @@ def test_the_report_gives_the_lean_limit_that_holds_altitude():
 
 
 def test_multirotor_aero_drag_area_parsing():
-    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    raw = example("quad10")
     est = parse_spec(raw)
     assert not est.body_drag_area_given and est.body_drag_area > 0
     given = parse_spec(raw | {"aero": {"body_drag_area_m2": 0.04}})
@@ -111,7 +111,7 @@ def test_multirotor_aero_drag_area_parsing():
 
 
 def test_report_level_speed_falls_with_drag_and_with_the_thrust_at_speed():
-    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    raw = example("quad10")
     v1 = analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.04}}))
     v4 = analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.16}}))
     for case1, case4 in ((v1.min, v4.min), (v1.max, v4.max)):
@@ -133,7 +133,7 @@ def test_report_level_speed_falls_with_drag_and_with_the_thrust_at_speed():
 
 
 def test_report_warns_when_high_drag_speed_is_below_wp_spd_default():
-    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    raw = example("quad10")
     normal = "\n".join(export._report_model(analyze(parse_spec(raw))))
     assert "WP_SPD" not in normal
     high_drag = "\n".join(export._report_model(analyze(parse_spec(raw | {"aero": {"body_drag_area_m2": 0.25}}))))
@@ -141,7 +141,7 @@ def test_report_warns_when_high_drag_speed_is_below_wp_spd_default():
 
 
 def test_the_report_warns_when_the_empty_pack_cannot_hover():
-    raw = tomllib.loads((EXAMPLES / "x8_coax.toml").read_text(encoding="utf-8"))
+    raw = example("x8_coax")
     text = "\n".join(export._report_model(analyze(parse_spec(raw))))
     assert "| Thrust to weight with battery sag, full / empty pack |" in text and "BATT_MONITOR" in text
     assert "**Cannot hover at the end of the pack:**" in text

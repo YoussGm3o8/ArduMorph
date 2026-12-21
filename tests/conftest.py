@@ -1,3 +1,4 @@
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -26,3 +27,8 @@ def _serial_check(monkeypatch):
     """cli.main turns on the worker processes of the check (upset.use_workers) for the rest of the process: each test starts
     serial, and a test that wants workers sets upset.WORKERS itself."""
     monkeypatch.setattr(upset, "WORKERS", 1)
+
+
+def example(name):
+    """The parsed examples/<name>.toml."""
+    return tomllib.loads((Path(__file__).resolve().parents[1] / "examples" / f"{name}.toml").read_text(encoding="utf8"))

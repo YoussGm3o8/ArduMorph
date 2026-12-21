@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph.physics import G, analyze, effectiveness, mass_properties
 from ardumorph.spec import SpecError, load_spec, parse_spec
@@ -183,7 +184,7 @@ def test_short_spec_and_extreme_rpm_bounds():
 
 def test_a_centered_wing_with_dihedral_is_symmetric_in_the_inertia():
     """Both tips of a centered wing with dihedral go up (two mirrored halves): no roll-yaw or roll-pitch product of inertia."""
-    d = tomllib.loads((Path(__file__).parent.parent / "examples/plane.toml").read_text())
+    d = example("plane")
     flat = mass_properties(parse_spec(copy.deepcopy(d)), 0.0)[2]
     d["wings"][0]["dihedral_deg"] = 8.0
     _, _, j = mass_properties(parse_spec(d), 0.0)
@@ -196,7 +197,7 @@ def test_battery_sag_and_the_empty_pack_lower_the_thrust():
     about with the square of the voltage. The hover duty rises."""
     from ardumorph.physics import battery_resistance, pack_ends
 
-    d = tomllib.loads((Path(__file__).parent.parent / "examples/quad10.toml").read_text())
+    d = example("quad10")
     v = analyze(parse_spec(copy.deepcopy(d)))
     e = pack_ends(v, v.min)
     assert e.twr_empty < e.twr_full < v.min.twr and e.hover_duty_empty > e.hover_duty_full
@@ -212,7 +213,7 @@ def test_hover_current_and_flight_time_follow_momentum_theory():
     A 1.1 kg 450-size quad on a 4S 5 Ah pack hovers about 18 to 30 min. More mass or a smaller pack gives less time."""
     from ardumorph.physics import RHO, battery_capacity, hover_minutes, pack_ends
 
-    d = tomllib.loads((Path(__file__).parent.parent / "examples/quad10.toml").read_text())
+    d = example("quad10")
     d["battery"]["capacity_mah"] = 5000
     v = analyze(parse_spec(copy.deepcopy(d)))
     assert battery_capacity(v.spec) == pytest.approx(5.0)

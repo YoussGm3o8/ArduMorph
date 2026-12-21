@@ -3,10 +3,10 @@
 import json
 import shutil
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import example
 
 from ardumorph import export, lua, params, physics, predict, spec
 
@@ -661,7 +661,7 @@ def test_lua_autotune_turns_the_schedule_off_and_keeps_the_autotune_gains(exampl
 
 
 def test_fixed_mass_quadplane_enables_hover_learn():
-    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d = example("quadplane")
     d["mass"]["max_kg"] = d["mass"]["min_kg"]
     v = physics.analyze(spec.parse_spec(d))
     fx = export.fixed(v)

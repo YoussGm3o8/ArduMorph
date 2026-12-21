@@ -1,11 +1,11 @@
 """Tests covering all ArduPilot vehicle types, frame layouts, fast rate loops, and fixed-wing / VTOL modes."""
 
 import math
-import tomllib
 from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import app, calibrate, export, params, physics, predict, sitl, spec, tune
 from ardumorph.spec import STANDARD_FRAMES, SpecError, load_spec, parse_spec
@@ -115,17 +115,17 @@ def test_fast_rate_and_custom_loop_rate_export():
     d["controller"] = {"loop_hz": 800, "fast_rate": False}
     with pytest.raises(SpecError, match="50 to 400"):
         parse_spec(d)
-    qp_raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    qp_raw = example("quadplane")
     qp_raw["controller"] = {"loop_hz": 800, "fast_rate": True}
     with pytest.raises(SpecError, match="ArduCopter only"):
         parse_spec(qp_raw)
     # H2: assist_speed_ms >= airspeed_min_ms is rejected
-    qp_bad = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    qp_bad = example("quadplane")
     qp_bad["vtol"]["assist_speed_ms"] = 13.5
     with pytest.raises(SpecError, match="assist_speed_ms"):
         parse_spec(qp_bad)
     # without airspeed_min_ms, predict checks assist_speed_ms against the computed AIRSPEED_MIN
-    qp_auto = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    qp_auto = example("quadplane")
     del qp_auto["aero"]["airspeed_min_ms"]
     qp_auto["vtol"]["assist_speed_ms"] = 18.0
     with pytest.raises(SpecError, match="assist_speed_ms"):
@@ -133,7 +133,7 @@ def test_fast_rate_and_custom_loop_rate_export():
 
 
 def test_a_tailsitter_wing_needs_an_incidence_of_20_deg_or_more():
-    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    raw = example("quadplane")
     raw["vtol"] = {"type": "tailsitter"}
     with pytest.raises(SpecError, match="incidence"):
         parse_spec(raw)
@@ -150,7 +150,7 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
 
     # Multirotor and QuadPlane without cruise_motor_thrust_n have no forward thrust data
     assert aero.max_level_speed(physics.analyze(load_spec(EXAMPLES / "quad5.toml"))) is None
-    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    raw = example("quadplane")
     del raw["vtol"]["cruise_motor_thrust_n"]
     assert aero.max_level_speed(physics.analyze(parse_spec(raw))) is None
 
@@ -173,7 +173,7 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
             assert round(v_hi) <= 0.95 * v_max + 1.0
 
     # Powered plane, QuadPlane (with cruise_motor_thrust_n) and tiltrotor (cruise pitch) exceed cruise
-    plane_raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    plane_raw = example("plane")
     del plane_raw["aero"]["airspeed_max_ms"]
     plane_raw["motor"] = {"kv": 1350, "resistance_ohm": 0.05, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28}
     plane_raw["prop"] = {"diameter_in": 10, "pitch_in": 8.0, "blades": 2, "mass_kg": 0.02}
@@ -192,14 +192,14 @@ def test_max_level_speed_and_airspeed_max_from_thrust_drag():
     assert "Stall speed at maximum mass" in p_lo.report
     assert "Max level speed at maximum mass" in p_lo.report
 
-    qp_raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
+    qp_raw = example("quadplane")
     qp_raw["vtol"]["cruise_motor_thrust_n"] = 25.0
     qp_raw["prop"]["pitch_in"] = 7.5
     qp_raw["battery"]["cells"] = 6
     v_qp_fwd = physics.analyze(parse_spec(qp_raw))
     assert aero.max_level_speed(v_qp_fwd) > v_qp_fwd.spec.cruise
 
-    tr_raw = tomllib.loads((EXAMPLES / "tiltrotor.toml").read_text(encoding="utf8"))
+    tr_raw = example("tiltrotor")
     tr_raw["prop"]["pitch_in"] = 7.5
     tr_raw["battery"]["cells"] = 6
     v_tr_fwd = physics.analyze(parse_spec(tr_raw))
@@ -294,7 +294,7 @@ def test_traditional_and_tandem_helicopter():
         assert (pm >= lim_pm).all() and (gm >= lim_gm).all()
 
     # FBL rigid head produces significantly higher cyclic authority than teetering head
-    raw_heli = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    raw_heli = example("heli500")
     raw_teet = {**raw_heli, "heli": {**raw_heli["heli"], "head_type": "teetering"}}
     v_teet = physics.analyze(parse_spec(raw_teet))
     assert heli.vehicle.min.ka[0] > 3.0 * v_teet.min.ka[0]
@@ -323,7 +323,7 @@ def test_traditional_and_tandem_helicopter():
 
 @pytest.mark.parametrize("name", ["plane", "flying_wing"])
 def test_fixed_wing_predict_and_app(name):
-    raw = tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8"))
+    raw = example(f"{name}")
     spec = parse_spec(raw)
     p = predict.predict(spec, iters=120)
     fw_pm, fw_gm = p.checks["fixed-wing envelope"]
@@ -357,7 +357,7 @@ def test_quadplane_tiltrotor_and_surface_tailsitter():
     assert (tr.checks["fixed-wing envelope"][0] >= tune.PM_LIMIT).all()
 
     # Control-surface tailsitter
-    ts_d = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))
+    ts_d = example("wing45")
     ts_d["name"] = "surface_tailsitter"
     ts_d["vtol"] = {"type": "tailsitter"}
     ts_d["surfaces"] = [{"type": "elevon", "wing": 0, "span_fraction": [0.3, 0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}]
@@ -368,7 +368,7 @@ def test_quadplane_tiltrotor_and_surface_tailsitter():
 
 
 def test_winged_first_flight_and_hover_calibration(monkeypatch):
-    wing_raw = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))
+    wing_raw = example("wing45")
     p_first = predict.predict(parse_spec(wing_raw), iters=120, first_flight=True)
     assert p_first.factor <= 1.0
     for name, (pm, gm) in p_first.checks.items():
@@ -383,7 +383,7 @@ def test_winged_first_flight_and_hover_calibration(monkeypatch):
     assert meas is fake_meas
     assert "thrust_max_n" in updated["prop"] and "tau_s" in updated["motor"] and "inertia_kgm2" in updated["mass"]
 
-    plane_raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    plane_raw = example("plane")
     with pytest.raises(calibrate.LogError, match="lift rotors"):
         calibrate.calibrate(plane_raw, "unused.bin")
 
@@ -432,7 +432,7 @@ def test_glauert_tau_f_flying_wing_pitch_authority_and_90deg_tailsitter():
     assert vals[-1] == pytest.approx(1.0, abs=1e-6)
 
     # B4: Flying wing pitch authority comes from Cm_delta even at 0 deg incidence
-    fw_raw = tomllib.loads((EXAMPLES / "flying_wing.toml").read_text(encoding="utf8"))
+    fw_raw = example("flying_wing")
     fw_raw["wings"][0]["incidence_deg"] = 0.0
     fw_raw["wings"][0]["sweep_deg"] = 18.0
     v_fw = physics.analyze(parse_spec(fw_raw))
@@ -442,7 +442,7 @@ def test_glauert_tau_f_flying_wing_pitch_authority_and_90deg_tailsitter():
     assert ka[1] > 50.0, f"expected realistic flying wing pitch authority, got {ka[1]}"
 
     # B5: 90 deg vertical control-surface tailsitter must rotate into FW frame and tune cleanly
-    ts90 = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))
+    ts90 = example("wing45")
     ts90["name"] = "tailsitter_90"
     ts90["wing"]["incidence_deg"] = 90.0
     ts90["wing"]["position_m"] = [0.0, 0.0, 0.04]
@@ -543,14 +543,14 @@ def test_fixed_wing_mixing_gain_and_static_margin_validation():
     assert (fw.checks["fixed-wing envelope"][0] >= tune.PM_LIMIT).all()
 
     # Negative pitch static margin (wing AC ahead of CG with no tail and no sweep) must raise SpecError
-    bad_pitch = tomllib.loads((EXAMPLES / "flying_wing.toml").read_text(encoding="utf8"))
+    bad_pitch = example("flying_wing")
     bad_pitch["wings"][0]["sweep_deg"] = 0.0
     bad_pitch["wings"][0]["position_m"] = [0.15, 0.0, 0.0]
     with pytest.raises(SpecError, match="negative pitch static margin"):
         predict.predict(parse_spec(bad_pitch), iters=50)
 
     # Negative directional stability (vertical fin ahead of CG) must raise SpecError
-    bad_yaw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    bad_yaw = example("plane")
     bad_yaw["wings"][2]["position_m"] = [0.65, 0.0, -0.10]
     with pytest.raises(SpecError, match="negative directional stability"):
         predict.predict(parse_spec(bad_yaw), iters=50)
@@ -575,7 +575,7 @@ def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
     assert "FSTRATE_ENABLE = 2" in p_fr.report
 
     # M4.2: _takeoff returns 1.0 if boosting by 1/factor would push a parameter above params.RANGES upper bound
-    d_cal = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    d_cal = example("quad10")
     v_base = physics.analyze(parse_spec(d_cal))
     d_cal["prop"]["thrust_max_n"] = 25.0
     d_cal["motor"]["tau_s"] = 0.03
@@ -589,13 +589,13 @@ def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
 
 def test_tandem_heli_differential_collective_hub_stiffness_and_tail_inflow_damping():
     """H-5: Tandem pitch uses differential collective thrust, doubles hub_k, and single-rotor yaw uses tail inflow damping."""
-    single_raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    single_raw = example("heli500")
     v_single = physics.analyze(parse_spec(single_raw))
     # Tail-rotor inflow damping is physically modest (< 3 1/s on 500-class) instead of 0.1 * ka_y
     assert 0.1 < v_single.min.damping[2] < 0.08 * v_single.min.ka[2]
 
     # Tandem dual-head with explicit hub_stiffness doubles hub contribution to roll and has realistic pitch authority
-    tandem_raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    tandem_raw = example("heli500")
     tandem_raw["name"] = "tandem500"
     tandem_raw["frame"] = {"class": 11, "type": 0}
     tandem_raw["mass"] = {"min_kg": 3.2, "max_kg": 4.0}
@@ -655,7 +655,7 @@ def test_centered_vtail_ruddervator_preserves_yaw_authority():
     """N-1: Centered single-panel V-tail ruddervators deflect differentially in yaw and must not cancel across symmetric dihedral."""
     from ardumorph import fixedwing
 
-    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw = example("plane")
     raw["name"] = "vtail_plane"
     raw["wings"] = [
         raw["wings"][0],
@@ -681,7 +681,7 @@ def test_fixed_wing_gains_stay_in_the_documented_arduplane_ranges():
     """AP_RollController / AP_PitchController 4.7: RATE_P <= 0.35, RATE_I <= 0.6, RATE_D <= 0.03, 2SRV_TCONST 0.4 to 1.0 s.
     With the multirotor bounds the tuner gave RATE_I 1.5 to 2.0 and TCONST 0.33 s."""
     for name in ("quadplane", "tiltrotor"):
-        values = predict.predict(parse_spec(tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8")))).values
+        values = predict.predict(parse_spec(example(f"{name}"))).values
         for axis in ("RLL", "PTCH"):
             assert values[f"{axis}_RATE_P"] <= 0.35 and values[f"{axis}_RATE_I"] <= 0.6 and values[f"{axis}_RATE_D"] <= 0.03, name
             assert 0.4 <= values[f"{axis}2SRV_TCONST"] <= 1.0, name
@@ -689,16 +689,9 @@ def test_fixed_wing_gains_stay_in_the_documented_arduplane_ranges():
 
 @pytest.mark.parametrize("name, match", [("heli500", r"\[heli\] cannot be combined"), ("tricopter", "matrix frame")])
 def test_wings_on_a_helicopter_or_a_servo_frame_are_rejected_early(name, match):
-    raw = tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf8"))
-    raw["wing"] = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf8"))["wing"]
+    raw = example(f"{name}")
+    raw["wing"] = example("wing45")["wing"]
     with pytest.raises(SpecError, match=match):
-        parse_spec(raw)
-
-
-def test_rotors_wings_and_surfaces_without_vtol_are_rejected():
-    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
-    del raw["vtol"]
-    with pytest.raises(SpecError, match=r"need \[vtol\]"):
         parse_spec(raw)
 
 
@@ -709,16 +702,20 @@ def test_rotors_wings_and_surfaces_without_vtol_are_rejected():
     ("motor_index", -1, "yaw_servo.motor_index must be from 0 to 2"),
 ])
 def test_a_yaw_servo_outside_the_firmware_range_or_the_motor_list_is_rejected(key, value, match):
-    raw = tomllib.loads((EXAMPLES / "tricopter.toml").read_text(encoding="utf8"))
+    raw = example("tricopter")
     raw.setdefault("yaw_servo", {})[key] = value
     with pytest.raises(SpecError, match=match):
         parse_spec(raw)
 
 
-def test_a_cruise_airspeed_above_the_airspeed_cruise_range_is_rejected():
-    raw = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf8"))
-    raw["aero"]["cruise_ms"] = 200.0
-    with pytest.raises(SpecError, match="cruise_ms must be from 1 to 150"):
+@pytest.mark.parametrize("edit, match", [
+    (lambda d: d.pop("vtol"), r"need \[vtol\]"),  # rotors, wings and surfaces without vtol
+    (lambda d: d["aero"].update(cruise_ms=200.0), "cruise_ms must be from 1 to 150"),
+])
+def test_a_quadplane_without_vtol_or_with_a_cruise_airspeed_out_of_range_is_rejected(edit, match):
+    raw = example("quadplane")
+    edit(raw)
+    with pytest.raises(SpecError, match=match):
         parse_spec(raw)
 
 
@@ -749,7 +746,7 @@ def test_a_50_hz_plane_keeps_rate_p_above_its_lower_bound():
 def test_rotor_speeds_up_with_inflow_and_the_top_speed_uses_it():
     from ardumorph import aero
 
-    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw = example("plane")
     raw["motor"] = {"kv": 1350, "resistance_ohm": 0.05, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28}
     raw["prop"] = {"diameter_in": 10, "pitch_in": 8.0, "blades": 2, "mass_kg": 0.02}
     raw["battery"] = {"cells": 4, "mass_kg": 0.35}
@@ -794,7 +791,7 @@ def test_sitl_cruise_motor_speeds_up_with_airspeed_as_the_top_speed_model():
 def test_heli_cyclic_authority_follows_the_firmware_cyclic_scale():
     """ArduPilot gives the full cyclic (cyclic_max_deg, set up with H_CYC_MAX) at a roll or pitch output of H_CYC_MAX / 4500.
     One unit of output is cyclic_max * 4500 / H_CYC_MAX of blade pitch (H_CYC_MAX 2500 by default)."""
-    raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    raw = example("heli500")
     default = physics.analyze(parse_spec(raw))
     assert default.spec.heli.cyc_max == 2500
     full = physics.analyze(parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 4500}}))
@@ -808,7 +805,7 @@ def test_tandem_heli_roll_and_yaw_follow_the_firmware_cyclic_scale():
     """AP_MotorsHeli_Dual uses the same swashplate: roll (lateral cyclic) and yaw (differential cyclic) reach the full
     cyclic at an output of H_CYC_MAX / 4500. Pitch is differential collective and does not change. Before, the tandem
     model had one unit of output as the full cyclic: 5.1 dB low on roll and yaw with the default 2500."""
-    raw = tomllib.loads((EXAMPLES / "heli500.toml").read_text(encoding="utf8"))
+    raw = example("heli500")
     raw = raw | {"frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.0, "max_kg": 5.0},
                  "heli": raw["heli"] | {"dual_separation_m": 1.0}}
     default = physics.analyze(parse_spec(raw))
@@ -850,7 +847,7 @@ def test_bicopter_rotors_sit_at_the_given_height_above_the_cg():
 def test_a_calibrated_motor_tau_leaves_a_motor_with_its_own_tau_alone():
     """motor.tau_s scales the rotor inertia of the rotors without their own tau_s. Before, it scaled every rotor, so the
     yaw torque lead of a motor with its own measured tau_s changed too."""
-    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    raw = example("quad10")
     raw["frame"]["size_m"] = 0.5
     raw["motors"] = [{"index": 1, "diameter_in": 11, "pitch_in": 4.5, "tau_s": 0.05}]
     before = physics.analyze(parse_spec(raw))
@@ -872,7 +869,7 @@ def test_the_level_speed_uses_the_full_thrust_of_the_model():
     import math
 
     from ardumorph import aero, export
-    from ardumorph.physics import G, RHO
+    from ardumorph.physics import RHO, G
 
     v = physics.analyze(load_spec(EXAMPLES / "quad5.toml"))
     c = v.min
@@ -888,7 +885,7 @@ def test_the_level_speed_uses_the_full_thrust_of_the_model():
 def test_a_motor_with_only_its_own_tau_keeps_its_rotor_inertia():
     """A [[motors]] table with tau_s and no other field shares the base propulsion. Before, the calibration scale of
     motor.tau_s changed the rotor inertia of that shared object, so the motor with its own tau_s was scaled too."""
-    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    raw = example("quad10")
     raw["frame"]["size_m"] = 0.5
     raw["motors"] = [{"index": 1, "tau_s": 0.05}]
     before = physics.analyze(parse_spec(raw))
@@ -901,7 +898,7 @@ def test_a_motor_with_only_its_own_tau_keeps_its_rotor_inertia():
 def test_motor_tables_check_blades_and_no_load_current():
     """[[motors]] blades and no_load_current_a get the checks of [prop] and [motor]. Before, blades = 0 passed and the
     model divided by zero."""
-    raw = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf8"))
+    raw = example("quad10")
     raw["frame"]["size_m"] = 0.5
     for extra, message in (({"blades": 0}, "blades"), ({"no_load_current_a": -0.5}, "no_load_current_a")):
         with pytest.raises(SpecError, match=message):
@@ -910,7 +907,7 @@ def test_motor_tables_check_blades_and_no_load_current():
 
 def test_a_bicopter_keeps_the_rotor_height_that_the_specification_gives():
     """Without tilt.cg_below_rotors_m, explicit motors[].position_m heights stay. Before, they were moved to 8 cm above the CG."""
-    raw = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf8"))
+    raw = example("bicopter")
     raw["frame"].pop("size_m", None)
     raw["tilt"].pop("cg_below_rotors_m", None)
     raw["motors"] = [{"position_m": [0.0, 0.25, -0.15], "spin": "cw"}, {"position_m": [0.0, -0.25, -0.15], "spin": "ccw"}]
@@ -921,7 +918,7 @@ def test_a_bicopter_keeps_the_rotor_height_that_the_specification_gives():
 def test_a_plane_takes_a_partial_battery_or_motor_table():
     """A plane has no rotor: the prop, motor and battery tables are placeholders. Before, a plane with only battery.mass_kg
     (the app gives it in the extra fields) stopped with "missing field battery.cells", which the user cannot fix in the app."""
-    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    d = example("plane")
     d["battery"], d["motor"] = {"mass_kg": 0.3}, {"mass_kg": 0.1}
     parse_spec(d)
     full = spec.complete(d)[0]
@@ -932,7 +929,7 @@ def test_a_motor_with_its_own_lag_has_the_rotor_inertia_of_that_lag():
     """[[motors]] tau_s (measured, or written by calibrate) sets the lag of one motor. The SITL plant and the yaw torque lead
     use the rotor inertia, so it must give that lag in hover. Before, the inertia stayed at the model value: the plant
     motor had the model lag, not the tau_s of the specification."""
-    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    d = example("quad10")
     d["motors"][1]["tau_s"] = 0.05
     v = physics.analyze(parse_spec(d))
     w = physics.rotor_omegas(v, v.min.hover * v.factors[:, 3])
@@ -945,7 +942,7 @@ def test_a_motor_override_does_not_take_the_measured_thrust_of_the_base_propelle
     """prop.thrust_max_n is measured for the base motor and propeller. Before, a [[motors]] table with another propeller
     (and no thrust_max_n) took that thrust too: its thrust was scaled to the base value, or analyze stopped with
     "thrust_max_n is 0.3 times the model value"."""
-    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    d = example("quad10")
     plain = physics.analyze(parse_spec({**d, "motors": [dict(m) for m in d["motors"]]}))
     d["prop"]["thrust_max_n"] = 1.1 * float(plain.prop.k_t * plain.prop.omega(1.0) ** 2)
     d["motors"][3] |= {"diameter_in": 13, "pitch_in": 4.5, "kv": 600}
@@ -958,7 +955,7 @@ def test_a_motor_override_does_not_take_the_measured_thrust_of_the_base_propelle
 def test_a_lag_on_every_motor_table_is_the_same_as_motor_tau_s():
     """tau_s = 0.05 on each [[motors]] table and motor.tau_s = 0.05 describe the same motors. The lag of a motor falls as
     it spins faster (heavier vehicle). Before, the per-motor lag stayed at 0.05 s at maximum mass."""
-    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    d = example("quad10")
     a = physics.analyze(parse_spec({**d, "motor": {**d["motor"], "tau_s": 0.05}}))
     b = physics.analyze(parse_spec({**d, "motors": [m | {"tau_s": 0.05} for m in d["motors"]]}))
     assert a.max.tau_m == pytest.approx(b.max.tau_m, rel=1e-3) and a.min.tau_m == pytest.approx(b.min.tau_m, rel=1e-3)
@@ -969,7 +966,7 @@ def test_a_powered_plane_keeps_the_motor_estimates_and_masses_alone_are_not_prop
     """A plane with KV and stator size gets resistance, no-load current and mass from the stator estimate. Before, the
     placeholder motor of an unpowered plane (0.1 ohm, 0.5 A, 80 g) was merged in first, so the estimate never ran.
     Masses alone (battery.mass_kg, motor.mass_kg, prop.mass_kg) are not propulsion data: no thrust model from them."""
-    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    d = example("plane")
     powered = d | {"motor": {"kv": 800, "stator_diameter_mm": 28, "stator_height_mm": 12},
                    "prop": {"diameter_in": 10, "pitch_in": 6}, "battery": {"cells": 4}}
     full, estimated = spec.complete(powered)
@@ -986,9 +983,9 @@ def test_a_bicopter_vtol_tilts_each_motor_with_one_servo(kind):
     motor twice from the same channel."""
     from ardumorph import export, sitl
 
-    b = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    b = example("bicopter")
     if kind == "tailsitter":
-        d = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf-8"))
+        d = example("wing45")
         d.pop("motors", None)
         d |= {k: b[k] for k in ("frame", "mass", "battery", "motor", "prop", "tilt")} | {"vtol": {"type": "tailsitter"}}
         d["wing"] = d["wing"] | {"mass_kg": 0.1}
@@ -996,7 +993,7 @@ def test_a_bicopter_vtol_tilts_each_motor_with_one_servo(kind):
     else:
         # ArduPlane 4.7 (tailsitter.cpp, Tailsitter::setup) turns on Q_TAILSIT_ENABLE for Q_FRAME_CLASS 10 unless
         # Q_TILT_TYPE = 3 (bicopter), and Q_TILT_ENABLE with it stops the boot: a frame class 10 tiltrotor is tilt type 3.
-        p = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+        p = example("plane")
         d = b | {"wings": p["wings"], "surfaces": p["surfaces"], "aero": p["aero"], "vtol": {"type": "tiltrotor", "tilt_mask": 3, "tilt_type": 2}}
         with pytest.raises(SpecError, match="tilt_type = 3"):
             parse_spec(d)
@@ -1019,7 +1016,7 @@ def test_the_left_motors_of_the_app_are_those_of_the_frames():
     table = {(int(c), int(t)): sorted(map(int, idx.split(",")))
              for c, types, idx in re.findall(r"\((\d+), ([\d or]+)\) => \[([\d, ]+)\]", body[:body.index("_ => []")])
              for t in re.findall(r"\d+", types)}
-    base = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    base = example("bicopter")
     for key in set(STANDARD_FRAMES) | set(table):
         motors = spec.complete(base | {"frame": {"class": key[0], "type": key[1], "size_m": 1.0}})[0]["motors"]
         assert [i + 1 for i, m in enumerate(motors) if m["position_m"][1] < -1e-6] == table.get(key, []), key

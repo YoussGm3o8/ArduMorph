@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import cli, gazebo_export, physics
 from ardumorph.frames import motor_channels
@@ -171,12 +172,12 @@ def test_param_file_has_no_rate_or_angle_gains(tmp_path):
         "ATC_RAT_", "ATC_ANG_", "Q_A_RAT_", "Q_A_ANG_",
         "RLL_RATE_", "PTCH_RATE_", "RLL2SRV_", "PTCH2SRV_", "YAW2SRV_",
     )
-    for example in ("quad10.toml", "plane.toml", "quadplane.toml", "tiltrotor.toml"):
-        spec = load_spec(EXAMPLES / example)
+    for fname in ("quad10.toml", "plane.toml", "quadplane.toml", "tiltrotor.toml"):
+        spec = load_spec(EXAMPLES / fname)
         paths = gazebo_export.export(spec, tmp_path / spec.name)
         params = _parse_param_file(paths["param"])
         for name in params:
-            assert not name.startswith(forbidden_prefixes), f"unexpected gain {name} in {example}"
+            assert not name.startswith(forbidden_prefixes), f"unexpected gain {name} in {fname}"
 
     q10_params = _parse_param_file(tmp_path / "quad10" / "quad10.param")
     assert q10_params["FRAME_CLASS"] == 1
@@ -299,11 +300,10 @@ def test_frames_that_gazebo_cannot_fly_are_refused(tmp_path, name, extra):
 def test_a_centered_vtail_has_a_left_and_a_right_joint():
     """One centered V-tail wing: the left half on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80), as the elevons.
     Before, the whole tail was one joint on 79: no differential, no yaw."""
-    import tomllib
 
     from ardumorph.spec import parse_spec
 
-    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text())
+    raw = example("plane")
     raw["wings"] = [raw["wings"][0], {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0,
                                       "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08}]
     raw["surfaces"] = [{"type": "aileron", "wing": 0, "span_fraction": [0.55, 0.95], "chord_fraction": 0.22, "max_deg": 20.0, "tau_s": 0.04},
@@ -315,12 +315,11 @@ def test_a_centered_vtail_has_a_left_and_a_right_joint():
 def test_a_vectored_tiltrotor_with_a_tilting_rear_motor_has_the_firmware_tilt_functions(tmp_path):
     """tilt_type 2 with all three tricopter motors tilting: front left 75, front right 76, rear (centered) 45, as
     export.servo_functions. Before, Gazebo put every tilt joint on 75 or 76, so the rear joint followed the front left."""
-    import tomllib
 
     from ardumorph import export
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text())
+    d = example("tricopter_tiltrotor")
     d["vtol"]["tilt_mask"] = 11
     s = parse_spec(d)
     from ardumorph.upload import read_param_file
@@ -335,11 +334,10 @@ def test_a_vectored_tiltrotor_with_a_tilting_rear_motor_has_the_firmware_tilt_fu
 def test_a_centered_wing_with_dihedral_has_inward_lift_normals(tmp_path, main_wing_surfaces):
     """Positive dihedral raises both tips, so each half-wing normal leans in toward the centre line, as in aero.py. Before,
     the aileron panels leaned out (anhedral roll coupling) and a wing without surfaces was one plate leaned to one side."""
-    import tomllib
 
     from ardumorph.spec import parse_spec
 
-    raw = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    raw = example("plane")
     raw["wings"][0]["dihedral_deg"] = 8.0
     if not main_wing_surfaces:
         raw["surfaces"] = [s for s in raw["surfaces"] if s["wing"] != 0]
@@ -414,11 +412,10 @@ def test_an_inertia_that_the_child_links_do_not_fit_in_is_refused(tmp_path, monk
     """The base link gets the total inertia less the inertia of the rotor and nacelle links. Before, the bicopter at 0.51 times
     its model inertia (the spec allows 0.5) had a base link that is not positive definite, with the heavy nacelles: Gazebo
     flew it as nonsense, with no error. Now it exports, and a base link that is not positive definite is refused."""
-    import tomllib
 
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
+    d = example("bicopter")
     j = physics.analyze(parse_spec(d)).min.inertia
     d["mass"]["inertia_kgm2"] = [0.51 * float(x) for x in (np.diag(j) if np.ndim(j) == 2 else j)]
     gazebo_export.export(parse_spec(d), tmp_path / "light")
@@ -431,12 +428,11 @@ def test_an_inertia_that_the_child_links_do_not_fit_in_is_refused(tmp_path, monk
 def test_a_tricopter_vtol_has_its_tail_yaw_servo(tmp_path, vtol):
     """A tricopter QuadPlane, or a tricopter tiltrotor without vectored yaw, yaws in hover with the tail servo (function 39).
     Before, only a multirotor tricopter got the tail joint: in Gazebo the VTOL had no hover yaw and spun."""
-    import tomllib
 
     from ardumorph import export
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text(encoding="utf-8"))
+    d = example("tricopter_tiltrotor")
     d["vtol"] = vtol
     spec = parse_spec(d)
     out = gazebo_export.export(spec, tmp_path / "m")
@@ -451,7 +447,6 @@ def test_the_gazebo_heli_tail_and_the_quadplane_pusher_are_those_of_the_sitl_pla
     """The heli tail rotor is sized at maximum mass (physics.py and sitl.py). Before, Gazebo sized it at the exported
     payload: 3.1 dB less yaw at minimum mass. The QuadPlane pusher takes vtol.cruise_motor_thrust_n and the cruise pitch;
     before, Gazebo flew the hover propeller."""
-    import tomllib
 
     from ardumorph import aero, physics, sitl
     from ardumorph.spec import parse_spec
@@ -464,7 +459,7 @@ def test_the_gazebo_heli_tail_and_the_quadplane_pusher_are_those_of_the_sitl_pla
         return real(link, prop, *args, **kw)
 
     monkeypatch.setattr(gazebo_export, "_blade_lift_drag_xml", spy)
-    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d = example("quadplane")
     d["vtol"]["cruise_motor_thrust_n"] = 25.0
     v = physics.analyze(parse_spec(d))
     gazebo_export.export(parse_spec(d), tmp_path / "qp")
@@ -511,9 +506,8 @@ def test_the_13th_motor_has_servo_function_160():
 
 
 def _plane_raw():
-    import tomllib
 
-    return tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf8"))
+    return example("plane")
 
 
 def _joint_names(raw, tmp_path):
@@ -552,13 +546,12 @@ def test_a_rudder_on_a_fin_with_negative_dihedral_flips_its_multiplier_with_the_
 def test_the_gazebo_bicopter_tailsitter_has_the_servos_of_the_param_file(tmp_path):
     """Frame class 10 with a tailsitter: ThrottleLeft/Right (73/74) drive the rotors and TiltMotorLeft/Right (75/76) tilt
     the nacelles (export.servo_functions). Before, the rotors were on functions 33/34 and there were no tilt joints."""
-    import tomllib
 
     from ardumorph import export
     from ardumorph.spec import parse_spec
 
-    b = tomllib.loads((EXAMPLES / "bicopter.toml").read_text(encoding="utf-8"))
-    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf-8"))
+    b = example("bicopter")
+    d = example("wing45")
     d.pop("motors", None)
     d |= {k: b[k] for k in ("frame", "mass", "battery", "motor", "prop", "tilt")} | {"vtol": {"type": "tailsitter"}}
     d["wing"] = d["wing"] | {"mass_kg": 0.1}

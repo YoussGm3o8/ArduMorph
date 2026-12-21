@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import coupled, flight, sim, tune
 from ardumorph.physics import analyze
@@ -137,11 +138,10 @@ def test_the_coupled_hand_gradient_equals_the_gradient_of_pytorch(forward_flight
 
 
 def test_coupled_propagates_custom_dt():
-    import tomllib
     from ardumorph import export
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    d = example("wing45")
     d["controller"] = {"loop_hz": 200}
     v = analyze(parse_spec(d))
     assert v.dt == pytest.approx(1 / 200.0)
@@ -162,11 +162,10 @@ def test_coupled_propagates_custom_dt():
 def test_the_coupled_cost_has_the_loop_rate_scale_of_the_single_axis_cost():
     """tune.py scales the gyro noise by DT / dt and the command slew by (DT / dt)^2, so the cost does not depend on the loop
     rate. Before, Coupling._step did not: at 200 Hz the coupled loss was not the loss of tune._loss."""
-    import tomllib
 
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    d = example("wing45")
     d["controller"] = {"loop_hz": 200}
     v = analyze(parse_spec(d))
     points = [(case, flight.trim(v, speed, payload)) for case, payload in ((v.min, 0.0), (v.max, v.spec.mass_max - v.spec.mass_min))

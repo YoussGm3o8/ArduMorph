@@ -3,12 +3,11 @@
 import json
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
-from ardumorph import app, spec, tune
+from conftest import example
 
-from test_predict import SPEC
+from ardumorph import app, spec, tune
 
 SHORT = {"frame": {"class": 1, "type": 1, "size_m": 0.5}, "mass": {"min_kg": 1.1, "max_kg": 2.1},
          "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5}, "battery": {"cells": 4}}
@@ -39,7 +38,7 @@ def test_an_empty_helicopter_rotor_asks_for_its_values():
 
 
 def test_the_specification_file_round_trip():
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     assert call("read", call("write", d)["result"])["result"] == d
 
 
@@ -72,12 +71,12 @@ def test_a_custom_layout_uses_the_scripting_mixer_and_estimates_show():
 
 
 def test_a_wing_does_not_need_torch():
-    d = tomllib.loads((Path(__file__).parent.parent / "examples" / "wing45.toml").read_text())
+    d = example("wing45")
     assert call("check", d)["result"]["wing"]
 
 
 def test_a_tandem_round_trips_and_a_wing_error_names_the_wing():
-    d = tomllib.loads((Path(__file__).parent.parent / "examples" / "tandem.toml").read_text())
+    d = example("tandem")
     assert call("read", call("write", d)["result"])["result"] == d
     assert call("check", d)["result"]["wing"]
     d["wings"][1]["span_m"] = 0
@@ -112,7 +111,7 @@ def test_motor_numbers_and_test_letters_match_firmware():
     assert [m["number"] for m in quad] == [1, 2, 3, 4]
     assert [m["test_letter"] for m in quad] == ["A", "C", "D", "B"]  # M1=FR(A), M4=RR(B), M2=RL(C), M3=FL(D)
 
-    tri = tomllib.loads((Path(__file__).parent.parent / "examples" / "tricopter.toml").read_text())
+    tri = example("tricopter")
     tri_m = call("check", tri)["result"]["motors"]
     assert [m["number"] for m in tri_m] == [1, 2, 4]  # AP_MotorsTri skips MOT_3 (tail servo)
     assert [m["test_letter"] for m in tri_m] == ["A", "B", "D"]
@@ -196,7 +195,7 @@ def test_the_margin_rows_keep_payload_and_stall_checks_apart():
 
 
 def test_a_plane_gets_its_fixed_wing_gains_and_no_step_response():
-    r = app.tune(tomllib.loads((Path(__file__).parents[1] / "examples" / "plane.toml").read_text()), True, iters=30)
+    r = app.tune(example("plane"), True, iters=30)
     assert r["response"] is None
     (point,) = r["gains"]
     assert point["label"].endswith(" m/s") and [a["axis"] for a in point["axes"]] == ["Roll", "Pitch"]

@@ -5,13 +5,13 @@ import tomllib
 
 import numpy as np
 import pytest
+from conftest import example
+from test_predict import SPEC
 
 from ardumorph import calibrate, logs, sim, tune
 from ardumorph.physics import analyze
 from ardumorph.predict import predict
 from ardumorph.spec import parse_spec
-
-from test_predict import SPEC
 
 RATE = "TimeUS,RDes,R,ROut,PDes,P,POut,YDes,Y,YOut,ADes,A,AOut,AOutSlew"
 KA, TAU = np.array([1.25, 0.8, 1.1]), 1.5  # the true vehicle over the specification
@@ -61,7 +61,7 @@ def test_the_log_reader_reads_what_was_written(tmp_path):
 
 
 def test_calibration_finds_the_errors_of_the_specification(tmp_path):
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     hover_log(tmp_path / "hover.bin", d)
     out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
     assert m.ka == pytest.approx(KA, rel=0.05)
@@ -75,13 +75,13 @@ def test_a_log_without_flight_gives_a_clear_error(tmp_path):
     t = np.arange(100) * 0.0025
     write_log(tmp_path / "ground.bin", {k: t * 1e6 if k == "TimeUS" else 0 * t for k in RATE.split(",")})
     with pytest.raises(calibrate.LogError, match="no flight"):
-        calibrate.calibrate(tomllib.loads(SPEC.read_text()), tmp_path / "ground.bin")
+        calibrate.calibrate(example("quad10"), tmp_path / "ground.bin")
 
 
 def test_the_calibrate_command_writes_the_calibrated_specification(tmp_path, capsys):
     from ardumorph import cli
 
-    hover_log(tmp_path / "hover.bin", tomllib.loads(SPEC.read_text()))
+    hover_log(tmp_path / "hover.bin", example("quad10"))
     cli.main(["calibrate", str(SPEC), str(tmp_path / "hover.bin"), "-o", str(tmp_path / "new.toml")])
     new = tomllib.loads((tmp_path / "new.toml").read_text())
     assert new["motor"]["tau_s"] > 0 and len(new["mass"]["inertia_kgm2"]) == 3
@@ -92,7 +92,7 @@ def test_the_calibrate_command_writes_the_calibrated_specification(tmp_path, cap
 def test_calibration_ignores_long_ground_idle(tmp_path, before_s, level):
     """Before the hover: a long armed idle above 0.05, or a 12 s climb at full throttle (the SITL helicopter climbs on
     full collective). Neither may move the hover estimate or shorten the flight window."""
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
@@ -134,7 +134,7 @@ def test_cached_log_arrays_are_read_only(tmp_path):
 
 
 def test_calibration_reads_parm_and_warns_on_mismatch(tmp_path):
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     vehicle = analyze(parse_spec(d))
     dt = 1.0 / 200.0
     plant = tune.axis_plants(vehicle, vehicle.min).replace(gyro_hz=np.full(3, 20.0), notch_hz=np.zeros(3))
@@ -175,7 +175,7 @@ def test_calibration_reads_parm_and_warns_on_mismatch(tmp_path):
 
 
 def test_calibration_uses_exogenous_att_des_under_low_freq_gust(tmp_path):
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
@@ -216,9 +216,8 @@ def test_calibration_uses_exogenous_att_des_under_low_freq_gust(tmp_path):
 
 def test_tailsitter_calibration_ignores_fw_frame_att(tmp_path):
     """H1: Tailsitter hover logs have ATT in fixed-wing frame (45/90 deg pitch) while RATE is in hover frame."""
-    from pathlib import Path
 
-    wing_raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "wing45.toml").read_text(encoding="utf8"))
+    wing_raw = example("wing45")
     vehicle = analyze(parse_spec(wing_raw))
     plant = tune.axis_plants(vehicle, vehicle.min)
     true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
@@ -255,7 +254,7 @@ def test_tailsitter_calibration_ignores_fw_frame_att(tmp_path):
 
 def test_fstrate_calibration_does_not_overwrite_dt_with_sched_loop_rate(tmp_path):
     """H1: With FSTRATE_ENABLE = 1, SCHED_LOOP_RATE = 400 must not clobber fast plant_dt."""
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     d["controller"] = {"loop_hz": 1000.0, "fast_rate": True, "gyro_rate_hz": 4000.0}
     vehicle = analyze(parse_spec(d))
     dt = vehicle.dt  # 1 ms (1000 Hz)
@@ -294,9 +293,8 @@ def test_fstrate_calibration_does_not_overwrite_dt_with_sched_loop_rate(tmp_path
 
 def test_heterogeneous_indexed_calibration_scales_overridden_motor_thrust(tmp_path, monkeypatch):
     """H1: Indexed [[motors]] propulsion overrides without thrust_max_n must also be scaled by calibrate()."""
-    from pathlib import Path
 
-    raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+    raw = example("tricopter_tiltrotor")
     v0 = analyze(parse_spec(raw))
     target_hover = v0.min.hover * 1.15
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=target_hover, ka=np.ones(3), tau=1.0))
@@ -309,35 +307,33 @@ def test_heterogeneous_indexed_calibration_scales_overridden_motor_thrust(tmp_pa
 def test_vtol_log_bitmask_sitl_guard_and_app_plain_errors():
     """L1, L3, L4: ArduPlane VTOL LOG_BITMASK bit 20, Sitl non-matrix/surface guard, and app error text / cross margins."""
     import json
-    from pathlib import Path
 
     from ardumorph import app, export, sitl
 
-    examples = Path(__file__).resolve().parent.parent / "examples"
-    v_qp = analyze(parse_spec(tomllib.loads((examples / "quadplane.toml").read_text(encoding="utf8"))))
+    v_qp = analyze(parse_spec(example("quadplane")))
     assert export.fixed(v_qp)["LOG_BITMASK"] == (65535 | (1 << 20))
 
     # QuadPlane, Tricopter and single-rotor helicopters are supported by Airframe (tandem helicopters: see test_sitl.py).
     assert sitl.Airframe(v_qp, payload=0.0)._has_actuators
-    v_tri = analyze(parse_spec(tomllib.loads((examples / "tricopter.toml").read_text(encoding="utf8"))))
+    v_tri = analyze(parse_spec(example("tricopter")))
     assert sitl.Airframe(v_tri, payload=0.0)._has_actuators
-    v_heli = analyze(parse_spec(tomllib.loads((examples / "heli500.toml").read_text(encoding="utf8"))))
+    v_heli = analyze(parse_spec(example("heli500")))
     assert sitl.Airframe(v_heli, payload=0.0).heli is not None
 
     # L4: Plain-English error translation for vtol/controller fields and cross_phase_margin in app.tune()
-    bad = tomllib.loads((examples / "tiltrotor.toml").read_text(encoding="utf8"))
+    bad = example("tiltrotor")
     bad["vtol"]["tilt_mask"] = 3
     err = json.loads(app.call("check", json.dumps([bad])))["error"]
     assert "tilt motor mask" in err.lower() and "vtol.tilt_mask" not in err
 
-    res = app.tune(tomllib.loads(SPEC.read_text()), first_flight=False, iters=60)
+    res = app.tune(example("quad10"), first_flight=False, iters=60)
     assert "cross_phase_margin" in res and "cross_gain_margin" in res
     assert "z" in res["motors"][0] and "axis" in res["motors"][0]
 
 
 def test_esc_telemetry_notch_mode3_preserves_hover_notch():
     """B-4 & N-3.3: Dynamic INS_HNTCH_MODE (2/3/4/5) uses INS_HNTCH_FREQ as tracking floor; calibration keeps hover notch."""
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     d["esc"] = {"telemetry": True}
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
@@ -350,7 +346,7 @@ def test_esc_telemetry_notch_mode3_preserves_hover_notch():
 
 def test_low_rate_att_falls_back_to_rate_target(tmp_path):
     """M-3: ATT logged below 25 Hz (e.g. 10 Hz) must not be used as att_des for 0.5-8 Hz system ID."""
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     vehicle = analyze(parse_spec(d))
     hover_log(tmp_path / "base.bin", d, seconds=30.0)
     base_bytes = (tmp_path / "base.bin").read_bytes()
@@ -394,9 +390,8 @@ def test_non_matrix_vane_tilt_calibration(tmp_path, cls, yaw_from_torque):
 
 def test_tricopter_calibration_puts_yaw_error_in_izz(tmp_path):
     """Tricopter (class 7) fits motor.tau_s from roll/pitch and puts yaw-servo authority error in Izz, not torque_scale."""
-    from pathlib import Path
 
-    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter.toml").read_text(encoding="utf8"))
+    d = example("tricopter")
     ka_err = np.array([1.15, 0.9, 1.25])
     log_path = tmp_path / "tri.bin"
     hover_log(log_path, d, ka=ka_err, tau=1.6, servo_yaw=True)
@@ -412,9 +407,8 @@ def test_tricopter_calibration_puts_yaw_error_in_izz(tmp_path):
 
 def test_helicopter_calibration_fits_inertia_and_skips_thrust(tmp_path):
     """Helicopters calibrate inertia from roll/pitch/yaw authority and skip thrust_max_n / motor.tau_s."""
-    from pathlib import Path
 
-    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "heli500.toml").read_text(encoding="utf8"))
+    d = example("heli500")
     ka_err = np.array([1.2, 0.85, 1.15])
     log_path = tmp_path / "heli.bin"
     hover_log(log_path, d, ka=ka_err, tau=1.0)
@@ -428,18 +422,16 @@ def test_helicopter_calibration_fits_inertia_and_skips_thrust(tmp_path):
 
 
 def test_plane_calibration_rejected():
-    from pathlib import Path
 
-    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "plane.toml").read_text(encoding="utf8"))
+    d = example("plane")
     with pytest.raises(calibrate.LogError, match="lift rotors or a helicopter"):
         calibrate.calibrate(d, "unused.bin")
 
 
 
 def test_calibration_scales_per_motor_time_constants(monkeypatch):
-    from pathlib import Path
 
-    raw = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+    raw = example("tricopter_tiltrotor")
     raw["motors"][0]["tau_s"] = 0.03
     v0 = analyze(parse_spec(raw))
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.ones(3), tau=1.5))
@@ -453,7 +445,7 @@ def test_calibration_scales_per_motor_time_constants(monkeypatch):
 def test_yaw_torque_error_calibrates_torque_scale_not_izz(tmp_path):
     from ardumorph import surrogate
 
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     ka = np.array([1.0, 1.0, 0.72])
     hover_log(tmp_path / "yaw_err.bin", d, ka=ka, tau=1.0)
     out, _ = calibrate.calibrate(d, tmp_path / "yaw_err.bin")
@@ -468,7 +460,7 @@ def test_yaw_torque_error_calibrates_torque_scale_not_izz(tmp_path):
 
 
 def test_calibration_rejects_torque_scale_outside_limit(monkeypatch):
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     v0 = analyze(parse_spec(d))
     # roll/pitch at 1.6x (inertia scale 0.625), yaw at 0.6x -> torque_scale ~ 0.375 < 0.5
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v0.min.hover, ka=np.array([1.6, 1.6, 0.6]), tau=1.0))
@@ -479,9 +471,8 @@ def test_calibration_rejects_torque_scale_outside_limit(monkeypatch):
 def test_helicopter_calibration_finds_the_inertia_error(tmp_path):
     """A helicopter's low-frequency rate response is ka / damping, and both scale with 1 / inertia: the fit must scale them
     together. Before, it scaled ka only and found 1.06 for a 1.3 roll error in SITL."""
-    from pathlib import Path
 
-    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "heli500.toml").read_text(encoding="utf8"))
+    d = example("heli500")
     err = np.array([1.3, 0.8, 1.2])
     hover_log(tmp_path / "heli.bin", d, ka=err, tau=1.0)
     out, m = calibrate.calibrate(d, tmp_path / "heli.bin")
@@ -494,7 +485,7 @@ def test_helicopter_calibration_finds_the_inertia_error(tmp_path):
 def test_calibration_uses_the_longest_flight_of_a_log_with_two_flights(tmp_path):
     """A short hop with a payload (the authority is 0.6 of the hover flight), 20 s on the ground, then the calibration hover.
     The calibration must use the calibration hover only, not the time from the first takeoff to the last landing."""
-    d = tomllib.loads(SPEC.read_text())
+    d = example("quad10")
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     params = predict(parse_spec(d), iters=20).tuned["min"]
@@ -530,9 +521,8 @@ def test_calibration_uses_the_longest_flight_of_a_log_with_two_flights(tmp_path)
 def test_the_attitude_target_is_used_on_vehicles_that_hover_level(monkeypatch, name, use_att):
     """A QuadPlane or a tiltrotor hovers level, so ATT is in the hover frame: the tilt filter and the pilot angle target
     apply. Only a tailsitter hovers in another frame. Before, every vehicle with a wing lost the ATT path."""
-    from pathlib import Path
 
-    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / f"{name}.toml").read_text(encoding="utf8"))
+    d = example(f"{name}")
     seen = []
 
     def stop(log, use_att=True):

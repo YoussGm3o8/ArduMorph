@@ -33,6 +33,13 @@ public class SpecRoundTripTests
         ? (v.TryGetValue(out double d) ? d : v.TryGetValue(out long l) ? l : v.TryGetValue(out int i) ? i : throw new InvalidOperationException($"Not numeric: {node}"))
         : throw new InvalidOperationException($"Not a JsonValue: {node}");
 
+    sealed class Restore(MainView view, Tuner? tuner) : IDisposable
+    {
+        public void Dispose() { if (tuner != null) App.Tuner = tuner; view.StopTimers(); }
+    }
+
+    static IDisposable Stopping(MainView view, Tuner? tuner = null) => new Restore(view, tuner);
+
     static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -108,59 +115,53 @@ public class SpecRoundTripTests
         var original = LoadTomlAsJson(root, path);
 
         var view = new MainView(autoCheck: false);
-        try
+        using var stop = Stopping(view);
+        Assert.True(view.Load(original.DeepClone().AsObject()), $"MainView.Load rejected {filename}");
+
+        var (roundTripped, error) = view.Read();
+        Assert.Null(error);
+        Assert.NotNull(roundTripped);
+
+        // Verify ArduMorph Python spec validator + Layer 1 analyzer accepts the round-tripped object.
+        ValidateWithPython(root, roundTripped!);
+
+        // Frame table must be preserved whenever original had [frame].
+        if (original["frame"] is JsonObject origFrame)
         {
-            Assert.True(view.Load(original.DeepClone().AsObject()), $"MainView.Load rejected {filename}");
+            var rtFrame = Assert.IsType<JsonObject>(roundTripped!["frame"]);
+            Assert.Equal((int)AsDouble(origFrame["class"]), (int)AsDouble(rtFrame["class"]));
+            Assert.Equal((int)AsDouble(origFrame["type"]), (int)AsDouble(rtFrame["type"]));
+        }
+        else
+        {
+            Assert.Null(roundTripped!["frame"]);
+        }
 
-            var (roundTripped, error) = view.Read();
-            Assert.Null(error);
-            Assert.NotNull(roundTripped);
-
-            // Verify ArduMorph Python spec validator + Layer 1 analyzer accepts the round-tripped object.
-            ValidateWithPython(root, roundTripped!);
-
-            // Frame table must be preserved whenever original had [frame].
-            if (original["frame"] is JsonObject origFrame)
+        // Wing dihedral_deg (e.g. 90 deg vertical fins) and area_m2 (m^2, not dm^2) must round-trip.
+        if (original["wings"] is JsonArray origWings)
+        {
+            var rtWings = Assert.IsType<JsonArray>(roundTripped!["wings"]);
+            Assert.Equal(origWings.Count, rtWings.Count);
+            for (var i = 0; i < origWings.Count; i++)
             {
-                var rtFrame = Assert.IsType<JsonObject>(roundTripped!["frame"]);
-                Assert.Equal((int)AsDouble(origFrame["class"]), (int)AsDouble(rtFrame["class"]));
-                Assert.Equal((int)AsDouble(origFrame["type"]), (int)AsDouble(rtFrame["type"]));
-            }
-            else
-            {
-                Assert.Null(roundTripped!["frame"]);
-            }
-
-            // Wing dihedral_deg (e.g. 90 deg vertical fins) and area_m2 (m^2, not dm^2) must round-trip.
-            if (original["wings"] is JsonArray origWings)
-            {
-                var rtWings = Assert.IsType<JsonArray>(roundTripped!["wings"]);
-                Assert.Equal(origWings.Count, rtWings.Count);
-                for (var i = 0; i < origWings.Count; i++)
-                {
-                    var ow = origWings[i]!.AsObject();
-                    var rw = rtWings[i]!.AsObject();
-                    Assert.Equal(AsDouble(ow["span_m"]), AsDouble(rw["span_m"]), 6);
-                    Assert.Equal(AsDouble(ow["area_m2"]), AsDouble(rw["area_m2"]), 6);
-                    Assert.Equal(AsDouble(ow["incidence_deg"]), AsDouble(rw["incidence_deg"]), 6);
-                    var origDih = ow["dihedral_deg"] != null ? AsDouble(ow["dihedral_deg"]) : 0.0;
-                    var rtDih = rw["dihedral_deg"] != null ? AsDouble(rw["dihedral_deg"]) : 0.0;
-                    Assert.Equal(origDih, rtDih, 6);
-                }
-            }
-
-            // Control surfaces must round-trip cleanly.
-            if (original["surfaces"] is JsonArray origSurfaces)
-            {
-                var rtSurfaces = Assert.IsType<JsonArray>(roundTripped!["surfaces"]);
-                Assert.Equal(origSurfaces.Count, rtSurfaces.Count);
-                for (var i = 0; i < origSurfaces.Count; i++)
-                    Assert.Equal((string?)origSurfaces[i]!["type"], (string?)rtSurfaces[i]!["type"]);
+                var ow = origWings[i]!.AsObject();
+                var rw = rtWings[i]!.AsObject();
+                Assert.Equal(AsDouble(ow["span_m"]), AsDouble(rw["span_m"]), 6);
+                Assert.Equal(AsDouble(ow["area_m2"]), AsDouble(rw["area_m2"]), 6);
+                Assert.Equal(AsDouble(ow["incidence_deg"]), AsDouble(rw["incidence_deg"]), 6);
+                var origDih = ow["dihedral_deg"] != null ? AsDouble(ow["dihedral_deg"]) : 0.0;
+                var rtDih = rw["dihedral_deg"] != null ? AsDouble(rw["dihedral_deg"]) : 0.0;
+                Assert.Equal(origDih, rtDih, 6);
             }
         }
-        finally
+
+        // Control surfaces must round-trip cleanly.
+        if (original["surfaces"] is JsonArray origSurfaces)
         {
-            view.StopTimers();
+            var rtSurfaces = Assert.IsType<JsonArray>(roundTripped!["surfaces"]);
+            Assert.Equal(origSurfaces.Count, rtSurfaces.Count);
+            for (var i = 0; i < origSurfaces.Count; i++)
+                Assert.Equal((string?)origSurfaces[i]!["type"], (string?)rtSurfaces[i]!["type"]);
         }
     }
 
@@ -168,17 +169,11 @@ public class SpecRoundTripTests
     public void ATextInATabTakesTheNewThemeColor()
     {
         var view = new MainView(autoCheck: false);
-        try
-        {
-            view.ToggleThemeForTest();  // dark: the muted text of the Airframe tab status bar follows
-            Assert.Equal(((ISolidColorBrush)UiTheme.Muted(true)).Color, view.AboutColorForTest);
-            view.ToggleThemeForTest();
-            Assert.Equal(((ISolidColorBrush)UiTheme.Muted(false)).Color, view.AboutColorForTest);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        view.ToggleThemeForTest();  // dark: the muted text of the Airframe tab status bar follows
+        Assert.Equal(((ISolidColorBrush)UiTheme.Muted(true)).Color, view.AboutColorForTest);
+        view.ToggleThemeForTest();
+        Assert.Equal(((ISolidColorBrush)UiTheme.Muted(false)).Color, view.AboutColorForTest);
     }
 
     [AvaloniaFact]
@@ -186,31 +181,25 @@ public class SpecRoundTripTests
     {
         var root = RepoRoot();
         var view = new MainView(autoCheck: false);
-        try
-        {
-            // quad5 gives prop.thrust_max_n from a thrust stand: it still gets the first-flight tune.
-            var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
-            Assert.NotNull(quad["prop"]!["thrust_max_n"]);
-            Assert.True(view.Load(quad));
-            Assert.True(view.FirstFlightCheckedForTest);
+        using var stop = Stopping(view);
+        // quad5 gives prop.thrust_max_n from a thrust stand: it still gets the first-flight tune.
+        var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
+        Assert.NotNull(quad["prop"]!["thrust_max_n"]);
+        Assert.True(view.Load(quad));
+        Assert.True(view.FirstFlightCheckedForTest);
 
-            // A log calibration writes motor.tau_s or mass.inertia_kgm2.
-            var calibrated = quad.DeepClone().AsObject();
-            calibrated["mass"]!["inertia_kgm2"] = new JsonArray(0.004, 0.004, 0.007);
-            Assert.True(view.Load(calibrated));
-            Assert.False(view.FirstFlightCheckedForTest);
+        // A log calibration writes motor.tau_s or mass.inertia_kgm2.
+        var calibrated = quad.DeepClone().AsObject();
+        calibrated["mass"]!["inertia_kgm2"] = new JsonArray(0.004, 0.004, 0.007);
+        Assert.True(view.Load(calibrated));
+        Assert.False(view.FirstFlightCheckedForTest);
 
-            // A winged spec switched to SingleCopter or CoaxCopter loses its wings (no QuadPlane 8/9).
-            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quadplane.toml"))));
-            view.SetFrameByClassForTest(8);
-            Assert.False(view.HasWingEnabledForTest);
-            var (d, error) = view.Read();
-            Assert.Null(d?["wings"]);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        // A winged spec switched to SingleCopter or CoaxCopter loses its wings (no QuadPlane 8/9).
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quadplane.toml"))));
+        view.SetFrameByClassForTest(8);
+        Assert.False(view.HasWingEnabledForTest);
+        var (d, error) = view.Read();
+        Assert.Null(d?["wings"]);
     }
 
     [AvaloniaFact]
@@ -218,30 +207,24 @@ public class SpecRoundTripTests
     {
         var root = RepoRoot();
         var view = new MainView(autoCheck: false);
-        try
-        {
-            // A powered plane keeps [motor], [prop] and [battery]: the top speed and AIRSPEED_MAX use them.
-            var plane = LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"));
-            var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
-            foreach (var k in new[] { "motor", "prop", "battery" })
-                plane[k] = quad[k]!.DeepClone();
-            Assert.True(view.Load(plane));
-            var (d, error) = view.Read();
-            Assert.Null(error);
-            foreach (var k in new[] { "motor", "prop", "battery" })
-                Assert.NotNull(d![k]);
+        using var stop = Stopping(view);
+        // A powered plane keeps [motor], [prop] and [battery]: the top speed and AIRSPEED_MAX use them.
+        var plane = LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"));
+        var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad5.toml"));
+        foreach (var k in new[] { "motor", "prop", "battery" })
+            plane[k] = quad[k]!.DeepClone();
+        Assert.True(view.Load(plane));
+        var (d, error) = view.Read();
+        Assert.Null(error);
+        foreach (var k in new[] { "motor", "prop", "battery" })
+            Assert.NotNull(d![k]);
 
-            // A multirotor without wings keeps aero.body_drag_area_m2 (level speed and wind hold).
-            quad["aero"] = new JsonObject { ["body_drag_area_m2"] = 0.04 };
-            Assert.True(view.Load(quad));
-            (d, error) = view.Read();
-            Assert.Null(error);
-            Assert.Equal(0.04, AsDouble(d!["aero"]!["body_drag_area_m2"]), 6);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        // A multirotor without wings keeps aero.body_drag_area_m2 (level speed and wind hold).
+        quad["aero"] = new JsonObject { ["body_drag_area_m2"] = 0.04 };
+        Assert.True(view.Load(quad));
+        (d, error) = view.Read();
+        Assert.Null(error);
+        Assert.Equal(0.04, AsDouble(d!["aero"]!["body_drag_area_m2"]), 6);
     }
 
     [AvaloniaFact]
@@ -267,15 +250,9 @@ public class SpecRoundTripTests
     {
         var root = RepoRoot();
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", example))));
-            Assert.False(view.ModelOnlyBannerVisibleForTest);  // planes fly the SITL test flight
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", example))));
+        Assert.False(view.ModelOnlyBannerVisibleForTest);  // planes fly the SITL test flight
     }
 
     [AvaloniaFact]
@@ -325,18 +302,11 @@ public class SpecRoundTripTests
                 {"x":-0.2,"y":-0.2,"z":0.0,"spin":"ccw","axis":[0.0,0.0,-1.0],"number":2,"test_letter":"C"}]}}
             """);
         var view = new MainView(autoCheck: false);
-        try
-        {
-            await view.InvokeCheckForTest();
-            view.SelectMotorForTest(0);
-            view.SetFrameByClassForTest(6);  // the rotor discs draw at once, before a new check
-            Assert.Contains("Main rotor", view.DrawingTextsForTest);
-        }
-        finally
-        {
-            App.Tuner = prevTuner;
-            view.StopTimers();
-        }
+        using var stop = Stopping(view, prevTuner);
+        await view.InvokeCheckForTest();
+        view.SelectMotorForTest(0);
+        view.SetFrameByClassForTest(6);  // the rotor discs draw at once, before a new check
+        Assert.Contains("Main rotor", view.DrawingTextsForTest);
     }
 
     [AvaloniaFact]
@@ -355,20 +325,14 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(input));
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            var ax = rt!["motors"]![0]!["axis"]!.AsArray();
-            Assert.Equal(0.15, (double)ax[0]!, 4);
-            Assert.Equal(0.25, (double)ax[1]!, 4);
-            Assert.Equal(-0.9565, (double)ax[2]!, 4);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(input));
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        var ax = rt!["motors"]![0]!["axis"]!.AsArray();
+        Assert.Equal(0.15, (double)ax[0]!, 4);
+        Assert.Equal(0.25, (double)ax[1]!, 4);
+        Assert.Equal(-0.9565, (double)ax[2]!, 4);
     }
 
     [AvaloniaFact]
@@ -389,22 +353,16 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(input));
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            var w = rt!["wings"]![0]!.AsObject();
-            Assert.Equal(5.2, (double)w["cl_alpha"]!, 6);
-            Assert.Equal(18.0, (double)w["sweep_deg"]!, 6);
-            Assert.Equal(-0.35, (double)w["cm_delta"]!, 6);
-            Assert.Equal(5.0, (double)w["dihedral_deg"]!, 6);
-            Assert.Equal(11.0, (double)rt["aero"]!["airspeed_min_ms"]!, 6);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(input));
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        var w = rt!["wings"]![0]!.AsObject();
+        Assert.Equal(5.2, (double)w["cl_alpha"]!, 6);
+        Assert.Equal(18.0, (double)w["sweep_deg"]!, 6);
+        Assert.Equal(-0.35, (double)w["cm_delta"]!, 6);
+        Assert.Equal(5.0, (double)w["dihedral_deg"]!, 6);
+        Assert.Equal(11.0, (double)rt["aero"]!["airspeed_min_ms"]!, 6);
     }
 
     [AvaloniaFact]
@@ -441,21 +399,15 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(input));
-            view.SetFieldForTest("motor.kv", "700");
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            var mot = rt!["motor"]!.AsObject();
-            Assert.Equal(700.0, AsDouble(mot["kv"]), 6);
-            Assert.Null(mot["resistance_ohm"]);
-            Assert.Null(mot["no_load_current_a"]);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(input));
+        view.SetFieldForTest("motor.kv", "700");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        var mot = rt!["motor"]!.AsObject();
+        Assert.Equal(700.0, AsDouble(mot["kv"]), 6);
+        Assert.Null(mot["resistance_ohm"]);
+        Assert.Null(mot["no_load_current_a"]);
     }
 
     [AvaloniaFact]
@@ -476,21 +428,15 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(input));
-            view.SetVtolModeForTest("quadplane");
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            Assert.Equal("quadplane", (string?)rt!["vtol"]!["type"]);
-            var surfs = Assert.IsType<JsonArray>(rt["surfaces"]);
-            Assert.NotEmpty(surfs);
-            ValidateWithPython(root, rt);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(input));
+        view.SetVtolModeForTest("quadplane");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.Equal("quadplane", (string?)rt!["vtol"]!["type"]);
+        var surfs = Assert.IsType<JsonArray>(rt["surfaces"]);
+        Assert.NotEmpty(surfs);
+        ValidateWithPython(root, rt);
     }
 
     [AvaloniaFact]
@@ -508,19 +454,13 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(input));
-            view.SetFieldForTest("payload", "");
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            Assert.Null(rt!["mass"]!["max_kg"]);
-            Assert.Equal(1.2, AsDouble(rt["mass"]!["min_kg"]), 6);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(input));
+        view.SetFieldForTest("payload", "");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.Null(rt!["mass"]!["max_kg"]);
+        Assert.Equal(1.2, AsDouble(rt["mass"]!["min_kg"]), 6);
     }
 
     [AvaloniaFact]
@@ -542,83 +482,77 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
+        using var stop = Stopping(view);
+        Assert.True(view.Load(dualHeli));
+        Assert.True(view.ModelOnlyBannerVisibleForTest);
+        view.SetFieldForTest("heli.dual_separation_m", "1350");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.Equal(1.35, AsDouble(rt!["heli"]!["dual_separation_m"]), 6);
+        ValidateWithPython(root, rt);
+
+        var tilt = JsonNode.Parse("""
         {
-            Assert.True(view.Load(dualHeli));
-            Assert.True(view.ModelOnlyBannerVisibleForTest);
-            view.SetFieldForTest("heli.dual_separation_m", "1350");
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            Assert.Equal(1.35, AsDouble(rt!["heli"]!["dual_separation_m"]), 6);
-            ValidateWithPython(root, rt);
-
-            var tilt = JsonNode.Parse("""
-            {
-                "name": "tilt_fields",
-                "frame": {"class": 1, "type": 1, "size_m": 0.72},
-                "mass": {"min_kg": 2.4, "max_kg": 2.9},
-                "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10},
-                "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
-                "battery": {"cells": 6},
-                "aero": {"cruise_ms": 18, "airspeed_min_ms": 12, "airspeed_max_ms": 28},
-                "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45, "tilt_rate_dps": 55, "tilt_yaw_angle_deg": 20},
-                "wings": [
-                    {"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2, "sweep_deg": 12, "mass_kg": 0.45, "position_m": [0.02, 0, -0.02]},
-                    {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0, "dihedral_deg": 35, "mass_kg": 0.08, "position_m": [-0.65, 0, -0.04]}
-                ],
-                "surfaces": [
-                    {"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04},
-                    {"type": "ruddervator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22, "tau_s": 0.04}
-                ]
-            }
-            """)!.AsObject();
-            Assert.True(view.Load(tilt));
-            Assert.True(view.ModelOnlyBannerVisibleForTest);
-            Assert.False(view.FastRateEnabledForTest);
-            view.SetFieldForTest("aero.airspeed_max_ms", "30");
-            view.SetFieldForTest("vtol.tilt_rate_dps", "65");
-            var (rt2, err2) = view.Read();
-            Assert.Null(err2);
-            Assert.Equal(30.0, AsDouble(rt2!["aero"]!["airspeed_max_ms"]), 6);
-            Assert.Equal(65.0, AsDouble(rt2["vtol"]!["tilt_rate_dps"]), 6);
-            Assert.Equal(12.0, AsDouble(rt2["wings"]![0]!["sweep_deg"]), 6);
-            ValidateWithPython(root, rt2);
-
-            var fastQuad = JsonNode.Parse("""
-            {
-                "name": "fast_quad",
-                "frame": {"class": 1, "type": 1, "size_m": 0.25},
-                "mass": {"min_kg": 0.65, "max_kg": 0.75},
-                "motor": {"kv": 2400, "stator_diameter_mm": 22, "stator_height_mm": 7},
-                "prop": {"diameter_in": 5, "pitch_in": 4.3, "blades": 3},
-                "battery": {"cells": 4},
-                "controller": {"loop_hz": 1000, "fast_rate": true, "gyro_rate_hz": 2000}
-            }
-            """)!.AsObject();
-            Assert.True(view.Load(fastQuad));
-            Assert.True(view.FastRateEnabledForTest);
-            Assert.True(view.FastRateCheckedForTest);
-            view.SetFieldForTest("controller.gyro_rate_hz", "4000");
-            var (rt3, err3) = view.Read();
-            Assert.Null(err3);
-            Assert.Equal(4000.0, AsDouble(rt3!["controller"]!["gyro_rate_hz"]), 6);
-            ValidateWithPython(root, rt3);
-
-            // Enabling wings on a fast-rate multirotor must disable/clear fast_rate.
-            view.SetHasWingForTest(true);
-            Assert.False(view.FastRateEnabledForTest);
-            Assert.False(view.FastRateCheckedForTest);
-            view.SetHasWingForTest(false);
-            Assert.True(view.FastRateEnabledForTest);
-            Assert.False(view.FastRateCheckedForTest);
-            var (rt4, err4) = view.Read();
-            Assert.Null(err4);
-            Assert.Null(rt4!["controller"]?["fast_rate"]);
+            "name": "tilt_fields",
+            "frame": {"class": 1, "type": 1, "size_m": 0.72},
+            "mass": {"min_kg": 2.4, "max_kg": 2.9},
+            "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10},
+            "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
+            "battery": {"cells": 6},
+            "aero": {"cruise_ms": 18, "airspeed_min_ms": 12, "airspeed_max_ms": 28},
+            "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45, "tilt_rate_dps": 55, "tilt_yaw_angle_deg": 20},
+            "wings": [
+                {"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2, "sweep_deg": 12, "mass_kg": 0.45, "position_m": [0.02, 0, -0.02]},
+                {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0, "dihedral_deg": 35, "mass_kg": 0.08, "position_m": [-0.65, 0, -0.04]}
+            ],
+            "surfaces": [
+                {"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04},
+                {"type": "ruddervator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22, "tau_s": 0.04}
+            ]
         }
-        finally
+        """)!.AsObject();
+        Assert.True(view.Load(tilt));
+        Assert.True(view.ModelOnlyBannerVisibleForTest);
+        Assert.False(view.FastRateEnabledForTest);
+        view.SetFieldForTest("aero.airspeed_max_ms", "30");
+        view.SetFieldForTest("vtol.tilt_rate_dps", "65");
+        var (rt2, err2) = view.Read();
+        Assert.Null(err2);
+        Assert.Equal(30.0, AsDouble(rt2!["aero"]!["airspeed_max_ms"]), 6);
+        Assert.Equal(65.0, AsDouble(rt2["vtol"]!["tilt_rate_dps"]), 6);
+        Assert.Equal(12.0, AsDouble(rt2["wings"]![0]!["sweep_deg"]), 6);
+        ValidateWithPython(root, rt2);
+
+        var fastQuad = JsonNode.Parse("""
         {
-            view.StopTimers();
+            "name": "fast_quad",
+            "frame": {"class": 1, "type": 1, "size_m": 0.25},
+            "mass": {"min_kg": 0.65, "max_kg": 0.75},
+            "motor": {"kv": 2400, "stator_diameter_mm": 22, "stator_height_mm": 7},
+            "prop": {"diameter_in": 5, "pitch_in": 4.3, "blades": 3},
+            "battery": {"cells": 4},
+            "controller": {"loop_hz": 1000, "fast_rate": true, "gyro_rate_hz": 2000}
         }
+        """)!.AsObject();
+        Assert.True(view.Load(fastQuad));
+        Assert.True(view.FastRateEnabledForTest);
+        Assert.True(view.FastRateCheckedForTest);
+        view.SetFieldForTest("controller.gyro_rate_hz", "4000");
+        var (rt3, err3) = view.Read();
+        Assert.Null(err3);
+        Assert.Equal(4000.0, AsDouble(rt3!["controller"]!["gyro_rate_hz"]), 6);
+        ValidateWithPython(root, rt3);
+
+        // Enabling wings on a fast-rate multirotor must disable/clear fast_rate.
+        view.SetHasWingForTest(true);
+        Assert.False(view.FastRateEnabledForTest);
+        Assert.False(view.FastRateCheckedForTest);
+        view.SetHasWingForTest(false);
+        Assert.True(view.FastRateEnabledForTest);
+        Assert.False(view.FastRateCheckedForTest);
+        var (rt4, err4) = view.Read();
+        Assert.Null(err4);
+        Assert.Null(rt4!["controller"]?["fast_rate"]);
     }
 
     [AvaloniaFact]
@@ -636,19 +570,13 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(quad));
-            Assert.False(view.ModelOnlyBannerVisibleForTest);
-            view.SetFrameSelectedIndexForTest(-1);
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            Assert.NotNull(rt);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(quad));
+        Assert.False(view.ModelOnlyBannerVisibleForTest);
+        view.SetFrameSelectedIndexForTest(-1);
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.NotNull(rt);
     }
 
     [AvaloniaFact]
@@ -671,83 +599,76 @@ public class SpecRoundTripTests
             _ => """{"result":null,"error":"stub"}""",
         });
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"))));
-            await view.InvokeCheckForTest();
-            Assert.StartsWith("Vehicle Fixed-wing plane", view.HudTextForTest);
-            Assert.DoesNotContain("Hover", view.HudTextForTest);
-            Assert.False(view.DrawingVisibleForTest);
+        using var stop = Stopping(view, prevTuner);
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "plane.toml"))));
+        await view.InvokeCheckForTest();
+        Assert.StartsWith("Vehicle Fixed-wing plane", view.HudTextForTest);
+        Assert.DoesNotContain("Hover", view.HudTextForTest);
+        Assert.False(view.DrawingVisibleForTest);
 
-            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "wing45.toml"))));
-            Assert.True(view.DrawingVisibleForTest);
-            await view.InvokeTuneForTest();
-            Assert.False(view.MarginWarnForTest);
-            Assert.True(view.ExportIsPrimaryForTest);
-            Assert.Contains("All safety checks pass", view.TuneTextsForTest);
-            Assert.True(view.TuneTabSelectedForTest);
-            Assert.Equal("Tune again", view.TuneButtonTextForTest);  // Export is the primary step now
-            Assert.Equal(2, view.ChartLinesForTest);
-            Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
-            Assert.Contains("Phase margin, any mass 1.6–2.1 kg: 30° (min 25°)", view.SafetyTextForTest);
-            Assert.Contains("Phase margin through the stall: 35° (min 25°)", view.SafetyTextForTest);
-            Assert.Contains("0.1000", view.TuneTextsForTest);  // roll P at the hover point
-            Assert.Contains(view.TuneTextsForTest, t => t.StartsWith("Remove propellers.", StringComparison.Ordinal));
-            view.SelectGainPointForTest(1);  // the 14 m/s point has no rows in the stub
-            Assert.DoesNotContain("0.1000", view.TuneTextsForTest);
-            view.ToggleReportForTest();
-            Assert.Contains("# Report", view.TuneTextsForTest);
-            view.ToggleReportForTest();
-            Assert.DoesNotContain("disturbance", view.ResultTextForTest);
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "wing45.toml"))));
+        Assert.True(view.DrawingVisibleForTest);
+        await view.InvokeTuneForTest();
+        Assert.False(view.MarginWarnForTest);
+        Assert.True(view.ExportIsPrimaryForTest);
+        Assert.Contains("All safety checks pass", view.TuneTextsForTest);
+        Assert.True(view.TuneTabSelectedForTest);
+        Assert.Equal("Tune again", view.TuneButtonTextForTest);  // Export is the primary step now
+        Assert.Equal(2, view.ChartLinesForTest);
+        Assert.Contains("Phase margin: 50° (min 45°)", view.SafetyTextForTest);
+        Assert.Contains("Phase margin, any mass 1.6–2.1 kg: 30° (min 25°)", view.SafetyTextForTest);
+        Assert.Contains("Phase margin through the stall: 35° (min 25°)", view.SafetyTextForTest);
+        Assert.Contains("0.1000", view.TuneTextsForTest);  // roll P at the hover point
+        Assert.Contains(view.TuneTextsForTest, t => t.StartsWith("Remove propellers.", StringComparison.Ordinal));
+        view.SelectGainPointForTest(1);  // the 14 m/s point has no rows in the stub
+        Assert.DoesNotContain("0.1000", view.TuneTextsForTest);
+        view.ToggleReportForTest();
+        Assert.Contains("# Report", view.TuneTextsForTest);
+        view.ToggleReportForTest();
+        Assert.DoesNotContain("disturbance", view.ResultTextForTest);
 
-            disturbance = ",\"disturbance\":{\"ok\":true,\"error\":2.1,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
-            await view.InvokeTuneForTest();
-            Assert.Contains("All safety checks pass", view.TuneTextsForTest);
-            Assert.Contains("1 check within 10% of its limit", view.TuneTextsForTest);  // 2.1 of 2.2: within Near
-            Assert.True(view.ExportIsPrimaryForTest);
+        disturbance = ",\"disturbance\":{\"ok\":true,\"error\":2.1,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
+        await view.InvokeTuneForTest();
+        Assert.Contains("All safety checks pass", view.TuneTextsForTest);
+        Assert.Contains("1 check within 10% of its limit", view.TuneTextsForTest);  // 2.1 of 2.2: within Near
+        Assert.True(view.ExportIsPrimaryForTest);
 
-            disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
-            await view.InvokeTuneForTest();
-            Assert.True(view.MarginWarnForTest);
-            Assert.False(view.ExportIsPrimaryForTest);  // the export stays, without the primary look
-            Assert.Contains("Attitude error, large disturbance: 4.0° (max 2.2°)", view.SafetyTextForTest);
-            Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
+        disturbance = ",\"disturbance\":{\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":false}";
+        await view.InvokeTuneForTest();
+        Assert.True(view.MarginWarnForTest);
+        Assert.False(view.ExportIsPrimaryForTest);  // the export stays, without the primary look
+        Assert.Contains("Attitude error, large disturbance: 4.0° (max 2.2°)", view.SafetyTextForTest);
+        Assert.Contains("fails the large-disturbance check (attitude error 4.0° of 2.2°", view.ResultTextForTest);
 
-            disturbance = ",\"disturbance\":{\"ok\":false,\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":true}";
-            await view.InvokeTuneForTest();
-            Assert.Contains("Large disturbance: ground (touches the ground)", view.SafetyTextForTest);
-            Assert.Contains("touches the ground. Do not fly it", view.ResultTextForTest);
-            Assert.DoesNotContain("ready", view.ResultTextForTest);
-            Assert.Contains("ArduPlane 4.7 tune fails the large-disturbance check", view.TuneTextsForTest);
+        disturbance = ",\"disturbance\":{\"ok\":false,\"error\":4.0,\"limit\":2.2,\"dash\":3.0,\"dash_limit\":6.0,\"ground\":true}";
+        await view.InvokeTuneForTest();
+        Assert.Contains("Large disturbance: ground (touches the ground)", view.SafetyTextForTest);
+        Assert.Contains("touches the ground. Do not fly it", view.ResultTextForTest);
+        Assert.DoesNotContain("ready", view.ResultTextForTest);
+        Assert.Contains("ArduPlane 4.7 tune fails the large-disturbance check", view.TuneTextsForTest);
 
-            // an own margin under its limit: the badge, the headline and the export agree
-            (disturbance, phase) = ("", "[40,51,50]");
-            await view.InvokeTuneForTest();
-            Assert.Contains("1 safety check fails", view.TuneTextsForTest);
-            Assert.Contains("Tune fails a safety check", view.TuneTextsForTest);
-            Assert.DoesNotContain(view.TuneTextsForTest, t => t.Contains("ready", StringComparison.Ordinal));
-            Assert.False(view.ExportIsPrimaryForTest);
+        // an own margin under its limit: the badge, the headline and the export agree
+        (disturbance, phase) = ("", "[40,51,50]");
+        await view.InvokeTuneForTest();
+        Assert.Contains("1 safety check fails", view.TuneTextsForTest);
+        Assert.Contains("Tune fails a safety check", view.TuneTextsForTest);
+        Assert.DoesNotContain(view.TuneTextsForTest, t => t.Contains("ready", StringComparison.Ordinal));
+        Assert.False(view.ExportIsPrimaryForTest);
 
-            // a failing value just under the limit rounds down, never up to the limit
-            phase = "[44.7,51,50]";
-            await view.InvokeTuneForTest();
-            Assert.Contains("Phase margin: 44° (min 45°)", view.SafetyTextForTest);
-            Assert.Contains("1 safety check fails", view.TuneTextsForTest);
+        // a failing value just under the limit rounds down, never up to the limit
+        phase = "[44.7,51,50]";
+        await view.InvokeTuneForTest();
+        Assert.Contains("Phase margin: 44° (min 45°)", view.SafetyTextForTest);
+        Assert.Contains("1 safety check fails", view.TuneTextsForTest);
 
-            // a factor below 1 without Gentle first flight: the airframe is outside the training range, not a first-flight tune
-            (phase, factor) = ("[52,51,50]", "0.85");
-            view.SetFirstFlightForTest(false);
-            await view.InvokeTuneForTest();
-            Assert.Contains("ArduPlane 4.7 reduced tune at 85% hover bandwidth", view.TuneTextsForTest);
-            view.SetFirstFlightForTest(true);
-            await view.InvokeTuneForTest();
-            Assert.Contains("ArduPlane 4.7 first-flight tune at 85% hover bandwidth", view.TuneTextsForTest);
-        }
-        finally
-        {
-            App.Tuner = prevTuner;
-            view.StopTimers();
-        }
+        // a factor below 1 without Gentle first flight: the airframe is outside the training range, not a first-flight tune
+        (phase, factor) = ("[52,51,50]", "0.85");
+        view.SetFirstFlightForTest(false);
+        await view.InvokeTuneForTest();
+        Assert.Contains("ArduPlane 4.7 reduced tune at 85% hover bandwidth", view.TuneTextsForTest);
+        view.SetFirstFlightForTest(true);
+        await view.InvokeTuneForTest();
+        Assert.Contains("ArduPlane 4.7 first-flight tune at 85% hover bandwidth", view.TuneTextsForTest);
     }
 
     [AvaloniaFact]
@@ -952,61 +873,54 @@ public class SpecRoundTripTests
         };
 
         var view = new MainView(autoCheck: false);
-        try
+        using var stop = Stopping(view, prevTuner);
+        var heli = JsonNode.Parse("""
         {
-            var heli = JsonNode.Parse("""
-            {
-                "name": "heli_ui",
-                "frame": {"class": 6, "type": 0},
-                "mass": {"min_kg": 2.4, "max_kg": 3.0},
-                "heli": {
-                    "rotor_diameter_m": 1.1, "blades": 2, "head_rpm": 1600, "blade_chord_m": 0.045,
-                    "blade_mass_kg": 0.08, "cyclic_max_deg": 10, "collective_max_deg": 12,
-                    "servo_tau_s": 0.04, "rotor_height_m": 0.14, "tail_arm_m": 0.65
-                }
+            "name": "heli_ui",
+            "frame": {"class": 6, "type": 0},
+            "mass": {"min_kg": 2.4, "max_kg": 3.0},
+            "heli": {
+                "rotor_diameter_m": 1.1, "blades": 2, "head_rpm": 1600, "blade_chord_m": 0.045,
+                "blade_mass_kg": 0.08, "cyclic_max_deg": 10, "collective_max_deg": 12,
+                "servo_tau_s": 0.04, "rotor_height_m": 0.14, "tail_arm_m": 0.65
             }
-            """)!.AsObject();
-            Assert.True(view.Load(heli));
-            Assert.True(view.CalibrateEnabledForTest);  // calibrate.py supports helicopter hover logs
-            Assert.False(view.FastRateEnabledForTest);  // arducopter-heli has no FSTRATE_* parameters
-            Assert.True(view.FirstFlightCheckedForTest);
-            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
-
-            // Unchecking First-flight margin allows full-bandwidth tune on helicopters & planes.
-            view.SetFirstFlightForTest(false);
-            Assert.Equal("Final tune", view.TuneButtonTextForTest);
-            await view.InvokeTuneForTest();
-            Assert.Equal(false, receivedFirstFlight);
-            Assert.Contains("Flash ArduCopter-Heli 4.7", view.ResultTextForTest);
-            Assert.Contains("swashplate", view.ResultTextForTest);
-            Assert.DoesNotContain("Motor Test", view.ResultTextForTest);
-            Assert.DoesNotContain("click Calibrate from log", view.ResultTextForTest);
-
-            // Fixed-Wing Plane disables Calibrate from log, disables fast_rate, and locks hasWing checked.
-            view.SetFrameByClassForTest(-2);
-            Assert.False(view.CalibrateEnabledForTest);
-            Assert.False(view.FastRateEnabledForTest);
-            Assert.False(view.HasWingEnabledForTest);
-
-            // SingleCopter, CoaxCopter, Bicopter, Tricopter and Quad X enable Calibrate from log; the tandem helicopter does not.
-            foreach (var cls in new[] { 8, 9, 10 })
-            {
-                view.SetFrameByClassForTest(cls);
-                Assert.True(view.CalibrateEnabledForTest);
-                Assert.Equal(cls == 10, view.HasWingEnabledForTest);
-            }
-            view.SetFrameByClassForTest(11);
-            Assert.False(view.CalibrateEnabledForTest);
-            view.SetFrameByClassForTest(7);
-            Assert.True(view.CalibrateEnabledForTest);
-            view.SetFrameByClassForTest(1, 1);
-            Assert.True(view.CalibrateEnabledForTest);
         }
-        finally
+        """)!.AsObject();
+        Assert.True(view.Load(heli));
+        Assert.True(view.CalibrateEnabledForTest);  // calibrate.py supports helicopter hover logs
+        Assert.False(view.FastRateEnabledForTest);  // arducopter-heli has no FSTRATE_* parameters
+        Assert.True(view.FirstFlightCheckedForTest);
+        Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
+
+        // Unchecking First-flight margin allows full-bandwidth tune on helicopters & planes.
+        view.SetFirstFlightForTest(false);
+        Assert.Equal("Final tune", view.TuneButtonTextForTest);
+        await view.InvokeTuneForTest();
+        Assert.Equal(false, receivedFirstFlight);
+        Assert.Contains("Flash ArduCopter-Heli 4.7", view.ResultTextForTest);
+        Assert.Contains("swashplate", view.ResultTextForTest);
+        Assert.DoesNotContain("Motor Test", view.ResultTextForTest);
+        Assert.DoesNotContain("click Calibrate from log", view.ResultTextForTest);
+
+        // Fixed-Wing Plane disables Calibrate from log, disables fast_rate, and locks hasWing checked.
+        view.SetFrameByClassForTest(-2);
+        Assert.False(view.CalibrateEnabledForTest);
+        Assert.False(view.FastRateEnabledForTest);
+        Assert.False(view.HasWingEnabledForTest);
+
+        // SingleCopter, CoaxCopter, Bicopter, Tricopter and Quad X enable Calibrate from log; the tandem helicopter does not.
+        foreach (var cls in new[] { 8, 9, 10 })
         {
-            App.Tuner = prevTuner;
-            view.StopTimers();
+            view.SetFrameByClassForTest(cls);
+            Assert.True(view.CalibrateEnabledForTest);
+            Assert.Equal(cls == 10, view.HasWingEnabledForTest);
         }
+        view.SetFrameByClassForTest(11);
+        Assert.False(view.CalibrateEnabledForTest);
+        view.SetFrameByClassForTest(7);
+        Assert.True(view.CalibrateEnabledForTest);
+        view.SetFrameByClassForTest(1, 1);
+        Assert.True(view.CalibrateEnabledForTest);
     }
 
     [Fact]
@@ -1037,26 +951,20 @@ public class SpecRoundTripTests
         }
         """)!.AsObject();
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(calibrated));
-            Assert.False(view.FirstFlightCheckedForTest);
-            view.ApplyMotorForTest(JsonNode.Parse("""{"name": "X 2814 700", "kv": 700, "stator_diameter_mm": 28, "stator_height_mm": 14, "source": "test"}""")!.AsObject());
-            var (d, error) = view.Read();
-            Assert.Null(error);
-            Assert.Equal(700, AsDouble(d!["motor"]!["kv"]), 6);
-            Assert.Null(d["motor"]!["tau_s"]);
-            Assert.Null(d["prop"]!["thrust_max_n"]);
-            Assert.Null(d["prop"]!["torque_scale"]);
-            Assert.Null(d["mass"]!["inertia_kgm2"]);
-            Assert.Null(d["motors"]![0]!["thrust_max_n"]);
-            Assert.Null(d["motors"]![0]!["tau_s"]);
-            Assert.True(view.FirstFlightCheckedForTest);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(calibrated));
+        Assert.False(view.FirstFlightCheckedForTest);
+        view.ApplyMotorForTest(JsonNode.Parse("""{"name": "X 2814 700", "kv": 700, "stator_diameter_mm": 28, "stator_height_mm": 14, "source": "test"}""")!.AsObject());
+        var (d, error) = view.Read();
+        Assert.Null(error);
+        Assert.Equal(700, AsDouble(d!["motor"]!["kv"]), 6);
+        Assert.Null(d["motor"]!["tau_s"]);
+        Assert.Null(d["prop"]!["thrust_max_n"]);
+        Assert.Null(d["prop"]!["torque_scale"]);
+        Assert.Null(d["mass"]!["inertia_kgm2"]);
+        Assert.Null(d["motors"]![0]!["thrust_max_n"]);
+        Assert.Null(d["motors"]![0]!["tau_s"]);
+        Assert.True(view.FirstFlightCheckedForTest);
     }
 
     [AvaloniaFact]
@@ -1076,38 +984,32 @@ public class SpecRoundTripTests
         """)!.AsObject();
 
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(calibrated));
-            Assert.False(view.FirstFlightCheckedForTest);
-            Assert.Equal("Final tune", view.TuneButtonTextForTest);
+        using var stop = Stopping(view);
+        Assert.True(view.Load(calibrated));
+        Assert.False(view.FirstFlightCheckedForTest);
+        Assert.Equal("Final tune", view.TuneButtonTextForTest);
 
-            // Payload, controller loop rate, and ESC telemetry changes must preserve calibration.
-            view.SetFieldForTest("payload", "0.8");
-            view.SetFieldForTest("controller.loop_hz", "400");
-            view.SetTelemetryForTest(true);
-            var (rt1, err1) = view.Read();
-            Assert.Null(err1);
-            Assert.Equal(0.042, AsDouble(rt1!["motor"]!["tau_s"]), 6);
-            Assert.Equal(18.5, AsDouble(rt1["prop"]!["thrust_max_n"]), 6);
-            Assert.Equal(31.2, AsDouble(rt1["motors"]![0]!["thrust_max_n"]), 6);
-            Assert.False(view.FirstFlightCheckedForTest);
+        // Payload, controller loop rate, and ESC telemetry changes must preserve calibration.
+        view.SetFieldForTest("payload", "0.8");
+        view.SetFieldForTest("controller.loop_hz", "400");
+        view.SetTelemetryForTest(true);
+        var (rt1, err1) = view.Read();
+        Assert.Null(err1);
+        Assert.Equal(0.042, AsDouble(rt1!["motor"]!["tau_s"]), 6);
+        Assert.Equal(18.5, AsDouble(rt1["prop"]!["thrust_max_n"]), 6);
+        Assert.Equal(31.2, AsDouble(rt1["motors"]![0]!["thrust_max_n"]), 6);
+        Assert.False(view.FirstFlightCheckedForTest);
 
-            // Changing dry airframe mass must clear calibration including per-motor override thrust_max_n / tau_s.
-            view.SetFieldForTest("mass.min_kg", "2.6");
-            var (rt2, err2) = view.Read();
-            Assert.Null(err2);
-            Assert.Null(rt2!["motor"]!["tau_s"]);
-            Assert.Null(rt2["prop"]!["thrust_max_n"]);
-            Assert.Null(rt2["motors"]![0]!["thrust_max_n"]);
-            Assert.Null(rt2["motors"]![0]!["tau_s"]);
-            Assert.True(view.FirstFlightCheckedForTest);
-            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        // Changing dry airframe mass must clear calibration including per-motor override thrust_max_n / tau_s.
+        view.SetFieldForTest("mass.min_kg", "2.6");
+        var (rt2, err2) = view.Read();
+        Assert.Null(err2);
+        Assert.Null(rt2!["motor"]!["tau_s"]);
+        Assert.Null(rt2["prop"]!["thrust_max_n"]);
+        Assert.Null(rt2["motors"]![0]!["thrust_max_n"]);
+        Assert.Null(rt2["motors"]![0]!["tau_s"]);
+        Assert.True(view.FirstFlightCheckedForTest);
+        Assert.Equal("First-flight tune", view.TuneButtonTextForTest);
     }
 
     [AvaloniaFact]
@@ -1134,42 +1036,35 @@ public class SpecRoundTripTests
         };
 
         var view = new MainView(autoCheck: false);
-        try
+        using var stop = Stopping(view, prevTuner);
+        var tri = JsonNode.Parse("""
         {
-            var tri = JsonNode.Parse("""
-            {
-                "name": "tri_num",
-                "frame": {"class": 7, "type": 0, "size_m": 0.58},
-                "mass": {"min_kg": 1.1, "max_kg": 1.4},
-                "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
-                "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
-                "battery": {"cells": 4},
-                "yaw_servo": {"max_deg": 30, "tau_s": 0.04},
-                "motors": [{"index": 3, "diameter_in": 14, "kv": 420}]
-            }
-            """)!.AsObject();
-            Assert.True(view.Load(tri));
-            await view.InvokeCheckForTest();
-            Assert.Equal([(1, "A"), (2, "B"), (4, "D")], view.ShownMotorsForTest);
+            "name": "tri_num",
+            "frame": {"class": 7, "type": 0, "size_m": 0.58},
+            "mass": {"min_kg": 1.1, "max_kg": 1.4},
+            "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+            "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+            "battery": {"cells": 4},
+            "yaw_servo": {"max_deg": 30, "tau_s": 0.04},
+            "motors": [{"index": 3, "diameter_in": 14, "kv": 420}]
+        }
+        """)!.AsObject();
+        Assert.True(view.Load(tri));
+        await view.InvokeCheckForTest();
+        Assert.Equal([(1, "A"), (2, "B"), (4, "D")], view.ShownMotorsForTest);
 
-            // Switching to Custom layout preserves both non-vertical 3D cant axes and per-motor propulsion overrides.
-            view.SetFrameByClassForTest(0);
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            var motors = Assert.IsType<JsonArray>(rt!["motors"]);
-            Assert.Null(motors[0]!["axis"]);
-            var ax1 = Assert.IsType<JsonArray>(motors[1]!["axis"]);
-            Assert.Equal(0.64279, AsDouble(ax1[1]), 4);
-            Assert.Equal(-0.76604, AsDouble(ax1[2]), 4);
-            Assert.Equal(14.0, AsDouble(motors[2]!["diameter_in"]), 4);
-            Assert.Equal(420.0, AsDouble(motors[2]!["kv"]), 4);
-            Assert.Null(motors[2]!["index"]);
-        }
-        finally
-        {
-            App.Tuner = prevTuner;
-            view.StopTimers();
-        }
+        // Switching to Custom layout preserves both non-vertical 3D cant axes and per-motor propulsion overrides.
+        view.SetFrameByClassForTest(0);
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        var motors = Assert.IsType<JsonArray>(rt!["motors"]);
+        Assert.Null(motors[0]!["axis"]);
+        var ax1 = Assert.IsType<JsonArray>(motors[1]!["axis"]);
+        Assert.Equal(0.64279, AsDouble(ax1[1]), 4);
+        Assert.Equal(-0.76604, AsDouble(ax1[2]), 4);
+        Assert.Equal(14.0, AsDouble(motors[2]!["diameter_in"]), 4);
+        Assert.Equal(420.0, AsDouble(motors[2]!["kv"]), 4);
+        Assert.Null(motors[2]!["index"]);
     }
 
     [AvaloniaFact]
@@ -1188,39 +1083,32 @@ public class SpecRoundTripTests
         };
 
         var view = new MainView(autoCheck: false);
-        try
+        using var stop = Stopping(view, prevTuner);
+        var tilt = JsonNode.Parse("""
         {
-            var tilt = JsonNode.Parse("""
-            {
-                "name": "tilt_bench",
-                "frame": {"class": 1, "type": 1, "size_m": 0.72},
-                "mass": {"min_kg": 2.4, "max_kg": 2.9},
-                "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10},
-                "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
-                "battery": {"cells": 6},
-                "aero": {"cruise_ms": 18, "airspeed_min_ms": 12, "airspeed_max_ms": 28},
-                "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45},
-                "wings": [
-                    {"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2, "mass_kg": 0.45, "position_m": [0.02, 0, -0.02]},
-                    {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0, "dihedral_deg": 35, "mass_kg": 0.08, "position_m": [-0.65, 0, -0.04]}
-                ],
-                "surfaces": [
-                    {"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04},
-                    {"type": "ruddervator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22, "tau_s": 0.04}
-                ]
-            }
-            """)!.AsObject();
-            Assert.True(view.Load(tilt));
-            await view.InvokeTuneForTest();
-            Assert.Contains("Q_TILT_ENABLE = 1", view.ResultTextForTest);
-            Assert.Contains("control-surface directions and throws and the tilt-servo directions", view.ResultTextForTest);
-            Assert.Contains("tilt-servo directions", view.ResultTextForTest);
+            "name": "tilt_bench",
+            "frame": {"class": 1, "type": 1, "size_m": 0.72},
+            "mass": {"min_kg": 2.4, "max_kg": 2.9},
+            "motor": {"kv": 620, "stator_diameter_mm": 28, "stator_height_mm": 10},
+            "prop": {"diameter_in": 10, "pitch_in": 5.0, "blades": 2},
+            "battery": {"cells": 6},
+            "aero": {"cruise_ms": 18, "airspeed_min_ms": 12, "airspeed_max_ms": 28},
+            "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45},
+            "wings": [
+                {"span_m": 1.8, "area_m2": 0.42, "incidence_deg": 2, "mass_kg": 0.45, "position_m": [0.02, 0, -0.02]},
+                {"span_m": 0.55, "area_m2": 0.08, "incidence_deg": 0, "dihedral_deg": 35, "mass_kg": 0.08, "position_m": [-0.65, 0, -0.04]}
+            ],
+            "surfaces": [
+                {"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20, "tau_s": 0.04},
+                {"type": "ruddervator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22, "tau_s": 0.04}
+            ]
         }
-        finally
-        {
-            App.Tuner = prevTuner;
-            view.StopTimers();
-        }
+        """)!.AsObject();
+        Assert.True(view.Load(tilt));
+        await view.InvokeTuneForTest();
+        Assert.Contains("Q_TILT_ENABLE = 1", view.ResultTextForTest);
+        Assert.Contains("control-surface directions and throws and the tilt-servo directions", view.ResultTextForTest);
+        Assert.Contains("tilt-servo directions", view.ResultTextForTest);
     }
 
     [AvaloniaFact]
@@ -1349,19 +1237,13 @@ public class SpecRoundTripTests
         var original = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"));
         original["prop"]!.AsObject()["torque_scale"] = 0.82;
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(original.DeepClone().AsObject()));
-            var (roundTripped, error) = view.Read();
-            Assert.Null(error);
-            Assert.NotNull(roundTripped);
-            Assert.Equal(0.82, AsDouble(roundTripped!["prop"]!["torque_scale"]), 6);
-            ValidateWithPython(root, roundTripped);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(original.DeepClone().AsObject()));
+        var (roundTripped, error) = view.Read();
+        Assert.Null(error);
+        Assert.NotNull(roundTripped);
+        Assert.Equal(0.82, AsDouble(roundTripped!["prop"]!["torque_scale"]), 6);
+        ValidateWithPython(root, roundTripped);
     }
 
     [AvaloniaFact]
@@ -1374,16 +1256,13 @@ public class SpecRoundTripTests
         plane["prop"] = JsonNode.Parse("""{"diameter_in": 10, "pitch_in": 6, "blades": 2}""");
         plane["battery"] = JsonNode.Parse("""{"cells": 4}""");
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(plane));
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            Assert.Equal(800, AsDouble(rt!["motor"]!["kv"]));
-            Assert.Equal(10, AsDouble(rt["prop"]!["diameter_in"]));
-            Assert.Equal(4, AsDouble(rt["battery"]!["cells"]));
-        }
-        finally { view.StopTimers(); }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(plane));
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.Equal(800, AsDouble(rt!["motor"]!["kv"]));
+        Assert.Equal(10, AsDouble(rt["prop"]!["diameter_in"]));
+        Assert.Equal(4, AsDouble(rt["battery"]!["cells"]));
     }
 
     static JsonObject CalibratedQuad() => JsonNode.Parse("""
@@ -1396,38 +1275,32 @@ public class SpecRoundTripTests
     public void EditingTheCalibratedTorqueScaleKeepsTheOtherCalibrationValues()
     {
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(CalibratedQuad()));
-            view.SetFieldForTest("prop.torque_scale", "1.2");
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            Assert.Equal(0.04, AsDouble(rt!["motor"]!["tau_s"]), 6);
-            Assert.Equal(11.0, AsDouble(rt["prop"]!["thrust_max_n"]), 6);
-            Assert.Equal(1.2, AsDouble(rt["prop"]!["torque_scale"]), 6);
-        }
-        finally { view.StopTimers(); }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(CalibratedQuad()));
+        view.SetFieldForTest("prop.torque_scale", "1.2");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        Assert.Equal(0.04, AsDouble(rt!["motor"]!["tau_s"]), 6);
+        Assert.Equal(11.0, AsDouble(rt["prop"]!["thrust_max_n"]), 6);
+        Assert.Equal(1.2, AsDouble(rt["prop"]!["torque_scale"]), 6);
     }
 
     [AvaloniaFact]
     public void SportShowsOnlyWhenPredictAcceptsIt()
     {
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(CalibratedQuad()));
-            Assert.True(view.SportVisibleForTest);
-            var partial = CalibratedQuad();
-            partial["prop"]!.AsObject().Remove("thrust_max_n");  // motor.tau_s alone: predict refuses sport
-            Assert.True(view.Load(partial));
-            Assert.False(view.SportVisibleForTest);
-            var bicopter = CalibratedQuad();
-            bicopter["frame"] = JsonNode.Parse("""{"class": 10, "type": 0, "size_m": 0.5}""");
-            bicopter["tilt"] = JsonNode.Parse("""{"max_deg": 35, "tau_s": 0.04, "cg_below_rotors_m": 0.12}""");
-            Assert.True(view.Load(bicopter));
-            Assert.False(view.SportVisibleForTest);  // predict refuses sport on classes 8, 9 and 10
-        }
-        finally { view.StopTimers(); }
+        using var stop = Stopping(view);
+        Assert.True(view.Load(CalibratedQuad()));
+        Assert.True(view.SportVisibleForTest);
+        var partial = CalibratedQuad();
+        partial["prop"]!.AsObject().Remove("thrust_max_n");  // motor.tau_s alone: predict refuses sport
+        Assert.True(view.Load(partial));
+        Assert.False(view.SportVisibleForTest);
+        var bicopter = CalibratedQuad();
+        bicopter["frame"] = JsonNode.Parse("""{"class": 10, "type": 0, "size_m": 0.5}""");
+        bicopter["tilt"] = JsonNode.Parse("""{"max_deg": 35, "tau_s": 0.04, "cg_below_rotors_m": 0.12}""");
+        Assert.True(view.Load(bicopter));
+        Assert.False(view.SportVisibleForTest);  // predict refuses sport on classes 8, 9 and 10
     }
 
     [AvaloniaFact]
@@ -1438,22 +1311,15 @@ public class SpecRoundTripTests
             ? """{"result":[{"name":"Maker M2212 920KV","kv":920,"stator_diameter_mm":22,"stator_height_mm":12,"source":"https://example.com/m2212"}]}"""
             : """{"result":null,"error":"stub"}""");
         var view = new MainView(autoCheck: false);
-        try
-        {
-            await view.PickMotorForTest(0);
-            Assert.Equal(0, view.CatalogSelectedForTest);
-            view.SetFieldForTest("motor.kv", "700");
-            Assert.Equal(-1, view.CatalogSelectedForTest);  // before, the old catalog name stayed
-            await view.PickMotorForTest(0);
-            Assert.Equal(0, view.CatalogSelectedForTest);
-            Assert.True(view.Load(CalibratedQuad()));
-            Assert.Equal(-1, view.CatalogSelectedForTest);
-        }
-        finally
-        {
-            App.Tuner = prevTuner;
-            view.StopTimers();
-        }
+        using var stop = Stopping(view, prevTuner);
+        await view.PickMotorForTest(0);
+        Assert.Equal(0, view.CatalogSelectedForTest);
+        view.SetFieldForTest("motor.kv", "700");
+        Assert.Equal(-1, view.CatalogSelectedForTest);  // before, the old catalog name stayed
+        await view.PickMotorForTest(0);
+        Assert.Equal(0, view.CatalogSelectedForTest);
+        Assert.True(view.Load(CalibratedQuad()));
+        Assert.Equal(-1, view.CatalogSelectedForTest);
     }
 
     [AvaloniaFact]
@@ -1470,59 +1336,46 @@ public class SpecRoundTripTests
             _ => """{"result":null,"error":"stub"}""",
         });
         var view = new MainView(autoCheck: false);
-        try
-        {
-            await view.InvokeTuneForTest();
-            Assert.False(view.OutputDrawerVisibleForTest);
-            await view.OpenExportMenuForTest();
-            Assert.True(view.OutputDrawerVisibleForTest);
-            Assert.Contains("pyserial failed to enumerate USB ports", view.ResultTextForTest);
-        }
-        finally
-        {
-            App.Tuner = prevTuner;
-            view.StopTimers();
-        }
+        using var stop = Stopping(view, prevTuner);
+        await view.InvokeTuneForTest();
+        Assert.False(view.OutputDrawerVisibleForTest);
+        await view.OpenExportMenuForTest();
+        Assert.True(view.OutputDrawerVisibleForTest);
+        Assert.Contains("pyserial failed to enumerate USB ports", view.ResultTextForTest);
     }
 
     [AvaloniaFact]
     public void SportVisibilityFollowsLiveThrustAndInertiaEdits()
     {
         var view = new MainView(autoCheck: false);
-        try
-        {
-            Assert.True(view.Load(CalibratedQuad()));
-            Assert.True(view.SportVisibleForTest);
-            view.SetSportForTest(true);
-            Assert.Equal("Sport tune", view.TuneButtonTextForTest);
+        using var stop = Stopping(view);
+        Assert.True(view.Load(CalibratedQuad()));
+        Assert.True(view.SportVisibleForTest);
+        view.SetSportForTest(true);
+        Assert.Equal("Sport tune", view.TuneButtonTextForTest);
 
-            // Clearing prop.thrust_max_n hides Sport and drops "Sport tune".
-            view.SetFieldForTest("prop.thrust_max_n", "");
-            Assert.False(view.SportVisibleForTest);
-            Assert.Equal("Final tune", view.TuneButtonTextForTest);
+        // Clearing prop.thrust_max_n hides Sport and drops "Sport tune".
+        view.SetFieldForTest("prop.thrust_max_n", "");
+        Assert.False(view.SportVisibleForTest);
+        Assert.Equal("Final tune", view.TuneButtonTextForTest);
 
-            // Re-entering thrust brings Sport back.
-            view.SetFieldForTest("prop.thrust_max_n", "1120");
-            Assert.True(view.SportVisibleForTest);
+        // Re-entering thrust brings Sport back.
+        view.SetFieldForTest("prop.thrust_max_n", "1120");
+        Assert.True(view.SportVisibleForTest);
 
-            // Clearing any inertia component hides Sport; restoring it shows Sport again.
-            view.SetFieldForTest("mass.inertia_kgm2", "", component: 0);
-            Assert.False(view.SportVisibleForTest);
-            view.SetFieldForTest("mass.inertia_kgm2", "0.02", component: 0);
-            Assert.True(view.SportVisibleForTest);
+        // Clearing any inertia component hides Sport; restoring it shows Sport again.
+        view.SetFieldForTest("mass.inertia_kgm2", "", component: 0);
+        Assert.False(view.SportVisibleForTest);
+        view.SetFieldForTest("mass.inertia_kgm2", "0.02", component: 0);
+        Assert.True(view.SportVisibleForTest);
 
-            // Starting without thrust in the loaded spec and typing it into the form enables Sport.
-            var partial = CalibratedQuad();
-            partial["prop"]!.AsObject().Remove("thrust_max_n");
-            Assert.True(view.Load(partial));
-            Assert.False(view.SportVisibleForTest);
-            view.SetFieldForTest("prop.thrust_max_n", "1120");
-            Assert.True(view.SportVisibleForTest);
-        }
-        finally
-        {
-            view.StopTimers();
-        }
+        // Starting without thrust in the loaded spec and typing it into the form enables Sport.
+        var partial = CalibratedQuad();
+        partial["prop"]!.AsObject().Remove("thrust_max_n");
+        Assert.True(view.Load(partial));
+        Assert.False(view.SportVisibleForTest);
+        view.SetFieldForTest("prop.thrust_max_n", "1120");
+        Assert.True(view.SportVisibleForTest);
     }
 
     [AvaloniaFact]
@@ -1538,49 +1391,42 @@ public class SpecRoundTripTests
                 {"x":0.2,"y":-0.2,"z":0.0,"spin":"cw","axis":[0,0,-1],"number":4,"test_letter":"D"}]}}
             """);
         var view = new MainView(autoCheck: false);
-        try
+        using var stop = Stopping(view, prevTuner);
+        // Seed `shown` from the previous vehicle (BF X: motor #2 has y > 0).
+        await view.InvokeCheckForTest();
+
+        // Load a Quad X (class 1, type 1) where motor #2 is on the LEFT (y < 0), canted +20 deg outward (ay = -sin 20 deg < 0).
+        var quadXLeftCant = JsonNode.Parse("""
         {
-            // Seed `shown` from the previous vehicle (BF X: motor #2 has y > 0).
-            await view.InvokeCheckForTest();
-
-            // Load a Quad X (class 1, type 1) where motor #2 is on the LEFT (y < 0), canted +20 deg outward (ay = -sin 20 deg < 0).
-            var quadXLeftCant = JsonNode.Parse("""
-            {
-                "name": "quad_left_cant",
-                "frame": {"class": 1, "type": 1, "size_m": 0.5},
-                "mass": {"min_kg": 1.2, "max_kg": 1.6},
-                "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
-                "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
-                "battery": {"cells": 4},
-                "motors": [{"index": 2, "axis": [0.0, -0.34202, -0.93969]}]
-            }
-            """)!.AsObject();
-
-            Assert.True(view.Load(quadXLeftCant));
-            // Without calling Check(), the loaded cant angle for left-side motor #2 must show +20 (outward), not -20.
-            Assert.Equal("20", view.OverrideCantForTest(0));
-
-            // Editing the cant to +30 deg outward must write negative ay (-sin 30 = -0.5) for left-side motor #2.
-            view.SetOverrideCantForTest(0, "30");
-            var (rt, err) = view.Read();
-            Assert.Null(err);
-            var ax = rt!["motors"]![0]!["axis"]!.AsArray();
-            Assert.Equal(-0.5, AsDouble(ax[1]), 4);
-            Assert.Equal(-0.86603, AsDouble(ax[2]), 4);
-
-            // Also works immediately after a helicopter (where `shown` is empty).
-            view.SetFrameByClassForTest(6);
-            Assert.True(view.Load(quadXLeftCant.DeepClone().AsObject()));
-            Assert.Equal("20", view.OverrideCantForTest(0));
-            view.SetOverrideCantForTest(0, "30");
-            var (rt2, err2) = view.Read();
-            Assert.Null(err2);
-            Assert.Equal(-0.5, AsDouble(rt2!["motors"]![0]!["axis"]![1]), 4);
+            "name": "quad_left_cant",
+            "frame": {"class": 1, "type": 1, "size_m": 0.5},
+            "mass": {"min_kg": 1.2, "max_kg": 1.6},
+            "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16},
+            "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2},
+            "battery": {"cells": 4},
+            "motors": [{"index": 2, "axis": [0.0, -0.34202, -0.93969]}]
         }
-        finally
-        {
-            App.Tuner = prevTuner;
-            view.StopTimers();
-        }
+        """)!.AsObject();
+
+        Assert.True(view.Load(quadXLeftCant));
+        // Without calling Check(), the loaded cant angle for left-side motor #2 must show +20 (outward), not -20.
+        Assert.Equal("20", view.OverrideCantForTest(0));
+
+        // Editing the cant to +30 deg outward must write negative ay (-sin 30 = -0.5) for left-side motor #2.
+        view.SetOverrideCantForTest(0, "30");
+        var (rt, err) = view.Read();
+        Assert.Null(err);
+        var ax = rt!["motors"]![0]!["axis"]!.AsArray();
+        Assert.Equal(-0.5, AsDouble(ax[1]), 4);
+        Assert.Equal(-0.86603, AsDouble(ax[2]), 4);
+
+        // Also works immediately after a helicopter (where `shown` is empty).
+        view.SetFrameByClassForTest(6);
+        Assert.True(view.Load(quadXLeftCant.DeepClone().AsObject()));
+        Assert.Equal("20", view.OverrideCantForTest(0));
+        view.SetOverrideCantForTest(0, "30");
+        var (rt2, err2) = view.Read();
+        Assert.Null(err2);
+        Assert.Equal(-0.5, AsDouble(rt2!["motors"]![0]!["axis"]![1]), 4);
     }
 }

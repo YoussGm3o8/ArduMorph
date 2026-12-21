@@ -1,11 +1,10 @@
 """The firmware replica check: with logs that the model itself made, the replica error is zero at any loop rate."""
 
 import math
-import tomllib
-from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import logs, sim, tune, validate
 from ardumorph.predict import predict
@@ -15,7 +14,7 @@ from ardumorph.spec import parse_spec
 @pytest.mark.parametrize("loop_hz", [400, 200])
 def test_the_replica_of_a_model_flight_has_no_error(monkeypatch, loop_hz):
     """Before, replica_error used the 400 Hz controller for the model: at 200 Hz it gave an error with a perfect replica."""
-    d = tomllib.loads((Path(__file__).parent.parent / "examples/quad10.toml").read_text())
+    d = example("quad10")
     d["controller"] = {"loop_hz": loop_hz}
     p = predict(parse_spec(d), iters=20)
     v, dt = p.vehicle, p.vehicle.dt
@@ -65,7 +64,7 @@ def test_the_point_model_of_a_wing_flight_uses_the_loop_rate():
     every loop rate: at 200 Hz the hover pitch margin of wing45 was 62.0 deg in place of 60.1 deg."""
     from ardumorph import coupled, flight
 
-    d = tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "wing45.toml").read_text(encoding="utf8"))
+    d = example("wing45")
     d["controller"] = {"loop_hz": 200}
     p = predict(parse_spec(d), iters=40)
     sp = p.speed[0]
@@ -82,7 +81,7 @@ def test_the_heli_replica_check_uses_the_gains_that_fly(monkeypatch):
     compared the maximum-mass segment with the maximum-mass gains, which never fly."""
     from types import SimpleNamespace
 
-    p = predict(parse_spec(tomllib.loads((Path(__file__).resolve().parent.parent / "examples" / "heli500.toml").read_text(encoding="utf8"))), iters=40)
+    p = predict(parse_spec(example("heli500")), iters=40)
     used = []
     t = np.arange(0, 2, 0.0025)
     monkeypatch.setattr(logs, "axis_data", lambda *a: SimpleNamespace(rate_target=np.sin(t), rate=np.sin(t)))

@@ -5,10 +5,10 @@ as a relative equilibrium sanity check across parameter sets, NOT a quantitative
 TECS/Q_P_D altitude excursions (see `docs/results.md` for actual ArduPlane 4.7 SITL transition excursions).
 """
 
-import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import example
 
 from ardumorph import params, physics, predict, spec, transition
 
@@ -37,7 +37,7 @@ def test_vtol_transition_params_and_equilibrium_sanity():
 
 
 def test_tiltrotor_mask_validation_and_quadx_vectored_yaw():
-    raw = tomllib.loads((EXAMPLES / "tiltrotor.toml").read_text(encoding="utf8"))
+    raw = example("tiltrotor")
     # Quad X diagonal mask (3 = M1 FR + M2 RL) and out-of-range masks must be rejected.
     for bad_mask in (0, 1, 3, 16):
         bad = {**raw, "vtol": {**raw["vtol"], "tilt_mask": bad_mask}}
@@ -55,7 +55,7 @@ def test_tiltrotor_mask_validation_and_quadx_vectored_yaw():
 
 def test_tricopter_tiltrotor_mot4_bitmask_and_vtol_field_ranges():
     """H-7 / M-2: Tricopter (class 7) uses MOT_1 (1), MOT_2 (2), MOT_4 (8), skipping MOT_3 (4); vtol fields are range-checked."""
-    raw = tomllib.loads((EXAMPLES / "tricopter_tiltrotor.toml").read_text(encoding="utf8"))
+    raw = example("tricopter_tiltrotor")
 
     # Default tilt_mask for Tricopter all-3-tilt must be 11 (1 + 2 + 8), not 7 (which sets MOT_3 yaw servo bit).
     no_mask = {**raw, "vtol": {k: v for k, v in raw["vtol"].items() if k != "tilt_mask"}}
@@ -80,7 +80,7 @@ def test_tricopter_tiltrotor_mot4_bitmask_and_vtol_field_ranges():
 
 
 def test_tiltrotor_rate_dn_forward_and_rate_up_back_respect_tilt_rate_dps():
-    raw = tomllib.loads((EXAMPLES / "tiltrotor.toml").read_text(encoding="utf8"))
+    raw = example("tiltrotor")
     capped = {**raw, "vtol": {**raw["vtol"], "tilt_rate_dps": 25.0}}
     v = physics.analyze(spec.parse_spec(capped))
     tp = transition.transition_params(v, v.spec.airspeed_min, v.spec.cruise)

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import example
 
 from ardumorph import aero, flight, sitl
 from ardumorph.physics import analyze
@@ -73,8 +74,7 @@ def test_no_trim_gives_a_clear_error(wing45):
 
 
 def test_wing_spec_errors():
-    import tomllib
-    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    d = example("wing45")
     assert parse_spec(d).incidence == pytest.approx(np.radians(45))
     with pytest.raises(SpecError, match="incidence_deg"):
         parse_spec(d | {"wing": d["wing"] | {"incidence_deg": 5}})
@@ -115,8 +115,7 @@ def test_tailsitter_90_deg_trim_has_no_gimbal_lock():
 
 
 def test_wings_and_aero_tables_give_the_same_vehicle_as_one_wing_table(wing45):
-    import tomllib
-    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text())
+    d = example("wing45")
     w = d.pop("wing")
     geometry = {k: w[k] for k in ("span_m", "area_m2", "incidence_deg", "position_m", "mass_kg")}
     listed = analyze(parse_spec(d | {"wings": [geometry], "aero": {"cruise_ms": w["cruise_ms"]}}))
@@ -219,17 +218,16 @@ def test_the_stall_speed_has_the_lift_of_the_main_wing_not_of_the_tail():
     """At the stall the main wing is at its largest lift coefficient. A trimmed horizontal tail (a wing with an elevator,
     less than half the main wing area) carries a down load. Before, its largest lift was added: 8 % low on plane.toml."""
     import math
-    import tomllib
 
-    from ardumorph.physics import G, RHO
+    from ardumorph.physics import RHO, G
 
-    s = parse_spec(tomllib.loads((Path(__file__).parent.parent / "examples/plane.toml").read_text()))
+    s = parse_spec(example("plane"))
     main = s.wings[0]
     alpha = np.radians(np.linspace(0.0, 30.0, 301))
     cl_max = float(aero.coefficients(alpha, main.span**2 / main.area, s.cd0)[0].max())
     expected = math.sqrt(2 * 2.4 * G / (RHO * main.area * cl_max))
     assert aero.stall_speed(s, 2.4) == pytest.approx(expected, rel=1e-6)
-    flying_wing = parse_spec(tomllib.loads((Path(__file__).parent.parent / "examples/flying_wing.toml").read_text()))
+    flying_wing = parse_spec(example("flying_wing"))
     assert aero.stall_speed(flying_wing, 1.0) < 1e3  # one wing with elevons keeps its lift
 
 
@@ -374,11 +372,10 @@ def test_a_quadplane_cruise_motor_with_a_given_thrust_reaches_cruise():
     """vtol.cruise_motor_thrust_n gives the static thrust of the pusher, not its propeller. Before, the model and the SITL plant
     used the pitch of the low-pitch hover propeller: `quadplane` with 25 N had a top speed below its cruise speed (19 m/s).
     The pusher is sized for cruise, as on a plane: its zero-thrust speed is at least 2 times cruise."""
-    import tomllib
 
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "quadplane.toml").read_text(encoding="utf-8"))
+    d = example("quadplane")
     d["vtol"]["cruise_motor_thrust_n"] = 25.0
     v = analyze(parse_spec(d))
     assert aero.max_level_speed(v) > v.spec.cruise  # 13.9 m/s before
@@ -390,11 +387,10 @@ def test_the_sitl_plant_flies_the_motor_and_propeller_of_a_powered_plane():
     """A powered plane gives its motor, propeller and battery: the model (max_level_speed) uses them as given. Before, the
     SITL plant raised the propeller pitch to the cruise pitch and the thrust to 1.2 times the weight, so an underpowered
     plane flew in SITL while the report warned of a low top speed. Placeholder propulsion keeps the floors."""
-    import tomllib
 
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    d = example("plane")
     powered = d | {"motor": {"kv": 800, "stator_diameter_mm": 22, "stator_height_mm": 6},
                    "prop": {"diameter_in": 7, "pitch_in": 3}, "battery": {"cells": 3}}
     v = analyze(parse_spec(powered))
@@ -407,12 +403,11 @@ def test_the_sitl_plant_flies_the_motor_and_propeller_of_a_powered_plane():
 def test_the_warnings_report_a_stall_in_a_turn_at_airspeed_min():
     """aero.airspeed_min_ms below the stall speed passes the 1 g trim, but the 45 deg turn of the pitch-trim check needs
     1.41 times the lift. Before, physics.warnings stopped with a SpecError (app check and report crashed)."""
-    import tomllib
 
     from ardumorph import physics
     from ardumorph.spec import parse_spec
 
-    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    d = example("plane")
     v = analyze(parse_spec(d))
     d["aero"]["airspeed_min_ms"] = round(0.8 * aero.stall_speed(v.spec, v.max.mass), 2)
     w = physics.warnings(analyze(parse_spec(d)))
