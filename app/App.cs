@@ -751,13 +751,6 @@ public partial class MainView : UserControl
                 overrideRows.Clear();
                 spec.Remove("frame");
             }
-            else if (cls == -2 && !loading)
-            {
-                hasWing.IsChecked = true;
-                wingCard.IsExpanded = true;
-                if (wingRows.Count == 0) AddWing();
-                if (surfaceRows.Count == 0) EnsureDefaultSurfaces();
-            }
             UpdateFrameVisibility();
             Changed();
         };
