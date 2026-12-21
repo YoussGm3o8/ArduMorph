@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uvx ruff check ardumorph tests
+      - run: uvx ruff check ardumorph tests bench
 
   test:
     name: test (${{ matrix.os }}, python ${{ matrix.python }})
@@ -100,6 +100,7 @@ jobs:
           dotnet publish app/desktop -c Release -r ${{ matrix.rid }} --self-contained -warnaserror -o publish \
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
           rm -f publish/*.pdb
+          "$(command -v python3 || command -v python)" bench/app_size.py publish >> "$GITHUB_STEP_SUMMARY"  # windows-latest has no python3
       - uses: actions/upload-artifact@v4
         with:
           name: ardumorph-desktop-${{ matrix.rid }}
@@ -118,6 +119,8 @@ jobs:
       - run: dotnet workload install wasm-tools
       - run: dotnet publish app/browser -c Release -warnaserror
       - run: cp -r app/browser/bin/Release/net10.0-browser/publish/wwwroot site/app
+      - name: Write the size of the browser app
+        run: python3 bench/app_size.py app/browser/bin/Release/net10.0-browser/publish/wwwroot >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

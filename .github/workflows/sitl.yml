@@ -1,15 +1,20 @@
 name: sitl
 
-# Short flights in ArduCopter and ArduPlane SITL 4.7.3. The binaries stay in the cache after the first build.
+# Short flights on every pull request, and on push to main, weekly and by hand. Flights in ArduCopter and ArduPlane SITL 4.7.3. The binaries stay in the cache after the first build.
 on:
   push:
     branches: [main]
+  pull_request:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: sitl-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ARDUPILOT_TAG: Copter-4.7.3  # the same commit as Plane-4.7.3
