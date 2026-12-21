@@ -178,9 +178,11 @@ def test_a_chirp_that_noise_hides_is_not_measured():
     assert all(np.isnan(validate.chirp_margins(chirp_flight(noise=n), (2.0, 100.0))).all() for n in (0.2, 0.5))
 
 
-def test_a_mixer_chirp_is_measured_only_in_its_own_time(tmp_path, capsys):
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_mixer_chirp_is_measured_only_in_its_own_time(tmp_path, capsys, stopped):
     """Motor clipping 20 s after a SYSID roll chirp also makes out differ from pid. Before, the analysis of the chirp ran to
-    the clipping too, and the 20 s without log rows between them read as lost rows: "fly the chirp again"."""
+    the clipping too, and the 20 s without log rows between them read as lost rows: "fly the chirp again".
+    TR is the whole chirp, fades included. stopped: the pilot stops a 70 s chirp after 30 s; the SIDD samples show the end."""
     from ardumorph import cli
 
     def pack(num, name, cols, codes, rows):
@@ -199,7 +201,8 @@ def test_a_mixer_chirp_is_measured_only_in_its_own_time(tmp_path, capsys):
     p = tmp_path / "copter.bin"
     p.write_bytes(
         pack(50, "SIDS", ["TimeUS", "Ax", "Mag", "FSt", "FSp", "TFin", "TC", "TR", "TFout"], "QBfffffff",
-             [(int(us[0]), 10, 0.05, 2.0, 100.0, 0.0, 0.0, 30.0, 0.0)])
+             [(int(us[0]), 10, 0.05, 2.0, 100.0, 5.0, 1.0, 70.0 if stopped else 30.0, 2.0)])
+        + (pack(55, "SIDD", ["TimeUS", "Targ"], "Qf", [(int(u), float(c)) for u, c in zip(us, flight.out - flight.pid)]) if stopped else b"")
         + pack(51, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], "Qfffffffff", rate_rows)
         + b"".join(pack(52 + i, name, ["TimeUS", "P", "I", "D", "FF"], "Qffff",
                         [(int(u), float(x) if name == "PIDR" else 0.0, 0.0, 0.0, 0.0) for u, x in zip(t_us, pid)])

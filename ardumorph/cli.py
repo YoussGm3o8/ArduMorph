@@ -70,15 +70,20 @@ def _train(args):
 def _analyze(args):
     from . import logs
 
-    settings = logs.read(args.log, ["SIDS"]).get("SIDS")  # the chirp settings that the firmware logs
+    found = logs.read(args.log, ["SIDS", "SIDD"])
+    settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
 
     def window(i):
-        """From the start of chirp i to its end (fade in, constant, sweep, fade out, then 1 s) or to the next chirp."""
+        """From the start of chirp i to its end: the next chirp, TR (the whole chirp with its fades, after the 1 s wait of
+        Copter) and the last chirp sample in SIDD (a chirp that the pilot stopped early), whichever comes first."""
         start = settings["t"][i]
         later = settings["t"][settings["t"] > start]
         end = later.min() if len(later) else np.inf
         if "TR" in settings:
-            end = min(end, start + sum(settings[k][i] for k in ("TFin", "TC", "TR", "TFout")) + 1.0)
+            end = min(end, start + settings["TR"][i] + 1.5)
+        if samples is not None and "Targ" in samples:
+            sent = samples["t"][(samples["t"] >= start) & (samples["t"] <= end) & (np.abs(samples["Targ"]) > 1e-6)]
+            end = min(end, sent[-1] + 0.1) if len(sent) else end
         return start, end
 
     surfaces = [] if settings is None else np.flatnonzero(np.isin(settings["Ax"], (22, 23)))  # chirps of a Plane in forward flight
@@ -99,9 +104,7 @@ def _analyze(args):
         if len(rows) > 1:
             raise ValueError(f"the log has {len(rows)} chirps on {axis}: use one chirp for each axis in a log")
         if len(rows) == 1:
-            start, end = window(rows[0])
-            k = (data.t >= start) & (data.t <= end)
-            chirp = logs.AxisData(*(v[k] for v in vars(data).values()))
+            chirp = logs.axis_data(args.log, axis, window(rows[0]))  # logs.read keeps the log: no second read
             pm, gm = logs.margins(logs.open_loop(chirp, (settings["FSt"][rows[0]], settings["FSp"][rows[0]]))[1])
             line += f", phase margin {pm:.1f} deg, gain margin {gm:.1f} dB"
         else:
