@@ -70,8 +70,18 @@ def _train(args):
 def _analyze(args):
     from . import logs
 
-    found = logs.read(args.log, ["SIDS", "SIDD"])
+    vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
+    found = logs.read(args.log, ["SIDS", "SIDD", "AMRG", "PIDR", "PIDP", "PIDY", *vtol])
     settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
+    if "AMRG" in found:  # the cuts and recoveries of the oscillation guard (Lua)
+        g = found["AMRG"]
+        names = dict(zip(("RLL", "PIT", "YAW"), logs.AXES))
+        events = [f"{names.get(a, a)} {'back' if f >= 1 else 'cut'} to {f:.2f} at {t:.1f} s ({w})"
+                  for t, a, w, f in zip(g["t"], g["Axis"], g["Why"], g["Fac"])]
+        print("guard: " + "; ".join(events))
+    pids = [found.get(name) for name in (vtol if "PIQR" in found else ("PIDR", "PIDP", "PIDY"))]
+    if all(p is not None and "Dmod" in p for p in pids):  # Dmod < 1: the slew rate went above ATC_RAT_x_SMAX
+        print("slew limiter: lowest Dmod " + ", ".join(f"{axis} {p['Dmod'].min():.2f}" for axis, p in zip(logs.AXES, pids)))
 
     def window(i):
         """From the start of chirp i to its end: the next chirp, TR (the whole chirp with its fades, after the 1 s wait of

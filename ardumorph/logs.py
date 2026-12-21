@@ -67,7 +67,8 @@ def _scan(data: bytes, types: tuple[str, ...]) -> dict:
 def _read(path, types, modified) -> dict:
     out = {}
     for name, (table, scales) in _scan(Path(path).read_bytes(), types).items():
-        fields = {column: table[column] * float(scale) for column, scale in scales.items() if scale}
+        # numbers scaled; text (n, N, Z) decoded, the null bytes at the end dropped
+        fields = {column: table[column] * float(scale) if scale else np.char.decode(table[column], "ascii", "replace") for column, scale in scales.items()}
         if "TimeUS" in fields:
             fields["t"] = fields.pop("TimeUS") * 1e-6
         for arr in fields.values():

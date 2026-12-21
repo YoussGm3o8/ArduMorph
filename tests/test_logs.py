@@ -210,3 +210,34 @@ def test_a_mixer_chirp_is_measured_only_in_its_own_time(tmp_path, capsys, stoppe
     cli.main(["analyze", str(p)])
     pm, gm = logs.margins(logs.open_loop(flight, (2.0, 100.0))[1])
     assert f"phase margin {pm:.1f} deg, gain margin {gm:.1f} dB" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("plane", [False, True])
+def test_analyze_shows_the_guard_events_and_the_slew_limiter(tmp_path, capsys, plane):
+    """The AMRG rows of the Lua guard (a cut, then a recovery) and the lowest Dmod of the firmware slew limiter for each axis.
+    plane: a QuadPlane log, where PIDR is the fixed-wing controller and PIQR the VTOL one."""
+    from ardumorph import cli
+
+    def pack(num, name, cols, codes, rows):
+        rs = struct.Struct("<" + codes)
+        fmt = codes.replace("16s", "N").replace("4s", "n")  # the dataflash codes of the text fields
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), fmt.encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    t_us = np.arange(1, 4001) * 2500  # 10 s
+    vtol = ("PIQR", "PIQP", "PIQY") if plane else ("PIDR", "PIDP", "PIDY")
+    dmod = {"PIQR" if plane else "PIDR": 0.42, "PIQP" if plane else "PIDP": 1.0, "PIQY" if plane else "PIDY": 0.9}
+    p = tmp_path / "guard.bin"
+    p.write_bytes(
+        pack(50, "AMRG", ["TimeUS", "Axis", "Why", "Fac"], "Q4s16sf",
+             [(3_000_000, b"RLL", b"slew", 0.8), (21_500_000, b"RLL", b"recover", 1.0)])
+        + pack(51, "RATE", ["TimeUS", "RDes", "R", "ROut", "PDes", "P", "POut", "YDes", "Y", "YOut"], "Qfffffffff",
+               [(int(u), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for u in t_us])
+        + b"".join(pack(52 + i, name, ["TimeUS", "P", "I", "D", "FF", "Dmod"], "Qfffff",
+                        [(int(u), 0.0, 0.0, 0.0, 0.0, dmod[name] if 4_000_000 < u < 5_000_000 else 1.0) for u in t_us])
+                   for i, name in enumerate(vtol))
+        + (pack(60, "PIDR", ["TimeUS", "P", "I", "D", "FF", "Dmod"], "Qfffff", [(int(u), 0.0, 0.0, 0.0, 0.0, 0.1) for u in t_us]) if plane else b""))
+    cli.main(["analyze", str(p)])
+    out = capsys.readouterr().out
+    assert "guard: roll cut to 0.80 at 3.0 s (slew); roll back to 1.00 at 21.5 s (recover)" in out
+    assert "slew limiter: lowest Dmod roll 0.42, pitch 1.00, yaw 0.90" in out
