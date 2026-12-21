@@ -362,3 +362,30 @@ def test_upload_sets_every_parameter_and_starts_the_script(tmp_path):
         assert text is not None, "the script did not start"
         m.close()
         s.mav = upload._connect(device, 115200)  # for the exit
+
+
+@pytest.mark.sitl
+@pytest.mark.parametrize("name", ["bicopter_tiltrotor", "tricopter_tiltrotor"])
+def test_upload_of_a_tiltrotor_to_a_new_arduplane(tmp_path, name):
+    """A new ArduPlane (default parameters): Q_FRAME_CLASS must not reach a boot before Q_TILT_TYPE, or Tailsitter::setup
+    saves Q_TAILSIT_ENABLE = 1 and the bicopter tiltrotor stops with a config error. The tilt rates are whole numbers."""
+    from ardumorph import export, upload
+
+    p = predict(load_spec(ROOT / "examples" / f"{name}.toml"), iters=30)
+    export.write(tmp_path, p.vehicle, p.values, p.script, p.report)
+    s = sitl.Sitl(p.vehicle, ROOT / f"local/sitl/pytest_upload_{name}", {}, None, speedup=1, instance=8)
+    with s:
+        s.mav.close()
+        device = f"tcp:127.0.0.1:{5760 + 10 * 8}"
+        upload.upload(tmp_path, device)  # raises on a missing parameter or another value
+        m = upload._connect(device, 115200)
+        for param, want in (("Q_TAILSIT_ENABLE", 0), ("Q_TILT_TYPE", upload.read_param_file(tmp_path / "ardumorph.param")["Q_TILT_TYPE"])):
+            m.param_fetch_one(param)
+            got = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{param}'", blocking=True, timeout=10)
+            assert got is not None and got.param_value == want, param
+        error = m.recv_match(type="STATUSTEXT", condition="'Config error' in STATUSTEXT.text or 'Config Error' in STATUSTEXT.text",
+                             blocking=True, timeout=10)
+        assert error is None, error.text
+        assert m.recv_match(type="HEARTBEAT", blocking=True, timeout=10) is not None  # still running
+        m.close()
+        s.mav = upload._connect(device, 115200)

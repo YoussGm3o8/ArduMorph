@@ -144,8 +144,9 @@ def upload(out_dir, device, baud=115200, log=print) -> dict:
             raise RuntimeError("the vehicle is armed: disarm before the upload")
         missing, wrong = list(values), {}
         for attempt in range(REBOOTS + 1):
-            # a name that the firmware does not have yet gets no answer: the list skips the 3 waits for each before the reboot
-            names = _param_names(m) if hasattr(m, "param_fetch_all") else None
+            # a name that the firmware does not have yet gets no answer: the list skips the 3 waits for each before the reboot.
+            # Only before it: just after a reboot the list is short (ArduPlane SITL 4.7.3: 1497 of 1651, no SCR_HEAP_SIZE).
+            names = _param_names(m) if attempt == 0 and hasattr(m, "param_fetch_all") else None
             answers = {name: _set(m, name, values[name]) if names is None or name in names else None
                        for name in missing if name not in WAIT}
             for name in WAIT.keys() & missing:  # after the others of this pass: it waits while one of its own is unset

@@ -157,3 +157,21 @@ def test_the_frame_class_waits_for_the_tilt_type(monkeypatch, tmp_path):
     monkeypatch.setattr(upload, "_reboot", reboot)
     upload.upload(tmp_path, "fake", log=lambda *_: None)
     assert frame_class_at_reboot[0] is None and link.values == {"Q_FRAME_CLASS": 10.0, "Q_TILT_ENABLE": 1.0, "Q_TILT_TYPE": 3.0}
+
+
+def test_a_parameter_missing_from_the_list_after_a_reboot_is_still_sent(monkeypatch, tmp_path):
+    """Just after a reboot ArduPlane lists fewer parameters (1497 of 1651 in SITL 4.7.3: SCR_HEAP_SIZE was not in the
+    list) and the count of the list agrees with it. The list says only which names to skip before the first reboot."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE"})
+    _setup(monkeypatch, tmp_path, link, after_reboot={"INS_HNTCH_FREQ"})
+    listed = link.param_fetch_all
+
+    def late_list():  # INS_HNTCH_FREQ exists after the reboot, but the list does not have it yet
+        listed()
+        link.listing = [x for x in link.listing if x.param_id != "INS_HNTCH_FREQ"]
+        for x in link.listing:
+            x.param_count = len(link.listing)
+
+    link.param_fetch_all = late_list
+    assert upload.upload(tmp_path, "fake", log=lambda *_: None) == {"set": 3, "script": None}
+    assert link.values["INS_HNTCH_FREQ"] == 80.5
