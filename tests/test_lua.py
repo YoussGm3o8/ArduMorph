@@ -1009,8 +1009,8 @@ def test_lua_guard_writes_amrg_with_the_axis_the_reason_and_the_factor():
     state.gyro_len = 0.3
     for _ = 1, 25 * 2 do update() end
     local slew = amrg()
-    -- fast path on pitch, after the roll count stops
-    state.srate = {0.2, 40.0, 0.2}
+    -- fast path, on roll again (the gyro oscillates on that axis)
+    state.srate = {40.0, 0.2, 0.2}
     state.gyro_len = 1.2
     for _ = 1, 25 * 1 do update() end
     print('{"slew":' .. slew .. ',"all":' .. amrg() .. '}')
@@ -1084,3 +1084,23 @@ def test_lua_guard_learns_the_gyro_level_of_a_vehicle_with_4_5_deg_s_of_hover_vi
     """
     out = _run_lua(p.script, scenario, init=init)
     assert out["gr"] == pytest.approx(1.0)
+
+
+@pytest.mark.skipif(LUA_BIN is None, reason="lua5.3 not installed")
+def test_lua_guard_fast_trip_ignores_a_flip_with_a_slew_rate_far_above_the_limit():
+    """The fast trip needs 5 x the limit (25): the flip test with 25.0 never ran it. A roll flip with 50 on all axes must not trip any axis."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.srate = {50.0, 50.0, 50.0}
+    for i = 1, 5 do state.gyro_dc = 6.3 * i / 5; update() end
+    for _ = 1, 15 do update() end
+    for i = 4, 0, -1 do state.gyro_dc = 6.3 * i / 5; update() end
+    for _ = 1, 12 do update() end
+    state.srate = {0.2, 0.2, 0.2}
+    for _ = 1, 25 * 3 do update() end
+    local v = state.logs[#state.logs].vals
+    print(string.format('{"g":[%.3f,%.3f,%.3f]}', v[3], v[4], v[5]))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["g"] == pytest.approx([1.0, 1.0, 1.0])
