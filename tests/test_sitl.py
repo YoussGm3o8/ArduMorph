@@ -399,3 +399,25 @@ def test_upload_of_a_tiltrotor_to_a_new_arduplane(tmp_path, name):
         assert m.recv_match(type="HEARTBEAT", blocking=True, timeout=10) is not None  # still running
         m.close()
         s.mav = upload._connect(device, 115200)
+
+
+def test_a_run_without_a_script_removes_the_script_of_an_earlier_run(tmp_path, monkeypatch):
+    """No SITL binary is started: the constructor only prepares the run directory."""
+    from conftest import example
+
+    from ardumorph import physics
+    from ardumorph.spec import parse_spec
+
+    binary = tmp_path / "a/b/c/arducopter"
+    parm = tmp_path / "Tools/autotest/default_params/copter.parm"
+    parm.parent.mkdir(parents=True)
+    parm.write_text("")
+    monkeypatch.setattr(sitl, "binary", lambda plane, heli: binary)
+    run = tmp_path / "run"
+    (run / "scripts").mkdir(parents=True)
+    (run / "scripts/ardumorph.lua").write_text("-- the script of an earlier run")
+    vehicle = physics.analyze(parse_spec(example("quad5")))
+    sitl.Sitl(vehicle, run, {"SCR_ENABLE": 1})
+    assert not (run / "scripts/ardumorph.lua").exists()
+    sitl.Sitl(vehicle, run, {}, "-- new")
+    assert (run / "scripts/ardumorph.lua").read_text() == "-- new"

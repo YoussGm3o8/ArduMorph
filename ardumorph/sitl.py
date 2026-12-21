@@ -753,7 +753,7 @@ class Sitl:
         self.hover_mode = "FBWB" if is_pure_plane else ("QHOVER" if plane else "ALT_HOLD")
 
         (self.run_dir / "scripts").mkdir(parents=True, exist_ok=True)
-        for old in list(self.run_dir.glob("logs/*")) + [self.run_dir / "eeprom.bin"]:
+        for old in list(self.run_dir.glob("logs/*")) + [self.run_dir / "eeprom.bin", self.run_dir / "scripts/ardumorph.lua"]:  # a script of an earlier run too
             old.unlink(missing_ok=True)
         if script:
             (self.run_dir / "scripts/ardumorph.lua").write_text(script, encoding="utf-8")
