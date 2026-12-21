@@ -279,16 +279,6 @@ def _wing_geom(span: float, area: float, incidence: float, dihedral: float, swee
     return chord, span_dir, normal, aspect, pos, span_s, normal_s
 
 
-def wing_frame(wing):
-    """Unit vectors: chord (to the leading edge), span (to the right tip) and normal (to the upper side)."""
-    p = wing.position
-    chord, span_dir, normal, _, _, _, _ = _wing_geom(
-        float(wing.span), float(wing.area), float(wing.incidence), float(getattr(wing, "dihedral", 0.0)),
-        float(getattr(wing, "sweep", 0.0)), float(p[0]), float(p[1]), float(p[2]),
-    )
-    return chord, span_dir, normal
-
-
 def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     """Force and moment about the CG from the wing, for the velocity of the CG through the air and the body rate.
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.

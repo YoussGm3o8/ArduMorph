@@ -29,7 +29,6 @@ FIGURE_OF_MERIT = 0.75
 CT_COEF = 0.22  # static C_T = CT_COEF * pitch/diameter * (blades/2)^0.8
 DRIVE_RESISTANCE = 3.0  # hot winding + ESC + wiring, as a multiple of the motor resistance (bench value, no battery sag)
 GYRO_FILTER_MIN, GYRO_FILTER_MAX = 20.0, 256.0  # Hz, firmware range of INS_GYRO_FILTER
-TAU_LOOP = 1.5 / LOOP_HZ  # sample-and-hold plus computation
 FLEX_HZ_M = 15.0  # first arm bending mode of a soft frame = value / arm length; a stiff frame has twice this
 FLTT_MAX = (100.0, 100.0, 50.0)  # upper range of ATC_RAT_x_FLTT for roll, pitch, yaw
 

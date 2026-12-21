@@ -31,7 +31,6 @@ class Rotor:
     no_load_current: float | None = None
     motor_mass: float | None = None
     stator_diameter: float | None = None
-    stator_height: float | None = None
     prop_diameter: float | None = None
     prop_pitch: float | None = None
     prop_blades: int | None = None
@@ -626,7 +625,6 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
             no_load_current=i0,
             motor_mass=m_mass,
             stator_diameter=stator_d_mm * 1e-3 if stator_d_mm is not None else None,
-            stator_height=stator_h_mm * 1e-3 if stator_h_mm is not None else None,
             prop_diameter=d_in * inch if d_in is not None else None,
             prop_pitch=p_in * inch if p_in is not None else None,
             prop_blades=blades,

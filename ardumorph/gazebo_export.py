@@ -51,6 +51,15 @@ def _inertia_flu(inertia_frd: np.ndarray) -> np.ndarray:
     return r @ np.asarray(inertia_frd, dtype=float) @ r.T
 
 
+def _servo(params: dict, ch: int, function: int, trim: int | None = 1500) -> None:
+    """Set the SERVO function and the 1000..2000 us range of the 0-based channel `ch`."""
+    params[f"SERVO{ch + 1}_FUNCTION"] = function
+    params[f"SERVO{ch + 1}_MIN"] = 1000
+    params[f"SERVO{ch + 1}_MAX"] = 2000
+    if trim is not None:
+        params[f"SERVO{ch + 1}_TRIM"] = trim
+
+
 def _shift(mass: float, r: np.ndarray) -> np.ndarray:
     return mass * (float(r @ r) * np.eye(3) - np.outer(r, r))
 
@@ -473,10 +482,7 @@ def _add_heli_elements(
         )
         plugins_xml.append(_apply_joint_force_xml(jname))
         controls_xml.append(_position_control_xml(ch, jname, mult, -0.5, p_gain=12.0, d_gain=0.15, cmd_max=10.0))
-        params[f"SERVO{ch + 1}_FUNCTION"] = 33 + ch
-        params[f"SERVO{ch + 1}_MIN"] = 1000
-        params[f"SERVO{ch + 1}_MAX"] = 2000
-        params[f"SERVO{ch + 1}_TRIM"] = 1500
+        _servo(params, ch, 33 + ch)
 
     # Collective pitch dummy joint (SERVO3 = Motor3, fn 35).
     # Keep minimum collective at +1.5 deg so thrust-tilt cyclic retains authority during descent.
@@ -495,10 +501,7 @@ def _add_heli_elements(
     )
     plugins_xml.append(_apply_joint_force_xml("collective_joint"))
     controls_xml.append(_position_control_xml(2, "collective_joint", col_span, col_min_rad / col_span, p_gain=10.0, d_gain=0.05, cmd_max=2.5))
-    params["SERVO3_FUNCTION"] = 35
-    params["SERVO3_MIN"] = 1000
-    params["SERVO3_MAX"] = 2000
-    params["SERVO3_TRIM"] = 1500
+    _servo(params, 2, 35)
 
     # Main rotor disc spinning at head_rpm driven by SERVO8 (HeliRSC, fn 31, setpoint 70%).
     child_inertials.append((m_main, p_hub, i_main))
@@ -535,10 +538,7 @@ def _add_heli_elements(
         "<rotorVelocitySlowdownSim>1</rotorVelocitySlowdownSim>"
         "</control>"
     )
-    params["SERVO8_FUNCTION"] = 31  # HeliRSC
-    params["SERVO8_MIN"] = 1000
-    params["SERVO8_MAX"] = 2000
-    params["SERVO8_TRIM"] = 1000
+    _servo(params, 7, 31, trim=1000)  # HeliRSC
 
     # Tail rotor at (-tail_arm, 0, h.rotor_height) with variable-pitch blades driven by SERVO4 (Motor4, fn 36).
     tail_arm = h.tail_arm or (1.2 * r_tip)
@@ -571,10 +571,7 @@ def _add_heli_elements(
     )
     plugins_xml.append(_apply_joint_force_xml("tail_pitch_joint"))
     controls_xml.append(_position_control_xml(3, "tail_pitch_joint", 2.0 * tail_max_rad, -0.5, p_gain=10.0, d_gain=0.05, cmd_max=2.5))
-    params["SERVO4_FUNCTION"] = 36
-    params["SERVO4_MIN"] = 1000
-    params["SERVO4_MAX"] = 2000
-    params["SERVO4_TRIM"] = 1500
+    _servo(params, 3, 36)
 
     links_xml.append(
         '<link name="rotor_tail">'
@@ -679,10 +676,7 @@ def _add_vane_elements(
             "</plugin>"
         )
         controls_xml.append(_position_control_xml(ch, jname, 2.0 * max_rad, -0.5))
-        params[f"SERVO{ch + 1}_FUNCTION"] = 33 + ch
-        params[f"SERVO{ch + 1}_MIN"] = 1000
-        params[f"SERVO{ch + 1}_MAX"] = 2000
-        params[f"SERVO{ch + 1}_TRIM"] = 1500
+        _servo(params, ch, 33 + ch)
 
 
 def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[str, dict, float]:
@@ -817,10 +811,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             controls_xml.append(
                 _position_control_xml(t_ch, tilt_joint, tilt_mult, tilt_off, p_gain=_SERVO_P, d_gain=0.0, cmd_max=10.0)
             )
-            params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
-            params[f"SERVO{t_ch + 1}_MIN"] = 1000
-            params[f"SERVO{t_ch + 1}_MAX"] = 2000
-            params[f"SERVO{t_ch + 1}_TRIM"] = tilt_trim
+            _servo(params, t_ch, t_fn, trim=tilt_trim)
             parent_link = tilt_link
         elif i == tri_yaw_idx:
             # Tricopter tail yaw servo (function 39 of export.servo_functions: SERVO7 on a multirotor; range MOT_YAW_SV_ANGLE,
@@ -853,10 +844,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             controls_xml.append(
                 _position_control_xml(yaw_servo, yaw_joint, sign * 2.0 * max_rad, -0.5, p_gain=kp, d_gain=0.0, cmd_max=10.0)
             )
-            params[f"SERVO{yaw_servo + 1}_FUNCTION"] = 39
-            params[f"SERVO{yaw_servo + 1}_MIN"] = 1000
-            params[f"SERVO{yaw_servo + 1}_MAX"] = 2000
-            params[f"SERVO{yaw_servo + 1}_TRIM"] = 1500
+            _servo(params, yaw_servo, 39)
             params["MOT_YAW_SV_ANGLE" if kind == "multirotor" else "Q_M_YAW_SV_ANGLE"] = param_export._round(math.degrees(max_rad))
             parent_link = yaw_link
         elif is_bicopter or (ts_bicopter and 75 in ts_channels):
@@ -888,10 +876,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             controls_xml.append(
                 _position_control_xml(t_ch, tilt_joint, -2.0 * max_rad, -0.5, p_gain=_SERVO_P, d_gain=0.0, cmd_max=10.0)
             )
-            params[f"SERVO{t_ch + 1}_FUNCTION"] = t_fn
-            params[f"SERVO{t_ch + 1}_MIN"] = 1000
-            params[f"SERVO{t_ch + 1}_MAX"] = 2000
-            params[f"SERVO{t_ch + 1}_TRIM"] = 1500
+            _servo(params, t_ch, t_fn)
             parent_link = tilt_link
 
         rotor_link = f"rotor_{i}"
@@ -929,9 +914,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             servo_ch = rotor_channel_offset + ch
             servo_fn = _motor_servo_function(ch)
         controls_xml.append(_rotor_control_xml(servo_ch, rotor_joint, prop_i, rotor.spin))
-        params[f"SERVO{servo_ch + 1}_FUNCTION"] = servo_fn
-        params[f"SERVO{servo_ch + 1}_MIN"] = 1000
-        params[f"SERVO{servo_ch + 1}_MAX"] = 2000
+        _servo(params, servo_ch, servo_fn, trim=None)
 
     # --- Forward cruise propeller (planes and quadplanes) ---
     if kind in ("plane", "quadplane"):
@@ -962,10 +945,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         plugins_xml.append(_blade_lift_drag_xml("prop_cruise", prop_c, diam_c, 1, 1.0))
         plugins_xml.append(_apply_joint_force_xml("prop_cruise_joint"))
         controls_xml.append(_rotor_control_xml(2, "prop_cruise_joint", prop_c, 1))
-        params["SERVO3_FUNCTION"] = 70  # Throttle
-        params["SERVO3_MIN"] = 1000
-        params["SERVO3_MAX"] = 2000
-        params["SERVO3_TRIM"] = 1000
+        _servo(params, 2, 70, trim=1000)  # Throttle
 
     # --- Wings & control surfaces ---
     surf_plan = _surface_plan(spec) if spec.wings else []
@@ -1025,10 +1005,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 )
             )
             controls_xml.append(_position_control_xml(s["channel"], jname, s["multiplier"], s["offset"]))
-            params[f"SERVO{s['channel'] + 1}_FUNCTION"] = s["function"]
-            params[f"SERVO{s['channel'] + 1}_MIN"] = 1000
-            params[f"SERVO{s['channel'] + 1}_MAX"] = 2000
-            params[f"SERVO{s['channel'] + 1}_TRIM"] = 1500
+            _servo(params, s["channel"], s["function"])
 
         # Split symmetric aileron/elevon wing into left/right controlled panels + optional fixed center panel.
         paired = [s for s in wing_surfs if s["side"] != 0.0]
@@ -1072,10 +1049,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                     )
                 )
                 controls_xml.append(_position_control_xml(s["channel"], jname, s["multiplier"], s["offset"]))
-                params[f"SERVO{s['channel'] + 1}_FUNCTION"] = s["function"]
-                params[f"SERVO{s['channel'] + 1}_MIN"] = 1000
-                params[f"SERVO{s['channel'] + 1}_MAX"] = 2000
-                params[f"SERVO{s['channel'] + 1}_TRIM"] = 1500
+                _servo(params, s["channel"], s["function"])
         if not paired:
             unpaired_surface(wing_surfs[0], wing.area)
         else:
