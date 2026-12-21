@@ -202,7 +202,7 @@ g4 = Ixx / Iyy
 g5 = Izz / sqrt(Ixx * Iyy)
 g6 = maximum thrust / (m * g)
 g7 = (tau_m + tau_loop + tau_filt) / tau_m
-     tau_loop = 1.5 / 400 s,   tau_filt = sqrt(2) / (2 pi * INS_GYRO_FILTER)
+     tau_loop = 1.5 / loop_hz,   tau_filt = sqrt(2) / (2 pi * INS_GYRO_FILTER)
 ```
 
 The morphology encoding `mu` maps each value to the range -1 to 1:
@@ -277,7 +277,7 @@ Sources: `ardumorph/sim.py`, `tune.py`, `surrogate.py`, `predict.py`.
 
 ### Loop model
 
-The model is one axis of the ArduCopter 4.7 attitude controller at 400 Hz:
+The model is one axis of the ArduCopter 4.7 attitude controller at the loop rate of the vehicle (`controller.loop_hz`, 400 Hz by default):
 
 - Rate loop: `AC_PID` with target filter (FLTT), error filter (FLTE), D filter (FLTD) and integrator limit 0.5.
 - Angle loop: angle P with the square-root controller.
@@ -344,7 +344,7 @@ cost = 1.0 * mean( (angle error / 20 deg)^2 )
      + 500 * mean( (command step)^2 )
 ```
 
-The command step is the change of the mixer command in one loop step.
+The command step is the change of the mixer command in 2.5 ms (one loop step at 400 Hz). At another loop rate, the cost scales the step to this time.
 ArduMorph calculates the cost from the frequency response of the closed loop (Parseval).
 It is equal to the cost of a time simulation of the same loop.
 
@@ -638,10 +638,10 @@ An oscillation from too much loop gain moves the vehicle. Thus the level stops a
 The 1.0 s airborne warmup seeds the baseline from real hover vibration instead of ground-idle zeros, while the 3 s delay protects normal lift-off transients and the 0.4 s severe-divergence path catches runaway gain errors early.
 The level does not learn from a slew rate above the limit. Such a slew rate does not count while the vehicle does not move.
 Limit: if the vibration in the gyro signal is 6 deg/s RMS or more, the level stops, and the guard operates.
-In SITL, this occurred on 1 of 3 vehicles with 3 times the vibration of the noise plant (refer to section 3 of [results.md](results.md)).
+In SITL, this occurred on 1 of 3 vehicles with 3 times the vibration of the noise plant.
 Set `AMRF_OSC` above the hover slew rate for such a vehicle.
 The body rate cannot separate this vibration from an oscillation: an oscillation from too much loop gain gave the same RMS body rate.
-The earlier guard had only the fixed limit `AMRF_OSC`. It operated on correct vehicles with much gyro noise or vibration (refer to sections 3 and 4 of [results.md](results.md)).
+The earlier guard had only the fixed limit `AMRF_OSC`. It operated on correct vehicles with much gyro noise or vibration.
 The guard can still operate on a correct vehicle if the vibration increases suddenly. Thus the cut must not make a correct vehicle oscillate.
 One factor on P, I and D does not obey this rule: it leaves 10 to 20 deg of phase margin.
 The cut above moves the full loop down in frequency.

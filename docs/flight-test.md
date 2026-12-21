@@ -170,6 +170,10 @@ crossover (Hz) = rate P * authority / (2 * pi)
 
 This flight measures the roll and pitch loops of the control surfaces. It needs no Lua script change.
 
+The standard ArduPlane 4.7 firmware does not have system identification: `AP_PLANE_SYSTEMID_ENABLED` is on in SITL only.
+Build a firmware for your board with **Enable systemID support** (Plane) on the [ArduPilot custom build server](https://custom.ardupilot.org). The option needs QuadPlane support.
+Without it, the `SID_AXIS` parameters do not exist.
+
 1. Set `SID_AXIS` to 22 (roll) or 23 (pitch), `SID_MAGNITUDE` to 3 (degrees), `SID_F_START_HZ` to 0.1, `SID_F_STOP_HZ` to 20 (8 for a 50 Hz loop) and `SID_T_REC` to 120.
 2. Set `RCx_OPTION` to 184 for a two-position switch.
 3. Fly level in CRUISE at 100 m or more, in calm air, with 3 km of free space ahead.

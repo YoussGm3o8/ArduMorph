@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Oscillation guard (new design): it reads the gyro without its slow part, so a flip, a turn or a stick reversal does not trip it. A second count finds an oscillation with a low slew rate. The gain cuts are 0.80, 0.65, then 0.7 times for each trip, and stay until the disarm. A severe oscillation goes directly to 0.65. The `AMRG` log message has each cut and its reason. `bench/guard.py` flies the guard in SITL.
+- Slew limit: `predict` sets `ATC_RAT_x_SMAX` (`Q_A_RAT_x_SMAX`) from the tuned loop. Before, ArduCopter had no limit and a QuadPlane had the default 50.
+- Log analysis: `ardumorph analyze` shows the guard cuts and the lowest `Dmod` of each axis. A chirp is measured only from its start to its logged end.
+- Battery: `battery.chemistry` (LiPo, LiHV, Li-ion, semi-solid, LiFePO4) sets the voltages, the resistance and the capacity estimates. `battery.c_rating` gives a warning when the current is too high.
+- Part catalogs: propellers and batteries from [FPV-DB](https://fpv-db.com) (CC BY 4.0) in the app.
+- Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.
 - Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
 - Report of a plane (fix): it has no authority and no invariants of the placeholder rotors, it does not ask for `mass.arm_kg`, it says that `battery.mass_kg` is an estimate, and the gain table has the rate FF.
 - Log analysis (fix): `ardumorph analyze` reads a log with no rate controller on one axis (yaw of a flying wing). Before, it stopped. `PIDY` of a QuadPlane is no longer the VTOL yaw loop.
@@ -64,7 +70,7 @@
 - SITL check (fix): the model margins of a wing flight use the loop rate of the vehicle. Before, 400 Hz: at 200 Hz, `wing45` showed 62.0 deg hover pitch margin in place of 60.1 deg.
 - Report (fix): the sport limit is 4.5 dB. Before, the report rounded it to "4 dB".
 - App (fix): a powered plane keeps its motor, propeller and battery (they give the level speed). An edit of `prop.torque_scale` keeps the other calibration values. **Helicopter (Dual)** loads a tandem helicopter starter. **Sport** shows only when predict accepts it (a calibrated matrix multirotor or Tricopter). The catalog motor name clears when the motor fields change or another file loads.
-- Docs (fix): `docs/results.md` section 7 no longer says that planes, QuadPlanes and tiltrotors have measured margins. `docs/commands.md` says that the tandem helicopter calibration is not checked in SITL. `docs/limits.md` lists the six plant variants. `docs/gazebo-export.md` no longer describes SingleCopter and CoaxCopter vanes.
+- Docs (fix): `docs/commands.md` says that the tandem helicopter calibration is not checked in SITL. `docs/limits.md` lists the six plant variants. `docs/gazebo-export.md` no longer describes SingleCopter and CoaxCopter vanes.
 - Motor catalog: 128 MAD Components motors (2806 to 8318 EEE, IPE and PRO, BSC, FS and CM), from the MAD 2026 brochures and product pages. MAD prints the stator size on its BSC pages only, and each of these agrees with the model number. For the other 4-digit models, the stator size comes from the model number, and the notes of the motor say so. M-series and V-series motors have no stator size and are not in the app list. The catalog now has 173 usable motors.
 - Motor catalog: `ardumorph/data/motors.json` has 45 motors (T-Motor, SunnySky, EMAX, iFlight, Scorpion, BrotherHobby) with KV, stator size, resistance, no-load current and mass from the data sheet of the maker; each motor has its source URL. In the app, **Motor from the catalog** fills the motor fields and shows the source, and warns when the battery cells are outside the range of the maker.
 - Multirotor level speed (fix): the full thrust is the thrust to weight of the model times the weight. Before, it was the weight over the hover throttle, which misses the thrust at `MOT_SPIN_MIN`: 10 to 44 % too much thrust on the examples, so the top speed and the wind limit were too high (`quad5`: 12.3 to 8.5 m/s with no lean limit).
