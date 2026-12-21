@@ -106,6 +106,7 @@ def _battery_resistance(log, start: float, end: float) -> float | None:
     if bat is None or not {"Inst", "Volt", "Curr"} <= bat.keys():
         return None
     take = (bat["Inst"] == bat["Inst"].min()) & (bat["t"] >= start) & (bat["t"] <= end)
+    take &= np.isfinite(bat["Volt"]) & np.isfinite(bat["Curr"])  # Curr is NaN without a current sensor
     t, volt, amp = bat["t"][take], bat["Volt"][take].astype(float), bat["Curr"][take].astype(float)
     if len(t) < BATTERY_MIN_SAMPLES or np.ptp(t) <= 0:
         return None
@@ -223,7 +224,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
     at = lambda name: np.interp(grid, flight["t"], flight[name])
 
     plant, plant_dt, warn = _logged_plant(vehicle, logged, hover, dt)
-    battery = _battery_resistance(log, flight["t"][0], flight["t"][-1])
+    battery = None if vehicle.spec.heli is not None else _battery_resistance(log, flight["t"][0], flight["t"][-1])  # no pack model of a helicopter
     fit_tau = _fits_motor_tau(vehicle.spec)
     # a helicopter rotor gives rate damping as well as authority, and both are moments over the inertia: below the flap
     # frequency the rate response is ka / damping and does not show the inertia. The fit scales the two together
@@ -310,7 +311,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
         for mot in out.get("motors", []):  # a per-motor time constant overrides motor.tau_s, so it takes the same scale
             if "tau_s" in mot:
                 mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
-    if m.battery_ohm is not None and spec.battery_resistance is None:  # a resistance that the user gave stays: the CLI reports both
+    if m.battery_ohm is not None and spec.battery_resistance is None and spec.heli is None:  # a resistance that the user gave stays: the CLI reports both
         out["battery"]["resistance_mohm"] = float(f"{1e3 * m.battery_ohm:.3g}")
     case = analyze(parse_spec(out)).min
     target_ka = m.ka * vehicle.min.ka

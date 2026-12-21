@@ -79,17 +79,23 @@ def _set(m, name, value, tries=3, wait=1.5):
 
 
 def _param_values(m, timeout=60.0, quiet=3.0):
-    """The parameters that the firmware has now, name -> value (PARAM_REQUEST_LIST), or None when the list is not complete."""
+    """The parameters that the firmware has now, name -> value (PARAM_REQUEST_LIST), or None when the list is not complete.
+    A radio link can lose messages: a second list fills the gaps of the first."""
+    names = {}
+    return _param_list(m, names, timeout, quiet) or _param_list(m, names, timeout, quiet)
+
+
+def _param_list(m, names, timeout, quiet):
+    """Add one PARAM_REQUEST_LIST to names. Returns names when it is complete, else None."""
     m.param_fetch_all()
-    names, count, end, last = {}, None, time.time() + timeout, time.time()
+    end, last = time.time() + timeout, time.time()
     while time.time() < end and time.time() - last < quiet:
         msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
         if msg is None or not _ours(m, msg):
             continue
         last = time.time()
         names[msg.param_id] = msg.param_value
-        count = msg.param_count
-        if len(names) >= count:
+        if len(names) >= msg.param_count:
             return names
     return None
 
@@ -177,7 +183,7 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
             names = None
             if attempt == 0:
                 if hasattr(m, "param_fetch_all"):
-                    names = _param_values(m) or _param_values(m)  # a radio link can lose a message: ask again
+                    names = _param_values(m)
                 if names is not None:
                     backup, warnings = _backup(names, backup_dir or out, log), _battery_warning(names, values)
                     _log_changes(names, values, log)

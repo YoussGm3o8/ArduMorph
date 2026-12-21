@@ -258,11 +258,11 @@ def test_a_dry_run_without_a_complete_list_is_an_error(monkeypatch, tmp_path):
     assert link.values == {} and link.closed
 
 
-def test_the_upload_asks_two_times_for_the_list_and_returns_its_warnings(monkeypatch, tmp_path):
+def test_the_upload_returns_its_warnings(monkeypatch, tmp_path):
     """The app does not show the log: it needs the warnings in the result."""
     link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
     _setup(monkeypatch, tmp_path, link)
-    answers = [None, {"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "INS_HNTCH_FREQ": 80.0, "BATT_MONITOR": 0.0}]
+    answers = [{"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "INS_HNTCH_FREQ": 80.0, "BATT_MONITOR": 0.0}]
     monkeypatch.setattr(upload, "_param_values", lambda _m: answers.pop(0))
     (tmp_path / "ardumorph.param").write_text("ATC_RAT_RLL_P,0.1\nMOT_BAT_VOLT_MAX,16.8\n", encoding="utf-8")
     link.known.add("MOT_BAT_VOLT_MAX")
@@ -271,3 +271,20 @@ def test_the_upload_asks_two_times_for_the_list_and_returns_its_warnings(monkeyp
     monkeypatch.setattr(upload, "_param_values", lambda _m: None)
     result = upload.upload(tmp_path, "fake", log=lambda *_: None)
     assert result["backup"] is None and any("no backup" in w for w in result["warnings"])
+
+
+def test_the_second_parameter_list_fills_the_gaps_of_the_first(monkeypatch, tmp_path):
+    """A radio link that loses 0.2 % of the messages loses about 3 of 1500 parameters each time: two full lists in a row are rare,
+    but the two lists together are complete."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"}, current={"ATC_RAT_RLL_P": 0.135})
+    _setup(monkeypatch, tmp_path, link)
+    full, lost = link.param_fetch_all, ["SCR_ENABLE", "ATC_RAT_RLL_P"]
+
+    def lossy():
+        full()
+        name = lost.pop(0)
+        link.listing = [x for x in link.listing if x.param_id != name]
+
+    link.param_fetch_all = lossy
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)
+    assert set(upload.read_param_file(result["backup"])) == {"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"}

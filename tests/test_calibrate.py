@@ -584,13 +584,15 @@ def test_a_canted_frame_calibrates_the_yaw_error_in_izz_not_in_torque_scale(tmp_
     assert analyze(parse_spec(out)).min.ka[2] == pytest.approx(1.15 * analyze(parse_spec(d)).min.ka[2], rel=0.05)
 
 
-def _add_bat(path, resistance, steady=False, seed=3):
+def _add_bat(path, resistance, steady=False, seed=3, nan_every=0):
     """BAT rows at 10 Hz after the RATE rows: a pack with a drifting open-circuit voltage, the sag R I and sensor noise.
     steady: a hover with no current variation."""
     rng = np.random.default_rng(seed)
     t = np.arange(0.0, 41.0, 0.1)
     current = 20.0 + (0.05 * rng.normal(size=len(t)) if steady else 4 * np.sin(2 * np.pi * 0.7 * t) + 3 * np.sin(2 * np.pi * 1.9 * t + 1) + 0.3 * rng.normal(size=len(t)))
     volt = 16.0 - 0.01 * t - resistance * current + 0.02 * rng.normal(size=len(t))  # 0.01 V/s: the pack drains while it hovers
+    if nan_every:
+        current[::nan_every] = np.nan
     rows = [(int(a * 1e6), 0, v, v + 0.1, i) for a, v, i in zip(t, volt, current)]
     path.write_bytes(path.read_bytes() + _pack_message(51, "BAT", "QBfff", ["TimeUS", "Inst", "Volt", "VoltR", "Curr"], rows))
 
@@ -639,3 +641,24 @@ def test_the_battery_resistance_changes_the_report_and_not_the_gains():
     d = example("quad10")
     low, high = (predict(parse_spec(d | {"battery": d["battery"] | {"resistance_mohm": r}}), iters=20) for r in (5.0, 40.0))
     assert low.values == high.values and low.report != high.report
+
+
+@pytest.mark.parametrize("bat_ok", [True, False])
+def test_battery_samples_that_are_not_numbers_are_left_out(tmp_path, bat_ok):
+    """The firmware logs BAT.Curr = NaN without a current sensor. A few such samples must not hide the resistance, and a log with
+    only such samples (a voltage-only monitor) gives no resistance and no error."""
+    d = example("quad10")
+    hover_log(tmp_path / "hover.bin", d)
+    _add_bat(tmp_path / "hover.bin", 0.012, nan_every=20 if bat_ok else 1)
+    m = calibrate.calibrate(d, tmp_path / "hover.bin")[1]
+    assert m.battery_ohm == (pytest.approx(0.012, rel=0.15) if bat_ok else None)
+
+
+def test_a_helicopter_without_a_battery_table_ignores_the_battery_rows(monkeypatch):
+    """[battery] is optional for a helicopter and its model does not use it. Before: KeyError 'battery' after the fit."""
+    d = example("heli500")
+    assert "battery" not in d
+    v = analyze(parse_spec(d))
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v.min.hover, ka=np.ones(3), tau=1.0, battery_ohm=0.012))
+    out, _ = calibrate.calibrate(d, "unused.bin")
+    assert "battery" not in out
