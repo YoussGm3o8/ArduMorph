@@ -71,6 +71,15 @@ def plant_seed(set_name: str, k: int, seed: int) -> int:
     return 10000 + 10 * (10 * seed + k) if set_name != "random100" else 10 * k + 100003 * seed
 
 
+def quick_sticks(s):
+    """Roll, pitch, then yaw quickly from side to side, half way, four times: step 5 of the maiden hover in docs/flight-test.md."""
+    for channel in (0, 1, 3):
+        for pwm in 4 * (1700, 1300) + (1500,):
+            s.rc[channel] = pwm
+            s.pump(0.5)
+    s.pump(4)
+
+
 def maiden(d: dict, run: Path, instance: int, rough) -> tuple[Path, dict]:
     """The first hover of docs/flight-test.md without payload: the log, and what the vehicle did in the air."""
     from ardumorph import logs, sitl
@@ -83,11 +92,7 @@ def maiden(d: dict, run: Path, instance: int, rough) -> tuple[Path, dict]:
         start, low = s.sim_time, [s.alt]
         s.on_tick = lambda: low.append(s.alt)
         s.pump(30)
-        for channel in (0, 1, 3):
-            for pwm in 4 * (1700, 1300) + (1500,):
-                s.rc[channel] = pwm
-                s.pump(0.5)
-        s.pump(4)
+        quick_sticks(s)
         end = s.sim_time
         s.land()
         log, texts = s.log_path(), list(s.texts)

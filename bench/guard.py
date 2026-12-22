@@ -11,7 +11,9 @@ bending mode at F Hz that the tune does not know). A row has the trips, the lowe
 Dmod of the firmware slew limiter (PIDR PIDP PIDY), the peak body rate, the time to the first trip and the time to stable
 (body rate RMS over 1 s below 10 deg/s, or below twice its level in the 5 s before the injection on a rough plant) after
 the injection. Plants: calm (gust 0), rough (sitl.Rough without gust) and gust (sitl.Rough with its default gust, same seeds).
-guard_final is the lowest factor of the three axes at the end of the watch. warmup_trips counts the trips before the start (take-off and warm-up). The time to stable starts
+guard_final is the lowest factor of the three axes at the end of the watch. warmup_trips counts the trips before the start (take-off and warm-up). first: the first flight of docs/flight-test.md with the first-flight
+tune, a hover of 30 s and quick sticks on each axis; every trip is false, and this tune moves most in a gust. --vehicles takes v000 to v099 also, the
+random multirotors of bench/flights.py. The time to stable starts
 SETTLE (1.5 s) after the start, after the excitation doublet. Needs ARDUMORPH_SITL_BIN and a Linux shell, as bench/flights.py. A case in OUT/guard.jsonl is not flown again.
 """
 import argparse
@@ -21,6 +23,7 @@ import multiprocessing
 import shutil
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -29,9 +32,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 import flights  # noqa: E402
 
 NAMES = ("quad5", "quad10", "hexa15", "x8_coax", "deadcat7", "tquad")
-CASES = ("aggressive", "smooth", "gain6", "gain12", "gain20", "flex15", "flex25", "flex40")
+CASES = ("first", "aggressive", "smooth", "gain6", "gain12", "gain20", "flex15", "flex25", "flex40")
 STABLE = 10.0  # deg/s RMS body rate over 1 s; a rough plant vibrates more: twice its level before the injection
-FALSE = ("aggressive", "smooth")  # cases where every trip is false
+FALSE = ("first", "aggressive", "smooth")  # cases where every trip is false
 WATCH = 20.0  # s of flight after an injection
 SETTLE = 1.5  # s after the start: the excitation doublet (1 s) and its ring do not count for the time to stable
 
@@ -107,12 +110,13 @@ def measure(log, texts, start, crashed, end=np.inf, warmup_texts=()) -> dict:
 def fly(job: dict, instance: int, out: Path) -> dict:
     from ardumorph import sitl
     from ardumorph.predict import predict
+    from ardumorph.spec import parse_spec
 
     row = {k: job[k] for k in ("vehicle", "plant", "case", "commit")}
     run, t0 = out / "run" / f"{job['vehicle']}_{job['plant']}_{job['case']}", time.time()
     case = job["case"]
     try:
-        prediction = predict(job["make"]())
+        prediction = predict(parse_spec(job["spec"]), first_flight=case == "first")
         rough = {"rough": sitl.Rough(seed=job["plant_seed"], gust=0.0), "gust": sitl.Rough(seed=job["plant_seed"])}.get(job["plant"])
         flex = float(case[4:]) if case.startswith("flex") else 0.0  # injected after the start, as the gains
         with sitl.Sitl(prediction.vehicle, run, prediction.values, prediction.script, payload=0.0,
@@ -124,7 +128,10 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                 with s.airframe._lock:
                     s.airframe.flex_hz, s.airframe._flex_dt = flex, None
             try:
-                if case == "aggressive":
+                if case == "first":
+                    s.pump(30)
+                    flights.quick_sticks(s)
+                elif case == "aggressive":
                     manoeuvres(s)
                 elif case == "smooth":
                     smooth(s)
@@ -176,7 +183,7 @@ def table(out: Path):
     flown = [r for r in rows.values() if "error" not in r]
     false = [r for r in flown if r["case"] in FALSE]
     caught = [r for r in flown if r["case"] not in FALSE]
-    print(f"\nFalse trips: {sum(r['trips'] > 0 for r in false)} of {len(false)} aggressive and smooth flights. Warm-up trips: {sum(r.get('warmup_trips') or 0 for r in flown)}. "
+    print(f"\nFalse trips: {sum(r['trips'] > 0 for r in false)} of {len(false)} flights with no fault. Warm-up trips: {sum(r.get('warmup_trips') or 0 for r in flown)}. "
           f"Caught (no crash, stable at the end, and a trip or no oscillation): {sum(not r['crashed'] and r['stable_s'] is not None and (r['trips'] > 0 or r['stable_s'] == 0.0) for r in caught)} "
           f"of {len(caught)}. Crashed: {sum(r['crashed'] for r in flown)}.")
 
@@ -193,19 +200,19 @@ def main(argv):
     a = ap.parse_args(argv)
     if a.table:
         return table(a.out)
-    from ardumorph.spec import load_spec
-
     flights._check_checkout()
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / "guard.jsonl"
     done = {key(r) for r in (json.loads(x) for x in path.read_text().splitlines() if x.strip()) if "error" not in r} if path.exists() else set()
-    sha, todo = flights.commit(), []
+    sha, todo, names = flights.commit(), [], a.vehicles.split(",")
+    vehicles = [(n, 20000 + 10 * k, tomllib.loads((flights.ROOT / f"examples/{n}.toml").read_text(encoding="utf-8"))) for k, n in enumerate(NAMES) if n in names]
+    if any(n not in NAMES for n in names):
+        vehicles += [(n, flights.plant_seed("random100", k, 0), spec) for n, k, spec in flights.vehicles("random100") if n in names]
     for plant in a.plant.split(","):
         for case in a.cases.split(","):
-            for k, name in enumerate(NAMES):
-                if name in a.vehicles.split(",") and (name, plant, case) not in done:
-                    todo.append({"vehicle": name, "plant": plant, "case": case, "commit": sha, "plant_seed": 20000 + 10 * k,
-                                 "make": lambda n=name: load_spec(flights.ROOT / f"examples/{n}.toml")})
+            for name, seed, spec in vehicles:
+                if (name, plant, case) not in done:
+                    todo.append({"vehicle": name, "plant": plant, "case": case, "commit": sha, "plant_seed": seed, "spec": spec})
     print(f"{len(todo)} flights to fly, {len(done)} done", file=sys.stderr)
     if a.jobs == 1:
         return worker(todo, a.instance, a.out)

@@ -36,7 +36,10 @@ local AC = {
     STICK_CAP = 2.0, -- s. A pilot who moves the sticks for longer than this does not hold off the guard: an oscillation goes on.
     VIEW_C = math.cos(DATA.view), VIEW_S = math.sin(DATA.view),
     CUTS = {0.80, 0.65},  -- guard factor after the first and the second trip of an axis; the next trips use GUARD_STEP. A cut stays until the disarm.
-    DIFF = 0.13,          -- a gyro-only count needs an oscillation: the power of the change between two updates is this part of the AC power (about 1.4 Hz at 25 Hz). A smooth S-turn has 0.06.
+    -- a gyro-only count needs an oscillation: the power of the change between two updates is this part of the AC power (about 5 Hz at 25 Hz).
+    -- An oscillation from too much gain is above the crossover of the loop. A gust moves the vehicle below it (0.4 to 0.8, a smooth S-turn 0.06),
+    -- and a cut then takes away the control that holds the vehicle.
+    DIFF = 1.5,
     OSC_DEFAULT = 5,      -- AMRF_OSC default. The gyro-only floor AC.MIN scales with AMRF_OSC above it.
 }
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)

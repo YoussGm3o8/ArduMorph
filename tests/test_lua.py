@@ -448,6 +448,25 @@ def test_lua_guard_trips_on_a_gyro_oscillation_with_a_low_slew_rate():
     assert out["gr"] <= 0.81
 
 
+def test_lua_guard_does_not_cut_when_a_gust_moves_the_vehicle():
+    """The first-flight tune in the gusts of bench/flights.py: 12 deg/s RMS at 1 to 3 Hz with a slew rate of 0.5 to 2. The gyro count once
+    took this for an oscillation: it cut the gains to 0.25, and 38 of 96 random vehicles fell."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = GUARD_PREFIX + """
+    state.gyro_len = 0
+    state.srate = {2.0, 1.0, 0.5}
+    for i = 1, 25 * 20 do
+        local t = i / 25
+        state.gyro_dc = 0.2 * math.sin(2 * math.pi * 2.0 * t) + 0.2 * math.sin(2 * math.pi * 1.3 * t + 1) + 0.1 * math.sin(2 * math.pi * 3.1 * t)
+        update()
+    end
+    print(string.format('{"gains":%.3f,"n":%d}', gains(), #state.amrg))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["gains"] == pytest.approx(3.0) and out["n"] == 0
+
+
 def test_lua_guard_does_not_take_a_large_slow_oscillation_for_a_turn():
     """A yaw limit cycle of 1.2 Hz and +-170 deg/s has a 1 Hz low-pass of 110 deg/s: it is no turn, and the guard must cut."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)

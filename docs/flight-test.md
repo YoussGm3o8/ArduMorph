@@ -76,7 +76,7 @@ If the vehicle oscillates:
 The oscillation guard has three counts for each axis. [method.md](method.md), Layer 3, gives the details.
 
 - **Slew rate.** The slew rate of the rate controller output (`SRate` in the PID messages) is above 3 times its level in normal flight, and above `AMRF_OSC`. The body rate is above 6 deg/s RMS. This count trips after 1.5 s.
-- **Gyro.** The body rate of the axis oscillates above 3 deg/s RMS and above 3 times its level in calm flight. This count also trips after 1.5 s.
+- **Gyro.** The body rate of the axis oscillates above 5 Hz and 3 deg/s RMS, and above 3 times its level in calm flight. A gust moves the vehicle more slowly and does not trip the guard. This count also trips after 1.5 s.
 - **Severe oscillation.** The slew rate is above 5 times the limit and the axis oscillates at 45 deg/s RMS or more. This count trips after 0.4 s.
 
 Gyro noise and rotor vibration give a high slew rate, but the vehicle does not move. Thus they do not trip the guard.
