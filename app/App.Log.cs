@@ -81,26 +81,28 @@ public partial class MainView
 
         if (r["axes"]!.AsArray().Any(a => !a!.AsObject().ContainsKey("pm")) && (r["calibration"] ?? r["calibration_problem"]) != null)
         {
-            Section("Margins without a chirp", "From the stick movement in this hover and the vehicle in the fields. The lower number includes a frame that bends and a delay of the ESCs. This log does not show these two.", logPanel);
+            Section("Margins without a chirp", "For calm air, from the stick movement in this hover and the vehicle in the fields. The lower number includes 5 ms more delay of the ESCs and a frame that bends. With a slower ESC or a very soft frame, the margin can be below it.", logPanel);
             var flown = r["calibration"]?["flown"] as JsonArray ?? [];
-            if (r["calibration_problem"] is JsonValue why) logPanel.Children.Add(Text($"Not measured: {(string)why!}.", muted));
-            else if (flown.Count == 0) logPanel.Children.Add(Text("Not measured: the gains changed in this flight, or the vehicle is a helicopter.", muted));
+            if ((r["calibration_problem"] ?? r["calibration"]?["flown_problem"]) is JsonValue why) logPanel.Children.Add(Text($"Not measured: {(string)why!}.", muted));
             else
             {
                 string[] verdicts = [.. flown.Select(a => (string)a!["verdict"]!)];
-                var wrong = verdicts.Any(v => v is "high" or "low");
+                var wrong = verdicts.Any(v => v is "high" or "low" or "wrong");
                 logPanel.Children.Add(LogTable(["Axis", "Phase margin", "Gain margin", "Gains"], flown.Zip(verdicts, (a, v) =>
                 {
-                    var color = v switch { "good" => null, "near" => UiTheme.WarnFg(darkMode), _ => UiTheme.ErrFg(darkMode) };
+                    var color = v switch { "good" => null, "unknown" => muted, "near" => UiTheme.WarnFg(darkMode), _ => UiTheme.ErrFg(darkMode) };
+                    string Range(string key, string format, string unit) => v == "unknown" ? "–" : $"{F((double)a![key]![0]!, format)} to {F((double)a[key]![1]!, format)}{unit}";
                     return new[]
                     {
-                        Text(Title(a!["axis"])), Figure($"{F((double)a["pm"]![0]!, "0")} to {F((double)a["pm"]![1]!, "0")}°", color), Figure($"{F((double)a["gm"]![0]!, "0.0")} to {F((double)a["gm"]![1]!, "0.0")} dB", color),
-                        Figure(v switch { "good" => "Good", "near" => "Near the limit", "high" => "Too high", _ => "Too low" }, color),
+                        Text(Title(a!["axis"])), Figure(Range("pm", "0", "°"), color), Figure(Range("gm", "0.0", " dB"), color),
+                        Figure(v switch { "good" => "Good", "near" => "Near the limit", "high" => "Too high", "low" => "Too low", "unknown" => "Cannot tell", _ => "Wrong" }, color),
                     };
                 })));
-                logPanel.Children.Add(Text(wrong ? "These gains do not fit the vehicle. Make a new tune."
+                logPanel.Children.Add(Text((wrong ? "These gains do not fit the vehicle. Make a new tune."
                     : verdicts.Contains("near") ? "The vehicle is stable, but a margin can be below the limit. A new tune has more margin."
-                    : "No change is necessary."));
+                    : verdicts.Contains("unknown") ? "" : "The gains fit this vehicle.")
+                    + (verdicts.Contains("unknown") ? " Wind or small stick movements hide an axis. Fly again in calm air." : "")
+                    + (verdicts.Length > 0 && (string?)flown[0]!["source"] == "parameters" ? " The log has no PID messages, so the gains are those of its parameters." : "")));
                 var retune = UiTheme.ToolButton("Make a new tune from this log", () => Safe(async () =>
                 {
                     if (edits != logEdits) { outputDrawer.IsVisible = true; result.Text = "The airframe changed after you opened the log. Open the log again."; return; }

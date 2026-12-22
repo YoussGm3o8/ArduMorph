@@ -131,9 +131,10 @@ public class EaseOfUseTests
 
     static void Shot(Window w, string name)
     {
+        var frame = w.CaptureRenderedFrame();  // also without pictures: the audit after it reads the colors of a drawn frame
         if (Shots == null) return;
         Directory.CreateDirectory(Shots);
-        w.CaptureRenderedFrame()?.Save(Path.Combine(Shots, name + ".png"), new PngBitmapEncoderOptions());
+        frame?.Save(Path.Combine(Shots, name + ".png"), new PngBitmapEncoderOptions());
     }
 
     static void Note(string line)

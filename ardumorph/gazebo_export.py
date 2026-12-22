@@ -291,7 +291,8 @@ def _wing_lift_drag_xml(
 
 def _fixed_drag_xml(spec: Spec, cp_flu: np.ndarray) -> str:
     """The drag of the body and the profile drag of the wings. The drag of a LiftDrag wing is linear and zero at a zero angle of attack.
-    Two plates at 45 and -45 deg to the flight direction have a constant sum: one gets what the other loses when the angle of attack changes.
+    Two plates at 45 and -45 deg to the flight direction have a constant sum: one gets what the other loses when the angle of attack changes, up to 45 deg.
+    The drag is too low in sideslip and zero in backward flight.
     A plate across the flow has no force: the plugin needs a forward axis with a part along the velocity."""
     wing = max(spec.wings, key=lambda w: w.area)
     tilt = wing.incidence if abs(wing.incidence) > 0.25 else 0.0  # as in _wing_lift_drag_xml
