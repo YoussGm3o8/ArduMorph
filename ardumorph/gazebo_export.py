@@ -241,14 +241,13 @@ def _wing_lift_drag_xml(
     incidence: float,
     dihedral: float,
     cp_flu: np.ndarray,
-    cd0: float,
     control_joint: str | None = None,
     rad_to_cl: float = 0.0,
 ) -> str:
     """One gz-sim-lift-drag-system plugin for a wing or wing panel."""
     cla = 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
-    alpha_ref = 0.08  # representative cruise AoA (rad) for linear cda approximation
-    cda = cd0 / alpha_ref + (cla**2 * alpha_ref) / (math.pi * aero.OSWALD * aspect)
+    alpha_ref = 0.08  # representative cruise AoA (rad): the plugin has a linear drag, so only the induced drag is here (_fixed_drag_xml)
+    cda = (cla**2 * alpha_ref) / (math.pi * aero.OSWALD * aspect)
     # after the stall: the lift goes to 0 and the drag to that of a flat plate (2) at 90 deg. A tailsitter flies there in each transition
     past = math.pi / 2 - aero.STALL
     cla_stall, cda_stall = -cla * aero.STALL / past, (2.0 - cda * aero.STALL) / past
@@ -287,6 +286,25 @@ def _wing_lift_drag_xml(
         "<link_name>base_link</link_name>"
         f"{ctrl}"
         "</plugin>"
+    )
+
+
+def _fixed_drag_xml(spec: Spec, cp_flu: np.ndarray) -> str:
+    """The drag of the body and the profile drag of the wings. The drag of a LiftDrag wing is linear and zero at a zero angle of attack.
+    Two plates at 45 and -45 deg to the flight direction have a constant sum: one gets what the other loses when the angle of attack changes.
+    A plate across the flow has no force: the plugin needs a forward axis with a part along the velocity."""
+    wing = max(spec.wings, key=lambda w: w.area)
+    tilt = wing.incidence if abs(wing.incidence) > 0.25 else 0.0  # as in _wing_lift_drag_xml
+    drag_area = spec.body_drag_area + spec.cd0 * sum(w.area for w in spec.wings)
+    axis = lambda angle: _fmt_vec((math.cos(angle), 0.0, math.sin(angle)))
+    return "".join(
+        '<plugin filename="gz-sim-lift-drag-system" name="gz::sim::systems::LiftDrag">'
+        f"<a0>0</a0><alpha_stall>3.2</alpha_stall><cla>0</cla><cda>{0.5 * drag_area / (0.25 * math.pi):.8g}</cda><cma>0</cma>"
+        "<cla_stall>0</cla_stall><cda_stall>0</cda_stall><cma_stall>0</cma_stall>"
+        f"<area>1</area><air_density>{physics.RHO:.6g}</air_density><cp>{_fmt_vec(cp_flu)}</cp>"
+        f"<forward>{axis(tilt + side)}</forward><upward>{axis(tilt + side + 0.5 * math.pi)}</upward>"
+        "<link_name>base_link</link_name></plugin>"
+        for side in (0.25 * math.pi, -0.25 * math.pi)
     )
 
 
@@ -972,12 +990,12 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
             """Lift plugins of the pieces (u0, u1) of each half span, on both halves. A flat unswept wing is one plate."""
             length = sum(u1 - u0 for u0, u1 in pieces)
             if panel:
-                return [_wing_lift_drag_xml(area * (u1 - u0) / length, aspect, wing.incidence, wing.dihedral, piece_cp(u0, u1, 0.0), spec.cd0, joint, rad_to_cl)
+                return [_wing_lift_drag_xml(area * (u1 - u0) / length, aspect, wing.incidence, wing.dihedral, piece_cp(u0, u1, 0.0), joint, rad_to_cl)
                         for u0, u1 in pieces]
             if not split:
-                return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, spec.cd0, joint, rad_to_cl)]
+                return [_wing_lift_drag_xml(area, aspect, wing.incidence, wing.dihedral, cp_base, joint, rad_to_cl)]
             return [_wing_lift_drag_xml(0.5 * area * (u1 - u0) / length, aspect, wing.incidence, -side * wing.dihedral if mirrored else wing.dihedral,
-                                        piece_cp(u0, u1, side), spec.cd0, joint, rad_to_cl)
+                                        piece_cp(u0, u1, side), joint, rad_to_cl)
                     for u0, u1 in pieces for side in (1.0, -1.0)]
 
         def hinge(s, cp):
@@ -1019,15 +1037,18 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
             else:  # one of a pair (aileron, elevon): its own half only. side +1: left (FLU +y)
                 side, cp = s["side"], piece_cp(u0, u1, s["side"])
                 plugins_xml.append(_wing_lift_drag_xml(0.5 * wing.area * (u1 - u0), aspect, wing.incidence,
-                                                       -side * wing.dihedral if mirrored else wing.dihedral, cp, spec.cd0,
+                                                       -side * wing.dihedral if mirrored else wing.dihedral, cp,
                                                        control_joint=hinge(s, cp), rad_to_cl=s["rad_to_cl"]))
+
+    if spec.wings:
+        plugins_xml.append(_fixed_drag_xml(spec, cg_flu))
 
     # Add small wingtip vertical fin stabilizer for tailless flying wings without a vertical fin in spec.wings.
     if kind == "plane" and spec.wings and all(abs(w.dihedral) < 0.7 for w in spec.wings):
         w0 = spec.wings[0]
         fin_area = 0.08 * w0.area
         fin_cp = cg_flu + np.array([-0.30 * w0.span, 0.0, 0.03])
-        plugins_xml.append(_wing_lift_drag_xml(fin_area, 1.5, 0.0, 0.5 * math.pi, fin_cp, spec.cd0))
+        plugins_xml.append(_wing_lift_drag_xml(fin_area, 1.5, 0.0, 0.5 * math.pi, fin_cp))
 
     # --- Base link exact mass/inertia subtraction ---
     m_children = sum(m for m, _, _ in child_inertials)

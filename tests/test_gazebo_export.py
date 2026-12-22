@@ -86,6 +86,23 @@ def test_a_propeller_loses_its_thrust_at_the_same_airspeed_as_in_the_plant(name,
     assert zero == pytest.approx(aero.ZERO_THRUST_ADVANCE * prop.pitch / (2 * math.pi), rel=1e-3)
 
 
+@pytest.mark.parametrize("name", ["tandem", "plane"])
+def test_the_drag_grows_with_the_airspeed_as_in_the_plant(name, tmp_path):
+    """Before, the export had no body drag and the drag of a wing was zero at a zero angle of attack: the tandem flew at 28 m/s, not 16."""
+    spec = load_spec(EXAMPLES / f"{name}.toml")
+    gazebo_export.export(spec, tmp_path)
+    plates = [p for p in ET.parse(next(tmp_path.rglob("model.sdf"))).iter("plugin") if "LiftDrag" in p.get("name") and float(p.findtext("cla")) == 0]
+    flight = np.array([0.0, 0.0, 1.0] if name == "tandem" else [1.0, 0.0, 0.0])  # forward, left, up
+    across = np.array([-1.0, 0.0, 0.0] if name == "tandem" else [0.0, 0.0, 1.0])
+    for angle in (-0.2, 0.0, 0.1, 0.4):
+        flow, drag_area = math.cos(angle) * flight - math.sin(angle) * across, 0.0
+        for p in plates:  # LiftDrag.cc: no force without a forward axis along the velocity, and cd = |cda alpha|
+            forward, upward = _parse_vec(p.findtext("forward")), _parse_vec(p.findtext("upward"))
+            if forward @ flow > 0:
+                drag_area += float(p.findtext("area")) * float(p.findtext("cda")) * abs(math.atan2(-(upward @ flow), forward @ flow))
+        assert drag_area == pytest.approx(spec.body_drag_area + spec.cd0 * sum(w.area for w in spec.wings), rel=1e-4)
+
+
 def test_a_stalled_wing_keeps_lift_up_to_90_degrees(tmp_path):
     """The simple LiftDrag system: lift and drag are linear after the stall. Before, the lift was zero from 45 deg, and a tailsitter sank in the transition."""
     gazebo_export.export(load_spec(EXAMPLES / "tandem.toml"), tmp_path)
@@ -596,7 +613,7 @@ def test_a_one_piece_surface_moves_only_its_span(tmp_path):
     plane = parse_spec(raw)
     root = ET.parse(gazebo_export.export(plane, tmp_path / "plane")["model"]).getroot()
     lift = [p for p in root.findall("./model/plugin")
-            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
+            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link" and float(p.findtext("cla")) > 0]
     moving = [float(p.findtext("area")) for p in lift if "elevator" in (p.findtext("control_joint_name") or "")]
     assert moving == pytest.approx([0.5 * plane.wings[1].area], rel=1e-3)
     assert sum(float(p.findtext("area")) for p in lift) == pytest.approx(sum(w.area for w in plane.wings), rel=1e-3)
@@ -635,7 +652,7 @@ def test_the_wing_lift_sits_on_the_quarter_chord_line_of_the_aero_strips(tmp_pat
     s = parse_spec(raw)
     root = ET.parse(gazebo_export.export(s, tmp_path / "m")["model"]).getroot()
     lift = [p for p in root.findall("./model/plugin")
-            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
+            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link" and float(p.findtext("cla")) > 0]
     if all(abs(w.dihedral) < 0.7 for w in s.wings):  # the small fin that the export adds to a tailless wing
         lift = [p for p in lift if not math.isclose(float(p.findtext("area")), 0.08 * s.wings[0].area)]
     area = np.array([float(p.findtext("area")) for p in lift])
@@ -687,7 +704,7 @@ def test_a_surface_on_part_of_an_offset_panel_sits_on_its_span_as_in_the_aero_st
     s = parse_spec(raw)
     root = ET.parse(gazebo_export.export(s, tmp_path / "m")["model"]).getroot()
     lift = [p for p in root.findall("./model/plugin")
-            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link"]
+            if p.attrib.get("name") == "gz::sim::systems::LiftDrag" and p.findtext("link_name") == "base_link" and float(p.findtext("cla")) > 0]
     checked = 0
     for wi, w in enumerate(s.wings):
         if aero._centered(float(w.position[1]), float(w.dihedral)):
