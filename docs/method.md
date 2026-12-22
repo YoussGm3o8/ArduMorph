@@ -336,7 +336,7 @@ ArduMorph checks each axis with six plant variants:
 | Variant | Change |
 |---|---|
 | Nominal | None. |
-| Soft arm mode | Bending mode at `15 / arm length` Hz. |
+| Soft arm mode | Bending mode at `15 / arm length` Hz, or at `mass.bending_hz`. |
 | Stiff arm mode | Bending mode at two times the soft frequency. |
 | More delay | Extra output delay of `max(dt, 5 ms)` (5 ms at 400 Hz and above; one loop below 200 Hz). |
 | Slow motor | Motor time constant times 1.35: an error in the rotor inertia, battery sag, or a slow ESC. |

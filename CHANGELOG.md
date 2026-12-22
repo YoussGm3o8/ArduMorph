@@ -4,6 +4,10 @@
 
 - Oscillation guard (new design): it reads the gyro without its slow part, so a flip, a turn or a stick reversal does not trip it. A second count finds an oscillation with a low slew rate. The gain cuts are 0.80, 0.65, then 0.7 times for each trip, and stay until the disarm. A severe oscillation goes directly to 0.65. One hard stick reversal is not a severe oscillation: this path needs three sign changes of the body rate. The `AMRG` log message has each cut and its reason. `bench/guard.py` flies the guard in SITL.
 - Slew limit: `predict` sets `ATC_RAT_x_SMAX` (`Q_A_RAT_x_SMAX`) from the tuned loop. Before, ArduCopter had no limit and a QuadPlane had the default 50.
+- Gyro noise: `ardumorph analyze` finds the motor lines and the bending mode of the frame in a hover log. It checks the gyro filter and the harmonic notch, and prints the parameters that correct them. It also compares the RPM of the ESC telemetry with the motor lines and finds a wrong number of motor poles.
+- Ground contact: `ardumorph analyze` gives no noise result, and `ardumorph calibrate` stops, when the vehicle did not leave the ground.
+- Bending mode: `ardumorph calibrate` writes the measured mode to the new field `mass.bending_hz`, and the tuner uses it in place of the estimate from the arm length.
+- Log reader: a one-hour log of 880 MB needs less than 10 s and less than 1 GB for `ardumorph analyze`. Before, it needed 34 s and 2.1 GB.
 - Log analysis: `ardumorph analyze` shows the guard cuts and the lowest `Dmod` of each axis. A chirp is measured only from its start to its logged end.
 - Log analysis: `ardumorph analyze`, the **Log** tab and the MCP tool tell why a VTOL transition failed: the airspeed that it reached against `AIRSPEED_MIN`, a low `AIRSPEED_CRUISE`, or no airspeed sensor.
 - Report: the low top speed warning of a QuadPlane or a tiltrotor tells when the transition to forward flight can fail, because the top speed is below `AIRSPEED_MIN`.

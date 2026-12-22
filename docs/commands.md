@@ -46,6 +46,23 @@ ardumorph calibrate SPEC LOG [-o OUT_SPEC]
 
 If the log has `BAT` messages, `calibrate` also fits the pack resistance: `BAT.Volt` against `BAT.Curr` in the hover window, with a slow trend removed (the pack drains). It writes `battery.resistance_mohm` only when the current varies enough and the fit is good. A value that you gave stays, and the command prints the measured value next to it. The resistance changes the report (sag, hover time), not the gains. The command does not use `BAT.Res` of the firmware: it is a filtered estimate with a cap from the first samples.
 
+If the gyro data shows the bending mode of the frame, `calibrate` writes it to `mass.bending_hz`. Refer to [`analyze`](#analyze) for the log settings. The tuner then uses the measured mode in place of the estimate from the arm length.
+
+Six vehicles flew in SITL with a mode that is 25 % or more away from the estimate (`python tests/noise_flights.py compare`, commit `87ae90c`). The table gives the lowest roll and pitch margins of the two tunes in the same plant:
+
+| Vehicle | Profile | Mode: true, estimate, found (Hz) | Tune without the mode | Tune with the mode |
+|---|---|---|---|---|
+| `quad10` | standard | 113.9, 59.9, 113.0 | 50.6 deg, 9.6 dB | The same tune |
+| `deadcat7` | standard | 32.1, 91.7, 31.8 | 33.3 deg, 4.0 dB | The same tune |
+| `x8_coax` | standard | 12.7, 21.2, 12.4 | 48.2 deg, 9.7 dB | The same tune |
+| `y6` | sport | 15.5, 51.8, 15.0 | 45.6 deg, 4.9 dB | 47.3 deg, 7.0 dB |
+| `quad10` | sport | 18.0, 59.9, 17.6 | 39.7 deg, 7.1 dB | 39.3 deg, 7.5 dB |
+| `hexa15` | sport | 12.5, 31.2, 12.0 (1) | 38.1 deg, 6.5 dB | 37.2 deg, 6.7 dB |
+
+(1) The present version does not find this mode: it is at the limit of the check. The tune is then the one without the mode.
+
+The measured mode changes a tune only when the mode is much lower than the estimate. Only the `y6` has a clear gain: 2.1 dB. The changes of the `quad10` and the `hexa15` are not larger than the difference between two flights.
+
 Supports all rotorcraft, VTOLs, tailsitters, and helicopters. The tandem helicopter (class 11) calibration is not checked in SITL, so the app does not offer it. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
 
 ## `design`
@@ -84,7 +101,53 @@ For a VTOL transition that the firmware stopped (`Q_TRANS_FAIL`), the command pr
 An axis with no rate controller in the log (yaw of a flying wing) has a message in place of the metrics.
 A guard cut or a low `Dmod` in normal flight is a problem: examine the log before the next flight.
 
-The **Log** tab of the app shows the same results.
+### Motor noise and gyro filters
+
+`analyze` finds the motor noise and the bending mode of the frame in one hover log. It then checks `INS_GYRO_FILTER` and the harmonic notch:
+
+```
+gyro noise: raw gyro, 1200 Hz, 133 windows of hover
+motor lines: 78.0, 78.3, 78.5, 78.6 Hz, 26 dB over the noise
+bending mode: not found (no peak that stays when the motors change speed)
+filters: gyro noise 9.79 -> 1.26 deg/s, delay 7.8 ms: 10 deg of phase at the roll crossover of about 4 Hz
+filter verdict: the notch is at 60 Hz and takes only 5 dB off the motor noise at 78 Hz
+change: INS_HNTCH_FREQ 60.2 -> 78.27, INS_HNTCH_BW 30.1 -> 39.57, INS_HNTCH_REF 0.2375 -> 0.2274
+```
+
+- `motor lines`: The rotation frequency of the motors in the hover.
+- `bending mode`: The first bending mode of the arms, or the reason why the log does not show it.
+- `filters`: The gyro noise above 20 Hz before and after the filters, and the delay of the filters. The crossover is an estimate from the stick movement.
+- `ESC telemetry`: Only when the RPM in the log does not agree with the motor lines. A rotor gives no line below its rotation frequency. Thus, if the RPM is above the lines, the number of motor poles is wrong, and the command prints the number that agrees.
+- `change`: The parameters that correct the filters. Set them, then fly and analyze again.
+
+Record the log as follows:
+
+1. Set `INS_RAW_LOG_OPT` to `9`. The log then has the gyro data before and after the filters.
+2. Take off and hover for 30 seconds or more, at 5 m or higher.
+3. Move the roll, pitch and yaw sticks quickly from side to side.
+
+The takeoff and the stick movement change the motor speed. A motor line moves with the motor speed, and a bending mode stays at its frequency. Without this change, `analyze` does not report a bending mode. It also does not report a mode that is in only one half of the hover.
+
+On the ground, the noise, the bending mode and the throttle are not those of flight. If the barometer does not show 3 m or more, `analyze` gives no noise result and `calibrate` stops with an error.
+
+The command uses the best gyro data in the log: raw gyro (`GYR`), gyro batches (`INS_LOG_BAT_MASK`), or the filtered gyro in `RATE`. `RATE` shows only noise below half the loop rate. If the log has no gyro data, the command prints the parameter for the next flight.
+With `INS_HNTCH_MODE` 2 to 5, the check needs the `FCNS` messages with the frequency of the notch.
+If the notch is off and the log has good ESC telemetry of all motors, the command proposes `INS_HNTCH_MODE` 3. The notch then follows the RPM of the motors.
+
+The check comes from 133 SITL hover logs of 10 frames with a known truth (`python tests/noise_flights.py score`, commit `86fa649`):
+
+| Check | Logs | Result |
+|---|---|---|
+| Motor lines | 133 | 132 found, largest error 2.3 % |
+| Bending mode, 6 dB or more over the noise | 67 | 66 found, largest error 3.0 % |
+| No bending mode over the noise | 66 | No false mode |
+| Wrong notch: off, or 25 % too low or too high | 27 | 27 corrected |
+| Right notch | 106 | No false correction |
+
+In one log with only `RATE`, the command cannot tell the motor lines and the mode. Most of these logs were in use during the development. The last 12 flights were new for the code: 11 were right, and one was the log above.
+`RATE` logs are the weak case: they gave 5 of the 10 errors that new flights showed during the development. Use `INS_RAW_LOG_OPT` 9.
+
+The **Log** tab of the app shows the margins, the guard cuts and the slew limiter.
 
 ## `train`
 
