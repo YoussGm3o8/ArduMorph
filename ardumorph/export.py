@@ -88,18 +88,19 @@ def notch(vehicle: Vehicle, esc_telemetry: bool) -> dict:
 def fixed(vehicle: Vehicle) -> dict:
     """Parameters that do not change in flight."""
     spec = vehicle.spec
+    wing_schedule = bool(spec.wings) and not spec.surfaces and spec.vtol is None  # the script of a motor-only tailsitter has the gains of each airspeed
     out = {f"ATC_RAT_{axis}_FLTT": hz for axis, hz in zip(AXES, vehicle.target_filter_hz())}
     out |= notch(vehicle, spec.esc_telemetry)
     out |= {
         "ATC_INPUT_TC": INPUT_TC,
         "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
         "SCR_ENABLE": 1,
-        "SCR_HEAP_SIZE": 102400,  # a small multirotor script with its data does not fit in 81920
+        "SCR_HEAP_SIZE": 153600 if wing_schedule else 102400,  # ArduPilot SITL needs 132 KB and 100 KB
     }
     if spec.heli is None:
         out |= {
             "MOT_THST_EXPO": vehicle.prop.expo,
-            "MOT_HOVER_LEARN": 2 if spec.mass_max == spec.mass_min and not (spec.wings and not spec.surfaces and spec.vtol is None) else 0,
+            "MOT_HOVER_LEARN": 2 if spec.mass_max == spec.mass_min and not wing_schedule else 0,
             "MOT_SPIN_MIN": SPIN_MIN,
             "MOT_SPIN_MAX": SPIN_MAX,
             "MOT_BAT_VOLT_MAX": spec.cells * spec.cell_v_max,

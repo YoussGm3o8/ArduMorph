@@ -1264,3 +1264,14 @@ def test_lua_guard_fast_trips_a_violent_oscillation_at_1_hz():
     print(string.format('{"gr":%.3f,"why":"%s"}', state.logs[#state.logs].vals[3], state.amrg[1] and state.amrg[1].vals[2] or "none"))
     """, init="state.fw_type = 2\n" + _seed_params(p, plane=False))
     assert out["why"] == "fast" and out["gr"] <= 0.65
+
+
+@pytest.mark.parametrize("name", ["quad10", "quadplane", "wing45"])
+def test_the_script_loads_in_the_memory_that_the_tune_asks_for(name):
+    """ArduPlane SITL needs 124 to 132 KB for the script of wing45. Before, the tune asked for 100 KB: "Lua: Insufficent memory loading", so
+    the vehicle flew without the gain schedule and without the guard. The peak here is about 1.05 times the need of SITL."""
+    p = predict.predict(spec.load_spec(EXAMPLES / f"{name}.toml"), iters=60)
+    runtime = lupa.lua53.LuaRuntime()
+    kb = runtime.eval("function(text) collectgarbage() collectgarbage('stop') local before = collectgarbage('count') "
+                      "assert(load(text)) return collectgarbage('count') - before end")(p.script)
+    assert 1024 * kb / 1.05 < p.values["SCR_HEAP_SIZE"]
