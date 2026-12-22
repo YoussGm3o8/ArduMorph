@@ -24,13 +24,18 @@ Load `ardumorph.param` and `ardumorph.lua` into the flight controller over MAVLi
 ardumorph upload OUT_DIR DEVICE [--baud 115200] [--dry-run]
 ```
 
-- `OUT_DIR`: The output folder of `predict`.
+- `OUT_DIR`: The output folder of `predict`, or an undo folder.
 - `DEVICE`: A serial port (`COM3`, `/dev/ttyACM0`) or a network link (`udp:0.0.0.0:14550`, `tcp:127.0.0.1:5760`).
 - The vehicle must be disarmed. The command sets each parameter and reads it back, reboots for new parameters, writes the script with MAVFTP and reboots.
-- Before the first set, the command writes all parameters of the vehicle to `OUT_DIR/backup_<date>_<time>.param` (Mission Planner format). Load this file to restore the old values. The desktop app writes it to `~/ArduMorph/backups`.
+- Before the first set, the command writes all parameters of the vehicle to `OUT_DIR/backup_<date>_<time>.param` (Mission Planner format). The desktop app writes it to `~/ArduMorph/backups`.
+- The command also writes the folder `undo_<date>_<time>` next to the backup. It contains the old values of the changed parameters and the old `ardumorph.lua` of the vehicle. If the command cannot read the old script, it stops and sets nothing.
+- **To undo an upload**, upload its undo folder: `ardumorph upload OUT_DIR/undo_<date>_<time> DEVICE`. This upload also writes an undo folder, so you can reverse it.
+- The undo folder has only parameters that the vehicle had before the upload. A parameter that came with the tune (for example `INS_HNTCH_FREQ`) keeps its value, but the firmware does not use it while its function is off.
+- The vehicle ends with the script of `OUT_DIR`, or with no ArduMorph script. If `OUT_DIR` has no `ardumorph.lua`, the command removes the old `ardumorph.lua` from the vehicle. It does not change other files on the SD card.
 - The command prints each change as `NAME: old -> new`. It warns when `BATT_MONITOR` is 0 and the tune sets `MOT_BAT_VOLT_MAX`: the voltage compensation does not work without a battery monitor.
-- If the upload fails after the backup, the error message gives the path of the backup.
-- `--dry-run`: Write the backup and print the changes. Set nothing, write no script, do not reboot.
+- If the upload fails, the error message tells what the vehicle has now: new parameters, the old script or the new script. It also gives the undo command and the path of the backup.
+- After a failed upload, first undo it. Then upload the tune again. If you do not undo it first, the next undo folder has a mix of old and new values.
+- `--dry-run`: Write the backup and print the changes. Tell if an upload writes or removes `ardumorph.lua`. Set nothing, write no script, do not reboot.
 
 ## `calibrate`
 
@@ -300,7 +305,7 @@ For a client with a JSON configuration:
 | `tune_airframe` | The safety checks and the gains | Writes `ardumorph.param`, `ardumorph.lua` and `report.md` |
 | `calibrate_airframe` | The measured values against the expected values | Writes a new specification |
 | `analyze_log` | The guard cuts, rate errors and stability margins of a flight | Nothing |
-| `preview_upload` | The parameters that an upload changes, the script and a token. Without a device: the serial ports | Writes a backup to `~/ArduMorph/backups` |
-| `upload_tune` | The number of parameters set | **Sets the parameters of the vehicle and reboots it** |
+| `preview_upload` | The parameters that an upload changes, the script that it writes or removes, and a token. Without a device: the serial ports | Writes a backup to `~/ArduMorph/backups` |
+| `upload_tune` | The number of parameters set and the undo folder | **Sets the parameters of the vehicle and reboots it** |
 
-`upload_tune` needs the token of `preview_upload`. The token is valid for one upload of the same files to the same device. Let your client ask you before each call of this tool. Remove the propellers before the upload.
+`upload_tune` needs the token of `preview_upload`. The token is valid for one upload of the same files to the same device. Let your client ask you before each call of this tool. Remove the propellers before the upload. To undo an upload, use both tools with the undo folder as `out_dir`.

@@ -56,8 +56,18 @@ The command first saves all parameters of the board to `out/backup_<date>_<time>
 The command sets each parameter and reads it back. It reboots when new parameters appear (for example `Q_` parameters after `Q_ENABLE`), then sets them.
 It writes `ardumorph.lua` to `APM/scripts` with MAVFTP and reboots the board. The vehicle must be disarmed.
 After the reboot, it checks that the script runs. A warning tells you when the script did not start: do not fly then.
+If `out/` has no `ardumorph.lua`, the command removes the `ardumorph.lua` of an older tune from the board.
 After the upload, do step 6 below.
 In the desktop app, open the arrow menu of **Export tune…** and click **Upload to flight controller**. Then click the port.
+
+**Undo an upload.** Each upload writes a folder `undo_<date>_<time>` with the old parameters and the old script. To go back, upload this folder:
+
+```sh
+uv run --extra upload ardumorph upload out/undo_<date>_<time> COM3
+```
+
+In the desktop app, open the same arrow menu, click **Undo the last upload** and click the port. The app shows the date of the upload and each change. Click **Undo the upload on …** to start the undo.
+If you have more than one vehicle, check the date and the values: the app uses the newest undo folder of all vehicles.
 
 **Manual load.** Use these steps if you do not use the upload command:
 
@@ -115,7 +125,7 @@ Both the Avalonia desktop app and WebAssembly browser app share the same split-p
   - **Gains**: P, I, D, FF and angle P of each axis. A vehicle with a wing has one set for hover and one for each airspeed of the Lua gain schedule. Point at a gain to see its parameter name. A gain that `ardumorph.lua` sets in flight has no parameter. A dash is a gain of zero. The FF column is hidden when every FF gain is zero.
   - **Predicted step response**: The model response of each axis to a 20° step at minimum mass, with the exported gains. Select **Roll**, **Pitch** or **Yaw**. In a wide window, the gains and the step response are side by side.
   - **Before the first flight**: The bench and flight steps as a checklist.
-  - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file, or uploads the tune to a flight controller on USB, the network or SITL. Before the upload, the app shows each parameter that changes, with its old and new value. It sets nothing until you click **Upload to …**. In the browser app, the button opens the menu. **View report** shows the full report.
+  - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file, uploads the tune to a flight controller on USB, the network or SITL, or undoes the last upload. Before the upload, the app shows each parameter that changes, with its old and new value. It sets nothing until you click **Upload to …**. In the browser app, the button opens the menu. **View report** shows the full report.
 - **Log tab**: Click **Open log…** and pick the DataFlash log (`.bin`) of a flight. The tab shows the results of [`ardumorph analyze`](commands.md#analyze):
   - **Oscillation guard**: Each gain cut of `ardumorph.lua`, with its time and reason.
   - **Failed transitions**: Each VTOL transition that did not end in `Q_TRANS_FAIL` seconds, with the airspeed that it reached and the reason.

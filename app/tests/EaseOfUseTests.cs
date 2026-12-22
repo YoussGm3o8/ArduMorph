@@ -154,6 +154,15 @@ public class EaseOfUseTests
     static Tuner RealWorker(List<string>? sent = null, List<string>? finished = null) => async (name, arguments, log, progress, stop) =>
     {
         if (name == "ports") return """{"result":["COM3"]}""";
+        if (name == "undo") return """{"result":{"when":"2026-12-22 08:38","files":{"ardumorph.param":"ATC_RAT_RLL_P,0.135\n"}}}""";
+        if (name == "upload" && !arguments.Contains("ardumorph.lua"))  // the undo folder of the stand-in has no script
+        {
+            var compare = arguments.EndsWith("true]", StringComparison.Ordinal);
+            sent?.Add(compare ? "compare undo" : "undo");
+            return compare
+                ? """{"result":{"set":0,"script":null,"removed":"/APM/scripts/ardumorph.lua","backup":"b.param","undo":null,"warnings":[],"changes":[["ATC_RAT_RLL_P",0.11,0.135]]}}"""
+                : """{"result":{"set":1,"script":null,"removed":"/APM/scripts/ardumorph.lua","backup":"b.param","undo":"undo_2","warnings":[]}}""";
+        }
         if (name != "upload")
         {
             var reply = await DesktopTuner.Run(name, arguments, log, progress, stop);
@@ -164,7 +173,7 @@ public class EaseOfUseTests
         sent?.Add(dry ? "compare" : "upload");
         return dry
             ? """{"result":{"set":0,"script":"ardumorph.lua","backup":"b.param","warnings":[],"changes":[["ATC_RAT_RLL_P",0.135,0.11]]}}"""
-            : """{"result":{"set":50,"script":"ardumorph.lua","backup":"b.param","warnings":[]}}""";
+            : """{"result":{"set":50,"script":"ardumorph.lua","removed":null,"backup":"b.param","undo":"undo_1","warnings":[]}}""";
     };
 
     // Wait for the figures of a specification that has all these values.
@@ -216,6 +225,29 @@ public class EaseOfUseTests
             Assert.Equal(["compare", "upload"], sent);
             Note($"parts list to uploaded tune: {me}; the tune took {seconds:0.0} s");
             Assert.True(me.Clicks <= 10 && me.Keys <= 30, $"Budget: 10 clicks and 30 keys. Used: {me}");
+
+            // The way back: the text of the upload tells it, and the changes show before a click sets anything.
+            Assert.True(me.Sees("To undo it, open the arrow menu of Export tune… and click Undo the last upload."));
+            Shot(window, "uploaded");
+            var clicks = me.Clicks;
+            await me.Click(me.All<Button>().Single(b => b.Name == "PART_SecondaryButton"));
+            await me.Until(() => me.All<MenuItem>().Any(), 5, "export menu");
+            await me.Click(me.Find<MenuItem>("Undo the last upload"));
+            await me.Until(() => me.All<MenuItem>().Any(i => Pilot.Name(i) == "USB COM3"), 5, "port");
+            Shot(window, "undo-menu");
+            await me.Click(me.Find<MenuItem>("USB COM3"));
+            await me.Until(() => me.Sees("ATC_RAT_RLL_P: 0.11 → 0.135"), 5, "comparison of the undo");
+            Assert.True(me.Sees("The undo changes 1 parameter of COM3"));
+            Assert.True(me.Sees("the upload of 2026-12-22 08:38"));
+            Assert.True(me.Sees("It also removes /APM/scripts/ardumorph.lua."));
+            Assert.Equal(["compare", "upload", "compare undo"], sent);
+            Shot(window, "undo-compare");
+            Assert.Empty(Audit(window, me));
+            await me.Click(me.Find<Button>("Undo the upload on COM3"));
+            await me.Until(() => me.Sees("The undo set 1 parameter and removed /APM/scripts/ardumorph.lua on COM3"), 5, "undo result");
+            Assert.Equal(["compare", "upload", "compare undo", "undo"], sent);
+            Shot(window, "undone");
+            Assert.True(me.Clicks - clicks <= 4, $"Budget of the undo: 4 clicks. Used: {me.Clicks - clicks}");
         }
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }

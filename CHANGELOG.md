@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Undo an upload: each upload writes a folder `undo_<date>_<time>` with the old values of the changed parameters and the old `ardumorph.lua`. Upload this folder to go back. In the app, click **Undo the last upload** in the arrow menu of **Export tune…**.
+- Upload: the vehicle ends with the script of the tune, or with no ArduMorph script. A tune without a script removes the `ardumorph.lua` of an older tune. Before, the old script stayed and set its own gains.
+- Upload: an error tells which parameters and which script the vehicle has. The upload stops before the first change when it cannot read the old script.
 - Example `tandem`: it is now a biplane tailsitter with a wing between each pair of motors. It passes the large-disturbance check. Before, it had two 45 deg wings one behind the other and did not pass.
 - Gazebo export (fix): no part floats. Each wing, motor, battery, camera and skid joins the body through a boom, an arm or a tube. An arm does not go through its propeller, and a tailsitter stands on the trailing edges of its wings. The nose of a tailsitter with upright wings points up.
 - Input check: the app puts a red line on the field of an error, also in the rows for motors, wings and control surfaces, and opens the section of the field. A payload that is too heavy marks the payload, not the weight. A KV above 50,000 and a part that is heavier than the vehicle get their own message. A weight that is far more than the thrust gets the hint "Is the weight in kilograms?".

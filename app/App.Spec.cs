@@ -810,6 +810,7 @@ public partial class MainView
     internal void ApplyCalibrationForTest(JsonNode r) => ApplyCalibration(r);
     internal System.Threading.Tasks.Task InvokeUploadForTest(string device, JsonObject files) => UploadTo(device, files);
     internal System.Threading.Tasks.Task InvokeCompareForTest(string device, JsonObject files) => CompareWith(device, files);
+    internal System.Threading.Tasks.Task InvokeUndoForTest(string device) => CompareUndo(device);
     internal System.Threading.Tasks.Task ConfirmUploadForTest() => uploadNow!();
     internal string? UploadButtonForTest => uploadButton.IsVisible ? (string?)uploadButton.Content : null;
     internal System.Threading.Tasks.Task OpenExportMenuForTest() => openUploadMenu?.Invoke() ?? System.Threading.Tasks.Task.CompletedTask;

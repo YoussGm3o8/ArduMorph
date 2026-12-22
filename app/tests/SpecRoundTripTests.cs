@@ -1003,6 +1003,43 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task TheUndoTellsWhenThereIsNoneAndAStoppedUploadTellsWhatTheVehicleHas()
+    {
+        var prevTuner = App.Tuner;
+        var calls = new List<string>();
+        var undo = """{"result":null}""";
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            calls.Add(name);
+            if (name == "undo") return Task.FromResult(undo);
+            return Task.FromResult(args.EndsWith("true]", StringComparison.Ordinal)
+                ? """{"result":{"set":0,"script":"ardumorph.lua","removed":null,"backup":"b","undo":null,"warnings":[],"changes":[]}}"""
+                : """{"error":"Stopped."}""");
+        };
+        var view = new MainView(autoCheck: false);
+        try
+        {
+            await view.InvokeUndoForTest("COM3");
+            Assert.Equal(["undo"], calls);  // the vehicle is not read
+            Assert.Contains("There is no upload to undo", view.ResultTextForTest);
+            Assert.Null(view.UploadButtonForTest);
+            undo = """{"result":{"when":"2026-12-22 08:38","files":{"ardumorph.param":"A,1\n","ardumorph.lua":"-- x"}}}""";
+            await view.InvokeUndoForTest("COM3");
+            Assert.Contains("COM3 already has all the parameters from before the upload of 2026-12-22 08:38.", view.ResultTextForTest);
+            Assert.Contains("It also writes the old ardumorph.lua.", view.ResultTextForTest);
+            await view.ConfirmUploadForTest();
+            Assert.Contains("The undo on COM3 failed: Stopped.", view.ResultTextForTest);
+            Assert.Contains("can have new parameters with the old ardumorph.lua: do not fly it", view.ResultTextForTest);  // the process is gone: only the app can tell it
+            await view.InvokeUploadForTest("COM3", new JsonObject());
+            Assert.Contains("click Undo the last upload. Then upload again.", view.ResultTextForTest);  // an undo after two tries would give the state between them
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task AFrameSwitchToAHeliVaneTiltOrPlaneFrameLoadsAStarterThatChecks()
     {
         // Before, the quad values stayed and the helicopter fields were empty: "KeyError: 'rotor_diameter_m'".
@@ -1154,7 +1191,7 @@ public class SpecRoundTripTests
     public void TheMenuListsComeFromTheWarmWorker()
     {
         // The upload menu (ports) and the motor list (motors) open on a click. Before, each started a new Python process.
-        foreach (var name in new[] { "check", "read", "write", "ports", "motors", "parts" })
+        foreach (var name in new[] { "check", "read", "write", "ports", "motors", "parts", "undo" })
             Assert.True(DesktopTuner.UsesWorker(name, null));
         Assert.False(DesktopTuner.UsesWorker("tune", null));
         Assert.False(DesktopTuner.UsesWorker("check", [1]));

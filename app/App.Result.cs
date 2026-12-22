@@ -397,7 +397,7 @@ public partial class MainView
         {
             AddUploadItems(menu, outFiles);
             var split = new SplitButton { Content = "Export tune…", Flyout = menu };
-            ToolTip.SetTip(split, "Write all the files to a folder. The arrow saves one file or uploads the tune to the flight controller.");
+            ToolTip.SetTip(split, "Write all the files to a folder. The arrow saves one file, uploads the tune to the flight controller or undoes the last upload.");
             split.Click += async (_, _) => await Safe(() => ExportAll(outFiles));
             button = split;
         }
@@ -413,29 +413,43 @@ public partial class MainView
     {
         var upload = new MenuItem { Header = "Upload to flight controller" };
         ToolTip.SetTip(upload, "Compare the tune with the parameters of the vehicle. Then upload it: set the parameters, write ardumorph.lua and reboot. The vehicle must be disarmed.");
+        var undo = new MenuItem { Header = "Undo the last upload" };
+        ToolTip.SetTip(undo, "Compare the vehicle with its parameters from before the last upload of this app. Then put them back, with the old ardumorph.lua, and reboot. The vehicle must be disarmed.");
         menu.Items.Add(new Separator());
         menu.Items.Add(upload);
+        menu.Items.Add(undo);
+        (MenuItem Menu, Func<string, Task> Run)[] both = [(upload, device => CompareWith(device, outFiles)), (undo, CompareUndo)];
         Task Refresh() => Safe(async () =>
         {
             var (r, error) = await Call("ports", []);
-            upload.Items.Clear();
+            foreach (var (sub, _) in both) sub.Items.Clear();
             var targets = (r as JsonArray)?.Select(x => ($"USB {(string)x!}", (string)x!)).ToList() ?? [];
             targets.Add(("Telemetry over the network (udp:0.0.0.0:14550)", "udp:0.0.0.0:14550"));
             targets.Add(("SITL (tcp:127.0.0.1:5760)", "tcp:127.0.0.1:5760"));
             foreach (var (label, device) in targets)
-            {
-                var item = new MenuItem { Header = label };
-                item.Click += async (_, _) => await Safe(() => CompareWith(device, outFiles));
-                upload.Items.Add(item);
-            }
+                foreach (var (sub, run) in both)
+                {
+                    var item = new MenuItem { Header = label };
+                    item.Click += async (_, _) => await Safe(() => run(device));
+                    sub.Items.Add(item);
+                }
             if (error != null) throw new InvalidOperationException(error);  // last: the network targets stay in the menu
         });
         openUploadMenu = Refresh;
         menu.Opening += async (_, _) => await Refresh();
     }
 
-    // Show what the upload changes. Nothing is set before a click on the button below the list.
-    async Task CompareWith(string device, JsonObject outFiles)
+    // The undo is an upload of the undo folder that the last upload wrote.
+    async Task CompareUndo(string device)
+    {
+        var (last, error) = await Call("undo", []);
+        outputDrawer.IsVisible = true;
+        if (last == null) result.Text = error ?? "There is no upload to undo: the folder ArduMorph/backups in your home folder has no undo folder.";
+        else await CompareWith(device, last["files"]!.AsObject(), (string)last["when"]!);
+    }
+
+    // Show what the upload changes. Nothing is set before a click on the button below the list. undoes: the time of the upload that this one undoes
+    async Task CompareWith(string device, JsonObject outFiles, string? undoes = null)
     {
         outputDrawer.IsVisible = true;
         result.Text = $"Reading the parameters of {device}…";
@@ -446,27 +460,37 @@ public partial class MainView
         else
         {
             var changes = r["changes"]!.AsArray();
-            result.Text = (changes.Count == 0 ? $"{device} already has all the parameters of this tune." : $"The upload changes {changes.Count} parameter{(changes.Count == 1 ? "" : "s")} of {device}:")
-                + (r["script"] is JsonValue s ? $"\nIt also writes {(string)s!}." : "")
+            var count = $"changes {changes.Count} parameter{(changes.Count == 1 ? "" : "s")} of {device}";
+            var before = $"from before the upload of {undoes}";
+            result.Text = (changes.Count == 0 ? $"{device} already has all the parameters {(undoes == null ? "of this tune" : before)}." : undoes == null ? $"The upload {count}:" : $"The undo {count} back to the values {before}:")
+                + (r["script"] is JsonValue s ? $"\nIt also writes {(undoes == null ? "" : "the old ")}{(string)s!}." : "")
+                + (r["removed"] is JsonValue old ? $"\nIt also removes {(string)old!}." : "")
                 + string.Concat((r["warnings"]?.AsArray() ?? []).Select(w => $"\nWarning: {(string)w!}"))
-                + string.Concat(changes.Select(c => c![1] is { } old ? $"\n{(string)c[0]!}: {G(old)} → {G(c[2]!)}" : $"\n{(string)c[0]!}: {G(c[2]!)} (new)"));
+                + string.Concat(changes.Select(c => c![1] is { } was ? $"\n{(string)c[0]!}: {G(was)} → {G(c[2]!)}" : $"\n{(string)c[0]!}: {G(c[2]!)} (new)"));
         }
-        uploadNow = () => UploadTo(device, outFiles);
-        uploadButton.Content = r == null ? "Upload without a comparison" : $"Upload to {device}";
+        uploadNow = () => UploadTo(device, outFiles, undoes);
+        uploadButton.Content = $"{(undoes == null ? "Upload" : "Undo")}{(r == null ? " without a comparison" : undoes == null ? $" to {device}" : $" the upload on {device}")}";
         uploadButton.IsVisible = true;  // last: a new text in the drawer hides it
     }
 
-    async Task UploadTo(string device, JsonObject outFiles)
+    async Task UploadTo(string device, JsonObject outFiles, string? undoes = null)
     {
         outputDrawer.IsVisible = true;
-        result.Text = $"Uploading the tune to {device}. The vehicle reboots at the end…";
+        result.Text = $"{(undoes == null ? $"Uploading the tune to {device}" : $"Undoing the upload of {undoes} on {device}")}. The vehicle reboots at the end…";
         var (r, problem) = await Long("upload", [outFiles.DeepClone(), JsonValue.Create(device)], steps: false);
         outputDrawer.IsVisible = true;
         result.Text = r == null
-            ? $"Upload to {device} failed: {problem}"
-            : $"Uploaded {(int)r["set"]!} parameters" + (r["script"] is JsonValue s ? $" and {(string)s!}" : "")
-              + $" to {device}. The vehicle rebooted. Check the parameters before you arm."
+            ? $"{(undoes == null ? $"Upload to {device}" : $"The undo on {device}")} failed: {problem}"
+              // Stop ends the process, so only the app can tell what it leaves
+              + (problem == "Stopped." ? "\nThe vehicle can have new parameters with the old ardumorph.lua: do not fly it." : "")
+              + (undoes == null && (problem == "Stopped." || problem!.Contains("To go back:")) ? "\nOpen the arrow menu of Export tune… and click Undo the last upload. Then upload again." : "")
+            : (undoes == null ? $"Uploaded {(int)r["set"]!} parameters" + (r["script"] is JsonValue s ? $" and {(string)s!}" : "") + $" to {device}"
+                    + (r["removed"] is JsonValue old ? $" and removed {(string)old!}" : "")
+                : $"The undo set {(int)r["set"]!} parameter{((int)r["set"]! == 1 ? "" : "s")}" + (r["script"] is JsonValue back ? $" and wrote {(string)back!}" : "")
+                    + (r["removed"] is JsonValue gone ? $" and removed {(string)gone!}" : "") + $" on {device}")
+              + ". The vehicle rebooted. Check the parameters before you arm."
               + (r["backup"] is JsonValue b ? $" The old parameters are in {(string)b!}." : "")
+              + (r["undo"] is JsonValue ? "\nTo undo it, open the arrow menu of Export tune… and click Undo the last upload." : "")
               + string.Concat((r["warnings"]?.AsArray() ?? []).Select(w => $"\nWarning: {(string)w!}"));
     }
 
