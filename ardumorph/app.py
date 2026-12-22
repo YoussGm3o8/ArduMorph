@@ -4,6 +4,7 @@ Desktop: python -m ardumorph.app NAME, with the JSON list of arguments on stdin.
 Browser: the app calls call() in Pyodide.
 """
 
+import contextlib
 import json
 import math
 import re
@@ -308,8 +309,18 @@ def ports() -> list[str]:
     return sorted(p.device for p in list_ports.comports())
 
 
-def upload(files: dict, device: str, dry_run: bool = False) -> dict:
-    """Load the exported files (name -> text) into the flight controller at device: ardumorph.upload.upload.
+@contextlib.contextmanager
+def _link_errors():
+    try:
+        yield
+    except ModuleNotFoundError as error:
+        raise ValueError("the upload needs pymavlink and pyserial: run uv sync --extra upload") from error
+    except RuntimeError as error:  # no heartbeat, armed, missing parameters: the message is for the user
+        raise ValueError(str(error)) from error
+
+
+def upload(files: dict | str, device: str, dry_run: bool = False) -> dict:
+    """Load the exported files (name -> text, or the path of their folder) into the flight controller at device: ardumorph.upload.upload.
     dry_run: only compare the tune with the parameters of the vehicle.
     The backup of the old parameters and the undo folder go to ~/ArduMorph/backups: the folder of the files is temporary."""
     import tempfile
@@ -318,27 +329,26 @@ def upload(files: dict, device: str, dry_run: bool = False) -> dict:
     from . import upload as uploader
 
     with tempfile.TemporaryDirectory() as folder:
-        for name, text in files.items():
-            Path(folder, Path(name).name).write_text(text, encoding="utf-8", newline="\n")
-        try:
+        if isinstance(files, str):
+            folder = files
+        else:
+            for name, text in files.items():
+                Path(folder, Path(name).name).write_text(text, encoding="utf-8", newline="\n")
+        with _link_errors():
             return uploader.upload(folder, device, log=lambda *_: None, backup_dir=Path.home() / "ArduMorph" / "backups", dry_run=dry_run)
-        except ModuleNotFoundError as error:
-            raise ValueError("the upload needs pymavlink and pyserial: run uv sync --extra upload") from error
-        except RuntimeError as error:  # no heartbeat, armed, missing parameters: the message is for the user
-            raise ValueError(str(error)) from error
 
 
-def undo() -> dict | None:
-    """The newest undo folder of upload(): {"when": time of the upload that it undoes, "files": {name: text}}. An upload of the files is the undo."""
-    import time
+def undo(device: str | None = None) -> dict | None:
+    """The last upload to the vehicle at device (None: to any vehicle): {"when": its time, "folder": its undo folder}. The upload of this folder
+    is the undo. "folder" is None after an upload that had no parameter list."""
     from pathlib import Path
 
-    saved = sorted((Path.home() / "ArduMorph" / "backups").glob(f"undo_{'[0-9]' * 8}_{'[0-9]' * 6}/ardumorph.param"))
-    if not saved:
-        return None
-    folder = saved[-1].parent
-    when = time.strftime("%Y-%m-%d %H:%M", time.strptime(folder.name, "undo_%Y%m%d_%H%M%S"))
-    return {"when": when, "files": {p.name: p.read_text(encoding="utf-8") for p in (folder / "ardumorph.param", folder / "ardumorph.lua") if p.is_file()}}
+    from . import upload as uploader
+
+    with _link_errors():
+        vehicle = uploader.vehicle_id(device) if device else ""
+    last = uploader.undo_folders(Path.home() / "ArduMorph" / "backups", vehicle)[-1:]
+    return {"when": last[0][1]["when"], "folder": str(last[0][0]) if (last[0][0] / "ardumorph.param").is_file() else None} if last else None
 
 
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": analyze_log, "train": train, "read": tomllib.loads, "write": spec.to_toml,

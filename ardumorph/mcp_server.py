@@ -26,7 +26,7 @@ Order: spec_guide -> write the specification (find_parts fills motor, propeller 
 No vehicle yet: design_airframe finds one, in numbers, for the requirements of the user.
 After a 30 s hover: calibrate_airframe with the .bin log, then tune_airframe with first_flight=false. analyze_log measures the result.
 Measured values are better than estimates: ask the user for the weight, the motor and the propeller. Do not guess them.
-Before upload_tune, show the user the changes, the script and the warnings of preview_upload and get a clear yes. The propellers must be off."""
+Before upload_tune, show the user the changes, the script, the script that it removes ("removed") and the warnings of preview_upload and get a clear yes. The propellers must be off."""
 
 Spec = Annotated[str, Field(description="The airframe specification: the path of a .toml file, or the TOML text")]
 OutDir = Annotated[str, Field(description="The output folder of tune_airframe")]
@@ -217,7 +217,7 @@ def _files(out_dir: str) -> dict:
     folder = Path(out_dir).expanduser()
     if not (folder / "ardumorph.param").is_file():
         raise ValueError(f"no ardumorph.param in {folder}: run tune_airframe first")
-    return {p.name: p.read_text(encoding="utf-8") for p in (folder / "ardumorph.param", folder / "ardumorph.lua") if p.is_file()}
+    return {p.name: p.read_bytes() for p in (folder / "ardumorph.param", folder / "ardumorph.lua") if p.is_file()}
 
 
 @_tool(ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
@@ -230,7 +230,7 @@ def preview_upload(
     if not device:
         return {"ports": app.ports()}
     files = _files(out_dir)
-    r = app.upload(files, device, dry_run=True)  # not _short: the user approves these values
+    r = app.upload(str(Path(out_dir).expanduser()), device, dry_run=True)  # not _short: the user approves these values
     token = secrets.token_hex(4)
     PREVIEWS[token] = (device, files)
     changes = [[name, *(x if x is None else float(f"{x:.7g}") for x in values)] for name, *values in r["changes"]]  # a float32 has 7 digits
@@ -249,7 +249,7 @@ def upload_tune(
     if PREVIEWS.get(token) != (device, files):
         raise ValueError("nothing was set: no preview_upload of these files on this device has this token. Call preview_upload and show the user the changes")
     del PREVIEWS[token]  # one upload for one preview
-    return {k: v for k, v in app.upload(files, device, dry_run=False).items() if k != "changes"}
+    return {k: v for k, v in app.upload(str(Path(out_dir).expanduser()), device, dry_run=False).items() if k != "changes"}
 
 
 def server() -> MCPServer:
