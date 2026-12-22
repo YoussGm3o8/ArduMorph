@@ -75,9 +75,11 @@ roll with the gains of this flight: phase margin 3 to 27 deg, gain margin 0.4 to
 - `cannot tell` shows that wind or small stick movements hide the margins. Fly again in calm air.
 - `too low, make a new tune` shows that the gains are wrong in relation to each other: a common factor does not correct them.
 - `near the limit` shows that only the lower number is below 45 deg or 6 dB.
-- The PID messages of the log give the rate gains, so the result is also correct with `ardumorph.lua`. Without these messages, the parameters of the log give them. There is no result if the gains changed in the hover, or for a helicopter.
+- The PID messages of the log give the rate gains, so the result is also correct with `ardumorph.lua`. Without these messages, the parameters of the log give them. If the log is slower than the rate loop (for example with `FSTRATE_ENABLE`), only P comes from the messages, and I and D come from the parameters. There is no result if the gains changed in the hover, or for a helicopter.
 - `the gains are too low` can also show an I gain or an angle P that is too high for the other gains. Make a new tune in both cases.
-- Test in SITL: `quad5`, `quad10` and `hexa15`, four plants with errors, 0.35 to 2.2 times the gains of the tune, also only I or only angle P too high. In 57 calm hovers, 136 of 169 phase margins from a chirp were in the range, 31 were above it and 2 were below it (3.4 deg at most). In 48 hovers with gusts, 29 axes of 144 gave `cannot tell`. No axis below 45 deg or 6 dB got the verdict `good`. This is a test in simulation, not on real vehicles.
+- Test in SITL: `quad5`, `quad10` and `hexa15`, four plants with errors, 0.35 to 2.2 times the gains of the tune, also only I or only angle P too high. In 57 calm hovers, 136 of 169 phase margins from a chirp were in the range, 31 were above it and 2 were below it (3.4 deg at most; 0.5 deg outside counts as in the range). In 48 hovers with gusts, 27 axes of 144 gave `cannot tell`. Of the 117 other axes, 73 were in the range and 44 above it, and 4 axes that meet the limits got `the gains are too low`. No axis below 45 deg or 6 dB got the verdict `good`.
+- With an angle P that is much too high, the range of yaw can be much too low (19 to 26 deg for 47 deg).
+- With an ESC delay of 12 ms or more, or a bending mode at 20 Hz or less, the verdict `good` can be wrong. This is a test in simulation, not on real vehicles.
 
 Six vehicles flew in SITL with a mode that is 25 % or more away from the estimate (`python tests/noise_flights.py compare`, commit `149c2f3`). The table gives the lowest roll and pitch margins of the two tunes in the same plant:
 

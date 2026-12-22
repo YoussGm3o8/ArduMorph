@@ -77,9 +77,17 @@ sealed class Pilot(Window window)
             Scrolls++;
             for (var i = 0; i < 3 && Hit(c) == null; i++) { c.BringIntoView(); await Settle(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }  // a section that just opened moves its controls again
         }
-        var p = Hit(c) ?? throw new InvalidOperationException($"\"{Name(c)}\" cannot be clicked: it is covered or outside the window");
         var top = TopLevel.GetTopLevel(c)!;
-        top.MouseMove(p); top.MouseDown(p, MouseButton.Left); top.MouseUp(p, MouseButton.Left);
+        Point p;
+        for (var i = 0; ; i++)
+        {
+            p = Hit(c) ?? throw new InvalidOperationException($"\"{Name(c)}\" cannot be clicked: it is covered or outside the window");
+            top.MouseMove(p);
+            await Settle();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            if (Hit(c) == p || i == 5) break;  // a message that opened above the control moved it: aim again
+        }
+        top.MouseDown(p, MouseButton.Left); top.MouseUp(p, MouseButton.Left);
         Clicks++;
         await Settle();
     }
@@ -519,6 +527,7 @@ public class EaseOfUseTests
         var (window, view, me) = Start();
         try
         {
+            await me.Until(() => me.Sees("none"), 10, "message of the first check");  // it opens above the tabs and moves them
             await me.Click(me.Find<TabItem>("Design"));
             await me.Fill("Takeoff weight, at most (kg)", "0.2");
             await me.Click(me.Find<Button>("Find the best design"));

@@ -42,13 +42,17 @@ def _calibrate(args):
     for axis, ka in zip(("roll", "pitch", "yaw"), m.ka):
         print(f"{axis} response {ka:.2f} x the model")
     print(f"motor time constant {m.tau:.2f} x the model")
-    verdicts = {"good": "good", "near": "near the limit", "high": "too low, the gains are too high", "low": "too low, the gains are too low", "wrong": "too low, make a new tune"}
+    verdicts = {"good": "good", "near": "near the limit", "high": "too low, the gains are too high", "low": "too low, the gains are too low, or I or angle P is too high", "wrong": "too low, make a new tune"}
     try:
-        for a in calibrate.flown(out, m, args.log):
+        rows = calibrate.flown(out, m, args.log)
+        for a in rows:
             if a["verdict"] == "unknown":
                 print(f"{a['axis']} with the gains of this flight: cannot tell, wind or small stick movements hide the margins")
                 continue
             print(f"{a['axis']} with the gains of this flight: phase margin {a['pm'][0]:.0f} to {a['pm'][1]:.0f} deg, gain margin {a['gm'][0]:.1f} to {a['gm'][1]:.1f} dB: {verdicts[a['verdict']]}")
+        print("These margins are for calm air. With a slow ESC or a very soft frame, the margin can be below the lower number."
+              + {"parameters": " The log has no PID messages, so the gains are those of its parameters.",
+                 "P only": " The log is slower than the rate loop, so I and D are those of its parameters."}.get(rows[0]["source"], ""))
     except calibrate.LogError as error:
         print(f"margins of this flight: not measured, {error}")
     if m.battery_ohm is not None:

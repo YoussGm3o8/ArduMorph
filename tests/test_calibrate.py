@@ -9,7 +9,7 @@ import pytest
 from conftest import example
 from test_predict import SPEC
 
-from ardumorph import calibrate, logs, sim, tune
+from ardumorph import calibrate, logs, noise, sim, tune
 from ardumorph.physics import analyze
 from ardumorph.predict import predict
 from ardumorph.spec import parse_spec
@@ -153,6 +153,42 @@ def test_one_gain_that_is_too_high_is_never_called_too_low_or_good(tmp_path, cha
 def test_pid_messages_of_one_axis_or_of_a_part_of_the_hover_give_a_clear_error(tmp_path):
     with pytest.raises(calibrate.LogError, match="no PID messages of pitch"):
         _verdicts(tmp_path, axes="R")
+
+
+@pytest.mark.parametrize("change", [{"SCHED_LOOP_RATE": 800.0}, {"FSTRATE_ENABLE": 1.0}])
+def test_a_log_that_is_slower_than_the_loop_gives_the_gains_from_p(tmp_path, monkeypatch, change):
+    """Before: "the gains of roll changed in this flight". The rows do not show each step of I and D."""
+    monkeypatch.setattr(noise, "_flown", lambda *a, real=noise._flown: (real(*a)[0] | change, False))
+    monkeypatch.setattr(calibrate, "_logged_plant", lambda vehicle, logged, hover, dt: (tune.axis_plants(vehicle, vehicle.min), sim.DT, ()))
+    seen = []
+    monkeypatch.setattr(calibrate, "_flown_gains", lambda *a, real=calibrate._flown_gains: seen.append((real(*a), a[1])) or seen[-1][0])
+    _verdicts(tmp_path, flown=lambda t: 0.65)
+    gains, logged = seen[0][0][0], seen[0][1]
+    assert seen[0][0][1] == "P only"
+    assert gains[0, :3] == pytest.approx([0.65 * logged[f"ATC_RAT_RLL_{k}"] for k in "PID"], rel=0.01)
+
+
+def test_an_axis_with_no_margin_is_wrong_and_not_unknown(tmp_path, monkeypatch):
+    """A vehicle that oscillates in calm air also has a large misfit. Before, the advice was to fly again."""
+    real = calibrate.measure
+    monkeypatch.setattr(calibrate, "measure", lambda v, log: dataclasses.replace(real(v, log), misfit=np.full(3, 0.6)))
+    assert {r["verdict"] for r in _verdicts(tmp_path, flown=lambda t: 8.0)[:2]} == {"high"}
+
+
+def test_a_gain_that_a_transmitter_knob_changes_gives_no_verdict(tmp_path):
+    """The firmware writes no PARM row for the tuning knob. Before, an angle P of 2.5 times the logged one got the verdict good."""
+    d = example("quad10")
+    hover_log(tmp_path / "hover.bin", d, ka=np.ones(3), tau=1.0)
+    _add_gains(tmp_path / "hover.bin", d)
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    knob = lambda values: _pack_message(65, "PTUN", "QBfff", ["TimeUS", "Param", "TunVal", "TunMin", "TunMax"], [(int(t * 1e6), 1, v, 2.0, 9.0) for t, v in enumerate(values, 3)])
+    path = tmp_path / "hover.bin"
+    plain = path.read_bytes()
+    path.write_bytes(plain + knob([4.5, 4.5]))
+    assert len(calibrate.flown(out, m, path)) == 3
+    path.write_bytes(plain + knob([3.2, 8.0]))
+    with pytest.raises(calibrate.LogError, match="tuning knob"):
+        calibrate.flown(out, m, path)
 
 
 def test_gusts_that_hide_the_margins_give_no_verdict(tmp_path, monkeypatch):

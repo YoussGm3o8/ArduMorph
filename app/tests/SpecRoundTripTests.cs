@@ -642,7 +642,7 @@ public class SpecRoundTripTests
         Assert.DoesNotContain("Failed transitions", view.LogTextsForTest);
         view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"transitions":[{"t":20,"seconds":10,"airspeed":13.2,"ground_speed":15.8,"why":"The airspeed reached 13.2 m/s."}],"surfaces":[],"axes":[]}""")!, "vtol.bin");
         Assert.Contains("At 20.0 s, after 10.0 s: The airspeed reached 13.2 m/s.", view.LogTextsForTest);
-        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"surfaces":[],"axes":[{"axis":"roll"},{"axis":"pitch"}],"calibration":{"flown":[{"axis":"roll","pm":[3.4,27.2],"gm":[0.4,4.3],"verdict":"high"},{"axis":"pitch","pm":[47.0,56.0],"gm":[9.0,12.0],"verdict":"good"}]}}""")!, "hover.bin");
+        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"surfaces":[],"axes":[{"axis":"roll"},{"axis":"pitch"}],"calibration":{"flown":[{"axis":"roll","pm":[3.4,27.2],"gm":[0.4,4.3],"verdict":"high"},{"axis":"yaw","pm":[1,2],"gm":[1,2],"verdict":"unknown"},{"axis":"pitch","pm":[47.0,56.0],"gm":[9.0,12.0],"verdict":"good"}]}}""")!, "hover.bin");
         foreach (var text in new[] { "3 to 27°", "0.4 to 4.3 dB", "Too high", "47 to 56°", "Good", "These gains do not fit the vehicle. Make a new tune." }) Assert.Contains(text, view.LogTextsForTest);
         view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"surfaces":[],"axes":[{"axis":"roll"}],"calibration":{"flown":[{"axis":"roll","pm":[1,2],"gm":[1,2],"verdict":"unknown","source":"parameters"}]}}""")!, "wind.bin");
         foreach (var text in new[] { "Cannot tell", "–" }) Assert.Contains(text, view.LogTextsForTest);
