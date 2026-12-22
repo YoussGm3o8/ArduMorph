@@ -377,8 +377,9 @@ def test_the_app_analyzes_a_log(monkeypatch):
     from ardumorph import logs
 
     monkeypatch.setattr(logs, "summary", lambda path: {"guard": [], "dmod": {"roll": 1.0}, "surfaces": [], "axes": [
-        {"axis": "roll", "tracking": {"rate_error_rms_deg_s": 2.0}, "pm": 51.0, "gm": math.inf}, {"axis": "yaw"}], "path": path})
+        {"axis": "roll", "tracking": {"rate_error_rms_deg_s": 2.0}, "pm": 51.0, "gm": math.inf}, {"axis": "yaw"}], "path": path, "noise": {"source": "", "unsure": "the log has no steady hover"}})
     r = call("analyze", "flight.bin")["result"]
+    assert r["noise_text"] == ["Gyro noise: cannot tell, the log has no steady hover"]
     assert r["path"] == "flight.bin" and r["axes"][0]["pm"] == 51.0 and r["axes"][0]["gm"] is None and "pm" not in r["axes"][1]
 
 

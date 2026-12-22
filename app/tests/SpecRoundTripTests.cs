@@ -636,7 +636,8 @@ public class SpecRoundTripTests
         Assert.Contains("Yaw: the log has 2 chirps on yaw: use one chirp for each axis in a log", texts);
         view.ToggleThemeForTest();  // the tab draws again in the other theme and keeps the log
         Assert.Contains("41.2°", view.LogTextsForTest);
-        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{"roll":0.31},"surfaces":[{"axis":"roll","pm":50,"gm":9}],"axes":[]}""")!, "plane.bin");
+        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{"roll":0.31},"surfaces":[{"axis":"roll","pm":50,"gm":9}],"axes":[],"noise_text":["Motor lines: 80.1 Hz","Check first: the motors turn at 4800 RPM","Change: INS_HNTCH_FREQ 60 -> 80"]}""")!, "plane.bin");
+        Assert.Equal(["Motor lines: 80.1 Hz", "Check first: the motors turn at 4800 RPM", "Change: INS_HNTCH_FREQ 60 -> 80"], view.LogTextsForTest[^3..]);  // the condition before the change
         Assert.Contains("0.31", view.LogTextsForTest);  // a Plane log with chirps on the surfaces only: no tracking rows
         Assert.DoesNotContain("Failed transitions", view.LogTextsForTest);
         view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"transitions":[{"t":20,"seconds":10,"airspeed":13.2,"ground_speed":15.8,"why":"The airspeed reached 13.2 m/s."}],"surfaces":[],"axes":[]}""")!, "vtol.bin");

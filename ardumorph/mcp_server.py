@@ -202,8 +202,11 @@ def calibrate_airframe(
 @_tool(READ)
 def analyze_log(log: Log) -> dict:
     """Measure a flight with the tune: gain cuts of the oscillation guard, rate errors, the lowest Dmod (below 1: the slew limiter worked), failed transitions with the reason
-    and, with SYSID chirps, the phase margin "pm" (deg, 45 or more is good) and gain margin "gm" (dB, 6 or more is good). null: the response has no crossing in the band of the chirp, or the measurement is not valid."""
-    return _short(app.analyze_log(str(Path(log).expanduser())))
+    and, with SYSID chirps, the phase margin "pm" (deg, 45 or more is good) and gain margin "gm" (dB, 6 or more is good). null: the response has no crossing in the band of the chirp, or the measurement is not valid.
+    "noise" has the motor noise and the filters. A change of a parameter there is right only if the "Check first" line before it is true: ask the user."""
+    out = app.analyze_log(str(Path(log).expanduser()))
+    out["noise"] = out.pop("noise_text")  # the lines: a change comes after its condition
+    return _short(out)
 
 
 def _files(out_dir: str) -> dict:

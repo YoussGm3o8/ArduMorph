@@ -121,4 +121,5 @@ Both the Avalonia desktop app and WebAssembly browser app share the same split-p
   - **Failed transitions**: Each VTOL transition that did not end in `Q_TRANS_FAIL` seconds, with the airspeed that it reached and the reason.
   - **Stability margins**: The phase and gain margin of each axis that has a SYSID chirp. A margin below 45° or 6 dB is red.
   - **Rate controller**: The rate error, the target rate and the lowest `Dmod` of each axis.
+  - **Gyro noise and filters**: The motor lines, a possible bending mode, and what the filters do. A **Change** is right only if the **Check first** line before it is true.
 - **Status strip** (bottom): Shows progress, errors and the result of a log calibration.

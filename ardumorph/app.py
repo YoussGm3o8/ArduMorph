@@ -215,10 +215,11 @@ def calibrate(d: dict, log: str) -> dict:
 
 def analyze_log(log: str) -> dict:
     """logs.summary of the dataflash log at the path log, for the Log tab. A gain margin that is infinite (no crossing in the band of
-    the chirp) or a margin that is not a number becomes null: JSON has no such numbers."""
-    from . import logs
+    the chirp) or a margin that is not a number becomes null: JSON has no such numbers. noise_text: the lines of noise.text."""
+    from . import logs, noise
 
     out = logs.summary(log)
+    out["noise_text"] = [line[:1].upper() + line[1:] for line in noise.text(out["noise"])]
     for row in out["surfaces"] + out["axes"]:
         row |= {k: row[k] if math.isfinite(row[k]) else None for k in ("pm", "gm") if k in row}
     return out

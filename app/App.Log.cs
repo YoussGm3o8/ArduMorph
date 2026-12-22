@@ -95,6 +95,13 @@ public partial class MainView
             logPanel.Children.Add(line);
         }
 
+        if (r["noise_text"] is JsonArray { Count: > 0 } noise)
+        {
+            Section("Gyro noise and filters", "Measured in the steady hover of this flight: the motor lines, a possible bending mode of the frame, and what the notch and the gyro filter do.", logPanel);
+            foreach (var line in noise.Select(x => (string)x!))
+                logPanel.Children.Add(Text(line, line.StartsWith("Check first") || line.StartsWith("Change:") ? UiTheme.WarnFg(darkMode) : null));  // the condition, then the change
+        }
+
         TextBlock Rate(JsonNode a, string key) => a["tracking"]?[key] is JsonValue x ? Figure(F((double)x, "0.0")) : Figure("–", muted);
 
         // null: the response does not cross the limit line in the band of the chirp
