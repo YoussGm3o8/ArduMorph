@@ -17,6 +17,7 @@
 - Part catalogs: 534 propellers and 546 batteries from [FPV-DB](https://fpv-db.com) (CC BY 4.0) and [OpenCopterCalc](https://github.com/TotallyNotAHackerTrustMeIAmADolphin/opencoptercalc) (MIT) in the app. They include 72 propellers of 16 in or more and 127 packs of 10 Ah or more.
 - Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.
 - Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
+- Forward speed (fix): the thrust of a propeller in forward flight agrees with wind-tunnel tests. Before, it was a third too low at 80 % of the pitch speed. This changes the top speed and the tunes of `wing45`, `tandem` and `tiltrotor`. The `tandem` example has 11 in propellers.
 - Level speed (fix): the report includes the drag of the rotors and of the leaned body. Before, the speed at 30 deg of lean was up to 1.6 times too high (`quad5`: 20 m/s, before 33 m/s).
 - New command `ardumorph mcp`: an MCP server with nine tools, so that an AI agent can check, tune, calibrate, analyze and upload. An upload needs a confirmation.
 - `ardumorph predict` removes the `ardumorph.lua` of an older tune from the output folder when the new tune has no script.

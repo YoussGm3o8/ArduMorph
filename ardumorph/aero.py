@@ -30,7 +30,7 @@ SLOPE = 1.0  # factor on the lift slope of the attached flow
 PLATE_90 = None  # normal force coefficient of the separated flow at 90 deg for a wing of finite span. None: 2 sin(alpha), the plate of infinite span
 PLATEAU = None  # lift coefficient that the wing keeps after the stall, up to 45 deg. None: the lift decreases at the stall
 SEPARATED_CP = 0.25  # centre of pressure of the separated flow, as a fraction of the chord from the leading edge
-ZERO_THRUST_ADVANCE = 1.1  # the rotor thrust is zero at this axial speed / (pitch * rotation frequency)
+ZERO_THRUST_ADVANCE = 1.28  # the rotor thrust is zero at this axial speed / (pitch * rotation frequency): the median of the UIUC propeller tests
 # ponytail: the propeller torque falls linearly with the advance ratio, to 1 - TORQUE_DROP of the static torque where the thrust is zero
 #   (about 0.3 to 0.4 for usual propellers in published propeller data).
 TORQUE_DROP = 0.65
