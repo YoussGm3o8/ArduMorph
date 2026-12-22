@@ -336,7 +336,7 @@ WP_SPD_DEFAULT = 10.0  # m/s, ArduCopter 4.7 WP_SPD default (libraries/AC_WPNav/
 
 def lean_limit(case: MassCase) -> float:
     """deg, the largest lean that holds altitude in Alt Hold, Loiter and Auto: acos(hover throttle / 0.8), as the firmware sets it."""
-    return math.degrees(math.acos(min(case.hover / LEAN_THROTTLE, 1.0)))
+    return math.degrees(math.acos(min(case.learned_hover / LEAN_THROTTLE, 1.0)))
 
 
 def level_trim(vehicle: Vehicle, case: MassCase, v: float) -> tuple[float, float]:
@@ -387,13 +387,13 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     lines = ["## Airframe model", ""]
     if spec.site:
         lines += [f"The values of this section are for the air at {spec.site} ({100 * spec.site_density:.0f} % of the density at sea level). The tune is that of sea level: "
-                  "the firmware measures the density and corrects the thrust. After the correction, the loop gain at the site is "
-                  "/".join(f"{20 * math.log10(g):+.1f}" for g in site_loop_gain(vehicle)) + " dB (roll/pitch/yaw) from that of the tune.", ""]
+                  "the firmware corrects the thrust with an estimate of the density. After the correction, the loop gain at the site is "
+                  + "/".join(f"{20 * math.log10(g):+.1f}" for g in site_loop_gain(vehicle)) + " dB (roll/pitch/yaw) from that of the tune.", ""]
     lines += ["| | Minimum mass | Maximum mass |", "|---|---|---|"]
     rows = [("Mass (kg)", lambda c: f"{c.mass:.3f}")]
     if spec.rotors or spec.heli is not None:
         rows += [
-            ("Hover throttle", lambda c: f"{c.hover:.3f}"),
+            ("Hover throttle", lambda c: f"{c.learned_hover:.3f}"),
             ("Thrust to weight", lambda c: f"{c.twr:.2f}"),
             ("Hover rotor frequency (Hz)", lambda c: f"{c.hover_hz:.1f}"),
             ("Response time constant (ms)", lambda c: f"{1e3 * c.tau_m:.1f}"),
@@ -438,7 +438,7 @@ def _report_model(vehicle: Vehicle) -> list[str]:
     if spec.wings:
         v_stall = aero.stall_speed(spec, vehicle.max.mass)
         v_level = aero.max_level_speed(vehicle)
-        lines += [f"Stall speed at maximum mass is {v_stall:.1f} m/s."]
+        lines += [("The two speeds below are for sea level. " if spec.site else "") + f"Stall speed at maximum mass is {v_stall:.1f} m/s."]
         if v_level is not None:
             lines += [f"Max level speed at maximum mass is {v_level:.1f} m/s.", ""]
         else:

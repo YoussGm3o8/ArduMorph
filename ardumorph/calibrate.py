@@ -7,12 +7,12 @@ These become the calibration fields of the specification: prop.thrust_max_n, pro
 
 import copy
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from . import logs, sim, tune
-from .physics import G, Vehicle, _thrust_vec, analyze, effectiveness, free_rotor_tau
+from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau
 from .spec import Spec, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
@@ -275,6 +275,9 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
         raise LogError("hover calibration requires lift rotors or a helicopter")
     m = measure(vehicle, log)
     out = copy.deepcopy(d)
+    # a flight at [site]: the model of the vehicle in that air, with the density correction of the firmware. The fields are for sea level.
+    air = at_site(vehicle)
+    m = replace(m, ka=m.ka / (air.min.ka / vehicle.min.ka * density_correction(vehicle.spec)))
 
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
@@ -287,7 +290,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     scale = None
     if spec.heli is None:
         up = effectiveness(spec, prop, vehicle.min.cg, vehicle.derate, vehicle.props)[3]
-        scale = vehicle.min.mass * G / float(up @ _thrust_vec(prop, vehicle.props, m.hover * vehicle.factors[:, 3]))
+        scale = vehicle.min.mass * G / float(up @ _thrust_vec(air.prop, air.props, m.hover / air.min.correction * vehicle.factors[:, 3]))
         checks.insert(0, ("hover throttle", scale))
 
     for name, value in checks:

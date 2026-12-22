@@ -55,6 +55,17 @@ public partial class MainView
         Redraw();
     }
 
+    // A small window scales the drawing down. The labels then get larger in the drawing, so that they stay readable on the screen.
+    double drawingScale = 1;
+    double LabelSize => Math.Max(12, 11.2 / Math.Max(drawingScale, 0.4));
+
+    void FitLabels(Viewbox host)
+    {
+        if (host.Child!.TransformToVisual(host)?.M11 is not { } scale || scale <= 0 || Math.Abs(scale - drawingScale) < 0.01) return;
+        drawingScale = scale;
+        Avalonia.Threading.Dispatcher.UIThread.Post(Redraw);  // not in the layout pass
+    }
+
     void Redraw()
     {
         drawing.Children.Clear();
@@ -78,7 +89,7 @@ public partial class MainView
         // Subtle engineering crosshair axes
         drawing.Children.Add(new Line { StartPoint = new Point(Cx, 28), EndPoint = new Point(Cx, 332), Stroke = axisStroke, StrokeThickness = 1 });
         drawing.Children.Add(new Line { StartPoint = new Point(30, Cy), EndPoint = new Point(390, Cy), Stroke = axisStroke, StrokeThickness = 1 });
-        Add(new TextBlock { Text = "Front (+X)", Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted }, 0, 10);
+        Add(new TextBlock { Text = "Front (+X)", Width = 420, TextAlignment = TextAlignment.Center, FontSize = LabelSize, Foreground = muted }, 0, 10);
 
         if (cls is 6 or 11) DrawHeli(cls == 11, armStroke, muted, Add);
         (double X, double Y) At(int i) => (Cx + m[i].Y * k, Cy - m[i].X * k);
@@ -100,16 +111,16 @@ public partial class MainView
                 Add(new Ellipse { Width = 2 * r, Height = 2 * r, Stroke = stroke, StrokeThickness = pair.Contains(selected) ? 2.6 : 1.5, Fill = fill }, x - r, y - r);
             Add(new TextBlock
             {
-                Text = $"{MotorNum(i)}{Letter(i)} {(m[i].Cw ? "CW" : "CCW")}", Width = 84, TextAlignment = TextAlignment.Center,
-                FontSize = 12, FontFeatures = UiTheme.Tabular, FontWeight = i == selected ? FontWeight.SemiBold : FontWeight.Normal, Foreground = ink,
-            }, x - 42, y - 7 + (pair.Count > 1 ? (pair[0] == i ? -8 : 8) : 0));
+                Text = $"{MotorNum(i)}{Letter(i)} {(m[i].Cw ? "CW" : "CCW")}", Width = 7 * LabelSize, TextAlignment = TextAlignment.Center,
+                FontSize = LabelSize, FontFeatures = UiTheme.Tabular, FontWeight = i == selected ? FontWeight.SemiBold : FontWeight.Normal, Foreground = ink,
+            }, x - 3.5 * LabelSize, y - 0.6 * LabelSize + (pair.Count > 1 ? (pair[0] == i ? -0.67 : 0.67) * LabelSize : 0));
         }
         if (cls is not (6 or 11))
             Add(new TextBlock
             {
-                Width = 420, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted,
-                Inlines = [new Run("● ") { Foreground = CcwBrush, FontSize = 16 }, new Run("CCW    "), new Run("● ") { Foreground = UiTheme.Cw, FontSize = 16 }, new Run("CW")],
-            }, 0, 340);
+                Width = 420, TextAlignment = TextAlignment.Center, FontSize = LabelSize, Foreground = muted,
+                Inlines = [new Run("● ") { Foreground = CcwBrush, FontSize = 1.33 * LabelSize }, new Run("CCW    "), new Run("● ") { Foreground = UiTheme.Cw, FontSize = 1.33 * LabelSize }, new Run("CW")],
+            }, 0, 360 - 1.66 * LabelSize);
         DrawWing();
 
         if (selected < 0)
@@ -138,14 +149,14 @@ public partial class MainView
         void Disc(double x, string label)
         {
             add(new Ellipse { Width = d * s, Height = d * s, Stroke = CcwBrush, StrokeThickness = 1.5, Fill = fill, Opacity = 0.9 }, Cx - d * s / 2, Cy - x * s - d * s / 2);
-            add(new TextBlock { Text = label, Width = 120, TextAlignment = TextAlignment.Center, FontSize = 12, Foreground = muted }, Cx - 60, Cy - x * s - 8);
+            add(new TextBlock { Text = label, Width = 10 * LabelSize, TextAlignment = TextAlignment.Center, FontSize = LabelSize, Foreground = muted }, Cx - 5 * LabelSize, Cy - x * s - 0.67 * LabelSize);
         }
         if (dual) { Disc(sep / 2, "Front rotor"); Disc(-sep / 2, "Rear rotor"); return; }
         Disc(0, "Main rotor");
         drawing.Children.Add(new Line { StartPoint = new Point(Cx, Cy + d * s / 2), EndPoint = new Point(Cx, Cy + tail * s), Stroke = stroke, StrokeThickness = 2 });
         var tr = 0.18 * d * s;  // the tail rotor turns in a vertical plane: a short bar from above
         drawing.Children.Add(new Line { StartPoint = new Point(Cx + 4, Cy + tail * s - tr / 2), EndPoint = new Point(Cx + 4, Cy + tail * s + tr / 2), Stroke = CcwBrush, StrokeThickness = 3 });
-        add(new TextBlock { Text = "Tail rotor", FontSize = 12, Foreground = muted }, Cx + 12, Cy + tail * s - 8);
+        add(new TextBlock { Text = "Tail rotor", FontSize = LabelSize, Foreground = muted }, Cx + 12, Cy + tail * s - 0.67 * LabelSize);
     }
 
     static ((double X, double Y, double Z) U, (double X, double Y, double Z) V) DiscBasis(double ax, double ay, double az)
@@ -244,11 +255,11 @@ public partial class MainView
         foreach (var (points, width, stroke) in lines)
             view.Children.Add(new Polyline { Points = [.. points.Select(Screen)], Stroke = stroke, StrokeThickness = width });
         var front = Screen((reach, 0, 0));
-        var label = new TextBlock { Text = "+X", FontSize = 12, Foreground = leadStroke };
-        Canvas.SetLeft(label, Math.Min(front.X + 4, 330));
-        Canvas.SetTop(label, front.Y - 8);
+        var label = new TextBlock { Text = "+X", FontSize = LabelSize, Foreground = leadStroke };
+        Canvas.SetLeft(label, Math.Min(front.X + 4, 354 - 2 * LabelSize));
+        Canvas.SetTop(label, front.Y - 0.67 * LabelSize);
         view.Children.Add(label);
-        var title = new TextBlock { Text = "3D view (drag to orbit)", FontSize = 12, Foreground = UiTheme.Muted(darkMode) };
+        var title = new TextBlock { Text = "3D view (drag to orbit)", FontSize = LabelSize, Foreground = UiTheme.Muted(darkMode) };
         Canvas.SetLeft(title, 4);
         Canvas.SetTop(title, 6);
         view.Children.Add(title);

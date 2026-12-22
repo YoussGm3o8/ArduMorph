@@ -249,7 +249,7 @@ def _option(q: dict, rotors: int, cells: int, pair: dict, pack: tuple, takeoff: 
               ("Payload", q["payload_kg"]), ("Electronics and wires", float(electronics_mass(takeoff)))]
     masses.append(("Frame", takeoff - sum(kg for _, kg in masses)))
     return {"spec": d, "rotors": rotors, "takeoff_kg": round(takeoff, 3), "hover_min": hover / HOVER_MARGIN, "twr": ends.twr_full, "speed_ms": speed, "lean_deg": lean,
-            "size_m": size, "hover_throttle": case.hover, "masses": [{"part": name, "kg": round(float(kg), 4)} for name, kg in masses if kg]}
+            "size_m": size, "hover_throttle": case.learned_hover, "masses": [{"part": name, "kg": round(float(kg), 4)} for name, kg in masses if kg]}
 
 
 def design(requirements: dict) -> dict:

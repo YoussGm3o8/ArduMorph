@@ -197,6 +197,7 @@ class Spec:
     estimated: tuple = ()
     site: str = ""  # [site] in words, for the report
     site_density: float = 1.0  # air density at [site] over that at sea level (15 deg C)
+    site_correction: float = 1.0  # the ratio that the firmware corrects for: it does not measure the air density (_parse_site)
     air: float = 1.0  # the same ratio in the propulsion model: 1 for the tuner, physics.at_site sets it
 
     @property
@@ -912,7 +913,11 @@ def _validate_spec(spec: Spec, frame: dict):
 
 
 def _parse_site(d: dict, hover_rotors: bool) -> dict:
-    """The air density at [site], from the standard atmosphere and the temperature of the site."""
+    """The air density at [site], from the standard atmosphere and the temperature of the site, and the ratio that the firmware uses.
+
+    AP_Baro::_get_EAS2TAS: boards with double precision (most H7) take the standard density of the altitude. The others take the
+    pressure and the ground temperature less 6.5 deg C for each 1000 m above sea level. The smaller ratio gives the larger loop gain.
+    Thrust_Linearization::get_compensation_gain limits it to 0.5 to 1.25."""
     site = d.get("site")
     if not site:
         return {}
@@ -921,7 +926,9 @@ def _parse_site(d: dict, hover_rotors: bool) -> dict:
     altitude = _between(_num(site, "altitude_m", "site", default=0.0), "site.altitude_m", -400, 6000)  # the firmware corrects to a ratio of 0.5
     standard = 288.15 - 0.0065 * altitude  # K
     kelvin = _between(_num(site, "temperature_c", "site", default=standard - 273.15), "site.temperature_c", -50, 60) + 273.15
-    return {"site_density": (standard / 288.15) ** 5.25588 * 288.15 / kelvin, "site": f"{altitude:.0f} m and {kelvin - 273.15:.0f} °C"}
+    pressure = (standard / 288.15) ** 5.25588
+    seen = min(pressure * 288.15 / standard, pressure * 288.15 / (kelvin - 0.0065 * altitude))
+    return {"site_density": pressure * 288.15 / kelvin, "site_correction": min(max(seen, 0.5), 1.25), "site": f"{altitude:.0f} m and {kelvin - 273.15:.0f} °C"}
 
 
 def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:

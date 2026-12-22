@@ -145,7 +145,7 @@ temperature_c = 30              # Optional air temperature; default: the standar
 
 Give `[site]` for a vehicle with hover rotors that flies in high or hot places. The thrust to weight, the hover time, the currents, the lean limit and the level speed are then for the air at the site.
 The tune stays that of sea level, because the firmware corrects the thrust for the density. A warning tells you when the correction leaves more than 1 dB of loop gain.
-`prop.thrust_max_n` is always the thrust at sea level.
+`prop.thrust_max_n` is always the thrust at sea level. For `ardumorph calibrate`, `[site]` must be the place of the logged flight.
 
 ## `[controller]`
 

@@ -43,6 +43,8 @@ sealed class PartBox : AutoCompleteBox
         SelectionChanged += (_, _) => { if (!IsDropDownOpen) Pick(SelectedItem as string); };
         // A search without a pick does not stay. Posted: after the selection above.
         LostFocus += (_, _) => Dispatcher.UIThread.Post(() => { if (!IsDropDownOpen && !IsKeyboardFocusWithin) ShowPicked(); });
+        // The same for a part that the arrow keys selected, when a press outside closes the list and the focus stays.
+        DropDownClosed += (_, _) => Dispatcher.UIThread.Post(() => { if (!IsDropDownOpen && SelectedItem != null && !IsPickedName(Text)) ShowPicked(); });
         AddHandler(PointerReleasedEvent, async (_, e) =>  // the events of the drop-down come here too
         {
             if (box == null || e.InitialPressMouseButton != MouseButton.Left || e.Source is not Visual source || !box.IsVisualAncestorOf(source)) return;
@@ -103,6 +105,8 @@ sealed class PartBox : AutoCompleteBox
         // A press on the part that the arrow keys selected changes no selection, so SelectionChanged does not pick it.
         e.NameScope.Find<SelectingItemsControl>("PART_SelectingItemsControl")?.AddHandler(PointerPressedEvent, (_, press) =>
         {
+            // A touch can be the start of a scroll: the list selects at its release, and SelectionChanged picks.
+            if (press.Pointer.Type != PointerType.Mouse || !press.Properties.IsLeftButtonPressed) return;
             if ((press.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item) Pick(item.DataContext as string);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
     }

@@ -100,7 +100,7 @@ def check(d: dict) -> dict:
         "number": ch + 1, "test_letter": letter,
     } for m, r, ch, letter in zip(raw_motors, s.rotors, channels, letters)]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
-    return {"motors": motors, "warnings": warnings(air), "hover": [air.min.hover, air.max.hover], "thrust_to_weight": [air.min.twr, air.max.twr],
+    return {"motors": motors, "warnings": warnings(air), "hover": [air.min.learned_hover, air.max.learned_hover], "thrust_to_weight": [air.min.twr, air.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings), "figures": _figures(v),
             "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated}}
 

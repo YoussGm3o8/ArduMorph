@@ -436,6 +436,62 @@ public class EaseOfUseTests
         window.Close();
     }
 
+    /// <summary>The right button does not pick a part. A part that the arrow keys selected does not stay in the box without a pick.</summary>
+    [AvaloniaFact]
+    public async Task OnlyAClickOrEnterPicksAPart()
+    {
+        var picks = new List<int>();
+        var box = new PartBox("Motor") { Names = ["Maker A 2207 1800KV", "Maker B 2207 2400KV"] };
+        box.Picked += picks.Add;
+        var window = new Window { Width = 400, Height = 300, Content = new StackPanel { Children = { box } } };
+        window.Show();
+        await Pilot.Settle();
+        var me = new Pilot(window);
+        await me.Click(box);
+        var part = me.All<ListBoxItem>().First();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        var top = TopLevel.GetTopLevel(part)!;
+        var at = part.TranslatePoint(new Point(20, 10), top)!.Value;
+        top.MouseMove(at); top.MouseDown(at, MouseButton.Right); top.MouseUp(at, MouseButton.Right);
+        await Pilot.Settle();
+        Assert.Empty(picks);
+
+        if (!box.IsDropDownOpen) await me.Click(box);
+        await me.Press(PhysicalKey.ArrowDown);
+        box.IsDropDownOpen = false;  // as a press on an empty place does: the focus stays
+        await Pilot.Settle();
+        Assert.Empty(picks);
+        Assert.Equal("", box.Text);
+        window.Close();
+    }
+
+    /// <summary>One screen with each fault that the audit must find, and the same screen without them.</summary>
+    [AvaloniaFact]
+    public async Task TheAuditFindsWhatItClaims()
+    {
+        static Control At(Control c, double x, double y) { Canvas.SetLeft(c, x); Canvas.SetTop(c, y); return c; }
+        static Button Big(string name) => new() { Content = name, Width = 80, Height = 30 };
+        static TextBox Field(string name, double width) { var t = new TextBox { Text = "123456.789", Width = width, Height = 30 }; AutomationProperties.SetName(t, name); return t; }
+        async Task<string> Faults(params Control[] controls)
+        {
+            var canvas = new Canvas();
+            canvas.Children.AddRange(controls);
+            var window = new Window { Width = 500, Height = 300, Content = canvas };
+            window.Show();
+            await Pilot.Settle();
+            var found = string.Join("\n", Audit(window, new Pilot(window)));
+            window.Close();
+            return found;
+        }
+        static Border Sub(Control c) { var b = new Border { Child = c, Padding = new Thickness(2) }; b.Classes.Add("subpanel"); return b; }
+        Assert.Equal("", await Faults(At(Big("Fine"), 10, 10), At(Field("Mass", 160), 10, 60), At(Sub(Big("Inner")), 200, 10), At(new Border { Width = 200, ClipToBounds = true, Child = new TextBlock { Text = "Short", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left } }, 10, 120)));
+        Assert.Contains("cut by its parent", await Faults(At(new Border { Width = 40, Height = 20, ClipToBounds = true, Child = new Canvas { Children = { new TextBlock { Text = "A long text here" } } } }, 10, 10)));
+        Assert.Contains("\"Mass\" cuts its value", await Faults(At(Field("Mass", 50), 10, 10)));
+        Assert.Contains("touches", await Faults(At(Sub(Big("Inner")), 100, 10), At(Big("Outer"), 182, 12)));
+        Assert.Contains("\"Left\" goes over the side of the window", await Faults(At(Big("Left"), -20, 10)));
+        Assert.Contains("\"Low\" goes over the side of the window", await Faults(At(Big("Low"), 10, 290)));
+    }
+
     /// <summary>An edit shows its result fast: a person who tries parts must not wait.</summary>
     [AvaloniaFact(Timeout = 120_000)]
     public async Task AnEditShowsNewFiguresWithinASecond()
@@ -537,17 +593,32 @@ public class EaseOfUseTests
             if (string.IsNullOrWhiteSpace(name) || (c is TextBox or ComboBox or PartBox && AutomationProperties.GetName(c) is null or ""))
                 yield return $"{c.GetType().Name} has no name for a screen reader: \"{(c as TextBox)?.PlaceholderText}\" under \"{Near(c)}\"";
             if (c.Bounds.Width < target || c.Bounds.Height < target) yield return $"\"{name}\" is {c.Bounds.Width:0}x{c.Bounds.Height:0} px, less than {target} px";
-            if (c is not Expander && c.TranslatePoint(new Point(c.Bounds.Width, 0), window) is Point p && p.X > window.Width + 0.5) yield return $"\"{name}\" goes over the right side of the window";
+            if (c is not Expander && TopLevel.GetTopLevel(c) == window && !Within(Place(c), Seen(c), 0.5)) yield return $"\"{name}\" goes over the side of the window or of its parent ({Place(c)} in {Seen(c)})";
+            if (c is TextBox { TextWrapping: TextWrapping.NoWrap } box && box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } text && text.Extent.Width > text.Viewport.Width + 1)
+                yield return $"\"{name}\" cuts its value ({text.Extent.Width:0} px in {text.Viewport.Width:0}): \"{box.Text}\"";
         }
-        Rect Place(Control c) => c.TranslatePoint(default, window) is Point p ? new Rect(p, c.Bounds.Size) : default;
-        // The buttons of a WrapPanel are one control of joined parts (Roll, Pitch, Yaw).
-        foreach (var siblings in me.All<Control>().Where(c => Interactive(c) && c is not (Expander or TabItem)).GroupBy(c => c.GetVisualAncestors().FirstOrDefault(a => a is ScrollViewer { TemplatedParent: null } || a is Border b && b.Classes.Contains("subpanel"))))
+        Rect Place(Visual c) => c.TransformToVisual(window) is { } m ? new Rect(c.Bounds.Size).TransformToAABB(m) : default;  // with the scale of a Viewbox
+        static bool Within(Rect inner, Rect outer, double slack) => outer.Inflate(slack).Contains(inner);
+        // The part of the window that can show a control: inside each ancestor that clips. In a direction that scrolls, there is no limit.
+        Rect Seen(Visual c)
         {
-            if (siblings.Key is Border panel)
+            var (x0, y0, x1, y1, freeX, freeY) = (0.0, 0.0, window.Bounds.Width, window.Bounds.Height, false, false);
+            foreach (var a in c.GetVisualAncestors().Where(a => a.ClipToBounds && a != window))
             {
-                var inner = Place(panel).Deflate(panel.Padding).Inflate(1);
-                foreach (var c in siblings.Where(c => !inner.Contains(Place(c)))) yield return $"\"{Pilot.Name(c)}\" goes over the side of its panel ({Place(c)} in {inner})";
+                var r = Place(a);
+                if (a is ScrollContentPresenter s) (freeX, freeY) = (freeX || s.Extent.Width > s.Viewport.Width + 1, freeY || s.Extent.Height > s.Viewport.Height + 1);
+                if (!freeX) (x0, x1) = (Math.Max(x0, r.Left), Math.Min(x1, r.Right));
+                if (!freeY) (y0, y1) = (Math.Max(y0, r.Top), Math.Min(y1, r.Bottom));
             }
+            const double far = 1e5;
+            return new Rect(new Point(freeX ? -far : x0, freeY ? -far : y0), new Point(freeX ? far : x1, freeY ? far : y1));
+        }
+        // The buttons of a WrapPanel are one control of joined parts (Roll, Pitch, Yaw).
+        foreach (var siblings in me.All<Control>().Where(c => Interactive(c) && c is not (Expander or TabItem)).GroupBy(c => c.FindAncestorOfType<ScrollViewer>()))
+        {
+            foreach (var c in siblings)
+                if (c.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("subpanel")) is { } panel && Place(panel).Deflate(panel.Padding) is var inner && !Within(Place(c), inner, 1))
+                    yield return $"\"{Pilot.Name(c)}\" goes over the side of its panel ({Place(c)} in {inner})";
             var row = siblings.ToArray();
             for (var i = 0; i < row.Length; i++)
                 for (var j = 0; j < i; j++)
@@ -557,7 +628,8 @@ public class EaseOfUseTests
             if (c.Content is string s && s.Replace("__", "").Contains('_')) yield return $"\"{s}\" loses its underscore: the button reads it as an access key";
         foreach (var t in me.All<TextBlock>().Where(t => t.IsEffectivelyEnabled && !string.IsNullOrWhiteSpace(Said(t))))
         {
-            if (t.FontSize < 11) yield return $"text of {t.FontSize} px: \"{Said(t)}\"";
+            var size = t.FontSize * (t.TransformToVisual(TopLevel.GetTopLevel(t)!)?.M22 ?? 1);  // with the scale of a Viewbox
+            if (size < 11) yield return $"text of {size:0.#} px: \"{Said(t)}\"";
             var wraps = t.TextWrapping != TextWrapping.NoWrap;
             var free = new TextBlock
             {
@@ -567,6 +639,7 @@ public class EaseOfUseTests
             free.Measure(new Size(wraps ? t.Bounds.Width + 0.5 : double.PositiveInfinity, double.PositiveInfinity));
             if (free.DesiredSize.Width > t.Bounds.Width + 1.5) yield return $"cut text ({free.DesiredSize.Width:0} px in {t.Bounds.Width:0}): \"{Said(t)}\"";
             if (free.DesiredSize.Height > t.Bounds.Height + 1.5) yield return $"cut text ({free.DesiredSize.Height:0} px high in {t.Bounds.Height:0}): \"{Said(t)}\"";
+            if (TopLevel.GetTopLevel(t) == window && !Within(Place(t), Seen(t), 1.5)) yield return $"cut by its parent ({Place(t)} in {Seen(t)}): \"{Said(t)}\"";
             if (t.Foreground is ISolidColorBrush ink && Paper(t) is Color paper)
             {
                 var faded = t.GetVisualAncestors().Prepend(t).Aggregate(1.0, (o, v) => o * v.Opacity);

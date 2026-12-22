@@ -397,11 +397,11 @@ def test_the_site_changes_the_figures_and_not_the_tune():
     site = at_site(v1)
     assert spec.site_density < site.max.twr / v0.max.twr < 0.9
     assert at_site(v0) is v0 and at_site(site) is site and np.all(site_loop_gain(v0) == 1.0)
-    assert np.all((site_loop_gain(v1) > 1.12) & (site_loop_gain(v1) < 1.3))
-    assert site_loop_gain(v1) == pytest.approx(site.min.ka / v0.min.ka / spec.site_density, rel=0.02)
+    assert np.all((site_loop_gain(v1) > 1.05) & (site_loop_gain(v1) < 1.3))
+    assert site_loop_gain(v1) == pytest.approx(site.min.ka / v0.min.ka / spec.site_correction, rel=0.02)
     assert any("Air density" in w for w in app.check(high)["warnings"]) and not any("Air density" in w for w in app.check(d)["warnings"])
-    with pytest.raises(SpecError, match="in the air at 5000 m and 10 °C: hover throttle"):
-        app.check({**d, "site": {"altitude_m": 5000, "temperature_c": 10}})
+    with pytest.raises(SpecError, match="in the air at 6000 m and 60 °C: the vehicle cannot lift"):
+        app.check({**d, "mass": {**d["mass"], "max_kg": 1.35 * d["mass"]["max_kg"]}, "site": {"altitude_m": 6000, "temperature_c": 60}})
 
     low, up = ({f["label"]: float(f["value"].split("–")[0].rstrip(" minAWms/°")) for f in app.check(x)["figures"]} for x in (d, high))
     assert up["Hover time"] < 0.95 * low["Hover time"] and up["Hover current"] > 1.05 * low["Hover current"]
@@ -409,6 +409,47 @@ def test_the_site_changes_the_figures_and_not_the_tune():
     assert app.check(high)["thrust_to_weight"][1] == pytest.approx(site.max.twr)
     text = "\n".join(export._report_model(v1))
     assert "2500 m" in text and "30 °C" in text and f"{site.max.twr:.2f}" in text
+    gains = "/".join(f"{20 * np.log10(g):+.1f}" for g in site_loop_gain(v1))
+    assert f"the loop gain at the site is {gains} dB (roll/pitch/yaw)" in text and text.count("The values of this section") == 1
+
+
+def test_the_hover_throttle_limit_is_that_of_the_firmware_before_its_density_correction():
+    """MOT_THST_HOVER learns get_throttle(), and the motors get it divided by the density ratio. x8_coax at 1500 m: 0.73 at the motors,
+    0.63 in the parameter. Before, the site made this vehicle an error, and the tune of sea level had no report."""
+    from ardumorph import app, export
+    from ardumorph.physics import at_site
+
+    d = {**example("x8_coax"), "site": {"altitude_m": 1500}}
+    v = analyze(parse_spec(d))
+    case = at_site(v).max
+    assert case.hover > 0.6875 > case.learned_hover == pytest.approx(case.hover * v.spec.site_correction)
+    assert app.check(d)["hover"][1] == pytest.approx(case.learned_hover)
+    assert export.lean_limit(case) == pytest.approx(np.degrees(np.arccos(case.learned_hover / 0.8)))
+    assert v.max.learned_hover == v.max.hover  # the model of the tuner is at sea level
+
+
+@pytest.mark.parametrize("site, ratio", [
+    ({"altitude_m": 0, "temperature_c": -50}, 1.0),  # boards with double precision use the altitude only
+    ({"altitude_m": 1500, "temperature_c": -35}, 0.8637),
+    ({"altitude_m": 3000, "temperature_c": 25}, 0.7156),  # the other boards: the pressure and the ground temperature less 6.5 deg C per 1000 m
+])
+def test_the_density_ratio_of_the_firmware_is_not_the_true_one(site, ratio):
+    """AP_Baro::_get_EAS2TAS: get_EAS2TAS_extended (most H7 boards) or get_EAS2TAS_simple. The smaller ratio gives the larger loop gain."""
+    from ardumorph.physics import site_loop_gain, warnings
+
+    v = analyze(parse_spec({**example("quad10"), "site": site}))
+    assert v.spec.site_correction == pytest.approx(ratio, abs=2e-3)
+    if site.get("temperature_c") < 0:  # dense air that the firmware does not see
+        assert np.all(site_loop_gain(v) > 1.1) and any("Air density" in w for w in warnings(v))
+
+
+def test_the_top_speed_is_for_one_density():
+    """Before, the thrust was that of the site and the drag that of sea level."""
+    from ardumorph import aero
+    from ardumorph.physics import at_site
+
+    v = analyze(parse_spec({**example("wing45"), "site": {"altitude_m": 3000, "temperature_c": 25}}))
+    assert aero.max_level_speed(at_site(v)) == pytest.approx(aero.max_level_speed(v))
 
 
 def test_the_density_correction_has_the_limits_of_the_firmware():
@@ -417,7 +458,9 @@ def test_the_density_correction_has_the_limits_of_the_firmware():
 
     v = analyze(parse_spec({**example("quad10"), "site": {"altitude_m": -400, "temperature_c": -50}}))
     assert v.spec.site_density > 1.3
-    assert site_loop_gain(v) == pytest.approx(at_site(v).max.ka / v.max.ka / 1.25, rel=0.02)
+    assert v.spec.site_correction == pytest.approx(1.039, abs=2e-3)
+    assert site_loop_gain(v) == pytest.approx(at_site(v).max.ka / v.max.ka / 1.039, rel=0.02)
+    assert parse_spec({**example("quad10"), "site": {"altitude_m": 6000, "temperature_c": 60}}).site_correction == 0.5
 
 
 @pytest.mark.parametrize("name, plain", [("tricopter", []), ("coax", []), ("bicopter", [1, 2]), ("bicopter_tiltrotor", [1, 2]), ("tiltrotor", [2])])

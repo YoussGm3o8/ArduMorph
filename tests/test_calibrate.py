@@ -662,3 +662,19 @@ def test_a_helicopter_without_a_battery_table_ignores_the_battery_rows(monkeypat
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v.min.hover, ka=np.ones(3), tau=1.0, battery_ohm=0.012))
     out, _ = calibrate.calibrate(d, "unused.bin")
     assert "battery" not in out
+
+
+def test_a_calibration_flight_at_the_site_does_not_count_the_site_twice(monkeypatch):
+    """A log of a vehicle that agrees with the specification, flown at 2000 m. Before, the thin air went into prop.thrust_max_n and the
+    inertia, and the site warning then took it off the gains a second time."""
+    from ardumorph import physics
+
+    d = {**example("quad10"), "site": {"altitude_m": 2000}}
+    v = analyze(parse_spec(d))
+    air = physics.at_site(v)
+    ka = air.min.ka / v.min.ka * physics.density_correction(v.spec)
+    monkeypatch.setattr(calibrate, "measure", lambda vehicle, log: calibrate.Measured(air.min.learned_hover, ka, 1.0, (), None))
+    out, _ = calibrate.calibrate(d, "x.bin")
+    after = analyze(parse_spec(out))
+    assert out["prop"]["thrust_max_n"] == pytest.approx(v.prop.k_t * v.prop.omega(1.0) ** 2, rel=0.005)
+    assert after.min.ka == pytest.approx(v.min.ka, rel=0.01)

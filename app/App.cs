@@ -492,6 +492,7 @@ public partial class MainView : UserControl
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, UiTheme.SpaceLg, 0, 0),
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { drawing, viewBorder } },
         };
+        canvasHost.LayoutUpdated += (_, _) => FitLabels(canvasHost);
         var canvasCell = new Border { ClipToBounds = true, Child = canvasHost };
 
         hudBar.Child = about;

@@ -17,7 +17,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .physics import G, RHO
+from .physics import G, RHO, analyze
 from .spec import motor_channels, wing_axes as wing_axes
 
 STRIPS = 12  # wing strips along the span: they give the roll and yaw damping
@@ -176,8 +176,10 @@ def max_level_speed(vehicle) -> float | None:
     """m/s, the highest level-flight airspeed at maximum mass where full-throttle forward thrust equals drag.
 
     Returns None when the vehicle has no wings or no forward thrust data. Returns 0.0 when full-throttle
-    thrust cannot overcome drag above the stall speed.
+    thrust cannot overcome drag above the stall speed. The air is that of sea level.
     """
+    if vehicle.spec.air != 1.0:
+        vehicle = analyze(replace(vehicle.spec, air=1.0))
     spec = vehicle.spec
     motors = _forward_motors(vehicle)
     if not motors:

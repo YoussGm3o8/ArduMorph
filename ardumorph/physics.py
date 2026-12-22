@@ -85,6 +85,12 @@ class MassCase:
     damping: np.ndarray | None = None  # per-axis natural rate damping (1/s)
     ff: np.ndarray | None = None  # per-axis rate feedforward gain
     tau_flap: np.ndarray | None = None  # per-axis blade flapping lag (s) of a single-rotor helicopter, inside tau_axes (sim.Plant)
+    correction: float = 1.0  # the air density ratio by which the firmware divides the throttle; 1 in the sea-level model of the tuner
+
+    @property
+    def learned_hover(self) -> float:
+        """MOT_THST_HOVER in flight: the hover throttle before the density correction."""
+        return self.hover * self.correction
 
 
 @dataclass
@@ -421,7 +427,7 @@ def _vectored_yaw(spec: Spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate, props)
-    hover, twr = _solve_hover_throttle(mass, b[3], factors, prop, props)
+    hover, twr = _solve_hover_throttle(mass, b[3], factors, prop, props, _correction(spec))
 
     x = hover * factors[:, 3]
     h = 1e-3
@@ -442,11 +448,15 @@ def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None,
     if np.any(ka <= 0):
         raise SpecError("a mixer axis has no control authority")
     invariants = _invariants(ka, tau_axes if tau_axes is not None else np.full(3, tau_m), j, twr, tau_m, gyro_filter_hz, dt)
-    return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_m, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes)
+    return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_m, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes, correction=_correction(spec))
 
 
-def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop: Propulsion, props) -> tuple[float, float]:
-    """Solve hover throttle in [0, 1] and thrust-to-weight ratio for mass."""
+def _correction(spec: Spec) -> float:
+    return spec.site_correction if spec.air != 1.0 else 1.0
+
+
+def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop: Propulsion, props, correction: float) -> tuple[float, float]:
+    """Solve hover throttle in [0, 1] and thrust-to-weight ratio for mass. The limit is for the value that the firmware learns (learned_hover)."""
     lift = lambda x: float(up @ _thrust_vec(prop, props, x * factors[:, 3]))
     max_lift = lift(1.0)
     if max_lift <= mass * G:
@@ -456,8 +466,8 @@ def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if lift(mid) < mass * G else (lo, mid)
     hover = 0.5 * (lo + hi)
-    if hover > HOVER_MAX:
-        raise SpecError(f"hover throttle at {mass:.2f} kg is {hover:.2f}; the firmware limit is {HOVER_MAX}")
+    if hover * correction > HOVER_MAX:
+        raise SpecError(f"hover throttle at {mass:.2f} kg is {hover * correction:.2f}; the firmware limit is {HOVER_MAX}")
     return hover, max_lift / (mass * G)
 
 
@@ -643,7 +653,7 @@ def _non_matrix_mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, 
     """MassCase for Tricopter (7), SingleCopter (8), CoaxCopter (9), Bicopter (10)."""
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate, props)
-    hover, twr = _solve_hover_throttle(mass, b[3], factors, prop, props)
+    hover, twr = _solve_hover_throttle(mass, b[3], factors, prop, props, _correction(spec))
     x = hover * factors[:, 3]
     xc = np.clip(x, 1e-3, 1 - 1e-3)
     slope = (_thrust_vec(prop, props, xc + 1e-3) - _thrust_vec(prop, props, xc - 1e-3)) / 2e-3
@@ -659,7 +669,7 @@ def _non_matrix_mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, 
     if np.any(ka <= 0):
         raise SpecError("a control axis has no control authority")
     invariants = _invariants(ka, tau_axes, j, twr, tau_ref, gyro_filter_hz, dt)
-    return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_ref, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes)
+    return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_ref, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes, correction=_correction(spec))
 
 
 def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float = 1 / LOOP_HZ) -> MassCase:
@@ -785,7 +795,7 @@ def analyze(spec: Spec) -> Vehicle:
         # to the outputs, so invert the effectiveness per unit output, not per newton: the thrust slope at hover for the
         # roll, pitch and yaw columns, and thrust over output at hover for the throttle column (no moment in hover).
         for _ in range(3):
-            hover, _ = _solve_hover_throttle(mass, b[3], factors, prop, props)
+            hover, _ = _solve_hover_throttle(mass, b[3], factors, prop, props, _correction(spec))
             x = np.clip(hover * factors[:, 3], 1e-3, 1 - 1e-3)
             slope = (_thrust_vec(prop, props, x + 1e-3) - _thrust_vec(prop, props, x - 1e-3)) / 2e-3
             factors = mixer_factors(spec, b * slope[None, :])
@@ -831,19 +841,24 @@ def at_site(vehicle: Vehicle) -> Vehicle:
     return replace(air, gyro_filter_hz=vehicle.gyro_filter_hz)
 
 
-def site_loop_gain(vehicle: Vehicle) -> np.ndarray:
-    """Roll, pitch, yaw: the loop gain at [site] over that at sea level, with the density correction of the firmware. It is above 1 in thin air:
-    the rotor turns faster at the same duty, so the thrust falls less than the density. The firmware limits the ratio to 0.5 to 1.25."""
-    spec = vehicle.spec
-    if spec.site_density == 1.0:
-        return np.ones(3)
-    correction = np.full(3, 1 / min(max(spec.site_density, 0.5), 1.25))
+def density_correction(spec: Spec) -> np.ndarray:
+    """Roll, pitch, yaw: the factor of the firmware on the commands at [site]."""
+    correction = np.full(3, 1 / spec.site_correction)
     if spec.frame_class == 10:  # AP_MotorsTailsitter sends pitch and yaw to the tilt servos without the correction
         correction[1:] = 1.0
     elif spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2:  # Tiltrotor::vectoring, the same for yaw
         correction[2] = 1.0
-    sea, air = analyze(replace(vehicle.spec, air=1.0)), at_site(vehicle)
-    return np.maximum(air.min.ka / sea.min.ka, air.max.ka / sea.max.ka) * correction
+    return correction
+
+
+def site_loop_gain(vehicle: Vehicle) -> np.ndarray:
+    """Roll, pitch, yaw: the loop gain at [site] over that at sea level, with the density correction of the firmware. It is above 1 in thin air:
+    the rotor turns faster at the same duty, so the thrust falls less than the density. In cold air, the firmware does not see the full density."""
+    spec = vehicle.spec
+    if spec.site_density == 1.0:
+        return np.ones(3)
+    sea, air = analyze(replace(spec, air=1.0)), at_site(vehicle)
+    return np.maximum(air.min.ka / sea.min.ka, air.max.ka / sea.max.ka) * density_correction(spec)
 
 
 def warnings(vehicle: Vehicle) -> list[str]:
