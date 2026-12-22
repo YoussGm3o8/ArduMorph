@@ -78,8 +78,8 @@ def _design(args):
     for line in r["assumed"]:
         print(f"assumed: {line}")
     if not r["options"]:
-        change = "; ".join(f"{b['key']} {b['best']:g} (you asked {b['asked']:g})" for b in r["blocked"])
-        raise ValueError("no design meets all the requirements. " + (f"One of these changes is enough: {change}" if change else "Lower two or more of them"))
+        change = "; ".join(f"{b['key']} {b['best']} instead of {b['asked']}" for b in r["blocked"])
+        raise ValueError("no design meets all the requirements. " + (f"One of these changes is enough: {change}" if change else "A change of one limit is not enough: change two or more"))
     for i, o in enumerate(r["options"], 1):
         s = o["spec"]
         m, p, b = s["motor"], s["prop"], s["battery"]

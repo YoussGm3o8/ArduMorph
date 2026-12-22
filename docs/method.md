@@ -135,9 +135,11 @@ The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is
 
 - **Motors that exist:** a motor in the search has a catalog motor within 30 % of its mass, 20 % of its stator diameter and 20 % of its KV, with a rating for the cell count.
 - **Motor load:** the full-throttle power is at most 8 W per g of motor, and up to 26 W per g for motors below 0.25 kg. This is the upper edge of published static tests.
-- **Battery:** the full-throttle current is at most 30 C (LiPo) or 5 C (Li-ion), and at most 30 A for each cell in series.
+- **Battery:** the full-throttle current, with the avionics, is at most 30 C (LiPo) or 5 C (Li-ion), and at most 30 A for each cell in series. At the end of the pack, the vehicle still holds altitude with a lean of 30 deg.
+- **Separate avionics battery:** it lasts 5 % longer than the hover without payload.
 - **Frame mass (estimate):** `1.3 * size^1.5 * sqrt(rotors / 4)` kg, and at least 12 % of the takeoff weight. **Electronics (estimate):** 0.06 kg and 5 % of the takeoff weight. For the Holybro X650 kit, these give 1.13 kg. The kit has approximately 1.25 kg.
 - **Hover time:** the model must give 1.2 times the time that you ask. The model gives 36 min for the X650 kit with a 10 Ah pack, and Holybro publishes 30 min.
+- **No design:** the search changes one requirement at a time, and gives the nearest value for which the full model accepts a design.
 - **Top speed:** steady level flight with a lean of at most 55 deg. Above 30 deg, increase `ATC_ANGLE_MAX`.
 
 **Air density.** `[site]` gives the density ratio `s` from the standard atmosphere and the temperature. `k_t` and `k_q` are proportional to `s`.

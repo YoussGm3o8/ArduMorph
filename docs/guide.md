@@ -10,7 +10,7 @@ Use this step when you do not have a vehicle yet. In the app, open the **Design*
 4. Click **Use** below an option. The app puts its values in the vehicle fields.
 5. Choose products that are near these numbers. Then replace the estimates with the values of your parts.
 
-When no design meets all the requirements, the tab shows the changes that make a design possible.
+When no design meets all the requirements, the tab shows the changes that make a design possible. One of them is enough.
 On the command line, use [`ardumorph design`](commands.md#design).
 
 ## 1. Write the specification

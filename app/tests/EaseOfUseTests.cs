@@ -247,7 +247,7 @@ public class EaseOfUseTests
             await me.Click(me.Find<Button>("Find the best design"));
             await me.Until(() => me.Sees("One of these changes is enough"), 90, "answer");
             Shot(window, "design impossible");
-            Assert.True(me.Sees("You asked 1 kg"));
+            Assert.True(me.Sees("instead of 1 kg"));
         }
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
@@ -463,6 +463,39 @@ public class EaseOfUseTests
         Assert.Empty(picks);
         Assert.Equal("", box.Text);
         window.Close();
+    }
+
+    /// <summary>An answer for older requirements does not show. The changes that the tool names have enough digits, and also name what is not a number.</summary>
+    [AvaloniaFact(Timeout = 60_000)]
+    public async Task TheDesignAnswerIsForTheRequirementsOnTheScreen()
+    {
+        var before = App.Tuner;
+        var reply = new TaskCompletionSource();
+        var searches = 0;
+        App.Tuner = async (name, _, _, _, _) =>
+        {
+            if (name != "design") return """{"error":"none"}""";
+            searches++;
+            await reply.Task;
+            return """{"result":{"options":[],"assumed":[],"blocked":[{"key":"takeoff_kg","asked":0.2,"best":0.249},{"key":"cells","asked":2,"best":4},{"key":"chemistry","asked":"liion","best":"lipo"},{"key":"twr","asked":2,"best":1.27}]}}""";
+        };
+        var (window, view, me) = Start();
+        try
+        {
+            await me.Click(me.Find<TabItem>("Design"));
+            await me.Fill("Takeoff weight, at most (kg)", "0.2");
+            await me.Click(me.Find<Button>("Find the best design"));
+            await me.Fill("Takeoff weight, at most (kg)", "0.3");
+            reply.SetResult();
+            await me.Until(() => me.Find<Button>("Find the best design").IsEffectivelyEnabled && searches == 1, 10, "end of the first search");
+            await Pilot.Settle();
+            Assert.False(me.Sees("0.249"));
+            Assert.True(me.Sees("changed during the search"));
+            await me.Click(me.Find<Button>("Find the best design"));
+            await me.Until(() => me.Sees("at least 0.249 kg, instead of 0.2 kg"), 10, "answer");
+            Assert.True(me.Sees("4 S, instead of 2 S") && me.Sees("LiPo, instead of Li-ion") && me.Sees("at most 1.27, instead of 2"));
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
 
     /// <summary>One screen with each fault that the audit must find, and the same screen without them.</summary>

@@ -39,6 +39,7 @@ public partial class MainView
     readonly CheckBox ownBattery = new() { Content = "Separate avionics battery", FontSize = 12 };
     JsonNode? designResult;
     string designProblem = "";
+    int designRound;  // goes up with each change of the requirements
 
     static ComboBox DesignBox(string name, IEnumerable<string> items)
     {
@@ -77,6 +78,7 @@ public partial class MainView
 
     void ClearDesign()
     {
+        designRound++;
         if (designResult == null && designProblem == "") return;
         (designResult, designProblem) = (null, "");
         RenderDesign();
@@ -95,7 +97,9 @@ public partial class MainView
         if (PackKinds[Math.Max(0, packBox.SelectedIndex)].Key is { } kind) d["chemistry"] = kind;
         if (ownBattery.IsChecked == true) d["avionics_separate"] = true;
         ClearDesign();
+        var mine = designRound;
         var (found, problem) = await Long("design", [d], steps: false);
+        if (mine != designRound) (found, problem) = (null, "The requirements changed during the search. Start the search again.");
         ShowDesign(found, problem);
     }
 
@@ -118,13 +122,15 @@ public partial class MainView
             var blocked = r["blocked"]!.AsArray();
             designOut.Children.Add(Spaced(Text(blocked.Count > 0
                 ? "No design meets all the requirements. One of these changes is enough:"
-                : "No design meets the requirements, also with one of them changed. Lower two or more of them.", UiTheme.WarnFg(darkMode))));
+                : "No design meets all the requirements, and a change of one limit is not enough. Change two or more of them.", UiTheme.WarnFg(darkMode))));
             foreach (var b in blocked)
             {
-                var q = Requirements.First(q => q.Key == (string)b!["key"]!);
-                var most = q.Key is "hover_min" or "speed_ms" or "twr";
-                string Value(JsonNode? x) => $"{F((double)x! / (1 / q.Scale), q.Scale > 1 ? "0" : "0.#")} {q.Unit}".TrimEnd();
-                designOut.Children.Add(Spaced(Text($"{q.Label.Split(',')[0]}: {(most ? "at most" : "at least")} {Value(b!["best"])}. You asked {Value(b["asked"])}.")));
+                var key = (string)b!["key"]!;
+                var q = Requirements.FirstOrDefault(q => q.Key == key);
+                var side = key switch { "hover_min" or "speed_ms" or "twr" or "payload_kg" => "at most ", "cells" or "rotors" or "chemistry" => "", _ => "at least " };
+                string Value(JsonNode? x) => key == "chemistry" ? PackKinds.First(p => p.Key == (string)x!).Label : $"{F((double)x! * (q.Key == null ? 1 : q.Scale), "0.###")} {q.Unit}".TrimEnd();
+                var name = key switch { "rotors" => "Motors", "chemistry" => "Battery type", _ => q.Label.Split(',')[0] };
+                designOut.Children.Add(Spaced(Text($"{name}: {side}{Value(b["best"])}, instead of {Value(b["asked"])}")));
             }
             return;
         }
