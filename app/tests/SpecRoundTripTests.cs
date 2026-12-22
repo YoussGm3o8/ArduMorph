@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia;
 using Avalonia.Headless;
@@ -790,6 +792,39 @@ public class SpecRoundTripTests
         edit = true;
         await view.ReadStep("good.step", null);
         Assert.Equal(1.7, AsDouble(view.Read().Spec!["mass"]!["min_kg"]), 6);
+    }
+
+    [AvaloniaFact]
+    public async Task TheNoseTurnsAfterAStepImportThatFailed()
+    {
+        var root = RepoRoot();
+        var prevTuner = App.Tuner;
+        var spec = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"));
+        var asked = new List<string>();
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name is not ("step" or "gazebo")) return Task.FromResult("""{"result":null,"error":"stub"}""");
+            var a = JsonNode.Parse(args)!;
+            asked.Add(name == "gazebo" ? $"gazebo {(string?)a[2]} {(double)a[3]!}" : $"{(string?)a[1]} {(double?)a[2]}");
+            if (name == "gazebo") return Task.FromResult("""{"result":"written","error":null}""");
+            if (args.Contains("plane.step") && (double?)a[2] is not 270) return Task.FromResult("""{"result":null,"error":"no wing was found"}""");
+            return Task.FromResult($$"""{"result":{"spec":{{spec.ToJsonString()}},"front_deg":{{(double?)a[2] ?? 90}},"text":"read"},"error":null}""");
+        };
+        var view = new MainView(autoCheck: false);
+        using var _ = Stopping(view, prevTuner);
+        Assert.True(view.Load(spec.DeepClone().AsObject()));
+        Assert.False(view.TurnNoseForTest.IsVisible);
+        await view.ReadStep("good.step", null);
+        await view.ReadStep("plane.step", null);
+        for (var press = 0; press < 2; press++)
+        {
+            Assert.True(view.TurnNoseForTest.IsVisible);
+            view.TurnNoseForTest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        await view.WriteGazebo("folder");  // the vehicle on the screen is still that of good.step
+        view.TurnNoseForTest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await view.WriteGazebo("folder");
+        Assert.Equal(["good.step ", "plane.step ", "plane.step 90", "plane.step 180", "gazebo good.step 90", "plane.step 270", "gazebo plane.step 270"], asked);
     }
 
     [AvaloniaFact]

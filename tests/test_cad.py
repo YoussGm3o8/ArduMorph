@@ -69,6 +69,7 @@ def test_the_step_values_go_into_a_specification_that_tunes():
     new = cad.apply(d, cad.read(QUAD, front_deg=30))
     assert "motors" not in new and new["prop"]["diameter_in"] == pytest.approx(10, abs=0.1) and new["mass"]["min_kg"] == d["mass"]["min_kg"]
     assert "thrust_max_n" not in new["prop"]  # it was for another propeller
+    assert new["aero"]["body_drag_area_m2"] == pytest.approx(cad.read(QUAD, front_deg=30).drag_area, abs=1e-5)
     assert parse_spec(new).body_drag_area_given
     assert analyze(parse_spec(cad.apply(example("quad10"), cad.read(QUAD, front_deg=50)))).min.hover > 0
     with pytest.raises(SpecError, match="multirotor"):

@@ -208,17 +208,23 @@ Read the geometry of a multirotor, a tiltrotor or a QuadPlane from a STEP file o
 ardumorph step FILE [--spec SPEC -o NEW.toml] [--front-deg DEG] [--propellers NAME]
 ```
 
-- It finds the propellers from the names of the parts. It then gives the motor positions, the frame, the propeller diameter, the blades and the drag area.
+- It finds the propellers from the names of the parts. When no part with such a name has twisted blades, it takes the parts that have them. It then gives the motor positions, the frame, the propeller diameter, the blades and the drag area.
 - The blades and the hub of one propeller must touch. If they are separate parts, each one must have the name of a propeller, or its number in `--propellers`. Without the hub, each blade counts as a propeller.
 - Open the blades of folding propellers in the CAD program before you save the STEP file. Folded blades give a wrong diameter and a wrong direction.
 - `-o` writes a new specification: the geometry comes from the STEP file, and the weight, the motor and the battery come from `--spec`. When the arm length changes by more than 10 %, the command removes `mass.arm_kg` and `mass.body_size_m` of the old frame. ArduMorph then estimates them.
 - A Y6 with equal angles between its arms gets the ArduPilot frame Y6B. Each motor keeps its real position.
-- `--front-deg` is the direction of the nose, counterclockwise from above, from the CAD X axis (the Y axis when X is up). Without it, the command takes a direction that fits a standard frame.
+- `--front-deg` is the direction of the nose, counterclockwise from above, from the CAD X axis (the Y axis when X is up). Without it, the command takes a direction that fits a standard frame. For a QuadPlane, the cruise propeller, the tail and the fin give the direction. The command stops when they do not show which end is the front.
 - `--propellers` is a part of the names of the propellers, or the numbers of the parts (`3,8,12,15`). One number alone (`5045`) is a part of a name. Use it when the names do not contain "prop" or "rotor". The error message gives the numbers of the largest parts.
 
-For a vehicle with a wing, start from a specification with the same layout, for example `examples/tricopter_tiltrotor.toml`. The command also reads the wing, the tail and the fin. It turns tilted motors to the hover position. The origin of the new specification is the quarter chord of the wing: set the battery position to get your balance point.
+For a vehicle with a wing, start from a specification with the same number of motors and the same wing, tail and fin:
 
-The command prints the position and the spin of each motor that it writes. A STEP file does not give the weight, the motor data, the propeller pitch and the spin directions. Check these values.
+- QuadPlane: `examples/quadplane.toml`.
+- Tiltrotor with 3 motors: `examples/tricopter_tiltrotor.toml`.
+- Tiltrotor with 4 motors: `examples/quadplane.toml` with the `[vtol]` table of `examples/tiltrotor.toml`. The import does not support a V-tail of two panels.
+
+The command also reads the wing, the tail and the fin. It turns tilted motors to the hover position. One motor or more must point up in the file: the command refuses a tiltrotor with all its motors tilted forward. The origin of the new specification is the quarter chord of the wing: set the battery position to get your balance point.
+
+The command prints the position and the spin of each motor that it writes. A STEP file does not give the weight, the motor data, the propeller pitch, the spin directions and the incidence of the wings. Check these values.
 
 ## `mcp`
 

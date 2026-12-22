@@ -39,7 +39,10 @@
 - STEP import (fix): a vehicle with the name "Quadrotor", a propane tank, a rotor arm or a guard is not a propeller.
 - STEP import (fix): it reads files and folders with accents in the name. With Y up in the CAD file, `--front-deg` starts at the X axis.
 - STEP import (fix): `ardumorph step` prints the spins of the frame that it writes. A Y6 with equal angles gets the frame Y6B. A frame of another size does not keep `mass.arm_kg` and `mass.body_size_m`.
-- STEP import in the app (fix): an edit during a long import stays. After an import that failed, **Export to Gazebo…** and **Turn the nose 90°** use the file of the vehicle on the screen.
+- STEP import in the app (fix): an edit during a long import stays. After an import that failed, **Export to Gazebo…** uses the file of the vehicle on the screen, and **Turn the nose 90°** reads the last file again with the next direction.
+- STEP import (fix): the cruise propeller, the tail and the fin of a QuadPlane give its nose. Before, only a nose along the CAD Y axis was right. The import stops when the direction is not certain.
+- STEP import (fix): the tail is exactly in the middle of the wing. Before, it could be some millimetres off, and the model had one skewed panel. Fins and winglets do not change the dihedral.
+- STEP import (fix): an error tells when the wing, the tail and the fin of the file and of the specification are different, and when all the motors of a tiltrotor point forward. A motor part with the name "Rotor" is not a propeller when other parts have twisted blades. A VTOL of another size does not keep `mass.arm_kg` and `mass.body_size_m`.
 - Gazebo export (fix): the propellers of a STEP file keep their height on the motors, and the blades of the main rotor of a helicopter point in the direction of rotation.
 - Gazebo export: the model looks like a drone. It has carbon plates and arms, motors, propellers with blades, a battery with a label, landing gear and wings with a profile. Before, it had boxes and discs. The physics are the same. The desktop app has **Export to Gazebo…**.
 - App (fix): the checkbox of the fast rate loop showed `FSTRATEENABLE`, not `FSTRATE_ENABLE`. The grey text in empty fields is easier to read. Four controls without a name have one for screen readers.
