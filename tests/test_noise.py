@@ -33,14 +33,15 @@ def message(number, name, codes, columns: dict) -> bytes:
 
 def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone=0.15, blade=0.7, params=(), kind="raw", seconds=40.0, climb=True, sticks=True, throttle=0.3,
               plane=False, keep=None, gyro_hz=HZ, clock=None, extra=None, other=0.0, servo=False, curve=0.8,
-              height=10.0, esc=None, spikes=0, late=False, profile=None, rpm_of=None, fixed=None, mode_from=0.0, edge=None, loop=6.0):
-    """A hover with a climb, stick doublets and a landing. mode: (Hz, dB over the white noise, damping). kind: the gyro data of the
+              height=10.0, esc=None, spikes=0, late=False, profile=None, rpm_of=None, fixed=None, mode_from=0.0, edge=None, loop=6.0, size=1.0, wander=0.0):
+    """A hover with a climb, stick doublets and a landing. mode: (Hz, dB over the white noise, damping), or a list of them. kind: the gyro data of the
     log ("raw": before and after, "post", "batch", "rate", "none"). keep: which raw samples the log has. clock: their time stamps.
     height: of the hover over the ground; None: no barometer. esc: ESC telemetry with this many times the true RPM. spikes: invalid samples of it.
     late: the control loop reads the newest gyro sample, which has two different ages in turn (1 kHz gyro, 400 Hz loop).
     profile: (s, throttle over the hover, m over the ground) in place of the climb and the landing. rpm_of: changes the RPM [motors, rows] (100 rows each second).
     fixed: Hz of a thin line that the motors do not change. mode_from: the mode starts at this time (s). edge: Hz of a two-pole filter that takes noise away. loop: Hz of the wide peak of the control loop.
-    curve: the motor speed is the throttle of its ESC to this power. servo: a tail servo on the output of motor 7, as on a Tricopter. other: speed of a part that turns with the motors (a belt, a bearing cage), over the motor speed."""
+    curve: the motor speed is the throttle of its ESC to this power. servo: a tail servo on the output of motor 7, as on a Tricopter. other: speed of a part that turns with the motors (a belt, a bearing cage), over the motor speed.
+    size: of the line of this part over the motor line. wander: standard deviation of the speed of this part and of the `fixed` line, over their speed."""
     params = PARAMS | dict(params) | ({"FRAME_CLASS": 7, f"SERVO{len(rotors) + 1}_FUNCTION": 39} if servo else {})
     gyro_hz = 1200.0 if kind in ("rate", "none") else gyro_hz  # RATE is each third sample: 400 Hz
     n, random = int(seconds * gyro_hz), np.random.default_rng(1)
@@ -61,21 +62,24 @@ def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone
     phase = 2 * np.pi * np.cumsum(speed, 1) / gyro_hz
     gyro = white * random.normal(size=(3, n)) + 0.3 * push
     running = np.minimum(up, 1)
+    slip = np.interp(t, np.arange(0, seconds + 1, 0.5), np.random.default_rng(7).normal(0, wander, int(2 * seconds) + 2)[:len(np.arange(0, seconds + 1, 0.5))])  # new speed each 0.5 s
     for i, p in enumerate(phase):
         for axis, shift in enumerate((0.0, 1.6, 0.7)):
             gyro[axis] += running * tone / 2 * (np.sin(p + shift + i) + blade * np.sin(2 * p + shift - i))
-        gyro += running * tone / 2 * np.sin(other * p + i + np.arange(3)[:, None]) * (other > 0)
+        if other:
+            part = 2 * np.pi * np.cumsum(other * speed[i] * (1 + np.roll(slip, 700 * i))) / gyro_hz
+            gyro += size * running * tone / 2 * np.sin(part + i + np.arange(3)[:, None])
     f = np.fft.rfftfreq(n, 1 / gyro_hz)
     s = 2j * np.pi * np.maximum(f, 1e-3)
     shaped = lambda gain: np.fft.irfft(np.fft.rfft(random.normal(size=(3, n))) * gain, n) * running
     gyro += shaped(3 * white * (2 * np.pi * loop) ** 2 / (s**2 + 2 * 0.3 * 2 * np.pi * loop * s + (2 * np.pi * loop) ** 2))  # the control loop
-    if mode:
-        w = 2 * np.pi * mode[0]
-        gyro += shaped(white * 10 ** (mode[1] / 20) * 2 * mode[2] * w * s / (s**2 + 2 * mode[2] * w * s + w * w)) * (t >= mode_from)
+    for mode_hz, mode_db, damping in mode if isinstance(mode, list) else [mode] if mode else []:
+        w = 2 * np.pi * mode_hz
+        gyro += shaped(white * 10 ** (mode_db / 20) * 2 * damping * w * s / (s**2 + 2 * damping * w * s + w * w)) * (t >= mode_from)
     if edge:
         gyro += shaped(5 * white / (1 + (f / edge) ** 4) ** 0.5)
     if fixed:
-        gyro += running * tone / 4 * np.sin(2 * np.pi * fixed * t)
+        gyro += running * tone / 4 * np.sin(2 * np.pi * np.cumsum(fixed * (1 + slip)) / gyro_hz)
     notch = noise.notch_response(f, gyro_hz, params["INS_HNTCH_FREQ"] * math.sqrt(throttle / params["INS_HNTCH_REF"]) if params["INS_HNTCH_REF"] else params["INS_HNTCH_FREQ"],
                                  params["INS_HNTCH_BW"], params["INS_HNTCH_ATT"], params["INS_HNTCH_HMNCS"], params["INS_HNTCH_OPTS"]) if params["INS_HNTCH_ENABLE"] else 1.0
     after = np.fft.irfft(np.fft.rfft(gyro) * notch * noise.lowpass_response(f, gyro_hz, params["INS_GYRO_FILTER"]), n)
@@ -138,7 +142,10 @@ def near(found, true, rel=0.03):
 def test_each_kind_of_gyro_data_gives_the_motors_and_the_mode(tmp_path, kind, params):
     result = noise.analyse(hover_log(tmp_path / "a.bin", mode=MODE, kind=kind, params=params))
     assert near(result["motors"], (76.0, 78.0, 81.0, 83.0))
-    assert result["mode"] == pytest.approx(44.0, rel=0.05)
+    if kind in ("raw", "batch"):
+        assert result["mode"] == pytest.approx(44.0, rel=0.05)
+    else:  # the edge of a notch gave false modes in random logs
+        assert result["mode"] is None and "after the filters" in result["why"] and result["unsure"]
     assert result["wrong"] == "" and result["changes"] == []
     assert bool(result["next"]) == (kind == "rate")  # RATE is a fallback: the next flight can do better
     assert result["before"] > 2 * result["after"] > 0
@@ -207,12 +214,13 @@ def test_the_verdict_is_for_the_parameters_of_the_flight(tmp_path):
     assert result["wrong"] == "" and result["changes"] == [] and "PARM" in result["unsure"]
     put = lambda at, **values: message(51, "PARM", "QNf", {"TimeUS": np.full(len(values), at * 1e6), "Name": np.array([k.encode() for k in values]), "Value": np.array(list(values.values()), float)})
     wrong = {"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30}
-    result = noise.analyse(hover_log(tmp_path / "b.bin", params=wrong, extra=put(39.9, INS_HNTCH_FREQ=80, INS_HNTCH_BW=40)))
+    result = noise.analyse(hover_log(tmp_path / "b.bin", blade=0.0, params=wrong, extra=put(39.9, INS_HNTCH_FREQ=80, INS_HNTCH_BW=40)))
     assert "notch is at 60 Hz" in result["wrong"] and "end of the log correct this" in result["wrong"] and result["changes"] == []
-    result = noise.analyse(hover_log(tmp_path / "c.bin", params=wrong, extra=put(39.9, INS_HNTCH_FREQ=100)))  # another wrong value
+    result = noise.analyse(hover_log(tmp_path / "c.bin", blade=0.0, params=wrong, extra=put(39.9, INS_HNTCH_FREQ=100)))  # another wrong value
     assert [x[:2] for x in result["changes"]] == [["INS_HNTCH_FREQ", 100.0], ["INS_HNTCH_BW", 30.0]]
-    result = noise.analyse(hover_log(tmp_path / "d.bin", params=wrong, extra=put(20, INS_HNTCH_FREQ=80)))
-    assert result["motors"] == [] and result["changes"] == [] and "changed in the flight" in result["unsure"]
+    for rows in (put(20, INS_HNTCH_FREQ=80), put(15, INS_HNTCH_FREQ=80) + put(25, INS_HNTCH_FREQ=60)):  # the second: changed, and changed back
+        result = noise.analyse(hover_log(tmp_path / "d.bin", params=wrong, extra=rows))
+        assert result["motors"] == [] and result["changes"] == [] and "changed in the flight" in result["unsure"]
 
 
 def test_a_log_without_a_height_gives_no_mode(tmp_path):
@@ -227,12 +235,26 @@ def test_ground_time_with_the_motors_on_is_not_part_of_the_hover(tmp_path):
     assert hover.min() > 2.8 and hover.max() < 38.8 and flight.speed.min() > 0.7
 
 
-@pytest.mark.parametrize("kind,hz", [("raw", 30.0), ("raw", 50.0), ("raw", 65.0), ("rate", 50.0), ("batch", 118.0)])
+@pytest.mark.parametrize("kind,hz", [("raw", 30.0), ("raw", 50.0), ("raw", 65.0), ("raw", 118.0), ("batch", 118.0)])
 def test_a_thin_line_that_stays_is_not_a_mode(tmp_path, kind, hz):
-    """A fan or an electrical line: the damping of a frame makes a wider peak."""
+    """A fan or an electrical line: the damping of a frame makes a wider peak. A fan that changes its speed by 1 % looks like a mode."""
     params = {"INS_RAW_LOG_OPT": 9 * (kind == "raw"), "INS_LOG_BAT_MASK": int(kind == "batch"), "INS_LOG_BAT_OPT": 4}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", fixed=hz, kind=kind, params=params))
-    assert result["mode"] is None and near(result["motors"], (76.0, 78.0, 81.0, 83.0))
+    for wander in (0.0, 0.007):
+        result = noise.analyse(hover_log(tmp_path / "a.bin", fixed=hz, wander=wander, kind=kind, params=params))
+        assert result["mode"] is None and near(result["motors"], (76.0, 78.0, 81.0, 83.0))
+
+
+def test_a_fan_near_the_line_of_a_part_is_not_a_mode(tmp_path):
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(102.39, 112.46, 118.12, 126.69), fixed=74.294, other=0.686, size=2.2, blade=30.0, tone=0.02, curve=0.955, esc=2.0, params={"INS_HNTCH_FREQ": 114.5, "INS_HNTCH_BW": 57}))
+    assert result["mode"] is None
+
+
+def test_a_slow_part_in_a_log_without_a_climb_is_not_a_mode(tmp_path):
+    """The stick movements change the speed of a line at 20 to 25 Hz by less than the width of a window."""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(46.0, 46.5, 47.5, 48.0), other=0.42, size=0.5, wander=0.01, climb=False))
+    assert result["mode"] is None and "include the takeoff" in result["why"]
+    result = noise.analyse(hover_log(tmp_path / "b.bin", rotors=(40.0, 41.0, 43.0, 44.0), other=0.42, size=0.5, wander=0.01, climb=False))
+    assert "half the log rate" not in result["unsure"]  # one or two windows are not sufficient for this check
 
 
 @pytest.mark.parametrize("hz", [40.0, 55.0, 120.0])
@@ -287,23 +309,15 @@ def test_the_hover_windows_are_in_the_air_with_the_rotors_up(tmp_path):
     assert 16 < hover.min() < 18.5 and hover.max() > 57 and not ((hover > 41) & (hover < 48)).any()
 
 
-@pytest.mark.parametrize("rotors,mode", [((57.0, 58.0, 60.0, 62.0), None), ((57.0, 58.0, 60.0, 62.0), (37.0, 14.0, 0.03)), ((78.0, 78.5, 79.0, 79.5), None)])
-def test_copies_of_the_lines_from_the_age_of_the_samples(tmp_path, rotors, mode):
-    """SITL flights last_hexa15_rate (false mode at 200 - 57 Hz) and last_y6_low25_rate (motors at 200 - 79 Hz)."""
+@pytest.mark.parametrize("rotors", [(57.0, 58.0, 60.0, 62.0), (78.0, 78.5, 79.0, 79.5)])
+@pytest.mark.parametrize("tone", [0.1, 0.4])
+def test_copies_of_the_lines_from_the_age_of_the_samples(tmp_path, rotors, tone):
+    """SITL flight last_y6_low25_rate: motors at 200 - 79 Hz."""
     hz = np.mean(rotors) * (0.75 if rotors[0] > 70 else 1.0)
-    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=rotors, mode=mode, kind="rate", late=True, tone=0.4,
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=rotors, kind="rate", late=True, tone=tone,
                                      params={"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": hz, "INS_HNTCH_BW": hz / 2, "INS_GYRO_FILTER": hz / 2, "INS_GYRO_RATE": 0}))
-    assert not result["motors"] or near(result["motors"], rotors)
-    assert result["mode"] == (pytest.approx(mode[0], rel=0.05) if mode else None)
-    assert result["wrong"] == "" or result["motors"]
-
-
-@pytest.mark.parametrize("hz,db", [(39.0, 14.0), (39.0, 20.0), (39.0, 26.0), (30.0, 24.0)])
-def test_the_copy_of_a_mode_is_not_a_mode(tmp_path, hz, db):
-    """SITL flight again_y6_rate: a mode at 38.9 Hz gave the answer 161 Hz, which is its copy at 200 - 39 Hz."""
-    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(68.5, 69.0, 73.0, 73.6), mode=(hz, db, 0.02), kind="rate", late=True, tone=0.4, white=0.001,
-                                     params={"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": 71, "INS_HNTCH_BW": 36, "INS_GYRO_FILTER": 35, "INS_GYRO_RATE": 0}))
-    assert result["mode"] == pytest.approx(hz, rel=0.05)
+    assert near(result["motors"], rotors)
+    assert not any(abs(x / (200 - y) - 1) < 0.01 for x, *_ in result["lines"] for y in rotors)
 
 
 def test_wide_noise_has_no_copies_that_hide_a_motor_line(tmp_path):
@@ -314,35 +328,130 @@ def test_wide_noise_has_no_copies_that_hide_a_motor_line(tmp_path):
     assert near(result["motors"], rotors, 0.015)
 
 
-@pytest.mark.parametrize("spikes", [0, 60])
+@pytest.mark.parametrize("ratio", [0.5, 0.7, 0.9, 1.5, 2.0])
 @pytest.mark.parametrize("kind", ["raw", "rate"])
-def test_a_wrong_pole_number_shows_in_the_esc_telemetry(tmp_path, kind, spikes):
+def test_lines_that_are_not_at_the_logged_rpm_give_no_correction(tmp_path, kind, ratio):
+    """The pole number is wrong, or the lines are those of a loose part: the log does not show which."""
     params = {"INS_RAW_LOG_OPT": 9 * (kind == "raw"), "INS_HNTCH_ENABLE": 0, "SERVO_BLH_MASK": 15, "SERVO_BLH_POLES": 12}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", kind=kind, esc=2.0, spikes=spikes, blade=0.0, params=params))
-    assert near(result["motors"], (76.0, 78.0, 81.0, 83.0), 0.015)
-    new = {name: x for name, _, x in result["changes"]}
-    assert new["SERVO_BLH_POLES"] == 24 and new.get("INS_HNTCH_MODE", 1) == (1 if spikes else 3)  # the firmware uses each sample: no notch on bad data
-    assert "RPM" in "\n".join(noise.text(result)) and len(noise.text(result)) <= 10
+    result = noise.analyse(hover_log(tmp_path / "a.bin", kind=kind, esc=ratio, blade=0.0, params=params))
+    assert near(result["motors"], (76.0, 78.0, 81.0, 83.0), 0.015) and result["changes"] == [] and result["wrong"] == ""
+    assert "number of motor poles" in result["unsure"] and f"{1 / ratio:.2f} times the RPM" in result["unsure"]
 
 
-@pytest.mark.parametrize("params,esc,other,blade", [
-    ({"INS_HNTCH_ENABLE": 0}, 1.0, 0.5, 0.7), ({}, 1.0, 0.5, 0.7), ({}, None, 0.5, 0.7), ({"INS_HNTCH_ENABLE": 0}, None, 0.5, 0.7),  # a loose part at half of the motor speed
-    ({"INS_HNTCH_ENABLE": 0}, 2.0, 0.0, 0.7), ({"INS_HNTCH_FREQ": 159, "INS_HNTCH_BW": 80, "INS_GYRO_FILTER": 80}, None, 0.0, 0.7)])  # blade-pass lines
-def test_a_loose_part_at_half_the_motor_speed_looks_like_a_motor(tmp_path, params, esc, other, blade):
-    """The lines and the lines at twice their frequency can both be the motors: two explanations and no change. The poles went from 14 to 28,
-    and a right notch from 80 to 40 Hz."""
-    result = noise.analyse(hover_log(tmp_path / "a.bin", other=other, blade=blade, esc=esc, params=params | {"SERVO_BLH_MASK": 15, "SERVO_BLH_POLES": 14}))
-    assert result["changes"] == [] and result["wrong"] == "" and result["multiple"] == 2
-    hz = (40, 80) if other else (80, 159)
+def test_a_log_that_ends_below_the_logged_rpm_shows_the_lines_at_half_of_it(tmp_path):
+    """The real QuadPlane flight: the RPM is 149 to 173 Hz and RATE ends at 150 Hz. The last value of the spectrum was a line at the RPM."""
+    params = {"INS_RAW_LOG_OPT": 0, "INS_HNTCH_ENABLE": 0}
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(105.0, 107.0, 110.0, 112.0), kind="rate", esc=2.0, blade=0.0, white=0.0005, params=params))
+    assert near(result["motors"], (105.0, 107.0, 110.0, 112.0)) and "0.49 times the RPM" in result["unsure"] and result["changes"] == []
+    flight = noise.load(tmp_path / "a.bin")
+    hover, height = noise._comb(flight, flight.before.mean(1))
+    height[:, -1] = 10.0
+    assert near([p["hz"] for p in noise._rotors(flight, (hover, height))], (105.0, 107.0, 110.0, 112.0))
+
+
+BATCH = {"INS_RAW_LOG_OPT": 0, "INS_LOG_BAT_MASK": 1, "INS_LOG_BAT_OPT": 4}
+OFF = {"INS_HNTCH_ENABLE": 0}
+
+
+@pytest.mark.parametrize("kind", ["raw", "batch"])
+@pytest.mark.parametrize("log", [
+    dict(other=0.6, size=1.5), dict(other=0.7, size=3.0), dict(other=0.5), dict(other=0.5, size=3.0, params=OFF), dict(other=0.9, size=2.0, blade=0.0), dict(other=1.5, size=2.0, blade=0.0),
+    dict(blade=35.0, tone=0.02, params={"INS_HNTCH_HMNCS": 1}), dict(blade=35.0, tone=0.02, params=OFF), dict(params=OFF), dict(params={"INS_HNTCH_FREQ": 159, "INS_HNTCH_BW": 80, "INS_GYRO_FILTER": 80})])
+def test_other_lines_that_follow_the_motors_give_no_correction(tmp_path, kind, log):
+    """A part that turns with each motor follows the motor outputs as a motor does: a right notch moved from 80 to 48 Hz. A blade-pass line
+    looks like the line of a motor with twice the speed."""
+    params = log.get("params", {}) | (BATCH if kind == "batch" else {})
+    result = noise.analyse(hover_log(tmp_path / "a.bin", **log | dict(kind=kind, wander=0.005, params=params)))
+    assert result["changes"] == [] and result["wrong"] == "" and "follow the motors, as those at" in result["unsure"]
     says = "\n".join(noise.text(result))
-    assert f"turn at {hz[0]} Hz" in says and f"turn at {hz[1]} Hz" in says and "change:" not in says and ("SERVO_BLH_POLES is 14" in says) == bool(esc)
+    assert "motor lines: cannot tell" in says and "change:" not in says and "filter verdict" not in says and "INS_" not in says
+    assert any(76 < hz < 83 for hz, *_ in result["lines"])  # the measured lines, with what the filters take
+    for hz, _, taken in result["lines"]:
+        assert f"{hz:.1f} Hz (the filters take {taken} dB)" in says
 
 
-def test_a_rate_log_that_ends_below_the_logged_rpm_does_not_prove_the_poles(tmp_path):
-    """The real QuadPlane flight: the RPM is 149 to 173 Hz and RATE ends at 150 Hz, so it does not show if lines are at the RPM."""
-    params = {"INS_RAW_LOG_OPT": 0, "INS_HNTCH_ENABLE": 0, "SERVO_BLH_MASK": 15, "SERVO_BLH_POLES": 12}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(105.0, 107.0, 110.0, 112.0), kind="rate", esc=2.0, blade=0.0, params=params))
-    assert near(result["motors"], (105.0, 107.0, 110.0, 112.0)) and result["multiple"] == 2 and result["changes"] == []
+@pytest.mark.parametrize("log", [dict(other=0.6, size=1.5), dict(other=0.7, size=3.0), dict(blade=35.0, tone=0.02), dict(blade=0.7)])
+def test_the_rpm_of_the_esc_telemetry_shows_which_lines_are_the_motors(tmp_path, log):
+    """The pole number went from 14 to 20 with right telemetry and a loose part."""
+    poles = {"SERVO_BLH_MASK": 15, "SERVO_BLH_POLES": 14}
+    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, wander=0.005, params=poles, **log))
+    assert near(result["motors"], (76.0, 78.0, 81.0, 83.0)) and result["unsure"] == result["wrong"] == "" and result["changes"] == []
+    result = noise.analyse(hover_log(tmp_path / "b.bin", esc=1.0, wander=0.005, params=poles | OFF, **log))
+    new = {name: x for name, _, x in result["changes"]}
+    assert new["INS_HNTCH_MODE"] == 3 and new["INS_HNTCH_FREQ"] == pytest.approx(0.5 * 79.5, rel=0.02) and "SERVO_BLH_POLES" not in new
+
+
+@pytest.mark.parametrize("log", [dict(esc=2.0), dict(esc=1.0, other=0.5)])
+def test_lines_at_a_part_of_the_rpm_can_be_the_motors(tmp_path, log):
+    """The RPM is at the blade-pass lines when the pole number is half of the true one: the log looks as the one with a loose part at half the speed."""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", params=OFF, **log))
+    assert result["changes"] == [] and result["wrong"] == "" and "number of motor poles" in result["unsure"] and "loose part" in result["unsure"]
+
+
+@pytest.mark.parametrize("size", [1.0, 2.0])
+@pytest.mark.parametrize("missing", ["RCOU", "MOT_PWM"])
+def test_without_the_output_of_each_motor_there_is_no_correction(tmp_path, missing, size):
+    params = {"MOT_PWM_MIN": 0, "MOT_PWM_MAX": 0} if missing == "MOT_PWM" else {}
+    log = hover_log(tmp_path / "a.bin", other=0.5, size=size, params=params)
+    log.write_bytes(log.read_bytes().replace(b"RCOU", b"RCOX") if missing == "RCOU" else log.read_bytes())
+    result = noise.analyse(log)
+    assert result["changes"] == [] and result["wrong"] == "" and result["mode"] is None and "RCOU" in result["unsure"] and len(result["lines"]) > 1
+
+
+def _climb(throttle):
+    return [0, 2, 2.2, 14, 14.5, 24.5, 25, 39.5, 39.6], [0, 0, 1, 1, throttle, throttle, 1, 1, 0], [0, 0, 8, 10, 10, 12, 12, 10, 0]
+
+
+@pytest.mark.parametrize("throttle", [1.08, 1.12, 1.2])
+@pytest.mark.parametrize("other", [0.4, 0.6, 1.5])
+def test_a_weak_part_in_a_gentle_climb_is_not_a_mode(tmp_path, throttle, other):
+    """The line moves less than the width of a window, or the line of another motor comes to its place."""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", other=other, size=0.2, wander=0.005, sticks=False, profile=_climb(throttle)))
+    assert result["mode"] is None and result["changes"] == []
+
+
+@pytest.mark.parametrize("throttle", [1.12, 1.2])
+def test_a_mode_in_a_gentle_climb_is_found(tmp_path, throttle):
+    assert noise.analyse(hover_log(tmp_path / "a.bin", mode=MODE, sticks=False, profile=_climb(throttle)))["mode"] == pytest.approx(44.0, rel=0.05)
+
+
+def test_the_lowest_mode_wins(tmp_path):
+    """The second mode is 8 dB higher."""
+    assert noise.analyse(hover_log(tmp_path / "a.bin", mode=[(34.0, 14.0, 0.03), (58.0, 22.0, 0.03)]))["mode"] == pytest.approx(34.0, rel=0.05)
+
+
+def test_a_wide_group_of_motors_with_strong_blade_pass_lines(tmp_path):
+    """The middle of the group is a gap: only the lines themselves show that they follow the motors."""
+    rotors = (60.0, 63.0, 88.0, 91.0)
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=rotors, blade=6.0, tone=0.05))
+    assert near(result["motors"], rotors, 0.015)
+
+
+@pytest.mark.parametrize("instance", [0, 1])
+def test_a_gyro_axis_with_invalid_samples_gives_no_invalid_values(tmp_path, instance):
+    """The gyro before the filters is instance 0, and after them 1."""
+    log = hover_log(tmp_path / "a.bin")
+    data, name = bytearray(log.read_bytes()), message(53, "GYR", "QBQfff", {k: np.zeros(1) for k in ("TimeUS", "I", "SampleUS", *noise.GYRO)})[89:]
+    first = data.index(b"\xa3\x95\x35")
+    for row in range(20000 + instance, 20020, 2):
+        at = first + row * len(name) + 24  # GyrY
+        data[at:at + 4] = struct.pack("<f", math.nan)
+    (tmp_path / "b.bin").write_bytes(data)
+    result = noise.analyse(tmp_path / "b.bin")
+    json.dumps(result, allow_nan=False)
+    assert near(result["motors"], (76.0, 78.0, 81.0, 83.0))
+
+
+def test_the_notches_of_each_motor_are_in_the_gain_of_the_filters(tmp_path):
+    """INS_HNTCH_OPTS bit 1: a notch for each motor, with the centres in FCN. The rows of the second notch have the number 1."""
+    t = np.arange(0, 40e6, 1e5)
+    rows = message(60, "FCN", "QBfff", {"TimeUS": np.repeat(t, 2), "I": np.tile([0, 1], len(t)), "CF1": np.tile([60.0, 200.0], len(t)), "CF2": np.tile([80.0, 210.0], len(t)), "CF3": np.tile([100.0, 0.0], len(t))})
+    both = {"INS_HNTC2_ENABLE": 1, "INS_HNTC2_MODE": 3, "INS_HNTC2_FREQ": 100, "INS_HNTC2_BW": 20, "INS_HNTC2_REF": 1, "INS_HNTC2_HMNCS": 1}
+    for options in (2, 0):
+        flight = noise.load(hover_log(tmp_path / "a.bin", extra=rows, params=both | {"INS_HNTCH_MODE": 3, "INS_HNTCH_REF": 1, "INS_HNTCH_FREQ": 40, "INS_HNTCH_BW": 8, "INS_HNTCH_HMNCS": 1, "INS_HNTCH_OPTS": options}))
+        assert [k["centres"] for k in flight.notches] == [[60.0, 80.0, 100.0], [200.0, 210.0]]
+        low = np.abs(noise.gain(flight, np.array([60.0, 80.0, 100.0, 200.0]), lowpass=0.0)) < 0.1
+        assert low.tolist() == [True, options == 2, options == 2, True]
 
 
 def _broken(kind):
@@ -362,31 +471,38 @@ def _broken(kind):
     return change
 
 
-@pytest.mark.parametrize("kind,mode", [("zero", 1), ("nan", 1), ("some nan", 1), ("frozen", 1), ("ground", 3), ("slow", 1)])
+@pytest.mark.parametrize("kind,mode", [("zero", 1), ("nan", 1), ("some nan", 1), ("frozen", 1), ("ground", 3), ("slow", 1), ("spikes", 1)])
 def test_bad_esc_telemetry_gives_no_notch_that_follows_it(tmp_path, kind, mode):
     params = {"INS_HNTCH_ENABLE": 0, "INS_HNTCH_MODE": 0, "SERVO_BLH_MASK": 15, "SERVO_BLH_POLES": 14}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, rpm_of=_broken(kind), params=params))
-    assert near(result["motors"], (76.0, 78.0, 81.0, 83.0)) and result["telemetry"] == ""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, blade=0.0, rpm_of=_broken(kind), spikes=60 * (kind == "spikes"), params=params))
+    assert near(result["motors"], (76.0, 78.0, 81.0, 83.0)) and result["unsure"] == ""
     assert {name: x for name, _, x in result["changes"]}["INS_HNTCH_MODE"] == mode
 
 
-def test_right_esc_telemetry_and_telemetry_that_nothing_explains(tmp_path):
-    params = {"INS_HNTCH_ENABLE": 0, "SERVO_BLH_MASK": 15, "SERVO_BLH_POLES": 14}
-    good = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, params=params))
-    new = {name: x for name, _, x in good["changes"]}
-    assert good["telemetry"] == "" and new["INS_HNTCH_MODE"] == 3 and new["INS_HNTCH_REF"] == 1 and "SERVO_BLH_POLES" not in new
-    assert new["INS_HNTCH_FREQ"] == pytest.approx(0.5 * 79.5, rel=0.02)
-    for ratio in (0.5, 0.8, 0.9, 1.5):  # the lines can be harmonics, or a motor has 21 poles: no change, and no notch on this telemetry
-        odd = noise.analyse(hover_log(tmp_path / "b.bin", esc=ratio, params=params))
-        new = {name: x for name, _, x in odd["changes"]}
-        assert "do not agree" in odd["telemetry"] and "SERVO_BLH_POLES" not in new and "INS_HNTCH_MODE" not in new, ratio
+@pytest.mark.parametrize("esc", [None, 1.0])
+def test_a_notch_with_the_reference_0_stays_at_its_frequency(tmp_path, esc):
+    """AP_Vehicle::update_dynamic_notch: in all modes. The notch for 40 Hz was the correction, with the reference 0 as before."""
+    params = {"INS_HNTCH_MODE": 3, "INS_HNTCH_REF": 0, "INS_HNTCH_FREQ": 120, "INS_HNTCH_BW": 60}
+    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=esc, blade=0.0, params=params))
+    new = {name: x for name, _, x in result["changes"]}
+    assert "notch is at 120 Hz" in result["wrong"]
+    assert new["INS_HNTCH_FREQ"] == pytest.approx(79.5 * (0.5 if esc else 1), rel=0.02) and new.get("INS_HNTCH_REF") == (1 if esc else None)
+    assert noise.analyse(hover_log(tmp_path / "b.bin", esc=esc, blade=0.0, params=params | {"INS_HNTCH_FREQ": 80, "INS_HNTCH_BW": 40}))["wrong"] == ""
 
 
-def test_motors_with_different_pole_errors_give_no_pole_number(tmp_path):
-    """One parameter is for all motors: 23.3, 24, 24 and 24.7 poles are another fault."""
-    params = {"INS_HNTCH_ENABLE": 0, "SERVO_BLH_MASK": 15, "SERVO_BLH_POLES": 12}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=2.0, blade=0.0, rpm_of=lambda rpm: rpm * [[0.97], [1.0], [1.0], [1.03]], params=params))
-    assert "do not agree" in result["telemetry"] and "SERVO_BLH_POLES" not in {name for name, *_ in result["changes"]}
+def test_a_notch_that_is_wider_than_its_frequency(tmp_path):
+    """HarmonicNotchFilter::init takes 0.52 INS_HNTCH_BW at least as the frequency for the quality factor. INS_HNTCH_FREQ 20 with the default
+    INS_HNTCH_BW of 40 stopped `analyze` with an error."""
+    notch = {"centres": [80.0], "freq": 20.0, "bw": 40.0, "att": 40.0, "harmonics": 1, "options": 0}
+    f = np.array([40.0, 60.0, 80.0, 120.0])
+    octaves = 2 * math.log2(20.8 / 0.8)
+    q = math.sqrt(2**octaves) / (2**octaves - 1)
+    s = 1j * np.tan(np.pi * f / 4000) / np.tan(np.pi * 80 / 4000)
+    assert noise._notch_gain([notch], f, 4000.0) == pytest.approx((s**2 + 0.01 * s / q + 1) / (s**2 + s / q + 1), rel=1e-6)
+    t = np.arange(0, 40e6, 1e5)
+    rows = message(60, "FCNS", "QBf", {"TimeUS": t, "I": 0 * t, "CF": 0 * t + 79.5})
+    for params in ({"INS_HNTCH_MODE": 3, "INS_HNTCH_FREQ": 20, "INS_HNTCH_REF": 1}, {"INS_HNTC2_ENABLE": 1, "INS_HNTC2_FREQ": 15, "INS_HNTC2_BW": 40, "INS_HNTC2_MODE": 0}, {"INS_HNTC2_ENABLE": 1, "INS_HNTC2_FREQ": 0, "INS_HNTC2_BW": 0}):
+        assert near(noise.analyse(hover_log(tmp_path / "a.bin", params=params, extra=rows))["motors"], (76.0, 78.0, 81.0, 83.0))
 
 
 def test_a_moved_notch_keeps_its_quality_factor():
@@ -411,8 +527,8 @@ def test_a_part_that_turns_with_the_motors_is_not_a_mode(tmp_path, kind):
     assert result["mode"] is None and result["wrong"] == ""
     if kind == "raw":
         assert near(result["motors"], (76.0, 78.0, 81.0, 83.0))
-    else:  # the notch took the motor lines, and the other line is the largest: no answer is better than 48 Hz
-        assert result["motors"] == [] and "hide" in result["unsure"]
+    else:  # the notch took the motor lines, and the other line is the largest
+        assert result["changes"] == [] and "hide" in result["unsure"]
 
 
 def test_motors_above_half_the_log_rate_give_no_answer(tmp_path):
@@ -450,7 +566,7 @@ def test_a_weak_line_in_rate_does_not_move_the_notch(tmp_path):
 def test_rate_without_motor_outputs_gives_no_verdict(tmp_path):
     """SITL flight deadcat7_3 (motors at 125 and 174 Hz): one line at the notch is not "the notch agrees"."""
     log = hover_log(tmp_path / "a.bin", kind="rate", tone=0.4, params={"INS_RAW_LOG_OPT": 0, "INS_HNTCH_ENABLE": 0})
-    assert noise.analyse(log)["unsure"] == ""
+    assert near(noise.analyse(log)["motors"], (76.0, 78.0, 81.0, 83.0))
     (tmp_path / "b.bin").write_bytes(log.read_bytes().replace(b"RCOU", b"RCOX"))
     result = noise.analyse(tmp_path / "b.bin")
     assert result["motors"] == [] and result["mode"] is None and result["changes"] == [] and "hide" in result["unsure"]
@@ -466,12 +582,13 @@ def test_lines_that_the_filters_hide_in_rate_give_no_verdict(tmp_path):
 def test_a_folded_blade_pass_line_is_not_a_mode(tmp_path, monkeypatch):
     """The blade-pass lines at 296 to 299 Hz are at 101 to 104 Hz in the RATE messages of 400 Hz. The check of the motor speed is off
     here: the place of the line alone must show what it is."""
-    monkeypatch.setattr(noise, "STAYS", 99.0)
+    monkeypatch.setattr(noise, "_stays", lambda flight, p: p["loss"] is not None)
     params = {"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": 149, "INS_HNTCH_BW": 60, "INS_HNTCH_HMNCS": 1, "INS_GYRO_FILTER": 110}
     flight = noise.load(hover_log(tmp_path / "a.bin", rotors=(148.0, 148.5, 149.0, 149.5), kind="rate", params=params))
     assert flight.source == noise.RATE_ONLY
     found = noise.lines(flight)
-    assert any(98 < p["hz"] < 107 for p in found["peaks"])
+    level = noise.db(np.median(flight.before[flight.steady], 0).mean(0))
+    assert any(98 < p["hz"] < 107 for p in noise._peaks(flight.f, level, noise._floor(flight.f, level), noise.MIN_DB))
     assert near([m["hz"] for m in found["motors"]], (148.0, 148.5, 149.0, 149.5))
     assert found["mode"] is None
 
@@ -487,6 +604,9 @@ def test_without_a_change_of_the_motor_speed_the_mode_is_unknown(tmp_path):
     result = noise.analyse(hover_log(tmp_path / "a.bin", mode=MODE, climb=False, sticks=False))
     assert result["mode"] is None and "move the sticks" in result["why"]
     assert near(result["motors"], (76.0, 78.0, 81.0, 83.0))
+    for esc in (None, 1.0):  # nothing shows that the lines follow the motors
+        result = noise.analyse(hover_log(tmp_path / "a.bin", blade=0.0, esc=esc, climb=False, sticks=False, params=OFF))
+        assert result["changes"] == [] and result["wrong"] == "" and "move the sticks" in result["unsure"]
 
 
 def test_a_low_mode_on_the_slope_of_the_control_loop(tmp_path):
@@ -520,10 +640,9 @@ def test_lost_samples_and_bursts_of_time_stamps(tmp_path):
 
 @pytest.mark.parametrize("params,words", [
     ({"INS_HNTCH_ENABLE": 0, "INS_HNTCH_FREQ": 81}, "notch is off"), ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30}, "notch is at 60 Hz"), ({"INS_HNTCH_FREQ": 100, "INS_HNTCH_BW": 50}, "notch is at 100 Hz"),
-    ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30, "INS_HNTCH_MODE": 0, "INS_HNTCH_REF": 0}, "notch is at 60 Hz"),
-    ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30, "INS_RAW_LOG_OPT": 0}, "notch is at 60 Hz")])
+    ({"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30, "INS_HNTCH_MODE": 0, "INS_HNTCH_REF": 0}, "notch is at 60 Hz")])
 def test_a_wrong_notch_gets_its_correction(tmp_path, params, words):
-    result = noise.analyse(hover_log(tmp_path / "a.bin", params=params, kind="raw" if params.get("INS_RAW_LOG_OPT", 9) else "rate"))
+    result = noise.analyse(hover_log(tmp_path / "a.bin", params=params, blade=0.0))
     new = {name: (old, value) for name, old, value in result["changes"]}
     assert words in result["wrong"]
     assert new["INS_HNTCH_FREQ"][1] == pytest.approx(79.5, rel=0.03)
@@ -531,15 +650,15 @@ def test_a_wrong_notch_gets_its_correction(tmp_path, params, words):
     if "INS_HNTCH_ENABLE" in params:
         assert new["INS_HNTCH_ENABLE"] == (0.0, 1.0) and "INS_HNTCH_REF" not in new  # the log has the right 0.3 already
     # the corrected parameters pass the check
-    fixed = noise.analyse(hover_log(tmp_path / "b.bin", params=params | {name: value for name, (_, value) in new.items()}))
+    fixed = noise.analyse(hover_log(tmp_path / "b.bin", blade=0.0, params=params | {name: value for name, (_, value) in new.items()}))
     assert fixed["wrong"] == "" and fixed["changes"] == []
 
 
 def test_a_notch_with_a_wrong_depth_or_harmonic_gets_this_correction(tmp_path):
     for params, change in (({"INS_HNTCH_ATT": 5}, ["INS_HNTCH_ATT", 5.0, 40.0]), ({"INS_HNTCH_HMNCS": 2}, ["INS_HNTCH_HMNCS", 2.0, 3.0])):
-        result = noise.analyse(hover_log(tmp_path / f"{change[0]}.bin", params=params))
+        result = noise.analyse(hover_log(tmp_path / f"{change[0]}.bin", blade=0.0, params=params))
         assert "the notch is at 80 Hz and takes only" in result["wrong"] and result["changes"] == [change]
-    result = noise.analyse(hover_log(tmp_path / "both.bin", params={"INS_HNTCH_ATT": 5, "INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30}))
+    result = noise.analyse(hover_log(tmp_path / "both.bin", blade=0.0, params={"INS_HNTCH_ATT": 5, "INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30}))
     assert {name: x for name, _, x in result["changes"]} == {"INS_HNTCH_FREQ": pytest.approx(79.5, rel=0.01), "INS_HNTCH_BW": pytest.approx(44.9, rel=0.02), "INS_HNTCH_ATT": 40}
 
 
@@ -549,7 +668,7 @@ def test_a_change_of_the_filters_gives_their_new_phase_and_asks_for_a_new_tune(t
     """More phase of the filters takes margin from the gains in the vehicle."""
     monkeypatch.setattr(noise, "crossover", lambda *_: (20.0, "roll"))
     params = params | {"INS_HNTCH_REF": 0.25}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=esc, params=params))
+    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=esc, blade=0.0, params=params))
     new = PARAMS | params | {name: x for name, _, x in result["changes"]}
     one = lambda p, centre, bandwidth: -math.degrees(np.angle(noise.lowpass_response(20.0, 1000.0, p["INS_GYRO_FILTER"]) * (
         noise.notch_response(20.0, 1000.0, centre, bandwidth, p["INS_HNTCH_ATT"], 3, 0) if p["INS_HNTCH_ENABLE"] else 1.0)))
@@ -570,27 +689,27 @@ def test_without_motor_lines_there_is_no_mode(tmp_path):
 @pytest.mark.parametrize("hz,right", [(80, True), (120, False), (150, False)])
 def test_the_second_notch_alone(tmp_path, hz, right):
     params = {"INS_HNTCH_ENABLE": 0, "INS_HNTC2_ENABLE": 1, "INS_HNTC2_MODE": 1, "INS_HNTC2_FREQ": hz, "INS_HNTC2_BW": hz / 2, "INS_HNTC2_REF": 0.3, "INS_HNTC2_ATT": 40, "INS_HNTC2_HMNCS": 1}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", params=params))
+    result = noise.analyse(hover_log(tmp_path / "a.bin", blade=0.0, params=params))
     assert result["changes"] == [] and (result["wrong"] + result["unsure"] == "") == right
-    assert hz != 120 or "INS_HNTC2 at 120 Hz takes only" in result["wrong"]
+    assert right or f"INS_HNTC2 at {hz} Hz takes only" in result["wrong"]
 
 
 @pytest.mark.parametrize("cutoff,word", [(20, "too low"), (90, "too high")])
 def test_a_wrong_gyro_filter_gets_its_correction(tmp_path, cutoff, word):
-    result = noise.analyse(hover_log(tmp_path / "a.bin", params={"INS_GYRO_FILTER": cutoff}))
+    result = noise.analyse(hover_log(tmp_path / "a.bin", blade=0.0, params={"INS_GYRO_FILTER": cutoff}))
     assert word in result["wrong"] and result["changes"] == [["INS_GYRO_FILTER", cutoff, 40.0]]
 
 
 def test_a_notch_with_esc_telemetry_needs_its_logged_frequency(tmp_path):
     """INS_HNTCH_MODE 3: INS_HNTCH_FREQ is only the lowest frequency. The firmware logs the frequency of the filter in FCNS."""
     params = {"INS_HNTCH_MODE": 3, "INS_HNTCH_REF": 1, "INS_HNTCH_FREQ": 40, "INS_HNTCH_BW": 20}
-    result = noise.analyse(hover_log(tmp_path / "a.bin", params=params))
+    result = noise.analyse(hover_log(tmp_path / "a.bin", blade=0.0, params=params))
     assert result["wrong"] == "" and result["changes"] == [] and "FCNS" in result["unsure"]
-    assert any(x.startswith("filter verdict: cannot tell") for x in noise.text(result))
+    assert not any(x.startswith("filter verdict") for x in noise.text(result))
     t = np.arange(0, 40e6, 1e5)
     for centre, right in ((79.5, True), (120.0, False)):
         rows = message(60, "FCNS", "QBf", {"TimeUS": t, "I": 0 * t, "CF": 0 * t + centre})
-        result = noise.analyse(hover_log(tmp_path / f"{centre}.bin", params=params, extra=rows))
+        result = noise.analyse(hover_log(tmp_path / f"{centre}.bin", blade=0.0, params=params, extra=rows))
         assert result["unsure"] == "" and (result["wrong"] == "") == right and result["changes"] == []
         assert right or "SERVO_BLH_POLES" in result["wrong"]
 
@@ -614,19 +733,19 @@ def test_a_log_without_gyro_data_names_the_parameter_for_the_next_flight(tmp_pat
 
 
 def test_analyze_prints_the_verdict(tmp_path, capsys):
-    log = hover_log(tmp_path / "a.bin", mode=MODE, params={"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30})
+    log = hover_log(tmp_path / "a.bin", mode=MODE, blade=0.0, params={"INS_HNTCH_FREQ": 60, "INS_HNTCH_BW": 30})
     with pytest.raises(SystemExit, match="RATE or PIDR"):  # the log has no PIDR for the margins: the verdict comes first
         cli.main(["analyze", str(log)])
     lines = [x for x in capsys.readouterr().out.splitlines() if x]
     start = next(i for i, x in enumerate(lines) if x.startswith("gyro noise"))
     verdict = lines[start:]
     assert len(verdict) <= 10
-    assert any(x.startswith("motor lines: 7") for x in verdict) and any(x.startswith("bending mode: 44") or x.startswith("bending mode: 43") for x in verdict)
+    assert any(x.startswith("motor lines: 7") for x in verdict) and any(x.startswith("bending mode: possibly 4") and "tap the frame" in x and "bending_hz = 4" in x for x in verdict)
     assert any("delay" in x for x in verdict) and any(x.startswith("change: INS_HNTCH_FREQ 60 -> ") for x in verdict)
-    json.dumps(noise.analyse(log), allow_nan=False)  # the app and the MCP server send it
+    json.dumps(noise.analyse(log), allow_nan=False)  # the MCP server sends it
 
 
-def test_calibrate_writes_the_bending_mode_and_the_tuner_uses_it(tmp_path, monkeypatch, capsys):
+def test_calibrate_prints_the_bending_mode_and_the_user_adds_it(tmp_path, monkeypatch, capsys):
     """The log of test_calibrate.hover_log has RATE messages only and no motor noise: the noise module gets its own log."""
     from test_calibrate import hover_log as stick_log
 
@@ -640,12 +759,14 @@ def test_calibrate_writes_the_bending_mode_and_the_tuner_uses_it(tmp_path, monke
     given = noise.analyse
     monkeypatch.setattr(noise, "analyse", lambda path: given(gyro))
     out, m = calibrate.calibrate(d, sticks)
-    assert m.bending_hz == pytest.approx(44.0, rel=0.05) and out["mass"]["bending_hz"] == m.bending_hz
-    vehicle = analyze(parse_spec(out))
+    assert m.bending_hz == pytest.approx(44.0, rel=0.05) and "bending_hz" not in out["mass"]  # it can be a fan or a loose part
+    vehicle = analyze(parse_spec(out | {"mass": out["mass"] | {"bending_hz": m.bending_hz}}))
     assert (tune.axis_plants(vehicle, vehicle.min).flex_hz == m.bending_hz).all()
     (tmp_path / "in.toml").write_text(to_toml(d), encoding="utf-8")
     cli.main(["calibrate", str(tmp_path / "in.toml"), str(sticks), "-o", str(tmp_path / "out.toml")])
-    assert f"bending mode {m.bending_hz:.1f} Hz (the estimate from the arm length is" in capsys.readouterr().out
+    says = capsys.readouterr().out
+    assert f"bending mode: possibly {m.bending_hz:.1f} Hz (the estimate from the arm length is" in says and f"bending_hz = {m.bending_hz:.4g}" in says and "tap the frame" in says
+    assert "bending_hz" not in (tmp_path / "out.toml").read_text(encoding="utf-8")
     for wrong in (0.5, 5000.0):
         with pytest.raises(SpecError, match="bending_hz"):
             parse_spec(d | {"mass": d["mass"] | {"bending_hz": wrong}})
@@ -661,8 +782,9 @@ def test_the_filter_formula_agrees_with_the_firmware():
     assert np.abs(np.degrees(np.angle(gain * np.exp(-1j * np.radians(phase))))).max() < 1.0
 
 
-def sitl_log(path, params=()):
-    """data/hover_quad10_mode.npz as a log: the last 14 s of the hover and the stick doublets of the flight quad10_mode."""
+def sitl_log(path, params=(), esc=False):
+    """data/hover_quad10_mode.npz as a log: the last 14 s of the hover and the stick doublets of the flight quad10_mode. esc: with the RPM of each
+    motor, from its output and its true speed in the hover."""
     part = np.load(DATA / "hover_quad10_mode.npz")
     values = dict(zip(part["names"].tolist(), part["values"].tolist())) | dict(params)
     t = 10_000_000 + int(part["first_us"]) + np.r_[0, np.cumsum(part["step_us"].astype(int))]
@@ -672,20 +794,35 @@ def sitl_log(path, params=()):
             message(52, "RCOU", "QHHHH", {"TimeUS": out_t} | {f"C{k + 1}": x for k, x in enumerate(part["rcou"])}),
             message(56, "BARO", "Qf", {"TimeUS": np.r_[0, t[::1000]], "Alt": np.r_[0, 10 + 0 * t[::1000]]}),
             message(53, "GYR", "QBQfff", {"TimeUS": t, "I": 0 * t, "SampleUS": t} | dict(zip(noise.GYRO, part["gyro"] / 5000.0)))]
+    if esc:
+        out = (np.asarray(part["rcou"], float) - 1000) ** noise.SPEED_CURVE
+        rpm = 60 * part["rotor_hz"][:, None] * out / np.median(out, 1)[:, None] + np.random.default_rng(6).normal(0, 10, out.shape)
+        rows.append(message(57, "ESC", "QBf", {"TimeUS": np.tile(out_t, 4), "Instance": np.repeat(np.arange(4), len(out_t)), "RPM": rpm.ravel()}))
     path.write_bytes(b"".join(rows))
     return path, part
 
 
+def test_a_sitl_flight_gives_its_true_mode(tmp_path, monkeypatch):
+    """The part of the flight has no climb: the analysis gives no mode. Without this rule, it finds the true one."""
+    log, part = sitl_log(tmp_path / "log.bin")
+    result = noise.analyse(log)
+    assert result["mode"] is None and "include the takeoff" in result["why"]
+    monkeypatch.setattr(noise, "_stays", lambda flight, p: p["loss"] is not None and p["loss"] < noise.STAYS)
+    assert noise.analyse(log)["mode"] == pytest.approx(float(part["mode_hz"]), rel=0.05)
+
+
 @pytest.mark.parametrize("notch", [1.0, 0.75, 1.25, 0.0])
-def test_a_sitl_flight_gives_its_true_motors_mode_and_notch(tmp_path, notch):
+def test_a_sitl_flight_gives_its_true_motors_and_notch(tmp_path, notch):
     _, part = sitl_log(tmp_path / "right.bin")
     given = dict(zip(part["names"].tolist(), part["values"].tolist()))
     params = {k: given[k] * notch for k in ("INS_HNTCH_FREQ", "INS_HNTCH_BW")} if notch else {"INS_HNTCH_ENABLE": 0}
     result = noise.analyse(sitl_log(tmp_path / "log.bin", params)[0])
     assert near(result["motors"], part["rotor_hz"])
-    assert result["mode"] == pytest.approx(float(part["mode_hz"]), rel=0.05)
+    assert result["changes"] == [] and "blade-pass" in result["unsure"]  # its blade-pass lines are 5 dB lower than the motor lines
+    result = noise.analyse(sitl_log(tmp_path / "esc.bin", params, esc=True)[0])
     new = {name: value for name, _, value in result["changes"]}
+    assert near(result["motors"], part["rotor_hz"]) and result["unsure"] == ""
     if notch == 1:
         assert result["wrong"] == "" and not new
     else:
-        assert new["INS_HNTCH_FREQ"] == pytest.approx(part["rotor_hz"].mean(), rel=0.05)
+        assert new["INS_HNTCH_FREQ"] == pytest.approx(part["rotor_hz"].mean(), rel=0.05)  # the ESC telemetry has 10 values each second: no notch that follows it

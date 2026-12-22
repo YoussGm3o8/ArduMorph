@@ -31,7 +31,7 @@ def _upload(args):
 def _calibrate(args):
     import tomllib
 
-    from . import calibrate, physics, spec
+    from . import calibrate, noise, physics, spec
 
     path = Path(args.spec)
     given = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -47,7 +47,7 @@ def _calibrate(args):
         print(f"battery resistance {1e3 * m.battery_ohm:.1f} mohm" + ("" if kept is None else f" (the specification gives {kept:g} mohm: kept)"))
     if m.bending_hz is not None:
         guess = physics.FLEX_HZ_M / physics.analyze(spec.parse_spec(given)).arm_length
-        print(f"bending mode {m.bending_hz:.1f} Hz (the estimate from the arm length is {guess:.1f} Hz)")
+        print(f"bending mode: possibly {m.bending_hz:.1f} Hz (the estimate from the arm length is {guess:.1f} Hz), but {noise.mode_text(m.bending_hz)}")
     for w in m.warnings:
         print(f"warning: {w}")
     print(f"Wrote {new}. Make the final tune: ardumorph predict {new}")
