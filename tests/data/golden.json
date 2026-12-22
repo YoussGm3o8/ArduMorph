@@ -2931,7 +2931,7 @@
    "Q_TRANS_DECEL": 2.47,
    "SCHED_LOOP_RATE": 400,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 102400
+   "SCR_HEAP_SIZE": 153600
   }
  },
  "tiltrotor": {
@@ -4660,7 +4660,7 @@
    "Q_TRANS_DECEL": 2.57,
    "SCHED_LOOP_RATE": 400,
    "SCR_ENABLE": 1,
-   "SCR_HEAP_SIZE": 102400
+   "SCR_HEAP_SIZE": 153600
   }
  },
  "x8_coax": {
