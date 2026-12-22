@@ -7,7 +7,7 @@ These become the calibration fields of the specification: prop.thrust_max_n, pro
 
 import copy
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -277,12 +277,12 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     out = copy.deepcopy(d)
     # a flight at [site]: the model of the vehicle in that air, with the density correction of the firmware. The fields are for sea level.
     air = at_site(vehicle)
-    m = replace(m, ka=m.ka / (air.min.ka / vehicle.min.ka * density_correction(vehicle.spec)))
+    response = m.ka / (air.min.ka / vehicle.min.ka * density_correction(vehicle.spec))
 
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
     yaw_torque = _yaw_from_motor_torque(vehicle)
-    checks: list[tuple[str, float]] = list(zip(("roll response", "pitch response", "yaw response"), m.ka))
+    checks: list[tuple[str, float]] = list(zip(("roll response", "pitch response", "yaw response"), response))
     if fit_tau:
         checks.append(("motor time constant", m.tau))
 
@@ -317,7 +317,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     if m.battery_ohm is not None and spec.battery_resistance is None and spec.heli is None:  # a resistance that the user gave stays: the CLI reports both
         out["battery"]["resistance_mohm"] = float(f"{1e3 * m.battery_ohm:.3g}")
     case = analyze(parse_spec(out)).min
-    target_ka = m.ka * vehicle.min.ka
+    target_ka = response * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]
     ixx, iyy = (float(f"{x:.4g}") for x in case.inertia[:2] * s_xy)
     if yaw_torque:
