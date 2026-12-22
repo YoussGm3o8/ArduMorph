@@ -439,59 +439,74 @@ public partial class MainView
         menu.Opening += async (_, _) => await Refresh();
     }
 
-    // The undo is an upload of the undo folder that the last upload wrote.
+    // The undo is an upload of the undo folder that the last upload to this vehicle wrote.
     async Task CompareUndo(string device)
     {
-        var (last, error) = await Call("undo", []);
         outputDrawer.IsVisible = true;
-        if (last == null) result.Text = error ?? "There is no upload to undo: the folder ArduMorph/backups in your home folder has no undo folder.";
-        else await CompareWith(device, last["files"]!.AsObject(), (string)last["when"]!);
+        result.Text = $"Reading the ID of the vehicle on {device}…";
+        var (last, error) = await Long("undo", [JsonValue.Create(device)], steps: false);
+        if (last?["folder"] is JsonValue folder) await CompareWith(device, folder, (string)last["when"]!);
+        else result.Text = error ?? (last == null ? "There is no upload to undo: the folder ArduMorph/backups in your home folder has no undo folder of this vehicle."
+            : $"The upload of {(string)last["when"]!} has no undo: the vehicle did not send its parameters.");
     }
 
-    // Show what the upload changes. Nothing is set before a click on the button below the list. undoes: the time of the upload that this one undoes
-    async Task CompareWith(string device, JsonObject outFiles, string? undoes = null)
+    // Show what the upload changes. Nothing is set before a click on the button below the list.
+    // files: name -> text, or the path of an undo folder. undoes: the time of the upload that this one undoes
+    async Task CompareWith(string device, JsonNode files, string? undoes = null)
     {
         outputDrawer.IsVisible = true;
         result.Text = $"Reading the parameters of {device}…";
-        var (r, problem) = await Long("upload", [outFiles.DeepClone(), JsonValue.Create(device), JsonValue.Create(true)], steps: false);
+        var (r, problem) = await Long("upload", [files.DeepClone(), JsonValue.Create(device), JsonValue.Create(true)], steps: false);
         outputDrawer.IsVisible = true;
-        static string G(JsonNode x) => ((double)x).ToString("G6", CultureInfo.InvariantCulture);
-        if (r == null) result.Text = $"No comparison with {device}: {problem}";
-        else
-        {
-            var changes = r["changes"]!.AsArray();
-            var count = $"changes {changes.Count} parameter{(changes.Count == 1 ? "" : "s")} of {device}";
-            var before = $"from before the upload of {undoes}";
-            result.Text = (changes.Count == 0 ? $"{device} already has all the parameters {(undoes == null ? "of this tune" : before)}." : undoes == null ? $"The upload {count}:" : $"The undo {count} back to the values {before}:")
-                + (r["script"] is JsonValue s ? $"\nIt also writes {(undoes == null ? "" : "the old ")}{(string)s!}." : "")
-                + (r["removed"] is JsonValue old ? $"\nIt also removes {(string)old!}." : "")
-                + string.Concat((r["warnings"]?.AsArray() ?? []).Select(w => $"\nWarning: {(string)w!}"))
-                + string.Concat(changes.Select(c => c![1] is { } was ? $"\n{(string)c[0]!}: {G(was)} → {G(c[2]!)}" : $"\n{(string)c[0]!}: {G(c[2]!)} (new)"));
-        }
-        uploadNow = () => UploadTo(device, outFiles, undoes);
-        uploadButton.Content = $"{(undoes == null ? "Upload" : "Undo")}{(r == null ? " without a comparison" : undoes == null ? $" to {device}" : $" the upload on {device}")}";
+        result.Text = r == null ? $"No comparison with {device}: {problem}" : ChangesText(r, device, undoes);
+        uploadNow = () => UploadTo(device, files, undoes);
+        uploadButton.Content = (undoes == null ? "Upload" : "Undo") + (r == null ? " without a comparison" : undoes == null ? $" to {device}" : $" the upload on {device}");
         uploadButton.IsVisible = true;  // last: a new text in the drawer hides it
     }
 
-    async Task UploadTo(string device, JsonObject outFiles, string? undoes = null)
+    static string Plural(int n) => $"{n} parameter{(n == 1 ? "" : "s")}";
+
+    static string ChangesText(JsonNode r, string device, string? undoes)
+    {
+        static string G(JsonNode x) => ((double)x).ToString("G6", CultureInfo.InvariantCulture);
+        var changes = r["changes"]!.AsArray();
+        var (what, target, script) = undoes == null ? ("upload", "of this tune", "") : ("undo", $"from before the upload of {undoes}", "the old ");
+        var text = changes.Count == 0 ? $"{device} already has all the parameters {target}." : $"The {what} changes {Plural(changes.Count)} of {device}{(undoes == null ? "" : $" to the values {target}")}:";
+        if (r["script"] is JsonValue s) text += $"\nIt also writes {script}{(string)s!}.";
+        if (r["removed"] is JsonValue old) text += $"\nIt also removes {(string)old!}.";
+        foreach (var w in r["warnings"]?.AsArray() ?? []) text += $"\nWarning: {(string)w!}";
+        foreach (var c in changes) text += c![1] is { } was ? $"\n{(string)c[0]!}: {G(was)} → {G(c[2]!)}" : $"\n{(string)c[0]!}: {G(c[2]!)} (new)";
+        return text;
+    }
+
+    async Task UploadTo(string device, JsonNode files, string? undoes = null)
     {
         outputDrawer.IsVisible = true;
-        result.Text = $"{(undoes == null ? $"Uploading the tune to {device}" : $"Undoing the upload of {undoes} on {device}")}. The vehicle reboots at the end…";
-        var (r, problem) = await Long("upload", [outFiles.DeepClone(), JsonValue.Create(device)], steps: false);
+        result.Text = (undoes == null ? $"Uploading the tune to {device}" : $"Undoing the upload of {undoes} on {device}") + ". The vehicle reboots at the end…";
+        var start = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        var (r, problem) = await Long("upload", [files.DeepClone(), JsonValue.Create(device)], steps: false);
         outputDrawer.IsVisible = true;
-        result.Text = r == null
-            ? $"{(undoes == null ? $"Upload to {device}" : $"The undo on {device}")} failed: {problem}"
-              // Stop ends the process, so only the app can tell what it leaves
-              + (problem == "Stopped." ? "\nThe vehicle can have new parameters with the old ardumorph.lua: do not fly it." : "")
-              + (undoes == null && (problem == "Stopped." || problem!.Contains("To go back:")) ? "\nOpen the arrow menu of Export tune… and click Undo the last upload. Then upload again." : "")
-            : (undoes == null ? $"Uploaded {(int)r["set"]!} parameters" + (r["script"] is JsonValue s ? $" and {(string)s!}" : "") + $" to {device}"
-                    + (r["removed"] is JsonValue old ? $" and removed {(string)old!}" : "")
-                : $"The undo set {(int)r["set"]!} parameter{((int)r["set"]! == 1 ? "" : "s")}" + (r["script"] is JsonValue back ? $" and wrote {(string)back!}" : "")
-                    + (r["removed"] is JsonValue gone ? $" and removed {(string)gone!}" : "") + $" on {device}")
-              + ". The vehicle rebooted. Check the parameters before you arm."
-              + (r["backup"] is JsonValue b ? $" The old parameters are in {(string)b!}." : "")
-              + (r["undo"] is JsonValue ? "\nTo undo it, open the arrow menu of Export tune… and click Undo the last upload." : "")
-              + string.Concat((r["warnings"]?.AsArray() ?? []).Select(w => $"\nWarning: {(string)w!}"));
+        result.Text = r != null ? DoneText(r, device, undoes) : (undoes == null ? $"Upload to {device}" : $"The undo on {device}") + $" failed: {problem}";
+        if (r != null) return;
+        // The upload writes its undo folder just before it sets the first parameter. Stop ends the process, so only the app can tell what it leaves.
+        var (last, _) = await Call("undo", []);
+        var set = undoes != null || last != null && string.CompareOrdinal((string)last["when"]!, start) >= 0;
+        if (problem == "Stopped.") result.Text += set ? "\nThe vehicle can have new parameters with the old ardumorph.lua: do not fly it." : " Nothing was set.";
+        if (set && last?["folder"] is JsonValue) result.Text += "\nOpen the arrow menu of Export tune… and click Undo the last upload" + (undoes == null ? ". Then upload again." : " again.");
+    }
+
+    static string DoneText(JsonNode r, string device, string? undoes)
+    {
+        var n = (int)r["set"]!;
+        var text = undoes == null ? $"Uploaded {Plural(n)}" : $"The undo set {Plural(n)}";
+        if (r["script"] is JsonValue s) text += undoes == null ? $" and {(string)s!}" : $" and wrote {(string)s!}";
+        text += undoes == null ? $" to {device}" : $" on {device}";
+        if (r["removed"] is JsonValue old) text += $" and removed {(string)old!}";
+        text += ". The vehicle rebooted. Check the parameters before you arm.";
+        if (r["backup"] is JsonValue b) text += $" The old parameters are in {(string)b!}.";
+        if (r["undo"] is JsonValue) text += "\nTo undo it, open the arrow menu of Export tune… and click Undo the last upload.";
+        foreach (var w in r["warnings"]?.AsArray() ?? []) text += $"\nWarning: {(string)w!}";
+        return text;
     }
 
     void DrawChart(double[] t, double[] target, double[] angle)

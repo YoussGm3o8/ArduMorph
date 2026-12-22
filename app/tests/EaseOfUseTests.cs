@@ -154,8 +154,8 @@ public class EaseOfUseTests
     static Tuner RealWorker(List<string>? sent = null, List<string>? finished = null) => async (name, arguments, log, progress, stop) =>
     {
         if (name == "ports") return """{"result":["COM3"]}""";
-        if (name == "undo") return """{"result":{"when":"2026-12-22 08:38","files":{"ardumorph.param":"ATC_RAT_RLL_P,0.135\n"}}}""";
-        if (name == "upload" && !arguments.Contains("ardumorph.lua"))  // the undo folder of the stand-in has no script
+        if (name == "undo") return """{"result":{"when":"2026-12-22 08:38","folder":"C:/undo_1"}}""";
+        if (name == "upload" && arguments.StartsWith("[\"C:/undo_1\""))
         {
             var compare = arguments.EndsWith("true]", StringComparison.Ordinal);
             sent?.Add(compare ? "compare undo" : "undo");
@@ -237,14 +237,14 @@ public class EaseOfUseTests
             Shot(window, "undo-menu");
             await me.Click(me.Find<MenuItem>("USB COM3"));
             await me.Until(() => me.Sees("ATC_RAT_RLL_P: 0.11 → 0.135"), 5, "comparison of the undo");
-            Assert.True(me.Sees("The undo changes 1 parameter of COM3"));
+            Assert.True(me.Sees("The undo changes 1 parameter of COM3 to the values from before"));
             Assert.True(me.Sees("the upload of 2026-12-22 08:38"));
             Assert.True(me.Sees("It also removes /APM/scripts/ardumorph.lua."));
             Assert.Equal(["compare", "upload", "compare undo"], sent);
             Shot(window, "undo-compare");
             Assert.Empty(Audit(window, me));
             await me.Click(me.Find<Button>("Undo the upload on COM3"));
-            await me.Until(() => me.Sees("The undo set 1 parameter and removed /APM/scripts/ardumorph.lua on COM3"), 5, "undo result");
+            await me.Until(() => me.Sees("The undo set 1 parameter on COM3 and removed /APM/scripts/ardumorph.lua"), 5, "undo result");
             Assert.Equal(["compare", "upload", "compare undo", "undo"], sent);
             Shot(window, "undone");
             Assert.True(me.Clicks - clicks <= 4, $"Budget of the undo: 4 clicks. Used: {me.Clicks - clicks}");

@@ -52,7 +52,7 @@ internal static class DesktopTuner
     }
 
     // Short calls go to the warm worker: a new Python process imports numpy and the tuner first (several seconds).
-    internal static bool UsesWorker(string name, byte[]? log) => log == null && name is "check" or "read" or "write" or "ports" or "motors" or "parts" or "undo";
+    internal static bool UsesWorker(string name, byte[]? log) => log == null && name is "check" or "read" or "write" or "ports" or "motors" or "parts";
 
     internal static async Task<string> Run(string name, string arguments, byte[]? log, Action<double> progress, CancellationToken stop)
     {

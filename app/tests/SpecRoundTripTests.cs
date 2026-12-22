@@ -1025,10 +1025,14 @@ public class SpecRoundTripTests
         try
         {
             await view.InvokeUndoForTest("COM3");
-            Assert.Equal(["undo"], calls);  // the vehicle is not read
+            Assert.Equal(["undo"], calls);  // no comparison
             Assert.Contains("There is no upload to undo", view.ResultTextForTest);
             Assert.Null(view.UploadButtonForTest);
-            undo = """{"result":{"when":"2026-12-22 08:38","files":{"ardumorph.param":"A,1\n","ardumorph.lua":"-- x"}}}""";
+            undo = """{"result":{"when":"2026-12-22 08:38","folder":null}}""";
+            await view.InvokeUndoForTest("COM3");
+            Assert.Contains("The upload of 2026-12-22 08:38 has no undo", view.ResultTextForTest);
+            Assert.Null(view.UploadButtonForTest);
+            undo = """{"result":{"when":"2026-12-22 08:38","folder":"C:/undo_1"}}""";
             await view.InvokeUndoForTest("COM3");
             Assert.Contains("COM3 already has all the parameters from before the upload of 2026-12-22 08:38.", view.ResultTextForTest);
             Assert.Contains("It also writes the old ardumorph.lua.", view.ResultTextForTest);
@@ -1036,7 +1040,13 @@ public class SpecRoundTripTests
             Assert.Contains("The undo on COM3 failed: Stopped.", view.ResultTextForTest);
             Assert.Contains("can have new parameters with the old ardumorph.lua: do not fly it", view.ResultTextForTest);  // the process is gone: only the app can tell it
             await view.InvokeUploadForTest("COM3", new JsonObject());
-            Assert.Contains("click Undo the last upload. Then upload again.", view.ResultTextForTest);  // an undo after two tries would give the state between them
+            Assert.Contains("Nothing was set.", view.ResultTextForTest);  // the newest undo folder is of an upload before this one: it is good
+            Assert.DoesNotContain("Undo the last upload", view.ResultTextForTest);
+            Assert.DoesNotContain("do not fly", view.ResultTextForTest);
+            undo = """{"result":{"when":"2999-12-22 08:38:01","folder":"C:/undo_2"}}""";
+            await view.InvokeUploadForTest("COM3", new JsonObject());
+            Assert.Contains("do not fly it", view.ResultTextForTest);
+            Assert.Contains("click Undo the last upload. Then upload again.", view.ResultTextForTest);
         }
         finally
         {
@@ -1196,7 +1206,7 @@ public class SpecRoundTripTests
     public void TheMenuListsComeFromTheWarmWorker()
     {
         // The upload menu (ports) and the motor list (motors) open on a click. Before, each started a new Python process.
-        foreach (var name in new[] { "check", "read", "write", "ports", "motors", "parts", "undo" })
+        foreach (var name in new[] { "check", "read", "write", "ports", "motors", "parts" })
             Assert.True(DesktopTuner.UsesWorker(name, null));
         Assert.False(DesktopTuner.UsesWorker("tune", null));
         Assert.False(DesktopTuner.UsesWorker("check", [1]));
