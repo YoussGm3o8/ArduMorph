@@ -71,9 +71,10 @@ CHIRP_TIME = 60.0  # s
 def chirp_band(fc: float):
     """Start and stop frequency (Hz) and duration (s) of a chirp for a loop with its crossover near fc (Hz).
 
-    The gust is strongest below the start, where the loop gain is above 3. A margin below the 6 dB limit is at a loop gain below 2.
+    The analysis band starts at 1.5 times the start. The lowest gain margin can be on the low side, at 0.3 fc or less: a start at
+    0.2 fc read 17 dB for 9.8 dB. With 0.1 fc, the gust hides one axis in four.
     """
-    f_start = max(0.2, 0.2 * fc)
+    f_start = max(0.2, 0.15 * fc)
     return f_start, min(100.0, 12 * fc), CHIRP_TIME
 
 

@@ -83,6 +83,17 @@ def test_a_bad_loop_reads_as_a_failure(name, gain):
         assert pm == pytest.approx(pm_true, abs=3.0)  # not NaN: a bad loop is measured, and it is below the limit
 
 
+def test_the_low_gain_margin_of_a_weak_airframe_is_in_the_band():
+    """A low authority puts the lowest gain margin at 0.30 of the design crossover, on the low side. A chirp that starts at 0.2 of
+    the crossover (analysis band from 0.3) did not see it and read 17 dB for 9.8 dB. A reading can be too low (up to 3 dB here), not too high."""
+    plant, params, _, _, chirp = known_loop("hexa15")
+    plant = plant.replace(ka=plant.ka * 0.7)
+    gm_true = float(tune.margins(sim.loop_gain(plant, params, sim.plant_response(sim.discretize(plant), tune.Z), tune.Z))[1][0])
+    assert gm_true == pytest.approx(9.8, abs=0.2)
+    for seed in range(5):
+        assert gm_true - 3.5 < validate.chirp_margins(flight(plant, params, *chirp, seed), chirp[1])[1] < gm_true + 1.0
+
+
 def test_the_attitude_error_wraps_the_yaw(monkeypatch):
     t = np.arange(100) * 0.1
     att = {"t": t, "DesRoll": 0 * t + 1.0, "Roll": 0 * t, "DesPitch": 0 * t, "Pitch": 0 * t, "DesYaw": 0 * t + 359.0, "Yaw": 0 * t + 1.0}
