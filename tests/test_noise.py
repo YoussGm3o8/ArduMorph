@@ -298,7 +298,7 @@ def test_copies_of_the_lines_from_the_age_of_the_samples(tmp_path, rotors, mode)
     assert result["wrong"] == "" or result["motors"]
 
 
-@pytest.mark.parametrize("hz,db", [(39.0, 20.0), (39.0, 26.0), (30.0, 24.0)])
+@pytest.mark.parametrize("hz,db", [(39.0, 14.0), (39.0, 20.0), (39.0, 26.0), (30.0, 24.0)])
 def test_the_copy_of_a_mode_is_not_a_mode(tmp_path, hz, db):
     """SITL flight again_y6_rate: a mode at 38.9 Hz gave the answer 161 Hz, which is its copy at 200 - 39 Hz."""
     result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(68.5, 69.0, 73.0, 73.6), mode=(hz, db, 0.02), kind="rate", late=True, tone=0.4, white=0.001,
@@ -449,11 +449,18 @@ def test_a_weak_line_in_rate_does_not_move_the_notch(tmp_path):
 
 def test_rate_without_motor_outputs_gives_no_verdict(tmp_path):
     """SITL flight deadcat7_3 (motors at 125 and 174 Hz): one line at the notch is not "the notch agrees"."""
-    log = hover_log(tmp_path / "a.bin", kind="rate", tone=0.4, params={"INS_RAW_LOG_OPT": 0})
+    log = hover_log(tmp_path / "a.bin", kind="rate", tone=0.4, params={"INS_RAW_LOG_OPT": 0, "INS_HNTCH_ENABLE": 0})
     assert noise.analyse(log)["unsure"] == ""
     (tmp_path / "b.bin").write_bytes(log.read_bytes().replace(b"RCOU", b"RCOX"))
     result = noise.analyse(tmp_path / "b.bin")
     assert result["motors"] == [] and result["mode"] is None and result["changes"] == [] and "hide" in result["unsure"]
+
+
+def test_lines_that_the_filters_hide_in_rate_give_no_verdict(tmp_path):
+    """SITL flight m-x8_coax: the motors at 47 Hz are in the notch, and lines at 118 Hz come from noise over the gain of the filters (-36 dB)."""
+    params = {"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": 40, "INS_HNTCH_BW": 20, "INS_GYRO_FILTER": 20}
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(116.0, 117.0, 119.0, 120.0), kind="rate", tone=0.4, params=params))
+    assert result["changes"] == [] and "hide" in result["unsure"]
 
 
 def test_a_folded_blade_pass_line_is_not_a_mode(tmp_path, monkeypatch):

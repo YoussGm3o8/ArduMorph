@@ -112,13 +112,15 @@ bending mode: not found (no peak that stays when the motors change speed)
 filters: gyro noise 9.79 -> 1.26 deg/s, delay 7.8 ms: 10 deg of phase at the roll crossover of about 4 Hz
 filter verdict: the notch is at 60 Hz and takes only 5 dB off the motor noise at 78 Hz
 change: INS_HNTCH_FREQ 60.2 -> 78.27, INS_HNTCH_BW 30.1 -> 39.57, INS_HNTCH_REF 0.2375 -> 0.2274
+after the change, the filters take 10 deg at the crossover, 10 deg before: tune again before the flight
 ```
 
 - `motor lines`: The rotation frequency of the motors in the hover.
 - `bending mode`: The first bending mode of the arms, or the reason why the log does not show it.
 - `filters`: The gyro noise above 20 Hz before and after the filters, and the delay of the filters. The crossover is an estimate from the stick movement.
-- `ESC telemetry`: Only when the RPM in the log does not agree with the motor lines. A rotor gives no line below its rotation frequency. Thus, if the RPM is above the lines, the number of motor poles is wrong, and the command prints the number that agrees.
-- `change`: The parameters that correct the filters. Set them, then fly and analyze again.
+- `ESC telemetry`: Only when the RPM in the log does not agree with the motor lines. The number of motor poles can be wrong. A loose part can also give a line at half of the motor speed. If the log shows no line at the logged RPM, the command prints the pole number that agrees. If the log has lines there, or ends below that frequency, it prints the two explanations and no `change`. Count the magnets of a motor.
+- `change`: The parameters that correct the filters.
+- `after the change`: The phase of the filters at the crossover, with and without the change. More phase decreases the margins of your gains. Tune again, then fly and analyze again.
 
 Record the log as follows:
 
@@ -128,23 +130,35 @@ Record the log as follows:
 
 The takeoff and the stick movement change the motor speed. A motor line moves with the motor speed, and a bending mode stays at its frequency. Without this change, `analyze` does not report a bending mode. It also does not report a mode that is in only one half of the hover.
 
-On the ground, the noise, the bending mode and the throttle are not those of flight. If the barometer does not show 3 m or more, `analyze` gives no noise result and `calibrate` stops with an error.
+On the ground, the noise, the bending mode and the throttle are not those of flight. If the barometer does not show 3 m or more, `analyze` gives no noise result and `calibrate` stops with an error. Only the barometer shows the height: with an error of 3 m or more, a ground test looks like a hover. Do not use the log of a ground test.
+
+`analyze` prints `cannot tell` and no `change` in these conditions:
+
+- The vehicle is a helicopter.
+- The log has less than 6 s of hover with one motor speed, for example with two payloads.
+- The parameters of the filters changed in the flight, or the log has no parameters.
+- The motors can turn faster than half the rate of the log.
+- The gyro batches are too short for the motor speed. Set `INS_RAW_LOG_OPT` to `9` for the next flight.
+- The log has only `RATE`, and the filters or the notch hide a part of the motor lines.
+- The lines and the lines at twice their frequency can both be the motors.
 
 The command uses the best gyro data in the log: raw gyro (`GYR`), gyro batches (`INS_LOG_BAT_MASK`), or the filtered gyro in `RATE`. `RATE` shows only noise below half the loop rate. If the log has no gyro data, the command prints the parameter for the next flight.
 With `INS_HNTCH_MODE` 2 to 5, the check needs the `FCNS` messages with the frequency of the notch.
-If the notch is off and the log has good ESC telemetry of all motors, the command proposes `INS_HNTCH_MODE` 3. The notch then follows the RPM of the motors.
+If the notch is off and the log has good ESC telemetry of all motors, the command proposes `INS_HNTCH_MODE` 3. The notch then follows the RPM of the motors. Zero, invalid or frozen RPM values for more than 0.2 % of the flight are not good telemetry.
+The verdict is for the parameters of the flight. If you corrected them after the landing, the command prints no `change`.
 
-The check comes from 133 SITL hover logs of 10 frames with a known truth (`python tests/noise_flights.py score`, commit `86fa649`):
+The check comes from 133 SITL hover logs of 10 frames with a known truth (`python tests/noise_flights.py score`, commit `80a48e5`). These flights are clean hovers with a takeoff, short stick movements and a landing. They are not chirp flights:
 
 | Check | Logs | Result |
 |---|---|---|
-| Motor lines | 133 | 132 found, largest error 2.3 % |
+| Motor lines | 133 | 131 found, largest error 2.3 % |
 | Bending mode, 6 dB or more over the noise | 67 | 66 found, largest error 3.0 % |
 | No bending mode over the noise | 66 | No false mode |
-| Wrong notch: off, or 25 % too low or too high | 27 | 27 corrected |
+| Wrong notch: off, or 25 % too low or too high | 27 | 26 corrected |
 | Right notch | 106 | No false correction |
 
-In one log with only `RATE`, the command cannot tell the motor lines and the mode. Most of these logs were in use during the development. The last 12 flights were new for the code: 11 were right, and one was the log above.
+In two logs with only `RATE`, the command cannot tell. Most of these logs were in use during the development. The last 12 flights were new for the code at commit `86fa649`: 11 were right, and one was `cannot tell`.
+Chirp flights with two payloads are a different test. In 117 `RATE` logs of SITL flights with the notch of ArduMorph, commit `86fa649` proposed 13 corrections, and 9 were false. Commit `80a48e5` proposes none.
 `RATE` logs are the weak case: they gave 5 of the 10 errors that new flights showed during the development. Use `INS_RAW_LOG_OPT` 9.
 
 The **Log** tab of the app shows the margins, the guard cuts and the slew limiter.
