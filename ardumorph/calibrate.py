@@ -59,10 +59,10 @@ def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
         raise LogError("the log has no RATE messages. Use the .bin file from the SD card of the flight controller")
     rate = messages["RATE"]
     throttle, t = rate["AOut"], rate["t"]
-    if not (throttle > 0.05).any():
+    if not (throttle > noise.IDLE).any():
         raise LogError("the log has no flight")
     # a log with more than one flight (a short hop, a landing, then the hover): use the longest run with the motors on
-    on = np.concatenate([[False], throttle > 0.05, [False]])
+    on = np.concatenate([[False], throttle > noise.IDLE, [False]])
     starts, ends = np.flatnonzero(on[1:] & ~on[:-1]), np.flatnonzero(~on[1:] & on[:-1])
     join = t[starts[1:]] - t[ends[:-1] - 1] < 2.0  # a short dip in flight (a fast descent) is not a landing
     starts, ends = starts[np.r_[True, ~join]], ends[np.r_[~join, True]]
@@ -78,8 +78,8 @@ def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
             raise LogError(f"{logs.ON_GROUND} for 15 seconds or more: the barometer shows {highest:.1f} m at most. Hover at 5 m or higher")
     # the 80th percentile is above a long armed idle. Full throttle is never the hover: a climb at full throttle (the SITL
     # helicopter climbs on full collective) must not move the estimate
-    steady = throttle[(throttle > 0.05) & (throttle < 0.95)]
-    hover_est = float(np.percentile(steady if len(steady) else throttle[throttle > 0.05], 80))
+    steady = throttle[(throttle > noise.IDLE) & (throttle < 0.95)]
+    hover_est = float(np.percentile(steady if len(steady) else throttle[throttle > noise.IDLE], 80))
     airborne = np.flatnonzero(throttle > 0.6 * hover_est)
     keep = (t > t[airborne[0]] + 4) & (t < t[airborne[-1]] - 1)  # not the takeoff and the landing
     if keep.sum() < 2 or np.ptp(t[keep]) < 15:
@@ -357,3 +357,74 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     out["mass"]["inertia_kgm2"] = [ixx, iyy, izz_final]
     analyze(parse_spec(out))  # the errors of the calibration fields
     return out, m
+
+def _flown_gains(log, logged: dict, prefix: str, start: float, end: float) -> np.ndarray:
+    """[3, 6] rate P, I, D, FLTD, FLTE and angle P of roll, pitch and yaw that flew from start to end (s). The PID messages give P, I
+    and D to 0.1 %: ardumorph.lua and its guard change the gains in flight, and the parameters in the log do not show it."""
+    pids = ("PIQR", "PIQP", "PIQY") if prefix == "Q_A_" else ("PIDR", "PIDP", "PIDY")
+    messages = logs.read(log, (*pids, "AMRF"))
+    out = np.empty((3, 6))
+    for row, axis, word, name in zip(out, ("RLL", "PIT", "YAW"), logs.AXES, pids):
+        row[:] = [logged[f"{prefix}RAT_{axis}_{k}"] for k in ("P", "I", "D", "FLTD", "FLTE")] + [logged[f"{prefix}ANG_{axis}_P"]]
+        if name not in messages:
+            if "AMRF" in messages:
+                raise LogError("ardumorph.lua changed the gains in this flight, and the log has no PID messages that show them")
+            continue
+        pid = messages[name]
+        here = (pid["t"] >= start) & (pid["t"] <= end)
+        t, error, p, i, d = (np.asarray(pid[k], float)[here] for k in ("t", "Err", "P", "I", "D"))
+        error = error * (np.asarray(pid["Dmod"], float)[here] if "Dmod" in pid else 1.0)
+        dt = float(np.median(np.diff(t)))
+        fit = lambda x, y: float(x @ y / max(x @ x, 1e-30))
+        half = len(t) // 2
+        if abs(math.log(max(fit(error[:half], p[:half]), 1e-9) / max(fit(error[half:], p[half:]), 1e-9))) > 0.05:
+            raise LogError(f"the gains of {word} changed in this flight")
+        steady = np.abs(np.diff(t) - dt) < 0.2 * dt  # a lost sample changes the step of I
+        row[0], row[1] = fit(error, p), fit(error[1:][steady] * dt, np.diff(i)[steady])
+        if row[2] > 0:
+            share, slope, filtered = dt / (dt + 1 / (2 * math.pi * row[3])), np.diff(error, prepend=error[0]) / dt, np.zeros(len(error))
+            for n in range(1, len(error)):
+                filtered[n] = filtered[n - 1] + share * (slope[n] - filtered[n - 1])
+            row[2] = fit(filtered[half // 4:], d[half // 4:])  # after the start of the filter
+    return out
+
+
+def flown(d: dict, hover: float, log) -> list[dict]:
+    """The stability margins of the gains that flew in a hover log, without a chirp: [{"axis", "pm": [low, high], "gm": [low, high], "verdict"}].
+    d: the specification from calibrate() with this log. hover: Measured.hover.
+
+    high: the model that the log corrected. low: this model with the errors that a hover log does not show (tune.robust_cases: a
+    frame that bends, a delay of the ESC). In 12 SITL flights (quad5, quad10, hexa15) 35 of 36 measured phase margins were between the two.
+    verdict: "good", "near" (only low is under a limit), or "high" or "low": the gains are too high or too low."""
+    vehicle = analyze(parse_spec(d))
+    logged = logs.read_params(log)
+    prefix = "Q_A_" if "Q_A_RAT_RLL_P" in logged else "ATC_"
+    if vehicle.spec.heli is not None or f"{prefix}RAT_RLL_P" not in logged:
+        return []
+    flight, _, _ = _flight(log, use_att=False, loop_hz=vehicle.spec.controller.loop_hz)
+    t = flight["t"]
+    plant, dt, _ = _logged_plant(vehicle, logged, hover, float(np.median(np.diff(t))))
+    target = [logged.get(f"{prefix}RAT_{axis}_FLTT", 0.0) for axis in ("RLL", "PIT", "YAW")]
+    if min(target) > 0:
+        plant = plant.replace(fltt_hz=np.array(target, float))
+    gains = _flown_gains(log, logged, prefix, t[0], t[-1])
+    z = tune._grid(dt)[1]
+    response = sim.plant_response(sim.discretize(plant, dt), z)
+
+    def best(params):
+        pm, gm, stable = tune.margins(sim.loop_gain(plant, params, response, z, dt))
+        return np.where(stable, pm, 0.0), np.where(stable, gm, 0.0)
+
+    share = lambda margins: np.minimum(margins[0] / tune.PM_LIMIT, margins[1] / tune.GM_LIMIT)
+    scaled = lambda k: gains * np.array([k, k, k, 1.0, 1.0, 1.0])
+    (pm, gm), worst = best(gains), tune.check(plant, gains, q=tune.problem(plant, dt=dt))
+    lower_is_better = share(best(scaled(0.8))) > share(best(scaled(1.25)))
+    out = []
+    for i, axis in enumerate(logs.AXES):
+        low = [float(min(worst.pm[i], pm[i])), float(min(worst.gm[i], gm[i]))]
+        if share((pm, gm))[i] < 1:
+            verdict = "high" if lower_is_better[i] else "low"
+        else:
+            verdict = "good" if low[0] >= tune.PM_LIMIT and low[1] >= tune.GM_LIMIT else "near"
+        out.append({"axis": axis, "pm": [low[0], float(pm[i])], "gm": [low[1], float(gm[i])], "verdict": verdict})
+    return out

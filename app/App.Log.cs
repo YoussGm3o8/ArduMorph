@@ -18,11 +18,14 @@ public partial class MainView
     readonly StackPanel logPanel = new() { Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, 24, UiTheme.SpaceLg), MaxWidth = Column, HorizontalAlignment = HorizontalAlignment.Left };
     JsonNode? logResult;  // logs.summary of the open log
     string logName = "", logProblem = "";
+    int logEdits;  // edits when the log was read: its calibration is for that vehicle
     const double MinPhase = 45, MinGain = 6;  // the limits of the standard tune
 
     async Task AnalyzeLog()
     {
-        if (await CallWithLog("analyze", []) is var (r, problem, name))
+        var (d, _) = Read();
+        logEdits = edits;
+        if (await CallWithLog("analyze", [d]) is var (r, problem, name))
             ShowLog(r, name, problem);
     }
 
@@ -76,6 +79,41 @@ public partial class MainView
                 Text(c.Name), Margin(c.Row["pm"], MinPhase, "°"), Margin(c.Row["gm"], MinGain, " dB"),
             })));
 
+        if (r["axes"]!.AsArray().Any(a => !a!.AsObject().ContainsKey("pm")) && (r["calibration"] ?? r["calibration_problem"]) != null)
+        {
+            Section("Margins without a chirp", "From the stick movement in this hover and the vehicle in the fields. The lower number includes a frame that bends and a delay of the ESCs. This log does not show these two.", logPanel);
+            var flown = r["calibration"]?["flown"] as JsonArray ?? [];
+            if (r["calibration_problem"] is JsonValue why) logPanel.Children.Add(Text($"Not measured: {(string)why!}.", muted));
+            else if (flown.Count == 0) logPanel.Children.Add(Text("Not measured: the gains changed in this flight, or the vehicle is a helicopter.", muted));
+            else
+            {
+                string[] verdicts = [.. flown.Select(a => (string)a!["verdict"]!)];
+                var wrong = verdicts.Any(v => v is "high" or "low");
+                logPanel.Children.Add(LogTable(["Axis", "Phase margin", "Gain margin", "Gains"], flown.Zip(verdicts, (a, v) =>
+                {
+                    var color = v switch { "good" => null, "near" => UiTheme.WarnFg(darkMode), _ => UiTheme.ErrFg(darkMode) };
+                    return new[]
+                    {
+                        Text(Title(a!["axis"])), Figure($"{F((double)a["pm"]![0]!, "0")} to {F((double)a["pm"]![1]!, "0")}°", color), Figure($"{F((double)a["gm"]![0]!, "0.0")} to {F((double)a["gm"]![1]!, "0.0")} dB", color),
+                        Figure(v switch { "good" => "Good", "near" => "Near the limit", "high" => "Too high", _ => "Too low" }, color),
+                    };
+                })));
+                logPanel.Children.Add(Text(wrong ? "These gains do not fit the vehicle. Make a new tune."
+                    : verdicts.Contains("near") ? "The vehicle is stable, but a margin can be below the limit. A new tune has more margin."
+                    : "No change is necessary."));
+                var retune = UiTheme.ToolButton("Make a new tune from this log", () => Safe(async () =>
+                {
+                    if (edits != logEdits) { outputDrawer.IsVisible = true; result.Text = "The airframe changed after you opened the log. Open the log again."; return; }
+                    ApplyCalibration(r["calibration"]!);
+                    await Tune();
+                }));
+                retune.HorizontalAlignment = HorizontalAlignment.Left;
+                retune.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
+                if (wrong) UiTheme.Primary(retune, darkMode);
+                logPanel.Children.Add(retune);
+            }
+        }
+
         var tracked = axes.Where(a => a!["tracking"] != null).ToArray();
         if (tracked.Length == 0)  // a Plane log with chirps on the surfaces only
             tracked = [.. r["dmod"]!.AsObject().Select(d => new JsonObject { ["axis"] = d.Key })];
@@ -93,6 +131,13 @@ public partial class MainView
             var line = Text($"{name}: {row["problem"]}", UiTheme.WarnFg(darkMode));
             line.Margin = new Thickness(0, UiTheme.SpaceSm, 0, 0);
             logPanel.Children.Add(line);
+        }
+
+        if (r["noise_text"] is JsonArray { Count: > 0 } noise)
+        {
+            Section("Gyro noise and filters", "Measured in the steady hover of this flight: the motor lines, a possible bending mode of the frame, and what the notch and the gyro filter do.", logPanel);
+            foreach (var line in noise.Select(x => (string)x!))
+                logPanel.Children.Add(Text(line, line.StartsWith("Check first") || line.StartsWith("Change:") ? UiTheme.WarnFg(darkMode) : null));  // the condition, then the change
         }
 
         TextBlock Rate(JsonNode a, string key) => a["tracking"]?[key] is JsonValue x ? Figure(F((double)x, "0.0")) : Figure("–", muted);

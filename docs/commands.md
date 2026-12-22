@@ -60,6 +60,18 @@ If the gyro data shows a peak that can be the bending mode of the frame, `calibr
 
 The tuner then uses the measured mode in place of the estimate from the arm length. Refer to [`analyze`](#analyze) for the log settings.
 
+`calibrate` also prints the margins of the gains that flew, without a chirp:
+
+```
+roll with the gains of this flight: phase margin 3 to 27 deg, gain margin 0.4 to 4.3 dB: too low, the gains are too high
+```
+
+- The higher number is the margin of the corrected model with these gains.
+- The lower number adds the errors that a hover log does not show: a frame that bends, and a delay of the ESCs.
+- `near the limit` shows that only the lower number is below 45 deg or 6 dB.
+- The PID messages of the log give the gains, so the result is also correct with `ardumorph.lua`. There is no result if the gains changed in the flight, or for a helicopter.
+- In 12 SITL flights (`quad5`, `quad10`, `hexa15`, with 0.6 to 2.2 times the gains of the tune), 35 of 36 measured phase margins were in the range. At high gains, the measured margin was near the middle of the range.
+
 Six vehicles flew in SITL with a mode that is 25 % or more away from the estimate (`python tests/noise_flights.py compare`, commit `149c2f3`). The table gives the lowest roll and pitch margins of the two tunes in the same plant:
 
 | Vehicle | Profile | Mode: true, estimate, found (Hz) | Tune without the mode | Tune with the mode |
@@ -304,7 +316,7 @@ For a client with a JSON configuration:
 | `check_airframe` | Hover throttle, thrust to weight, hover time, currents and warnings | Nothing |
 | `tune_airframe` | The safety checks and the gains | Writes `ardumorph.param`, `ardumorph.lua` and `report.md` |
 | `calibrate_airframe` | The measured values against the expected values | Writes a new specification |
-| `analyze_log` | The guard cuts, rate errors and stability margins of a flight | Nothing |
+| `analyze_log` | The guard cuts, rate errors and stability margins of a flight. With `spec`, a hover log without a chirp also gives margins | Nothing |
 | `preview_upload` | The parameters that an upload changes, the script that it writes or removes, and a token. Without a device: the serial ports | Writes a backup to `~/ArduMorph/backups` |
 | `upload_tune` | The number of parameters set and the undo folder | **Sets the parameters of the vehicle and reboots it** |
 

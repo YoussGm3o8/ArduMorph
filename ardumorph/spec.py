@@ -311,6 +311,7 @@ CHEMISTRIES = {
     "lifepo4": (3.40, 2.80, 1.1e-3, 30.0),
 }
 
+KV_RANGE = (5, 50000)  # the lowest KV in the catalog is 8.5, the motors of the smallest whoops have about 36,000
 PROPULSION_KEYS = {"motor": "kv", "prop": "diameter_in", "battery": "cells"}  # the field that makes a table propulsion data
 
 
@@ -361,7 +362,7 @@ def _merge_frame_motors(frame: dict, overrides: list, diameter_m: float) -> list
             if not 1 <= idx <= len(base):
                 raise SpecError(f"motors[{i}].index must be from 1 to {len(base)}, got {idx}")
             if idx in seen:
-                raise SpecError(f"duplicate motor index {idx} in [[motors]]")
+                raise SpecError(f"motors[{i}].index = {idx} is in more than one [[motors]] table")
             seen.add(idx)
             base[idx - 1] = {**base[idx - 1], **{k: v for k, v in m.items() if k != "index"}}
         return base
@@ -628,7 +629,7 @@ def _parse_rotors(motors: list, prop: dict, motor: dict) -> list[Rotor]:
             raise SpecError(f"{where}.blades must be from 2 to 16")
         stator_d_mm = _optional(m, "stator_diameter_mm", where)
         stator_h_mm = _optional(m, "stator_height_mm", where)
-        kv_val = _optional(m, "kv", where)
+        kv_val = _between(_num(m, "kv", where), f"{where}.kv", *KV_RANGE) if "kv" in m else None
         m_mass = _optional(m, "motor_mass_kg", where) if "motor_mass_kg" in m else _optional(m, "mass_kg", where)
         p_mass = _optional(m, "prop_mass_kg", where)
         res = _optional(m, "resistance_ohm", where)
@@ -821,7 +822,7 @@ def _validate_spec(spec: Spec, frame: dict):
             raise SpecError(f"{name} must be >= 0, got {value}")
     if not 1 <= spec.cells <= 14:
         raise SpecError("battery.cells must be from 1 to 14")
-    _between(spec.kv, "motor.kv", 5, 50000)
+    _between(spec.kv, "motor.kv", *KV_RANGE)
     if not 0 < spec.cell_v_min < spec.cell_v_max:
         raise SpecError("battery.cell_v_min must be > 0 and < battery.cell_v_max")
     if spec.cells * spec.cell_v_min < 2.0 or spec.cells * spec.cell_v_max > 63.0:  # MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX ranges

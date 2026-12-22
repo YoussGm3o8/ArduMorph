@@ -624,6 +624,8 @@ public class EaseOfUseTests
             await me.Click(me.Find<Button>("+ Override motor"));
             await Wrong("Pitch (in)", "40", "", "Prop (in)", "Pitch (in)");  // the fields of the override, not of the main propeller
             await Wrong("KV", ".", "");
+            await Wrong("Motor #", "0", "1");
+            await Wrong("Cant (°)", "90", "");
 
             var examples = me.All<ComboBox>().First(b => Pilot.Name(b) == "Example");
             examples.SelectedIndex = examples.Items.IndexOf("Fixed-wing plane");
@@ -635,8 +637,7 @@ public class EaseOfUseTests
             view.SetFieldForTest("aero.airspeed_min_ms", "50");
             await me.Until(() => Marked().Length == 2, 10, "a mark in a closed section");  // the minimum and the cruise airspeed: the section opens
 
-            var toml = new JsonArray(File.ReadAllText(Path.Combine(RepoRoot(), "examples", "quadplane.toml"))).ToJsonString();
-            Assert.True(view.Load(JsonNode.Parse(await App.Tuner("read", toml, null, _ => { }, default))!["result"]!.AsObject()));
+            examples.SelectedIndex = examples.Items.IndexOf("QuadPlane");
             await me.Until(() => Marked().Length == 0, 10, "end of the marks for another vehicle");
             view.SetFieldForTest("aero.airspeed_min_ms", "");
             view.SetFieldForTest("vtol.assist_speed_ms", "16");
@@ -644,6 +645,29 @@ public class EaseOfUseTests
             Assert.Empty(Marked());
             await view.InvokeTuneForTest();
             Assert.Equal(2, Marked().Length);  // only the tune knows this limit
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
+    /// <summary>Each vehicle of the example list has its figures, with no error.</summary>
+    [AvaloniaFact(Timeout = 180_000)]
+    public async Task EachExampleHasItsFigures()
+    {
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
+        var (window, view, me) = Start();
+        try
+        {
+            var examples = me.All<ComboBox>().First(b => Pilot.Name(b) == "Example");
+            for (var i = examples.Items.Count - 1; i >= 0; i--)
+            {
+                finished.Clear();
+                examples.SelectedIndex = i;
+                await me.Until(() => finished.ToArray().Any(c => c.StartsWith("check ")), 20, $"figures of {examples.Items[i]}");
+                await Pilot.Settle();
+                Assert.False(me.Sees("—"), $"{examples.Items[i]} has no figures");
+                Assert.DoesNotContain(me.All<TextBox>(), b => b.Classes.Contains("wrong"));
+            }
         }
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
@@ -691,6 +715,7 @@ public class EaseOfUseTests
             await me.Click(me.Find<CheckBox>("Enable wings"));
             view.SetFrameByClassForTest(0);  // Custom layout: a row for each motor
             await Pilot.Settle();
+            await me.Click(me.Find<Button>("+ Add motor"));  // CCW is the longer text
             await Screen("Custom layout");
             view.SetFrameByClassForTest(1, 1);
             await me.Click(me.Find<Button>("First-flight tune"));
@@ -698,6 +723,9 @@ public class EaseOfUseTests
             await Screen("Tune");
             await me.Click(me.Find<TabItem>("Log"));
             await Screen("Log");
+            view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{"roll":1.0,"pitch":1.0},"surfaces":[],"axes":[{"axis":"roll","tracking":{"rate_error_rms_deg_s":12.2,"rate_target_rms_deg_s":12.9}},{"axis":"pitch"}],"noise_text":["Motor lines: 80.1 Hz","Check first: the motors turn at 4800 RPM","Change: INS_HNTCH_FREQ 60 -> 80"],"calibration":{"flown":[{"axis":"roll","pm":[3.4,27.2],"gm":[0.4,4.3],"verdict":"high"},{"axis":"pitch","pm":[35.0,56.0],"gm":[5.0,12.0],"verdict":"near"}]}}""")!, "hover.bin");
+            await Pilot.Settle();
+            await Screen("Log result");
             await me.Click(me.Find<TabItem>("Airframe"));
             foreach (var (cls, name) in new[] { (6, "Helicopter"), (7, "Tricopter"), (9, "Coaxial"), (-2, "Plane") })
             {

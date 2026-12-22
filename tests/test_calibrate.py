@@ -71,6 +71,59 @@ def test_calibration_finds_the_errors_of_the_specification(tmp_path):
     assert analyze(parse_spec(out)).min.ka == pytest.approx(analyze(parse_spec(d)).min.ka * KA, rel=0.05)
 
 
+def _add_gains(path, d, flown=lambda t: 1.0, lua=False):
+    """The parameters of the tune of d, and PID messages of a controller that flew flown(t) times the rate P, I and D."""
+    from ardumorph import export
+
+    values = predict(parse_spec(d), iters=20).values
+    names = [f"ATC_{k}" for a in export.AXES for k in (f"RAT_{a}_P", f"RAT_{a}_I", f"RAT_{a}_D", f"RAT_{a}_FLTT", f"RAT_{a}_FLTD", f"RAT_{a}_FLTE", f"ANG_{a}_P")]
+    more = _pack_message(60, "PARM", "QNf", ["TimeUS", "Name", "Value"], [(1000, k.encode(), values[k]) for k in names])
+    rate = logs.read(path, ("RATE",))["RATE"]
+    t, k = np.asarray(rate["t"]), np.array([flown(x) for x in rate["t"]])
+    for number, axis, (des, act, _) in zip((61, 62, 63), export.AXES, logs._RATE.values()):
+        error = np.radians(np.asarray(rate[des]) - np.asarray(rate[act]))
+        p, i, d_gain, hz = (values[f"ATC_RAT_{axis}_{x}"] for x in ("P", "I", "D", "FLTD"))
+        slope, filtered = np.diff(error, prepend=error[0]) / sim.DT, np.zeros(len(error))
+        for n in range(1, len(error)):
+            filtered[n] = filtered[n - 1] + (slope[n] - filtered[n - 1]) * sim.DT / (sim.DT + 1 / (2 * np.pi * hz))
+        rows = zip((t * 1e6).astype(int), error, k * p * error, np.cumsum(k * i * error * sim.DT), k * d_gain * filtered, np.ones(len(t)))
+        more += _pack_message(number, "PID" + axis[0], "Qfffff", ["TimeUS", "Err", "P", "I", "D", "Dmod"], [(int(r[0]), *map(float, r[1:])) for r in rows])
+    if lua:
+        more += _pack_message(64, "AMRF", "Qf", ["TimeUS", "Lam"], [(int(2e6), 0.0)])
+    path.write_bytes(path.read_bytes() + more)
+
+
+@pytest.mark.parametrize("factor, verdicts", [(1.0, {"good", "near"}), (3.0, {"high"}), (0.25, {"low"})])
+def test_a_hover_log_without_a_chirp_tells_if_the_gains_are_too_high_or_too_low(tmp_path, factor, verdicts):
+    """The parameters in the log are those of the tune in all three cases: ardumorph.lua changes the gains in flight, and only the PID messages show it."""
+    d = example("quad10")
+    hover_log(tmp_path / "hover.bin", d, ka=np.ones(3), tau=1.0)  # the vehicle of the specification: its own tune fits
+    _add_gains(tmp_path / "hover.bin", d, lambda t: factor)
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    rows = calibrate.flown(out, m.hover, tmp_path / "hover.bin")
+    assert [r["axis"] for r in rows] == ["roll", "pitch", "yaw"]
+    assert {r["verdict"] for r in rows[:2]} <= verdicts
+    assert all(r["pm"][0] <= r["pm"][1] and r["gm"][0] <= r["gm"][1] for r in rows)
+
+
+def test_a_racer_that_hovers_below_5_percent_throttle_is_calibrated(tmp_path):
+    """Before, the throttle limit for "the motors are on" was 0.05, and the error was "the vehicle did not leave the ground"."""
+    d = example("quad5")
+    d["mass"]["min_kg"] = d["mass"]["max_kg"] = 0.45
+    assert 0.02 < analyze(parse_spec(d)).min.hover < 0.05
+    hover_log(tmp_path / "hover.bin", d)
+    assert calibrate.calibrate(d, tmp_path / "hover.bin")[1].ka == pytest.approx(KA, rel=0.05)
+
+
+def test_gains_that_change_in_the_flight_have_no_margins(tmp_path):
+    d = example("quad10")
+    hover_log(tmp_path / "hover.bin", d)
+    _add_gains(tmp_path / "hover.bin", d, lambda t: 1.0 if t < 20 else 0.65, lua=True)  # a cut of the guard
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    with pytest.raises(calibrate.LogError, match="the gains of roll changed in this flight"):
+        calibrate.flown(out, m.hover, tmp_path / "hover.bin")
+
+
 def test_a_log_without_flight_gives_a_clear_error(tmp_path):
     t = np.arange(100) * 0.0025
     write_log(tmp_path / "ground.bin", {k: t * 1e6 if k == "TimeUS" else 0 * t for k in RATE.split(",")})

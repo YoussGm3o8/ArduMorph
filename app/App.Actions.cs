@@ -216,8 +216,9 @@ public partial class MainView
     {
         var wrong = new Dictionary<TextBox, string>();
         if (problem != null)
-            foreach (var (box, path, scale, required) in Inputs())
+            foreach (var (box, path, scale, required) in Inputs().Where(x => x.Box.IsEnabled))
                 if (string.IsNullOrWhiteSpace(box.Text) ? required : Number(box.Text, scale) == null) wrong[box] = "Enter a number.";
+                else if (path.EndsWith("].index") && Number(box.Text) is not >= 1 || path.EndsWith("].axis") && Math.Abs(Number(box.Text) ?? 0) > 85) wrong[box] = problem;  // the limits of ReadOverrides
                 else if (paths.Contains(path)) wrong[box] = problem;
         foreach (var box in marked.Where(b => !wrong.ContainsKey(b)))
         {

@@ -126,6 +126,21 @@ def test_an_error_of_a_motor_override_is_not_about_the_main_motor():
     assert call("check", d)["fields"] == ["motors[1].pitch_in", "motors[1].diameter_in"]
     d["motors"] = [{"index": 2, "resistance_ohm": 500}]
     assert call("check", d)["fields"] == ["motors[1].resistance_ohm", "motors[1].no_load_current_a"]
+    d["motors"] = [{"index": 2, "kv": 92000}]
+    assert call("check", d)["fields"] == ["motors[1].kv"]
+    d["motors"] = [{"index": 2}, {"index": 2}]
+    assert call("check", d)["fields"] == ["motors[1].index"]
+
+
+def test_an_estimated_part_that_is_too_heavy_blames_the_size_that_the_user_gave():
+    """Before, a stator of 220 mm marked the weight of one motor, a field that the user left blank."""
+    d = example("quad10")
+    d["motor"] = {"kv": 920, "stator_diameter_mm": 220, "stator_height_mm": 12}
+    del d["prop"]["thrust_max_n"]  # else the thrust is the first value that does not fit
+    assert call("check", d)["fields"] == ["motor.stator_diameter_mm", "motor.stator_height_mm", "mass.min_kg"]
+    plane = example("plane")
+    plane["mass"] = {"min_kg": 0.07}
+    assert "motor" not in call("check", plane)["error"].split(" must ")[0]
 
 
 def test_the_desktop_worker_serve_protocol():
@@ -362,8 +377,9 @@ def test_the_app_analyzes_a_log(monkeypatch):
     from ardumorph import logs
 
     monkeypatch.setattr(logs, "summary", lambda path: {"guard": [], "dmod": {"roll": 1.0}, "surfaces": [], "axes": [
-        {"axis": "roll", "tracking": {"rate_error_rms_deg_s": 2.0}, "pm": 51.0, "gm": math.inf}, {"axis": "yaw"}], "path": path})
-    r = call("analyze", "flight.bin")["result"]
+        {"axis": "roll", "tracking": {"rate_error_rms_deg_s": 2.0}, "pm": 51.0, "gm": math.inf}, {"axis": "yaw"}], "path": path, "noise": {"source": "", "unsure": "the log has no steady hover"}})
+    r = call("analyze", None, "flight.bin")["result"]
+    assert r["noise_text"] == ["Gyro noise: cannot tell, the log has no steady hover"]
     assert r["path"] == "flight.bin" and r["axes"][0]["pm"] == 51.0 and r["axes"][0]["gm"] is None and "pm" not in r["axes"][1]
 
 

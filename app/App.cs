@@ -365,7 +365,7 @@ public partial class MainView : UserControl
         toolbarBorder.Child = topGrid;
 
         // Left inspector sidebar
-        var customHdr = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
+        var customHdr = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*,4,*,4,*,4,70,4,28") };
         void AddHdr(string txt, int col) { var t = new TextBlock { Classes = { "muted" }, Text = txt, FontSize = 12 }; Grid.SetColumn(t, col); customHdr.Children.Add(t); }
         AddHdr("Fwd", 1); AddHdr("Right", 3); AddHdr("Down", 5); AddHdr("Spin", 7);
         custom.Children.AddRange([
