@@ -10,7 +10,7 @@ import pytest
 from conftest import example
 from test_predict import SPEC
 
-from ardumorph import calibrate, logs, noise, sim, tune
+from ardumorph import calibrate, logs, noise, physics, sim, tune
 from ardumorph.physics import analyze
 from ardumorph.predict import predict
 from ardumorph.spec import parse_spec
@@ -617,7 +617,8 @@ def test_a_payload_that_the_measured_thrust_does_not_lift_becomes_smaller(monkey
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v.min.hover * 1.2, ka=np.ones(3), tau=1.0))
     out, m = calibrate.calibrate(d, "unused.bin")
     assert 1.5 < out["mass"]["max_kg"] < 2.9 and d["mass"]["max_kg"] == 2.9
-    assert analyze(parse_spec(out)).max.hover > 0.6  # the largest one, not a small one
+    v = analyze(parse_spec(out))
+    assert 1.2 <= physics.pack_ends(v, v.max).twr_empty < 1.35  # the largest one that still climbs at the end of the pack
     assert "2.9 kg" in m.warnings[-1] and "largest payload" in m.warnings[-1]
 
 

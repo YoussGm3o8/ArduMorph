@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import logs, noise, sim, tune
-from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, site_loop_gain
+from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, site_loop_gain
 from .spec import Spec, SpecError, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
@@ -279,13 +279,18 @@ def measure(vehicle: Vehicle, log) -> Measured:
     return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode)
 
 
+EMPTY_THRUST = 1.2  # thrust to weight at full throttle on the empty pack, for a payload that calibrate suggests
+
+
 def _fit_payload(d: dict) -> str | None:
-    """When the measured thrust does not lift mass.max_kg of d, set it to 0.97 of the largest value that works, and tell so."""
-    def problem(kg):
+    """When the measured thrust does not lift mass.max_kg of d, set it to 0.97 of the largest value that works, and tell so.
+    At the throttle limit of the firmware, the thrust of an empty pack is only the weight: the new value must leave EMPTY_THRUST."""
+    def problem(kg, empty=0.0):
         try:
-            analyze(parse_spec(d | {"mass": d["mass"] | {"max_kg": kg}}))
+            v = analyze(parse_spec(d | {"mass": d["mass"] | {"max_kg": kg}}))
         except SpecError as error:
             return str(error)
+        return empty and v.spec.heli is None and pack_ends(v, v.max).twr_empty < empty
 
     given, low = d["mass"].get("max_kg", d["mass"]["min_kg"]), d["mass"]["min_kg"]
     if "mass.max_kg" not in (problem(given) or ""):
@@ -293,7 +298,7 @@ def _fit_payload(d: dict) -> str | None:
     high = given
     while high - low > 0.002 * given:
         mid = 0.5 * (low + high)
-        low, high = (low, mid) if problem(mid) else (mid, high)
+        low, high = (low, mid) if problem(mid, EMPTY_THRUST) else (mid, high)
     d["mass"]["max_kg"] = max(math.floor(0.97 * low * 100) / 100, d["mass"]["min_kg"])  # the torque that comes later moves the limit a little
     return (f"the measured thrust is too low for the maximum weight of {given:g} kg. The new specification has {d['mass']['max_kg']:g} kg: "
             f"the largest payload is {d['mass']['max_kg'] - d['mass']['min_kg']:.2f} kg")
