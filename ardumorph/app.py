@@ -64,7 +64,7 @@ def _fields(text: str) -> list[str]:
 
 def _figures(v) -> list[dict]:
     """The pre-build figures of the report for the Airframe tab: [{"label", "value", "note"}]. A range goes over the payload."""
-    from . import aero, export, physics
+    from . import aero, cruise, export, physics
 
     s, out = v.spec, []
     air = at_site(v)
@@ -81,6 +81,14 @@ def _figures(v) -> list[dict]:
         add("Full throttle current", [ends[-1].full_current], " A", f"{ends[-1].motor_current_max:.0f} A in the largest motor")
         add("Lean limit, empty pack", [ends[-1].lean_empty], "°", "Full payload, below 30° is low")
         add("Motor heat in hover", [ends[-1].hover_loss], " W", "Hottest motor, full payload")
+        flights = [cruise.cruise(v, c) for c in cases]
+        if all(flights):
+            i = [f.range_index for f in flights]
+            add("Range", [float(f.km[k]) for f, k in zip(flights, i)], " km", f"At {flights[-1].speed[i[-1]]:.0f} m/s with full payload, no wind", 1)
+            add("Longest flight", [float(f.minutes.max()) for f in flights], " min", f"At {flights[-1].speed[flights[-1].endurance_index]:.0f} m/s, full payload", 1)
+        climbs = [cruise.climb_rate(v, c) for c in cases]
+        if all(climbs):
+            add("Climb, full throttle", climbs, " m/s", "Full pack", 0)
         if not s.wings:
             add("Level speed", [export.level_speed(air, air.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(air.max)))], " m/s", "Lean of 30° or less, full payload")
     if s.wings:
@@ -94,6 +102,7 @@ def _figures(v) -> list[dict]:
 def check(d: dict) -> dict:
     """What ArduMorph understands from a specification, to compare with the vehicle."""
     from .frames import motor_channels, motor_test_letters
+    from .physics import battery_capacity
 
     s = spec.parse_spec(d)
     v = analyze(s)
@@ -110,7 +119,9 @@ def check(d: dict) -> dict:
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(air), "hover": [air.min.learned_hover, air.max.learned_hover], "thrust_to_weight": [air.min.twr, air.max.twr],
             "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings), "figures": _figures(v),
-            "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated}}
+            "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated},
+            "capacity_mah": 1000 * battery_capacity(s),
+            "parts_kg": s.battery_mass + sum((r.motor_mass or s.motor_mass) + (r.prop_mass or s.prop_mass) for r in s.rotors) if s.rotors and s.heli is None else None}
 
 
 def tune(d: dict, first_flight=True, model=None, profile="standard", progress=None, iters=300) -> dict:

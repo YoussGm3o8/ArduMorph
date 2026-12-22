@@ -283,6 +283,8 @@ public partial class MainView
             {
                 ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane", "")] : [("Hover throttle", "—", HoverNote), ("Thrust to weight", "—", LiftNote)]);
                 ShowBanner(problem, isError: true);
+                current = null;
+                RenderCompare();
                 foreach (var b in boxes) if (b[0].PlaceholderText == "auto") b[0].PlaceholderText = null;  // a blank required field must not read "auto"
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
                 return;
@@ -301,6 +303,8 @@ public partial class MainView
             foreach (var f in c["figures"]?.AsArray() ?? [])  // battery, current and airspeed figures of the model
                 items.Add(((string)f!["label"]!, (string)f["value"]!, (string)f["note"]!));
             ShowStats([.. items]);
+            current = ToBuild(d!, c, statItems);
+            RenderCompare();
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
             for (var i = 0; i < Fields.Length; i++)

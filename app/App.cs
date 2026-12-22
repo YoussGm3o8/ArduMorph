@@ -520,8 +520,10 @@ public partial class MainView : UserControl
         tuneTab.Content = tuneScroll;
         logTab.Content = new ScrollViewer { Content = logPanel };
         RenderLog();
+        compareTab.Content = new ScrollViewer { Content = comparePanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+        RenderCompare();
         BuildDesign();
-        tabs.ItemsSource = new[] { designTab, airframeTab, tuneTab, logTab };
+        tabs.ItemsSource = new[] { designTab, airframeTab, compareTab, tuneTab, logTab };
         tabs.SelectedItem = airframeTab;
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);
@@ -617,6 +619,7 @@ public partial class MainView : UserControl
         if (renderTune != null) renderTune(); else ClearTune();
         RenderLog();
         RenderDesign();
+        RenderCompare();
     }
 
     // The [vtol] type: "" for a plane (no VTOL), null without a wing or for a motor-only tailsitter (no control surfaces).

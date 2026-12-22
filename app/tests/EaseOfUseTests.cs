@@ -263,6 +263,39 @@ public class EaseOfUseTests
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
 
+    /// <summary>Two batteries side by side, and a warning when the takeoff weight stayed the same.</summary>
+    [AvaloniaFact(Timeout = 120_000)]
+    public async Task TwoBatteriesSideBySide()
+    {
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
+        var (window, view, me) = Start();
+        try
+        {
+            await me.Until(() => me.Sees("Hover throttle") && !me.Sees("—"), 60, "live figures");
+            await PickPart(me, "Battery from the catalog", "1300");
+            await Figures(me, finished, "\"capacity_mah\":1300");
+            await me.Click(me.Find<TabItem>("Compare"));
+            await me.Click(me.Find<Button>("Keep this airframe"));
+            Assert.True(me.Sees("Airframe A") && me.Sees("In the fields"));
+            finished.Clear();
+            await PickPart(me, "Battery from the catalog", "2200");
+            await me.Until(() => me.Sees("heavier than those of Airframe A"), 20, "warning about the weight");
+            Assert.Equal(2, me.All<TextBlock>().Count(t => t.Text is { } s && s.Contains(" mAh, ") && s.EndsWith(" g")));
+            Shot(window, "compare parts");
+            Assert.Empty(Audit(window, me));
+            await me.Fill("Takeoff weight (no payload) (kg)", "1.45");
+            await me.Until(() => !me.Sees("heavier than those of Airframe A"), 20, "end of the warning");
+            Note($"two batteries side by side: {me}");
+            Assert.True(me.Clicks <= 7 && me.Keys <= 20, $"Budget: 7 clicks and 20 keys. Used: {me}");
+            await me.Click(me.Find<Button>("Use Airframe A"));
+            await me.Until(() => me.Find<TextBox>("Takeoff weight").Text == "1.1", 10, "the kept airframe in the fields");
+            await me.Click(me.Find<Button>("Remove Airframe A"));
+            Assert.False(me.Sees("Airframe A"));
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
     /// <summary>From two requirements to a vehicle in the fields, and a set that is not possible.</summary>
     [AvaloniaFact(Timeout = 180_000)]
     public async Task FromRequirementsToAVehicle()
@@ -738,6 +771,10 @@ public class EaseOfUseTests
             view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{"roll":1.0,"pitch":1.0},"surfaces":[],"axes":[{"axis":"roll","tracking":{"rate_error_rms_deg_s":12.2,"rate_target_rms_deg_s":12.9}},{"axis":"pitch"}],"noise_text":["Motor lines: 80.1 Hz","Check first: the motors turn at 4800 RPM","Change: INS_HNTCH_FREQ 60 -> 80"],"calibration":{"flown":[{"axis":"roll","pm":[3.4,27.2],"gm":[0.4,4.3],"verdict":"high"},{"axis":"pitch","pm":[35.0,56.0],"gm":[5.0,12.0],"verdict":"near"}]}}""")!, "hover.bin");
             await Pilot.Settle();
             await Screen("Log result");
+            await me.Click(me.Find<TabItem>("Compare"));
+            await me.Click(me.Find<Button>("Keep this airframe"));
+            await me.Click(me.Find<Button>("Keep this airframe"));
+            await Screen("Compare");
             await me.Click(me.Find<TabItem>("Airframe"));
             foreach (var (cls, name) in new[] { (6, "Helicopter"), (7, "Tricopter"), (9, "Coaxial"), (-2, "Plane") })
             {

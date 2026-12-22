@@ -358,7 +358,7 @@ def test_check_gives_the_pre_build_figures_without_a_tune():
     from ardumorph import physics
 
     figures = {f["label"]: f for f in call("check", SHORT)["result"]["figures"]}
-    assert list(figures) == ["Hover time", "Hover current", "Full throttle current", "Lean limit, empty pack", "Motor heat in hover", "Level speed"]
+    assert list(figures) == ["Hover time", "Hover current", "Full throttle current", "Lean limit, empty pack", "Motor heat in hover", "Range", "Longest flight", "Climb, full throttle", "Level speed"]
     v = physics.analyze(spec.parse_spec(SHORT))
     ends = physics.pack_ends(v, v.max)
     assert figures["Full throttle current"]["value"] == f"{ends.full_current:.0f} A"

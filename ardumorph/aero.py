@@ -172,6 +172,17 @@ def _forward_motors(vehicle) -> list[tuple]:
     return [(plist[i], float(vehicle.derate[i]), si, None) for i in range(len(spec.rotors))]
 
 
+def level_drag(spec, weight: float, v: float) -> float:
+    """N, the drag of the body and the wings in level flight on the wing at v m/s: the wings carry the weight."""
+    q = 0.5 * RHO * spec.air * v * v
+    cl = weight / (q * sum(w.area * abs(math.cos(w.dihedral)) for w in spec.wings))
+    drag = q * spec.body_drag_area
+    for w in spec.wings:
+        cl_w = cl * abs(math.cos(w.dihedral))
+        drag += q * w.area * (spec.cd0 + cl_w**2 / (math.pi * OSWALD * w.span**2 / w.area))
+    return drag
+
+
 def max_level_speed(vehicle) -> float | None:
     """m/s, the highest level-flight airspeed at maximum mass where full-throttle forward thrust equals drag.
 
@@ -227,15 +238,7 @@ def max_level_speed(vehicle) -> float | None:
         return 0.0
 
     def margin(v: float) -> float:
-        q = 0.5 * RHO * v * v
-        cl = weight / (q * s_lift)
-        drag = q * spec.body_drag_area
-        for w in spec.wings:
-            ar = w.span**2 / w.area
-            cl_w = cl * abs(math.cos(w.dihedral))
-            drag += q * w.area * (spec.cd0 + cl_w**2 / (math.pi * OSWALD * ar))
-        thrust = sum(motor_thrust(v, *c) for c in curves)
-        return thrust - drag
+        return sum(motor_thrust(v, *c) for c in curves) - level_drag(spec, weight, v)
 
     # T(V) - D(V) has one peak on [v_stall, v_zero]; golden-section search finds its peak, then bisection finds the upper root.
     phi = 0.5 * (math.sqrt(5.0) - 1.0)

@@ -415,6 +415,18 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             ("Largest motor current at full throttle (A)", lambda c: f"{ends[id(c)].motor_current_max:.1f}"),
             ("Heat in the hottest motor in hover (W)", lambda c: f"{ends[id(c)].hover_loss:.1f}"),
         ]
+    from .cruise import climb_rate, cruise  # it uses level_trim
+
+    flights = {id(c): (cruise(vehicle, c), climb_rate(vehicle, c)) for c in (vehicle.min, vehicle.max)}
+    best = lambda c, k: flights[id(c)][0].__getattribute__(k)
+    if all(f for f, _ in flights.values()):
+        rows += [
+            (f"Longest range on {100 * USABLE:.0f} % of the pack (km, at m/s)", lambda c: f"{best(c, 'km').max():.1f} at {best(c, 'speed')[best(c, 'range_index')]:.0f}"),
+            (f"Longest flight on {100 * USABLE:.0f} % of the pack (min, at m/s)", lambda c: f"{best(c, 'minutes').max():.1f} at {best(c, 'speed')[best(c, 'endurance_index')]:.0f}"),
+            ("Battery current at the range speed (A)", lambda c: f"{best(c, 'current')[best(c, 'range_index')]:.1f}"),
+        ]
+    if all(rate for _, rate in flights.values()):
+        rows += [("Climb rate at full throttle (m/s)", lambda c: f"{flights[id(c)][1]:.1f}")]
     if spec.rotors and spec.heli is None and not spec.wings:
         rows += [
             ("Max level speed / steady wind at default lean (m/s)",
