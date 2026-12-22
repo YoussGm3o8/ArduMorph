@@ -108,7 +108,7 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 | **Unseen multirotors with noise, sag, ESC delay and specification errors** | The same random frames, one random plant each, calm air | Specification only: 57 / 91 meet both limits. First-flight tune: 46 / 48. **Calibrated from one hover: 40 / 41** |
 | **Firmware replica** | 5 example frames across both masses | Largest error near crossover: `0.32 dB`, `4.9 deg`, `2.6%` RMS step rate |
 | **Baselines with noise & errors** | 10 perturbed SITL plants per tuner, calm air | ArduMorph **9 / 9** flown pass both limits; QuickTune and QuickTune + AutoTune **0** pass. With a random gust: ArduMorph 3 / 8, the others 0 |
-| **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45` with `AIRSPEED_MIN` above the stall at maximum mass (2026-12-17): forward loss **3.2 m**, back climb **1.7 m**, no guard trip. Earlier `validate.fly_transitions` flights: 2.97 m (4.78 m with ArduPlane defaults) and 1.88 m (8.13 m with defaults) |
+| **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45` (2026-12-22): forward loss **1.4 m** (4.78 m with ArduPlane defaults), back climb **3.9 m** (8.13 m with defaults). `tandem` is not better than the defaults: 4.7 m and 9.9 m |
 
 ## Documentation
 
