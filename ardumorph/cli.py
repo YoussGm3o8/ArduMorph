@@ -47,10 +47,10 @@ def _calibrate(args):
         print(f"battery resistance {1e3 * m.battery_ohm:.1f} mohm" + ("" if kept is None else f" (the specification gives {kept:g} mohm: kept)"))
     if m.bending_hz is not None:
         guess = physics.FLEX_HZ_M / physics.analyze(spec.parse_spec(given)).arm_length
-        print(f"bending mode: possibly {m.bending_hz:.1f} Hz (the estimate from the arm length is {guess:.1f} Hz), but {noise.mode_text(m.bending_hz)}")
+        print(f"bending mode: possibly {m.bending_hz:.1f} Hz (the estimate from the arm length is {guess:.1f} Hz). {noise.mode_text(m.bending_hz, new)}")
     for w in m.warnings:
         print(f"warning: {w}")
-    print(f"Wrote {new}. Make the final tune: ardumorph predict {new}")
+    print(f"Wrote {new}. {'Make' if m.bending_hz is None else 'Confirm the bending mode first, then make'} the final tune: ardumorph predict {new}")
 
 
 def _train(args):
