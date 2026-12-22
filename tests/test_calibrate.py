@@ -1,5 +1,6 @@
 """Calibration from a dataflash log of a simulated hover with known errors in the specification."""
 
+import dataclasses
 import struct
 import tomllib
 
@@ -71,15 +72,18 @@ def test_calibration_finds_the_errors_of_the_specification(tmp_path):
     assert analyze(parse_spec(out)).min.ka == pytest.approx(analyze(parse_spec(d)).min.ka * KA, rel=0.05)
 
 
-def _add_gains(path, d, flown=lambda t: 1.0, lua=False):
-    """The parameters of the tune of d, and PID messages of a controller that flew flown(t) times the rate P, I and D."""
+def _add_gains(path, d, flown=lambda t: 1.0, lua=False, change=(), later=(), axes="RPY"):
+    """The parameters of the tune of d, and PID messages of a controller that flew flown(t) times the rate P, I and D. change: {name: factor}
+    on these parameters, later: (seconds, {name: factor}), a change in the log. axes: the axes with PID messages."""
     from ardumorph import export
 
     values = predict(parse_spec(d), iters=20).values
+    values |= {k: values[k] * x for k, x in dict(change).items()}
     names = [f"ATC_{k}" for a in export.AXES for k in (f"RAT_{a}_P", f"RAT_{a}_I", f"RAT_{a}_D", f"RAT_{a}_FLTT", f"RAT_{a}_FLTD", f"RAT_{a}_FLTE", f"ANG_{a}_P")]
-    more = _pack_message(60, "PARM", "QNf", ["TimeUS", "Name", "Value"], [(1000, k.encode(), values[k]) for k in names])
+    more = _pack_message(60, "PARM", "QNf", ["TimeUS", "Name", "Value"], [(1000, k.encode(), values[k]) for k in names]
+                         + [(int(later[0] * 1e6), k.encode(), values[k] * x) for k, x in dict(later[1] if later else {}).items()])
     rate = logs.read(path, ("RATE",))["RATE"]
-    t, k = np.asarray(rate["t"]), np.array([flown(x) for x in rate["t"]])
+    t, k, kept = np.asarray(rate["t"]), np.array([flown(x) for x in rate["t"]]), len(more)
     for number, axis, (des, act, _) in zip((61, 62, 63), export.AXES, logs._RATE.values()):
         error = np.radians(np.asarray(rate[des]) - np.asarray(rate[act]))
         p, i, d_gain, hz = (values[f"ATC_RAT_{axis}_{x}"] for x in ("P", "I", "D", "FLTD"))
@@ -88,6 +92,9 @@ def _add_gains(path, d, flown=lambda t: 1.0, lua=False):
             filtered[n] = filtered[n - 1] + (slope[n] - filtered[n - 1]) * sim.DT / (sim.DT + 1 / (2 * np.pi * hz))
         rows = zip((t * 1e6).astype(int), error, k * p * error, np.cumsum(k * i * error * sim.DT), k * d_gain * filtered, np.ones(len(t)))
         more += _pack_message(number, "PID" + axis[0], "Qfffff", ["TimeUS", "Err", "P", "I", "D", "Dmod"], [(int(r[0]), *map(float, r[1:])) for r in rows])
+        if axis[0] not in axes:
+            more = more[:kept]
+        kept = len(more)
     if lua:
         more += _pack_message(64, "AMRF", "Qf", ["TimeUS", "Lam"], [(int(2e6), 0.0)])
     path.write_bytes(path.read_bytes() + more)
@@ -100,7 +107,7 @@ def test_a_hover_log_without_a_chirp_tells_if_the_gains_are_too_high_or_too_low(
     hover_log(tmp_path / "hover.bin", d, ka=np.ones(3), tau=1.0)  # the vehicle of the specification: its own tune fits
     _add_gains(tmp_path / "hover.bin", d, lambda t: factor)
     out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
-    rows = calibrate.flown(out, m.hover, tmp_path / "hover.bin")
+    rows = calibrate.flown(out, m, tmp_path / "hover.bin")
     assert [r["axis"] for r in rows] == ["roll", "pitch", "yaw"]
     assert {r["verdict"] for r in rows[:2]} <= verdicts
     assert all(r["pm"][0] <= r["pm"][1] and r["gm"][0] <= r["gm"][1] for r in rows)
@@ -115,13 +122,52 @@ def test_a_racer_that_hovers_below_5_percent_throttle_is_calibrated(tmp_path):
     assert calibrate.calibrate(d, tmp_path / "hover.bin")[1].ka == pytest.approx(KA, rel=0.05)
 
 
+def _verdicts(tmp_path, seconds=40.0, ka=np.ones(3), site=None, **gains):
+    d = example("quad10")
+    path = tmp_path / "hover.bin"
+    hover_log(path, d, seconds=seconds, ka=ka, tau=1.0)
+    _add_gains(path, d, **gains)
+    out, m = calibrate.calibrate(d, path)
+    return calibrate.flown(out, m, path)
+
+
+def test_the_parameters_count_as_they_were_in_the_hover(tmp_path):
+    """The user flew high gains and lowered them after the landing. Before, the last value of the log counted, and the verdict was good."""
+    high = {f"ATC_RAT_{a}_{k}": 3.0 for a in ("RLL", "PIT", "YAW") for k in "PID"}
+    rows = _verdicts(tmp_path, change=high, later=(60.0, {k: 1 / 3 for k in high}), axes="")
+    assert [r["verdict"] for r in rows[:2]] == ["high", "high"] and rows[0]["source"] == "parameters"
+    with pytest.raises(calibrate.LogError, match="parameters of the controller changed"):
+        _verdicts(tmp_path, later=(20.0, {"ATC_ANG_YAW_P": 2.5}))
+
+
+def test_gains_that_are_far_too_high_are_not_called_too_low(tmp_path):
+    """Before, a loop that is unstable with 0.8 and with 1.25 times the gains got the verdict low."""
+    assert {r["verdict"] for r in _verdicts(tmp_path, flown=lambda t: 8.0)[:2]} == {"high"}
+
+
+@pytest.mark.parametrize("change", [{"ATC_RAT_RLL_I": 12.0}, {"ATC_ANG_RLL_P": 6.0}])
+def test_one_gain_that_is_too_high_is_never_called_too_low_or_good(tmp_path, change):
+    assert _verdicts(tmp_path, change=change)[0]["verdict"] in ("wrong", "high")
+
+
+def test_pid_messages_of_one_axis_or_of_a_part_of_the_hover_give_a_clear_error(tmp_path):
+    with pytest.raises(calibrate.LogError, match="no PID messages of pitch"):
+        _verdicts(tmp_path, axes="R")
+
+
+def test_gusts_that_hide_the_margins_give_no_verdict(tmp_path, monkeypatch):
+    real = calibrate.measure
+    monkeypatch.setattr(calibrate, "measure", lambda v, log: dataclasses.replace(real(v, log), misfit=np.array([0.5, 0.1, 0.1])))
+    assert [r["verdict"] == "unknown" for r in _verdicts(tmp_path)] == [True, False, False]
+
+
 def test_gains_that_change_in_the_flight_have_no_margins(tmp_path):
     d = example("quad10")
     hover_log(tmp_path / "hover.bin", d)
     _add_gains(tmp_path / "hover.bin", d, lambda t: 1.0 if t < 20 else 0.65, lua=True)  # a cut of the guard
     out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
     with pytest.raises(calibrate.LogError, match="the gains of roll changed in this flight"):
-        calibrate.flown(out, m.hover, tmp_path / "hover.bin")
+        calibrate.flown(out, m, tmp_path / "hover.bin")
 
 
 def test_a_log_without_flight_gives_a_clear_error(tmp_path):

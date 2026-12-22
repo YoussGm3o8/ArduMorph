@@ -211,10 +211,10 @@ def calibrate(d: dict, log: str) -> dict:
     before = analyze(spec.parse_spec(d)).min
     out, m = calibration.calibrate(d, log)
     try:
-        flown = calibration.flown(out, m.hover, log)
-    except calibration.LogError:  # the gains changed in the flight: no margins, and the calibration is good
-        flown = []
-    return {"spec": out, "flown": flown, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
+        flown = {"flown": calibration.flown(out, m, log)}
+    except calibration.LogError as error:  # the calibration is good
+        flown = {"flown": [], "flown_problem": str(error)}
+    return {"spec": out, **flown, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
 
 
 def analyze_log(d: dict | None, log: str) -> dict:

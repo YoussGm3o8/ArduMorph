@@ -143,13 +143,13 @@ def _near(t, middle):
     return np.searchsorted(middle, t + 0.5) > np.searchsorted(middle, t - 0.5)
 
 
-def _flown(log, start, end) -> tuple[dict, bool]:
-    """The parameters of the flight, and if those of the filters changed between start and end (s). The user can change them after it."""
+def _flown(log, start, end, watch=FILTERS) -> tuple[dict, bool]:
+    """The parameters of the flight, and if one that starts with a name in `watch` changed between start and end (s). The user can change them after it."""
     rows, out, changed = log.get("PARM", {}), {}, False
     if {"Name", "Value"} <= rows.keys():
         for t, name, value in zip(rows["t"].tolist(), rows["Name"].tolist(), rows["Value"].tolist()):
             if t <= end:
-                changed |= t > start and name.startswith(FILTERS) and out.get(name.strip(), value) != value
+                changed |= t > start and name.startswith(watch) and out.get(name.strip(), value) != value
                 out[name.strip()] = value
     return out, changed
 

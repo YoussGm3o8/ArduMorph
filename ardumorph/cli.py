@@ -42,9 +42,12 @@ def _calibrate(args):
     for axis, ka in zip(("roll", "pitch", "yaw"), m.ka):
         print(f"{axis} response {ka:.2f} x the model")
     print(f"motor time constant {m.tau:.2f} x the model")
-    verdicts = {"good": "good", "near": "near the limit", "high": "too low, the gains are too high", "low": "too low, the gains are too low"}
+    verdicts = {"good": "good", "near": "near the limit", "high": "too low, the gains are too high", "low": "too low, the gains are too low", "wrong": "too low, make a new tune"}
     try:
-        for a in calibrate.flown(out, m.hover, args.log):
+        for a in calibrate.flown(out, m, args.log):
+            if a["verdict"] == "unknown":
+                print(f"{a['axis']} with the gains of this flight: cannot tell, wind or small stick movements hide the margins")
+                continue
             print(f"{a['axis']} with the gains of this flight: phase margin {a['pm'][0]:.0f} to {a['pm'][1]:.0f} deg, gain margin {a['gm'][0]:.1f} to {a['gm'][1]:.1f} dB: {verdicts[a['verdict']]}")
     except calibrate.LogError as error:
         print(f"margins of this flight: not measured, {error}")
