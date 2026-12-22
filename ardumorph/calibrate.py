@@ -54,7 +54,7 @@ _PROP_OVERRIDE_KEYS = frozenset({
 
 def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
     """RATE messages in flight, hover throttle, and optional ATT desired roll/pitch angles."""
-    messages = logs.read(log, ("RATE", "ATT"))
+    messages = logs.read(log, ("RATE", "ATT", "BARO", "ARM"))
     if "RATE" not in messages:
         raise LogError("the log has no RATE messages. Use the .bin file from the SD card of the flight controller")
     rate = messages["RATE"]
@@ -70,6 +70,12 @@ def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
     run = slice(int(starts[longest]), int(ends[longest]))
     rate = {name: x[run] for name, x in rate.items()}
     throttle, t = rate["AOut"], rate["t"]
+    height = logs.height(messages)
+    if height is not None:  # in ground contact the hover throttle and the response are not those of flight
+        flies = np.interp(t, *height) > logs.AIRBORNE
+        if flies.sum() * np.median(np.diff(t)) < 15:
+            highest = float(np.interp(t, *height).max())
+            raise LogError(f"{logs.ON_GROUND} for 15 seconds or more: the barometer shows {highest:.1f} m at most. Hover at 5 m or higher")
     # the 80th percentile is above a long armed idle. Full throttle is never the hover: a climb at full throttle (the SITL
     # helicopter climbs on full collective) must not move the estimate
     steady = throttle[(throttle > 0.05) & (throttle < 0.95)]

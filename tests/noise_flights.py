@@ -142,6 +142,28 @@ CASES = {
     "last_deadcat7_low25": case("deadcat7", 312, notch=0.75, db=None),
     "last_quadplane_rigid": case("quadplane", 313, mode=0, db=8),
     "last_tquad_high25": case("tquad", 314, notch=1.25, db=None),
+    # fourth holdout, for the changes that the third one and the logs of a real vehicle caused (copies of lines, height over the ground, a mode
+    # in both halves of the hover, the notch width). Scored once with the code of the commit that added these lines
+    "final_quad10_rate": case("quad10", 401, log="none", mode=0.6, db=12),
+    "final_hexa15_rate": case("hexa15", 402, log="none", mode=1.1, db=12),
+    "final_y6_rate": case("y6", 403, log="none", mode=0, db=10),
+    "final_quad5_rate": case("quad5", 404, log="none", mode=0.5, db=10),
+    "final_deadcat7_rate": case("deadcat7", 405, log="none", mode=0, db=10),
+    "final_quad10_high25_rate": case("quad10", 406, log="none", notch=1.25, db=None),
+    "final_hexa15_off_rate": case("hexa15", 407, log="none", notch=0, db=None),
+    "final_quad10_batch": case("quad10", 408, log="batch", mode=0.9, db=12),
+    "final_y6_batch": case("y6", 409, log="batch", mode=0, db=10),
+    "final_x8_mode": case("x8_coax", 410, mode=1.3, db=8),
+    "final_x8_rigid": case("x8_coax", 411, mode=0, db=10),
+    "final_hexa15_weak": case("hexa15", 412, mode=1.15, db=0),
+    "final_quad10_weak": case("quad10", 413, mode=0.85, db=-1),
+    "final_deadcat7_weak": case("deadcat7", 414, mode=0.8, db=-1),
+    "final_y6_low25": case("y6", 415, notch=0.75, db=None),
+    "final_quad5_off": case("quad5", 416, notch=0, db=None),
+    "final_tquad_rigid": case("tquad", 417, mode=0, db=12),
+    "final_tricopter_mode": case("tricopter", 418, mode=0.9, db=10),
+    "final_quadplane_mode": case("quadplane", 419, mode=1.2, db=10),
+    "final_quadplane_high25": case("quadplane", 420, notch=1.25, db=None),
 }
 
 # vehicles with a mode 25% or more away from 15 / arm length, for `compare`; the second value is the tune profile

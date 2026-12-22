@@ -146,6 +146,28 @@ def read_params(path) -> dict[str, float]:
     return {name.strip(): value for name, value in zip(table["Name"].tolist(), table["Value"].tolist()) if name.strip()}
 
 
+AIRBORNE = 3.0  # m over the ground. The propeller wash moves the barometer by up to 1.7 m in ground tests of a real vehicle, and below
+# this height the ground changes the thrust
+ON_GROUND = "the vehicle did not leave the ground"
+
+
+def height(log) -> tuple[np.ndarray, np.ndarray] | None:
+    """(t, m over the ground) from the BARO and ARM messages of a log, or None without a barometer. The ground is the barometer height
+    at the start of the log and at each arming: it drifts between two flights."""
+    if "BARO" not in log or "Alt" not in log["BARO"]:
+        return None
+    rows = log["BARO"]
+    first = rows["I"] == rows["I"].min() if "I" in rows else np.ones(len(rows["t"]), bool)
+    t, alt = rows["t"][first], rows["Alt"][first].astype(float)
+    starts = [t[0]] + (log["ARM"]["t"][log["ARM"]["ArmState"] == 1].tolist() if "ARM" in log and "ArmState" in log["ARM"] else [])
+    ground = np.zeros(len(t))
+    for start in starts:
+        near = (t >= start - 5) & (t <= start + 1)
+        if near.any():
+            ground[t >= start] = np.median(alt[near])
+    return t, alt - ground
+
+
 @dataclass
 class AxisData:
     """One control axis at the loop rate. Rates in rad/s, commands in mixer units."""
