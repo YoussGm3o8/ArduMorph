@@ -1410,6 +1410,11 @@ public class SpecRoundTripTests
 
             Assert.Equal(fakePy, DesktopTuner.ResolvePython(envOverride: null, cwd: nested, baseDir: nested));
 
+            var own = OperatingSystem.IsWindows() ? Path.Combine(nested, "python", "python.exe") : Path.Combine(nested, "python", "bin", "python3");
+            Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+            File.WriteAllText(own, "");
+            Assert.Equal(own, DesktopTuner.ResolvePython(envOverride: null, cwd: nested, baseDir: nested));  // the Python of the download comes first
+
             var noVenv = Path.Combine(Path.GetTempPath(), $"ardumorph_novenv_{Guid.NewGuid():N}");
             Directory.CreateDirectory(noVenv);
             try

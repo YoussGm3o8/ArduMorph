@@ -94,6 +94,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      - uses: astral-sh/setup-uv@v6
       - name: Publish one self-contained executable
         shell: bash
         run: |
@@ -101,6 +102,11 @@ jobs:
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
           rm -f publish/*.pdb
           "$(command -v python3 || command -v python)" bench/app_size.py publish >> "$GITHUB_STEP_SUMMARY"  # windows-latest has no python3
+      - name: Add a private Python with ArduMorph, and tune an example with it
+        shell: bash
+        run: |
+          uv build --wheel
+          uv run --no-project bench/bundle.py publish dist/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: ardumorph-desktop-${{ matrix.rid }}

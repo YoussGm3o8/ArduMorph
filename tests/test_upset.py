@@ -150,10 +150,16 @@ def test_the_ladder_stops_at_the_first_tune_that_passes(monkeypatch):
     p = predict._predict_wing(None, None, 10)
     assert p.rate_p_floor is None and flown == [None] and p.report.count("margins fail") == 2
 
-    # every tune misses the margins: the margin error of the first
-    monkeypatch.setattr(predict, "_predict_wing_once", lambda *a: failing(*a[:5], 1.0))
+    # every tune misses the margins, also with less bandwidth: the margin error of the first
+    monkeypatch.setattr(predict, "_predict_wing_once", lambda *a, reduce=False: failing(*a[:5], 1.0))
     with pytest.raises(predict.TuneError, match="margins"):
         predict._predict_wing(None, None, 10)
+
+    # less bandwidth only after every full tune
+    calls.clear()
+    monkeypatch.setattr(predict, "_predict_wing_once", lambda *a, reduce=False: (once if reduce else lambda *b: (calls.append("full"), failing(*b[:5], 1.0)))(*a))
+    worst[None] = 1.0
+    assert predict._predict_wing(None, None, 10).rate_p_floor is None and calls == ["full", 1.0] * 3 + [None]
 
     # an error with no tune (the chord airspeed check) passes through at once
     def broken(*a):

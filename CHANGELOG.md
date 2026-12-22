@@ -9,6 +9,7 @@
 - Example `tandem`: it is now a biplane tailsitter with a wing between each pair of motors. It passes the large-disturbance check. Before, it had two 45 deg wings one behind the other and did not pass.
 - Gazebo export (fix): no part floats. Each wing, motor, battery, camera and skid joins the body through a boom, an arm or a tube. An arm does not go through its propeller, and a tailsitter stands on the trailing edges of its wings. The nose of a tailsitter with upright wings points up.
 - Position and altitude loops: the report gives the margins of the firmware gains around the tune. Only a vehicle with very slow motors gets lower horizontal speed gains (`PSC_NE_VEL_*`). In 100 random vehicles, 99 keep the firmware gains.
+- The desktop download contains its own Python with ArduMorph, the upload and the STEP import. You do not install Python.
 - Range, longest flight, their speeds and the climb rate, for multirotors and for vehicles with a wing: in the app, in the report and for agents. The change of the flight time with the speed agrees with the published flights of 7 DJI drones to 10 % RMS.
 - App, Compare tab (new): up to three kept airframes next to the one in the fields, for example two batteries or two propellers.
 - Final tune (fix): when the full tune is just outside a margin limit, `predict` lowers the bandwidth by 5 to 30 % and tells so. Before, it stopped with an error, also after a good calibration hover. In 100 random calibrated vehicles, 5 had this error.

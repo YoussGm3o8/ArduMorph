@@ -1,5 +1,17 @@
 # Install
 
+## Download the desktop app
+
+Each release has a zip for Windows, Linux and macOS. The zip contains the app, a private Python and ArduMorph. You do not install anything else.
+
+1. Download `ardumorph-desktop-<system>.zip` from the [releases](https://github.com/YoussGm3o8/ArduMorph/releases).
+2. Extract the full zip into a new folder. Do not move the app out of this folder: it uses the `python` folder next to it.
+3. Start `ArduMorph`.
+
+The app has no code signature. Windows and macOS show a warning at the first start.
+
+The other parts of this page are for the command line and for developers.
+
 ## Requirements
 
 - Python 3.11 or newer

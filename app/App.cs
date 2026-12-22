@@ -509,11 +509,17 @@ public partial class MainView : UserControl
         uploadButton.Click += async (_, _) => await Safe(() => uploadNow!());
         result.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) (uploadButton.IsVisible, resultScroll.Offset) = (false, default); };  // the button belongs to the comparison text
 
-        var airframe = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), Children = { stats, canvasCell, hudBar } };
-        Grid.SetRow(canvasCell, 1);
-        Grid.SetRow(hudBar, 2);
+        var airframe = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
+        // In a small window the figures take most of the height: the drawing keeps a readable size and the tab scrolls.
+        var figures = new ScrollViewer { Content = new StackPanel { Children = { stats, canvasCell } } };
+        void FitDrawing() => canvasCell.Height = Math.Max(DrawingMin, figures.Bounds.Height - stats.DesiredSize.Height);
+        figures.SizeChanged += (_, _) => FitDrawing();
+        stats.SizeChanged += (_, _) => FitDrawing();
+        airframe.Children.Add(figures);
+        airframe.Children.Add(hudBar);
+        Grid.SetRow(hudBar, 1);
         var files = BuildStep();
-        Grid.SetRow(files, 3);
+        Grid.SetRow(files, 2);
         airframe.Children.Add(files);
         airframeTab.Content = airframe;
         var tuneScroll = new ScrollViewer { Content = tunePanel };
@@ -554,6 +560,8 @@ public partial class MainView : UserControl
         shell.Children.Add(body);
         Content = shell;
     }
+
+    const double DrawingMin = 220;  // smallest height of the drawing: its text stays readable
 
     // One cell for each figure: a muted label over the value.
     const string HoverNote = "Firmware range 13–69%", LiftNote = "Warning below 1.6×";  // the range that tells if the figure is good

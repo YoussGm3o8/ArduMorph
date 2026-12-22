@@ -34,10 +34,13 @@ internal static class DesktopTuner
     {
         var configured = envOverride ?? Environment.GetEnvironmentVariable("ARDUMORPH_PYTHON");
         if (!string.IsNullOrWhiteSpace(configured)) return configured;
+        var beside = baseDir ?? AppContext.BaseDirectory;  // the download has its own Python (bench/bundle.py)
+        var bundled = OperatingSystem.IsWindows() ? Path.Combine(beside, "python", "python.exe") : Path.Combine(beside, "python", "bin", "python3");
+        if (File.Exists(bundled)) return bundled;
         var rel = OperatingSystem.IsWindows()
             ? Path.Combine(".venv", "Scripts", "python.exe")
             : Path.Combine(".venv", "bin", "python");
-        foreach (var start in new[] { cwd ?? Environment.CurrentDirectory, baseDir ?? AppContext.BaseDirectory })
+        foreach (var start in new[] { cwd ?? Environment.CurrentDirectory, beside })
         {
             if (string.IsNullOrWhiteSpace(start)) continue;
             var dir = new DirectoryInfo(start);
