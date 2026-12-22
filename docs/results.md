@@ -51,7 +51,7 @@ The 100 random vehicles of section 2 fly in this plant (`gust = 0`), with one ra
 
 #### Gust plant: margin loss or measurement error (2026-12-21)
 
-The five frames flew four seeds each with the specification-only tune. The baseline ran at commit `6e98fb8`: `python bench/flights.py --set scorecard --plant calm,gust --method ardumorph --seeds 0,1,2,3`. The quiet plant ran at commit `bb442e9` (`--plant quiet`). It has the same airframe errors, but no gust, gyro noise or vibration. Its chirps read the true margins. Each cell is the lowest phase margin (deg) and the lowest gain margin (dB) of the axes that were measured.
+The five frames flew four seeds each with the specification-only tune. The baseline ran at commit `d5bcb50`: `python bench/flights.py --set scorecard --plant calm,gust --method ardumorph --seeds 0,1,2,3`. The quiet plant ran at commit `88bb8f1` (`--plant quiet`). It has the same airframe errors, but no gust, gyro noise or vibration. Its chirps read the true margins. Each cell is the lowest phase margin (deg) and the lowest gain margin (dB) of the axes that were measured.
 
 | Flight in the gust below a limit or not measured | Gust | Axes not measured | Calm, same seed | Quiet, same seed | Verdict |
 |---|---:|---:|---:|---:|---|
