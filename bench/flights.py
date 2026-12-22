@@ -8,7 +8,9 @@ Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/result
 multirotors of section 1, generator seed 12345). Plants: calm (gust 0), gust (default gust 0.05) and quiet (the same airframe
 errors with no gust, gyro noise or vibration: the chirps read the true margins of the gust and calm flights). Methods: ardumorph,
 quicktune, autotune, qt_at (QuickTune then AutoTune, as docs/results.md section 1). The firmware tuners start from the
-prop-size rules and tune at maximum mass.
+prop-size rules and tune at maximum mass. first: the first-flight tune. maiden: only the first hover of docs/flight-test.md with the
+first-flight tune, no chirps; the row tells if the vehicle fell. calibrated: that hover, `calibrate` with its log, and the test flight
+of the new tune.
 A flight is done when its row is in OUT/flights.jsonl: a rerun skips it. A row with an error that is not a refusal runs again.
 Needs ARDUMORPH_SITL_BIN and a Linux shell (WSL on Windows). Each job uses its own SITL instance: INSTANCE + job number.
 """
@@ -22,6 +24,7 @@ import statistics
 import subprocess
 import sys
 import time
+import tomllib
 from collections import defaultdict
 from pathlib import Path
 
@@ -31,6 +34,7 @@ SETS = {"smoke": NAMES[:3], "scorecard": NAMES}
 PLANTS = {"calm": {"gust": 0.0}, "gust": {}, "quiet": {"gust": 0.0, "noise": 0.0, "vibration": 0.0}}  # changes to sitl.Rough
 PM_LIMIT, GM_LIMIT = 45.0, 6.0  # deg, dB: the target of docs/results.md
 AXES = ("roll", "pitch", "yaw")
+LOST = 45.0  # deg: a vehicle with a larger roll or pitch error is out of control
 
 
 def _check_checkout():
@@ -42,13 +46,13 @@ def _check_checkout():
 
 
 def vehicles(set_name: str) -> list:
-    """(name, k, spec): k sets the plant seed. The random set is the generator of the 100-vehicle table."""
+    """(name, k, specification dictionary): k sets the plant seed. The random set is the generator of the 100-vehicle table."""
     from ardumorph import surrogate
     from ardumorph.physics import analyze
-    from ardumorph.spec import SpecError, load_spec, parse_spec
+    from ardumorph.spec import SpecError, parse_spec
 
     if set_name != "random100":
-        return [(n, k, lambda n=n: load_spec(ROOT / f"examples/{n}.toml")) for k, n in enumerate(SETS[set_name])]
+        return [(n, k, tomllib.loads((ROOT / f"examples/{n}.toml").read_text(encoding="utf-8"))) for k, n in enumerate(SETS[set_name])]
     import numpy as np
 
     rng, specs = np.random.default_rng(12345), []
@@ -59,7 +63,7 @@ def vehicles(set_name: str) -> list:
             specs.append(d)
         except SpecError:
             pass
-    return [(f"v{i:03d}", i, lambda i=i, d=d: parse_spec(d | {"name": f"v{i:03d}_{d['name']}"})) for i, d in enumerate(specs)]
+    return [(f"v{i:03d}", i, d | {"name": f"v{i:03d}_{d['name']}"}) for i, d in enumerate(specs)]
 
 
 def plant_seed(set_name: str, k: int, seed: int) -> int:
@@ -67,17 +71,52 @@ def plant_seed(set_name: str, k: int, seed: int) -> int:
     return 10000 + 10 * (10 * seed + k) if set_name != "random100" else 10 * k + 100003 * seed
 
 
-def fly(job: dict, instance: int, out: Path) -> dict:
-    from ardumorph import sitl, validate
+def maiden(d: dict, run: Path, instance: int, rough) -> tuple[Path, dict]:
+    """The first hover of docs/flight-test.md without payload: the log, and what the vehicle did in the air."""
+    from ardumorph import logs, sitl
     from ardumorph.predict import predict
-    from ardumorph.spec import SpecError, TuneError
+    from ardumorph.spec import parse_spec
+
+    p = predict(parse_spec(d), first_flight=True)
+    with sitl.Sitl(p.vehicle, run, p.values, p.script, payload=0.0, instance=instance, speedup=8.0, rough=rough) as s:
+        s.takeoff(10)
+        start, low = s.sim_time, [s.alt]
+        s.on_tick = lambda: low.append(s.alt)
+        s.pump(30)
+        for channel in (0, 1, 3):
+            for pwm in 4 * (1700, 1300) + (1500,):
+                s.rc[channel] = pwm
+                s.pump(0.5)
+        s.pump(4)
+        end = s.sim_time
+        s.land()
+        log, texts = s.log_path(), list(s.texts)
+    att = logs.read(log, ["ATT"])["ATT"]
+    w = (att["t"] >= start) & (att["t"] <= end)
+    error = max(float(abs(att["Des" + a][w] - att[a][w]).max()) for a in ("Roll", "Pitch"))
+    return log, {"factor": p.factor, "alt_min": min(low), "error_max": error, "fell": min(low) < 1.0 or error > LOST,
+                 "guard": [t for t in texts if "osc" in t.lower()]}
+
+
+def fly(job: dict, instance: int, out: Path) -> dict:
+    from ardumorph import calibrate, sitl, validate
+    from ardumorph.predict import predict
+    from ardumorph.spec import SpecError, TuneError, parse_spec
 
     row = {k: job[k] for k in ("vehicle", "seed", "plant", "method")} | {"commit": job["commit"]}
     t, run = time.time(), out / "run" / f"{job['vehicle']}_{job['seed']}_{job['plant']}_{job['method']}"
     try:
-        prediction = predict(job["make"]())
+        d, method = job["spec"], job["method"]
         rough = sitl.Rough(seed=job["plant_seed"], **PLANTS[job["plant"]])
-        m = validate.run(prediction, run, job["method"], instance, rough=rough)
+        if method in ("maiden", "calibrated"):
+            log, row["maiden"] = maiden(d, run / "maiden", instance, rough)
+            if method == "maiden":
+                return row | {"met": not row["maiden"]["fell"], "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
+            d, measured = calibrate.calibrate(d, log)
+            row |= {"warnings": list(measured.warnings), "max_kg": [job["spec"]["mass"].get("max_kg"), d["mass"].get("max_kg")]}
+        prediction = predict(parse_spec(d), first_flight=method == "first")
+        row["factor"] = prediction.factor
+        m = validate.run(prediction, run, "ardumorph" if method in ("first", "calibrated") else method, instance, rough=rough)
         pm = {a: [m[f"pm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         gm = {a: [m[f"gm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         flat_pm, flat_gm = [x for v in pm.values() for x in v], [x for v in gm.values() for x in v]
@@ -88,10 +127,13 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                 "attitude": {c: m[f"attitude_{c}"] for c in ("max", "min")}}
     except (TuneError, SpecError) as e:  # a refusal is a result
         row |= {"met": False, "error": f"refused {type(e).__name__}: {e}"[:300]}
+    except calibrate.LogError as e:
+        row |= {"met": False, "error": f"refused {type(e).__name__}: {e}"[:300]}
     except Exception as e:
         row |= {"met": False, "error": f"{type(e).__name__}: {e}"[:300]}
-    if not job.get("keep"):
-        shutil.rmtree(run, ignore_errors=True)
+    finally:
+        if not job.get("keep"):
+            shutil.rmtree(run, ignore_errors=True)
     return row | {"seconds": round(time.time() - t)}
 
 
@@ -154,6 +196,9 @@ def table(out: Path, exclude=()):
         pm, gm = _finite(r["pm_min"] for r in ok), _finite(r["gm_min"] for r in ok)  # noise can hide the axes of one margin only
         stats = f"{_worst_median(pm)} | {_worst_median(gm)}"
         partial = sum(bool(r.get("unmeasured")) and r["pm_min"] >= PM_LIMIT and r["gm_min"] >= GM_LIMIT for r in ok)
+        if method == "maiden":
+            print(f"| {plant} | {method} | {len(rs)} | {sum('error' not in r for r in rs)} | {sum(r['met'] for r in rs)} did not fall | - | - | - |")
+            continue
         print(f"| {plant} | {method} | {len(rs)} | {len(ok)} | {sum(r['met'] for r in rs)} / {len(rs)} | {partial} | {stats} |")
     print("\nSeed spread of the lowest margin (max - min over the seeds of a vehicle). FLAKY: the seeds cross a limit.\n")
     print("| Vehicle | Plant | Method | Seeds | PM spread (deg) | GM spread (dB) | |")
@@ -170,7 +215,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=("smoke", "scorecard", "random100"))
     ap.add_argument("--plant", default="calm", help="calm, gust, quiet, separated by commas")
-    ap.add_argument("--method", default="ardumorph", help="ardumorph, quicktune, autotune, qt_at, separated by commas")
+    ap.add_argument("--method", default="ardumorph", help="ardumorph, first, maiden, calibrated, quicktune, autotune, qt_at, separated by commas")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--vehicles", help="only these vehicles of the set, separated by commas")
     ap.add_argument("--out", type=Path)
@@ -190,10 +235,10 @@ def main(argv):
     for seed in map(int, a.seeds.split(",")):
         for plant in a.plant.split(","):
             for method in a.method.split(","):
-                for name, k, make in vs:
+                for name, k, spec in vs:
                     if (a.vehicles and name not in a.vehicles.split(",")) or (name, seed, plant, method) in done:
                         continue
-                    todo.append({"vehicle": name, "seed": seed, "plant": plant, "method": method, "commit": sha, "make": make, "keep": a.keep,
+                    todo.append({"vehicle": name, "seed": seed, "plant": plant, "method": method, "commit": sha, "spec": spec, "keep": a.keep,
                                  "plant_seed": plant_seed(a.set, k, seed)})
     print(f"{len(todo)} flights to fly, {len(done)} done", file=sys.stderr)
     if a.jobs == 1:
