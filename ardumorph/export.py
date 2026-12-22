@@ -7,7 +7,7 @@ import numpy as np
 
 from . import aero, params as table, tune
 from .frames import motor_channels
-from .physics import G, HOVER_MAX, HOVER_MIN, RHO, USABLE, battery_capacity, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, LEAN_THROTTLE, RHO, USABLE, battery_capacity, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings
 from .spec import SpecError
 from .sim import INPUT_TC
 
@@ -329,7 +329,6 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
     return lines
 
 
-LEAN_THROTTLE = 0.8  # ArduCopter AC_ATTITUDE_CONTROL_ANGLE_LIMIT_THROTTLE_MAX: the throttle share the altitude-holding lean may use
 ANGLE_MAX_DEFAULT = 30.0  # deg, ArduCopter 4.7 ATC_ANGLE_MAX default
 WP_SPD_DEFAULT = 10.0  # m/s, ArduCopter 4.7 WP_SPD default (libraries/AC_WPNav/AC_WPNav.cpp)
 

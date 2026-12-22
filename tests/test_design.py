@@ -191,3 +191,10 @@ def test_the_closed_form_agrees_with_the_full_model():
         assert f["twr"][0] == pytest.approx(o["twr"], rel=0.02) and f["twr_empty"][0] == pytest.approx(ends.twr_empty, rel=0.02)
         assert design._has_speed(rotors, 1.0, pair, f, 0.96 * o["speed_ms"])[0] and not design._has_speed(rotors, 1.0, pair, f, 1.04 * o["speed_ms"])[0]
     assert checked >= 10
+
+
+@pytest.mark.parametrize("asked", [{"cells": 12, "prop_in": 5}, {"cells": 14, "prop_in": 10}, {"prop_in": 1.5}, {"cells": 6, "size_m": 0.1}])
+def test_limits_that_no_propeller_meets_give_an_answer(asked):
+    """Before, no motor and propeller was left after the size limit, and the search stopped with an IndexError."""
+    r = design.design(asked)
+    assert r["options"] or r["blocked"]

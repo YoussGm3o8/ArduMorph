@@ -117,7 +117,7 @@ Both the Avalonia desktop app and WebAssembly browser app share the same split-p
   - **Export tune…**: Writes `ardumorph.param`, `ardumorph.lua` and `report.md` to a folder. The arrow menu saves one file, or uploads the tune to a flight controller on USB, the network or SITL. Before the upload, the app shows each parameter that changes, with its old and new value. It sets nothing until you click **Upload to …**. In the browser app, the button opens the menu. **View report** shows the full report.
 - **Log tab**: Click **Open log…** and pick the DataFlash log (`.bin`) of a flight. The tab shows the results of [`ardumorph analyze`](commands.md#analyze):
   - **Oscillation guard**: Each gain cut of `ardumorph.lua`, with its time and reason.
-  - **Failed transitions**: Each VTOL transition that the firmware stopped, with the airspeed that it reached and the reason.
+  - **Failed transitions**: Each VTOL transition that did not end in `Q_TRANS_FAIL` seconds, with the airspeed that it reached and the reason.
   - **Stability margins**: The phase and gain margin of each axis that has a SYSID chirp. A margin below 45° or 6 dB is red.
   - **Rate controller**: The rate error, the target rate and the lowest `Dmod` of each axis.
 - **Status strip** (bottom): Shows progress, errors and the result of a log calibration.

@@ -280,7 +280,7 @@ def _search(q: dict, air: float, near: bool = False) -> dict[str, np.ndarray]:
             if not near:  # these two do not need the figures
                 edge = min(q.get("prop_in", math.inf), q.get("size_m", math.inf) * math.sin(math.pi / rotors) / TIP_CLEARANCE / 0.0254)
                 use = use[grid["diameter_in"][use] <= edge]
-            for part in (use[n:n + BLOCK] for n in range(0, len(use), BLOCK)):
+            for part in (use[n:n + BLOCK] for n in range(0, max(len(use), 1), BLOCK)):
                 f = _evaluate(q, rotors, cells, air, {k: x[part, None] for k, x in grid.items()}, _packs())
                 misses = {k: f[k] < q[k] for k in ("hover_min", "twr") if k in q} | {k: f[k] > q[k] for k in AT_MOST if k in q}
                 misses |= {k: np.array(x != q[k]) for k, x in (("cells", cells), ("rotors", rotors), ("chemistry", kinds)) if k in q}
