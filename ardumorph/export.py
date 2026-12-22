@@ -567,6 +567,18 @@ def _report_forward_flight(vehicle: Vehicle, speed, hover_limit) -> list[str]:
     return lines
 
 
+def _report_position(position) -> list[str]:
+    """position: outer.gains."""
+    changed, margins = position
+    lines = ["", "## Position and altitude loops", "",
+             "The firmware gains around this tune (`PSC_NE_*`, `PSC_D_POS_P`, `PSC_D_VEL_P`), the lower of the two mass cases:", "",
+             "| Loop | Phase margin (deg) | Gain margin (dB) |", "|---|---:|---:|"]
+    lines += [f"| {name} | {pm:.0f} | {gm:.1f} |" for name, (pm, gm) in margins.items()]
+    return lines + ["", "The motors of this vehicle are slow, so the parameter file has lower horizontal speed gains: "
+                    + ", ".join(f"`{name}` {value:g}" for name, value in changed.items()) + "." if changed
+                    else "The firmware gains fit this vehicle: the parameter file does not change them.", ""]
+
+
 def _report_margins(spec, checks: dict, speed) -> list[str]:
     lines = ["", "## Stability margins", "",
              "Worst case over six plant variants: nominal, soft flexible mode, stiff flexible mode, extra output delay, slow motor or servo, high authority with extra delay.",
@@ -592,13 +604,15 @@ def _report_margins(spec, checks: dict, speed) -> list[str]:
     return lines + [lua_note, ""]
 
 
-def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None, hover_limit=None, factor=1.0, takeoff=1.0, first_flight=False) -> str:
+def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None, hover_limit=None, factor=1.0, takeoff=1.0, first_flight=False, position=None) -> str:
     """Markdown summary of one prediction."""
     lines = _report_banner(vehicle, maiden, factor, takeoff, first_flight)
     lines += _report_model(vehicle)
     lines += _report_gains(vehicle.spec, tuned)
     lines += _report_forward_flight(vehicle, speed, hover_limit)
     lines += _report_margins(vehicle.spec, checks, speed)
+    if position:
+        lines += _report_position(position)
     change = np.log((result.params / np.maximum(start, 1e-9))[(start > 0) & (result.params > 0)])
     lines += ["", "## Surrogate and refinement", "",
               f"Largest change from the start of the tuner to the refined value: {np.exp(np.abs(change).max()):.2f} times.", ""]

@@ -817,11 +817,12 @@ def _estimate_body_drag_area(body_size: np.ndarray, battery_size: np.ndarray, ro
 
 
 def _validate_spec(spec: Spec, frame: dict):
+    prop = max((r.prop_diameter or spec.prop_diameter for r in spec.rotors), default=0.0)
     for i, r in enumerate(spec.rotors if spec.heli is None else ()):  # a length in millimetres or inches. The largest real arms are about 3 propeller diameters
-        arm, prop = float(np.hypot(*r.position[:2])), r.prop_diameter or spec.prop_diameter
+        arm = float(np.hypot(*r.position[:2]))
         if arm > 10 * prop:
             name = "frame.size_m" if "size_m" in frame else f"motors[{i}].position_m"
-            raise SpecError(f"{name}: motor {i + 1} is {arm:g} m from the centre, {arm / prop:.0f} times the propeller diameter. Is the value in metres?")
+            raise SpecError(f"{name}: motor {i + 1} is {arm:g} m from the centre, {arm / prop:.0f} times the propeller diameter. Is the value in metres, and prop.diameter_in in inches?")
     for name, value in (("motor.no_load_current_a", spec.no_load_current), ("mass.arm_kg", spec.arm_mass)):
         if value < 0:
             raise SpecError(f"{name} must be >= 0, got {value}")

@@ -192,6 +192,26 @@ Check against DJI data sheets (maximum speed at a given tilt), with the estimate
 The estimated body box of the Phantom 4 Pro is smaller than its shell, camera and landing gear, so the model is too fast. Measure your vehicle or give `body_drag_area_m2` for a better value.
 If the default-lean speed is below the ArduCopter 4.7 `WP_SPD` default (10 m/s), the report adds a warning with a safe `WP_SPD` value.
 
+### Range and endurance
+
+`ardumorph/cruise.py` calculates the electric power in level flight at 60 speeds.
+
+**Rotors.** The lean and the thrust come from the level-flight balance above. For each rotor:
+
+```
+P_shaft = 1.15 T v_i + T V sin(lean) + P_profile (1 + mu^2)
+v_i = v_h + 0.7 (v_glauert - v_h)
+```
+
+- `v_h` is the induced speed in hover, and `v_glauert` is the induced speed of an ideal rotor in the airflow.
+- `P_profile` is the rest of the hover power, scaled with the third power of the rotor speed.
+- The factor 0.7 is a fit to published flights of 7 DJI drones (0.25 to 4 kg, 11 values): hover time, and flight time or distance at a stated speed. The RMS error is 10 %. The ideal inflow (factor 1) gives 16 %.
+- The power at zero speed is the hover power, so the flight time starts at the hover time.
+
+**Wings.** The drag of the body and the wings gives the thrust, and the propeller model of the SITL plant gives the torque. A pusher with only `vtol.cruise_motor_thrust_n` has no motor data: its propeller efficiency is at most 0.80. The slowest speed is 1.2 times the stall speed, or `airspeed_min_ms`.
+
+One published wing (0.69 kg, 0.96 m, 50 min) agrees to 6 % at 12.5 m/s. The figures are for no wind and 80 % of the pack.
+
 ### Filter seeds
 
 | Parameter | Value |
@@ -208,6 +228,12 @@ If the default-lean speed is below the ArduCopter 4.7 `WP_SPD` default (10 m/s),
 
 In mode 1 the firmware moves the notch with the square root of throttle divided by `INS_HNTCH_REF`.
 The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 values.
+
+### Position and altitude loops
+
+`ardumorph/outer.py` calculates the margins of the horizontal speed, horizontal position, vertical speed and altitude loops of ArduCopter 4.7 around the tune. It uses the firmware gains, the shaping of the lean target (`ATC_INPUT_TC`), the rate loop, the motor lag, the firmware filters and 12 to 32 ms of delay. The limits are 45 deg and 6 dB.
+
+The firmware gains meet the limits on all example multirotors: 52 deg and 9 dB or more. If the horizontal loops do not meet them, ArduMorph multiplies `PSC_NE_VEL_P`, `I` and `D` by 0.85, 0.70, 0.50 or 0.35. The margins are from the model: these loops have no SITL chirp yet. Vehicles with a wing and helicopters do not have this check.
 
 ### Direct parameters
 

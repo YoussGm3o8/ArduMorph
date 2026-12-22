@@ -1,6 +1,7 @@
 """Calibration from a dataflash log of a simulated hover with known errors in the specification."""
 
 import dataclasses
+import math
 import struct
 import tomllib
 
@@ -594,16 +595,18 @@ def test_yaw_torque_error_calibrates_torque_scale_not_izz(tmp_path):
     assert not outside.any()
 
 
-def test_a_yaw_response_that_the_log_does_not_show_changes_no_yaw_value(monkeypatch):
-    """Before, a log with "cannot tell" on yaw wrote torque_scale = 0.57 into the specification; a good log of the same vehicle gave 0.89."""
+@pytest.mark.parametrize("hover, xy", [(1.0, 1.0), (1.0, 0.7), (1.3, 1.0), (0.85, 0.7)])
+def test_a_yaw_response_that_the_log_does_not_show_changes_no_propeller_torque(monkeypatch, hover, xy):
+    """Before, a log with "cannot tell" on yaw wrote torque_scale = 0.57 into the specification; a good log of the same vehicle gave 0.89.
+    The errors of roll, pitch and thrust must not go into the torque either: Izz follows Ixx and Iyy."""
     d = example("quad10")
     v = analyze(parse_spec(d))
-    measured = lambda misfit: calibrate.Measured(hover=v.min.hover, ka=np.array([1.0, 1.0, 0.6]), tau=1.0, misfit=np.array([0.1, 0.1, misfit]))
-    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: measured(0.1))
-    assert calibrate.calibrate(d, "unused.bin")[0]["prop"]["torque_scale"] < 0.8
+    measured = lambda misfit: calibrate.Measured(hover=v.min.hover * hover, ka=np.array([xy, xy, 0.3]), tau=1.0, misfit=np.array([0.1, 0.35, misfit]))
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: measured(0.5))
     out, m = calibrate.calibrate(d, "unused.bin")
-    assert out["prop"]["torque_scale"] == pytest.approx(1.0, abs=0.05) and "yaw response" in m.warnings[-1]
+    assert "torque_scale" not in out["prop"] and "yaw response" in m.warnings[-1]
+    ratio = np.array(out["mass"]["inertia_kgm2"]) / v.min.inertia
+    assert ratio[2] == pytest.approx(math.sqrt(ratio[0] * ratio[1]), rel=0.02)
 
 
 def test_a_payload_that_the_measured_thrust_does_not_lift_becomes_smaller(monkeypatch):

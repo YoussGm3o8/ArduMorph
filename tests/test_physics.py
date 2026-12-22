@@ -498,12 +498,19 @@ def test_arms_in_millimetres_or_inches_get_a_question_about_the_unit(arm):
     d = example("quad10")
     for m, (x, y) in zip(d["motors"], ((1, 1), (-1, -1), (1, -1), (-1, 1))):
         m["position_m"] = [x * arm[0], y * arm[1], 0]
-    with pytest.raises(SpecError, match=r"motors\[0\].position_m.*Is the value in metres\?"):
+    with pytest.raises(SpecError, match=r"motors\[0\].position_m.*Is the value in metres"):
         parse_spec(d)
     d["frame"]["size_m"] = 500
     del d["motors"]
     with pytest.raises(SpecError, match="frame.size_m.*Is the value in metres"):
         parse_spec(d)
+
+
+def test_one_small_motor_on_a_long_arm_is_not_a_wrong_unit():
+    d = example("quad10")
+    del d["frame"]
+    d["motors"].append({"position_m": [-0.55, 0, 0], "spin": "cw", "diameter_in": 2, "pitch_in": 1})
+    parse_spec(d)
 
 
 def test_a_tiny_battery_and_a_tiny_stator_get_a_warning():

@@ -310,9 +310,10 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     air = at_site(vehicle)
     response = m.ka / (air.min.ka / vehicle.min.ka * density_correction(vehicle.spec))
 
-    if m.misfit is not None and m.misfit[2] > MISFIT and np.all(m.misfit[:2] <= MISFIT):
-        response = np.array([*response[:2], 1.0])  # no value from an axis that the wind or a small stick movement hides
-        m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear, so the yaw values stay as they were"))
+    yaw_unclear = m.misfit is not None and m.misfit[2] > MISFIT  # wind or a small stick movement hides the yaw response
+    if yaw_unclear:
+        response = np.array([*response[:2], 1.0])
+        m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear: the propeller torque stays as it was"))
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
     yaw_torque = _yaw_from_motor_torque(vehicle)
@@ -356,7 +357,9 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     target_ka = response * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]
     ixx, iyy = (float(f"{x:.4g}") for x in case.inertia[:2] * s_xy)
-    if yaw_torque:
+    if yaw_unclear:  # Izz takes the errors of Ixx and Iyy
+        izz2 = float(case.inertia[2] * math.sqrt(float(s_xy[0] * s_xy[1])))
+    elif yaw_torque:
         # roll and pitch authority errors go into Ixx and Iyy; Izz takes their geometric mean and the remaining yaw error goes into prop.torque_scale
         s_z = math.sqrt(float(s_xy[0] * s_xy[1]))
         torque_scale = spec.torque_scale * float(target_ka[2] / case.ka[2]) * s_z

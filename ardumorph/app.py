@@ -63,15 +63,15 @@ def _fields(text: str) -> list[str]:
 
 
 def _figures(v) -> list[dict]:
-    """The pre-build figures of the report for the Airframe tab: [{"label", "value", "note"}]. A range goes over the payload."""
+    """The pre-build figures of the report for the Airframe tab: [{"label", "value", "note", "more"}]. more: only in the Compare tab. A range goes over the payload."""
     from . import aero, cruise, export, physics
 
     s, out = v.spec, []
     air = at_site(v)
 
-    def add(label, values, unit, note, digits=0):
+    def add(label, values, unit, note, digits=0, more=False):
         lo, hi = (f"{x:.{digits}f}" for x in (min(values), max(values)))
-        out.append({"label": label, "value": (lo if lo == hi else f"{lo}–{hi}") + unit, "note": note})
+        out.append({"label": label, "value": (lo if lo == hi else f"{lo}–{hi}") + unit, "note": note, "more": more})
 
     if s.rotors and s.heli is None:
         cases = (air.min, air.max) if s.mass_max > s.mass_min else (air.max,)
@@ -84,11 +84,11 @@ def _figures(v) -> list[dict]:
         flights = [cruise.cruise(v, c) for c in cases]
         if all(flights):
             i = [f.range_index for f in flights]
-            add("Range", [float(f.km[k]) for f, k in zip(flights, i)], " km", f"At {flights[-1].speed[i[-1]]:.0f} m/s with full payload, no wind", 1)
-            add("Longest flight", [float(f.minutes.max()) for f in flights], " min", f"At {flights[-1].speed[flights[-1].endurance_index]:.0f} m/s, full payload", 1)
+            add("Range", [float(f.km[k]) for f, k in zip(flights, i)], " km", f"At {flights[-1].speed[i[-1]]:.0f} m/s with full payload", 1)
+            add("Longest flight", [float(f.minutes.max()) for f in flights], " min", f"At {flights[-1].speed[flights[-1].endurance_index]:.0f} m/s, full payload", 1, more=True)
         climbs = [cruise.climb_rate(v, c) for c in cases]
         if all(climbs):
-            add("Climb, full throttle", climbs, " m/s", "Full pack", 0)
+            add("Climb, full throttle", climbs, " m/s", "Full pack", 0, more=True)
         if not s.wings:
             add("Level speed", [export.level_speed(air, air.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(air.max)))], " m/s", "Lean of 30° or less, full payload")
     if s.wings:
@@ -226,7 +226,7 @@ def calibrate(d: dict, log: str) -> dict:
         flown = {"flown": calibration.flown(out, m, log)}
     except calibration.LogError as error:  # the calibration is good
         flown = {"flown": [], "flown_problem": str(error)}
-    return {"spec": out, **flown, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
+    return {"spec": out, **flown, "hover": [before.hover, m.hover], "response": [None if m.misfit is not None and x > calibration.MISFIT else float(ka) for ka, x in zip(m.ka, m.misfit if m.misfit is not None else m.ka)], "motor_lag": m.tau, "warnings": list(m.warnings)}
 
 
 def analyze_log(d: dict | None, log: str) -> dict:

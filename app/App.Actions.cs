@@ -300,10 +300,11 @@ public partial class MainView
             }
             if (AsDouble(Get(d!, "mass.min_kg")) is double lo)
                 items.Add(("Takeoff weight", AsDouble(Get(d!, "mass.max_kg")) is double hi && hi > lo + 0.005 ? $"{lo:0.0#}–{hi:0.0#} kg" : $"{lo:0.0#} kg", "No payload to full payload"));
+            var more = new List<(string, string, string)>();  // for the Compare tab only: the space above the drawing is small
             foreach (var f in c["figures"]?.AsArray() ?? [])  // battery, current and airspeed figures of the model
-                items.Add(((string)f!["label"]!, (string)f["value"]!, (string)f["note"]!));
+                (f!["more"]?.GetValue<bool>() == true ? more : items).Add(((string)f["label"]!, (string)f["value"]!, (string)f["note"]!));
             ShowStats([.. items]);
-            current = ToBuild(d!, c, statItems);
+            current = ToBuild(d!, c, [.. items, .. more]);
             RenderCompare();
             var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
@@ -362,7 +363,8 @@ public partial class MainView
 
         var outFiles = r["files"]!.AsObject();
         var hasLua = outFiles.ContainsKey("ardumorph.lua");
-        var gentle = first ? "first-flight tune" : "reduced tune";  // without Gentle first flight, a factor below 1 comes from an airframe outside the training range
+        var gentle = first ? "first-flight tune" : "reduced tune";  // without Gentle first flight: outside the training range, or a full tune just outside a margin limit
+        var reduced = !first && factor < 0.999 && r["maiden"]?.GetValue<bool>() != true ? "The full tune is just outside a margin limit. This tune has a little less bandwidth and meets all the limits." : null;
         var headline = marginWarn ? (wing ? "ArduPlane 4.7 tune fails the large-disturbance check" : "Tune fails the large-disturbance check") : Capitalize(isHeli
             ? "ArduCopter-Heli 4.7 " + (factor < 0.999 ? $"{gentle} at {factor:0%} bandwidth." : "full-bandwidth tune ready.")
             : (wing ? "ArduPlane 4.7 " : "") + (factor < 0.999
@@ -387,9 +389,10 @@ public partial class MainView
         var load = Desktop ? $"Click the arrow of Export tune, then Upload to flight controller. It loads ardumorph.param{(hasLua ? " and ardumorph.lua" : "")} and reboots. Without it, load"  : "Load";
         var script = hasLua ? (Desktop ? "#. Confirm the message \"ArduMorph adapter loaded\". If you did not use the upload, first copy ardumorph.lua to APM/scripts on the SD card and reboot."
             : "#. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\".") : null;
+        string?[] calibrated = calibratedFromLog ? calibrationWarnings : [];  // for example a smaller payload than before
         string?[] lines = isHeli
             ? [
-                headline,
+                headline, reduced, .. calibrated,
                 (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
                 $"{others}{calibrations}",
                 $"#. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7. {load} ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
@@ -400,7 +403,7 @@ public partial class MainView
                     : "#. Hover with care.",
             ]
             : [
-                headline,
+                headline, reduced, .. calibrated,
                 (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
                 disturbance,
                 $"{others}{calibrations}",
@@ -507,13 +510,13 @@ public partial class MainView
         UpdateTuneButtonLabel();
         outputDrawer.IsVisible = true;
         static string Change(double x, string more, string less) => Math.Abs(x - 1) < 0.03 ? "as expected" : $"{Math.Abs(x - 1):0%} {(x > 1 ? more : less)}";
-        var ka = r["response"]!.AsArray().Select(x => (double)x!).ToArray();
-        var warnLines = (r["warnings"] as JsonArray)?.Select(w => $"Warning: {w}").ToArray() ?? [];
+        string Response(int axis) => AsDouble(r["response"]![axis]) is { } x ? Change(x, "higher", "lower") : "not clear in this log";
+        calibrationWarnings = (r["warnings"] as JsonArray)?.Select(w => $"Warning: {w}").ToArray() ?? [];
         var summary = $"Calibration: hover throttle {(double)r["hover"]![1]!:0%} (expected {(double)r["hover"]![0]!:0%}).\n"
-                      + $"Response: roll {Change(ka[0], "higher", "lower")}, pitch {Change(ka[1], "higher", "lower")}, yaw {Change(ka[2], "higher", "lower")}.\n"
+                      + $"Response: roll {Response(0)}, pitch {Response(1)}, yaw {Response(2)}.\n"
                       + (Get(r["spec"]!.AsObject(), "motor.tau_s") != null ? $"Motor lag: {Change((double)r["motor_lag"]!, "slower", "faster")}.\n" : "")  // not measured on helicopters and vane or tilt frames
-                      + "Click Final tune.";
-        result.Text = warnLines.Length > 0 ? summary + "\n" + string.Join("\n", warnLines) : summary;
+                      + string.Concat(calibrationWarnings.Select(w => w + "\n")) + "Click Final tune.";
+        result.Text = summary;
     }
 
     async Task Train()

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import coupled, export, flight, lua, params as param_table, slew, surrogate, tune
+from . import coupled, export, flight, lua, outer, params as param_table, slew, surrogate, tune
 from .physics import Vehicle, analyze
 from .spec import Spec, TuneError
 
@@ -157,11 +157,12 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     case_min, case_max = vehicle.min, vehicle.max
     low = export.scheduled(vehicle, case_min, params[:3])
     high = export.scheduled(vehicle, case_max, params[3:])
-    values = export.fixed(vehicle) | low | slew.smax(vehicle, params[:3], params[3:])
+    position, position_margins = outer.gains(vehicle, low, high)
+    values = export.fixed(vehicle) | low | slew.smax(vehicle, params[:3], params[3:]) | position
     script_low, script_high = (low, high) if takeoff == 1 else (export.scheduled(vehicle, case_min, script_params[:3]), export.scheduled(vehicle, case_max, script_params[3:]))
     script = lua.render(vehicle, script_low, script_high, GENTLE, takeoff=takeoff)
     tuned = {"min": params[:3], "max": params[3:]}
-    report = export.report(vehicle, tuned, checks, maiden, start, result, factor=factor, takeoff=takeoff, first_flight=first_flight)
+    report = export.report(vehicle, tuned, checks, maiden, start, result, factor=factor, takeoff=takeoff, first_flight=first_flight, position=(position, position_margins))
     return Prediction(vehicle, tuned, checks, maiden, values, low, high, script, report, factor=factor, takeoff=takeoff)
 
 
@@ -247,12 +248,12 @@ def _wing_schedule(vehicle: Vehicle, cases: dict) -> tuple[list, dict, tuple | N
     return index, trims, stall, points
 
 
-def _wing_checks(vehicle: Vehicle, trims: dict, index: list, stall, cases: dict, result, coupling, q, between_meta, extra, extra_q, first_flight: bool):
+def _wing_checks(vehicle: Vehicle, trims: dict, index: list, stall, cases: dict, result, coupling, q, between_meta, extra, extra_q, factors: tuple):
     """Apply first-flight scale fallback and check all wing schedule and transition margins."""
     axes, n = ("roll", "pitch", "yaw"), len(index)
     speed_name = lambda v: "hover" if v == 0 else f"{v:.1f} m/s"
     lo, _ = tune.bounds(coupling.plant.yaw)
-    for factor in FIRST_FLIGHT_FACTORS if first_flight else FULL_FACTORS:
+    for factor in factors:
         # The first flights are hovers (then calibrate). At airspeed the full gains stay: a lower rate P there brings back the
         # updraft limit cycle of the large-disturbance check (SITL wing45, 4 m/s updraft in QHOVER: 3.0 deg RMS error at 0.43 Hz
         # with all points at 0.7, 1.5 deg with the hover point only).
@@ -326,7 +327,12 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     """Tune coupled 3-axis roll/pitch/yaw loops across hover-to-cruise schedule for motors-only tailsitters, then fly the tune
     through the large disturbances of upset.check. A tune that fails the check is tuned again with the next floor of WING_LADDER."""
     if not UPSET_CHECK:
-        return _predict_wing_once(vehicle, model, iters, first_flight, progress, None)
+        try:
+            return _predict_wing_once(vehicle, model, iters, first_flight, progress, None)
+        except TuneError as e:
+            if first_flight or getattr(e, "prediction", None) is None:
+                raise
+            return _predict_wing_once(vehicle, model, iters, first_flight, progress, None, reduce=True)
     from . import upset
     tried = []  # (prediction, check); check None: the tune misses the margin limits
     margin_error = None
@@ -347,6 +353,16 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
         if result.ok:
             break
     good = [t for t in tried if t[1] is not None]
+    if not good and not first_flight:
+        for floor in WING_LADDER:
+            try:
+                prediction = _predict_wing_once(vehicle, model, iters, first_flight, None, floor, reduce=True)
+            except TuneError:
+                continue
+            good.append((prediction, upset.check(prediction)))
+            tried.append(good[-1])
+            if good[-1][1].ok:
+                break
     if not good:
         raise margin_error
     # the first that passes; else no ground contact first, then the smallest error as a fraction of its limit
@@ -364,7 +380,7 @@ def _predict_wing(vehicle: Vehicle, model: dict | None, iters: int, first_flight
     return prediction
 
 
-def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_flight: bool, progress, floor) -> Prediction:
+def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_flight: bool, progress, floor, reduce: bool = False) -> Prediction:
     """_predict_wing with one rate P floor at airspeed (_rate_p_floor)."""
     spec = vehicle.spec
     span = spec.mass_max - spec.mass_min
@@ -414,12 +430,15 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
                              flight.trim(vehicle, v, 0.5 * span, trims["minimum mass"][k]), (0, k, 1, k)))
     extra = coupled.Coupling(vehicle, [(case, t) for _, case, t, _ in between_meta], pos_p=pos_p, vel_p=vel_p)
     extra_q = extra.problem()
-    grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, coupling, q, between_meta, extra, extra_q, first_flight)
+    factors = FIRST_FLIGHT_FACTORS if first_flight else (1.0,)
+    grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, coupling, q, between_meta, extra, extra_q, factors)
     if failed:
         result_hold = tune.tune(hold.plant, init=result.params, iters=max(iters // 2, 80), q=q, bounds_override=bounds)
-        grid_h, checks_h, failed_h, factor_h = _wing_checks(vehicle, trims, index, stall, cases, result_hold, hold, q, between_meta, extra, extra_q, first_flight)
+        grid_h, checks_h, failed_h, factor_h = _wing_checks(vehicle, trims, index, stall, cases, result_hold, hold, q, between_meta, extra, extra_q, factors)
         if len(failed_h) < len(failed):
             result, grid, checks, failed, factor = result_hold, grid_h, checks_h, failed_h, factor_h
+    if failed and reduce:  # only when no full tune meets the limits: another start or floor is better than less bandwidth in hover
+        grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, hold, q, between_meta, extra, extra_q, FULL_FACTORS[1:])
     hover_good = _hover_airspeed_limit(hold, grid, trims, cases, checks)
     error = TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. Margins: {_margin_table(checks)}") if failed else None
 
