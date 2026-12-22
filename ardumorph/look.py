@@ -218,13 +218,19 @@ def heli_rotor(meshes: Meshes, name: str, diameter: float, count: int, spin: int
 
 
 def arm(foot: np.ndarray, wings: list, body, width: float) -> np.ndarray:
-    """The tube that holds a motor, from the body; on an aircraft with wings, from the nearest wing when the motor is beside the body.
+    """The tube that holds a motor, from the body; on an aircraft with wings, from the nearest large wing when the motor is beside the body.
+    To a wing above the motor, the tube is level out of the propeller disc, then it goes up.
 
     wings: (quarter-chord line from right to left, chord direction, chord) of each wing."""
     start = np.array([0.0, 0.0, min(max(foot[2], -0.3 * body[2]), 0.3 * body[2])])
     if wings and abs(foot[1]) > 0.6 * body[1]:
-        level = [np.array([np.interp(foot[1], line[:, 1], line[:, k]) for k in range(3)]) for line, _, _ in wings]  # the place beside the motor, or the tip
+        area = [np.linalg.norm(line[0] - line[-1]) * chord for line, _, chord in wings]
+        level = [np.array([np.interp(foot[1], line[:, 1], line[:, k]) for k in range(3)])  # the place beside the motor, or the tip
+                 for (line, _, _), a in zip(wings, area) if a > 0.5 * max(area)]  # not a tail
         start = min(level, key=lambda p: np.linalg.norm(p - foot))
+        if start[2] > foot[2] and np.linalg.norm(start[:2] - foot[:2]) > width:
+            corner = np.array([start[0], start[1], foot[2]])
+            return np.concatenate([tube(corner, foot, width, 0.8 * width), tube(corner - (0, 0, 0.4 * width), start, width)])
     if np.linalg.norm(foot - start) < width:  # the motor is on the body or on the wing
         start = foot - (width, 0.0, 0.0)
     return tube(start, foot, width, 0.8 * width)
@@ -251,11 +257,10 @@ def struts(meshes: Meshes, wings: list, body, tail_x: float | None) -> list:
     todo, joined, tubes = [(plate(*w, 0.05, 0.95), w) for w in wings], [], []
     while todo:
         points, w = todo.pop(min(range(len(todo)), key=lambda k: link(todo[k][0], joined)[0]))
-        thick = 0.055 * w[2]
-        if link(points, joined)[0] > thick:
+        if link(points, joined)[0] > 0.002:
             for part in ((0.1, 0.35), (0.55, 0.8)):
                 _, start, end = link(plate(*w, *part), joined)
-                tubes.append(tube(start, end, max(thick, 0.006)))
+                tubes.append(tube(start, end, max(0.055 * w[2], 0.006)))  # a short tube is inside the wing
         joined.append(points)
     return [meshes.visual("struts", np.concatenate(tubes), "carbon")] if tubes else []
 
@@ -312,15 +317,15 @@ def copter_body(meshes: Meshes, spec, battery_at) -> list:
     return out
 
 
-def mount(meshes: Meshes, body, payload_size, payload_at) -> list:
-    """Two posts that hold a payload below or above the body, when it does not touch it."""
+def mount(meshes: Meshes, body, payload_size, payload_at, name: str = "payload_mount") -> list:
+    """Two posts that hold a payload or a battery below or above the body."""
     z, h = float(payload_at[2]), 0.5 * float(payload_size[2])
     side, r = (1 if z > 0 else -1), 0.06 * float(min(payload_size[:2]))
     if abs(z) - h <= 0.3 * body[2] and max(np.abs(payload_at[:2]) - 0.5 * np.asarray(payload_size[:2]) - 0.5 * np.asarray(body[:2])) <= 0:
         return []
     posts = [tube((payload_at[0] + k * 0.25 * payload_size[0], payload_at[1], z), (np.clip(payload_at[0] + k * 0.25 * payload_size[0], -0.3 * body[0], 0.3 * body[0]), 0, 0.3 * side * body[2]), 2 * r)
              for k in (1, -1)]
-    return [meshes.visual("payload_mount", np.concatenate(posts), "metal")]
+    return [meshes.visual(name, np.concatenate(posts), "metal")]
 
 
 def fuselage(meshes: Meshes, size, battery_size, battery_at, tail_x: float | None, upright: bool = False) -> list:

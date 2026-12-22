@@ -111,34 +111,34 @@ def test_the_battery_and_the_payload_do_not_float(name, tmp_path):
         assert any((low <= b[1] + 0.001).all() and (b[0] - 0.001 <= high).all() for b in body), part
 
 
-CELL = 0.004  # m
-
-
-def cells(t):
-    """The numbers of the cubes with side CELL that the triangles t go through."""
-    split = np.ceil(np.linalg.norm(t[:, [1, 2, 2]] - t[:, [0, 0, 1]], axis=2).max(1) / (0.5 * CELL)).astype(int).clip(1)
-    split = 2 ** np.ceil(np.log2(split)).astype(int)
-    out = []
-    for k in np.unique(split):
-        i, j = (g[np.add.outer(np.arange(k + 1), np.arange(k + 1)) <= k] / k for g in np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij"))
-        corner = t[split == k]
-        points = corner[:, :1] + i[:, None] * (corner[:, 1:2] - corner[:, :1]) + j[:, None] * (corner[:, 2:] - corner[:, :1])
-        out.append(np.unique(np.floor(points.reshape(-1, 3) / CELL).astype(np.int64) @ STEP))
-    return np.unique(np.concatenate(out))
+def cells(t, side):
+    """The numbers of the cubes with this side (m) that the triangles t go through."""
+    done = []
+    while len(t):  # cut the longest edge in two, until each triangle is smaller than half a cube
+        edge = np.linalg.norm(np.roll(t, -1, axis=1) - t, axis=2)
+        large = edge.max(1) > 0.5 * side
+        done.append(t[~large])
+        t, first = t[large], edge[large].argmax(1)
+        a, b, c = (t[np.arange(len(t)), (first + k) % 3] for k in range(3))
+        middle = 0.5 * (a + b)
+        t = np.concatenate([np.stack([a, middle, c], 1), np.stack([middle, b, c], 1)])
+    return np.unique(np.floor(np.concatenate(done).reshape(-1, 3) / side).astype(np.int64) @ STEP)
 
 
 STEP = np.array([1 << 40, 1 << 20, 1])
 
 
 def loose_parts(model):
-    """The drawn parts that no chain of parts joins to the body: each gap is more than one or two cells."""
+    """The drawn parts that no chain of parts joins to the body. A gap counts from 1 to 2 cells: 4 mm on a small vehicle, 8 mm on a large one."""
     parts = {}
     for link in ET.parse(model).getroot().iter("link"):
         pose = np.array((link.findtext("pose") or "0 0 0 0 0 0").split(), float)
         for visual in link.iter("visual"):
             if not visual.get("name").endswith("_disc"):
                 corners = obj_points(model.parent / "meshes" / visual.findtext(".//uri").rsplit("/", 1)[1])
-                parts[visual.get("name")] = cells((corners @ _rpy_to_rot(*pose[3:]).T + pose[:3]).reshape(-1, 3, 3))
+                parts[visual.get("name")] = (corners @ _rpy_to_rot(*pose[3:]).T + pose[:3]).reshape(-1, 3, 3)
+    size = max(np.ptp(np.concatenate([t.reshape(-1, 3) for t in parts.values()]), axis=0))
+    parts = {name: cells(t, float(np.clip(0.004 * size, 0.002, 0.004))) for name, t in parts.items()}
     around = np.stack(np.meshgrid(*[(-1, 0, 1)] * 3), -1).reshape(-1, 3) @ STEP
     joined = [parts.pop("body" if "body" in parts else "plates")]
     for part in joined:
@@ -154,10 +154,12 @@ def test_no_part_floats(name, tmp_path):
     assert loose_parts(gazebo_export.export(parse_spec(example(name)), tmp_path)["model"]) == []
 
 
-@pytest.mark.parametrize("change", ["high wing", "tail without a fin", "two fins on the tail", "motors beyond the tips", "long tail"])
+@pytest.mark.parametrize("change", ["high wing", "tail without a fin", "two fins on the tail", "motors beyond the tips", "long tail",
+                                    "small nose motor", "battery above the plates", "low payload", "wheels beside the wing"])
 def test_no_part_floats_on_an_unusual_airframe(change, tmp_path):
-    d = example("quadplane" if change != "motors beyond the tips" else "tandem")
-    wing, tailplane, fin = (*d["wings"], None)[:3]
+    base = {"motors beyond the tips": "tandem", "small nose motor": "plane", "low payload": "plane", "wheels beside the wing": "plane", "battery above the plates": "quad5"}
+    d, payload = example(base.get(change, "quadplane")), 0.0
+    wing, tailplane, fin = (*d.get("wings", []), None, None, None)[:3]
     if change == "high wing":
         wing["position_m"][2] = -0.25
     elif change == "motors beyond the tips":
@@ -166,6 +168,15 @@ def test_no_part_floats_on_an_unusual_airframe(change, tmp_path):
     elif change == "long tail":
         for w in (tailplane, fin):
             w["position_m"][0] -= 0.5
+    elif change == "small nose motor":  # its foot was 8 mm ahead of the body
+        d.setdefault("motor", {})["stator_diameter_mm"] = 14
+    elif change == "battery above the plates":
+        d["battery"]["position_m"][2] -= 0.02
+    elif change == "low payload":
+        d["mass"].update(payload_position_m=[0.0, 0.0, 0.2], payload_size_m=[0.06, 0.06, 0.04])
+        payload = 0.1
+    elif change == "wheels beside the wing":
+        wing["position_m"][2] = -0.3
     elif change == "tail without a fin":
         tailplane["position_m"][2] = -0.25
         del d["wings"][2]
@@ -173,7 +184,54 @@ def test_no_part_floats_on_an_unusual_airframe(change, tmp_path):
     else:  # on the tips of the tailplane
         fin["position_m"][1] = 0.30
         d["wings"].append(fin | {"position_m": [-0.74, -0.30, -0.10]})
-    assert loose_parts(gazebo_export.export(parse_spec(d), tmp_path)["model"]) == []
+    assert loose_parts(gazebo_export.export(parse_spec(d), tmp_path, payload=payload)["model"]) == []
+
+
+def test_the_struts_are_short_and_straight(tmp_path):
+    """Two level tubes hold each wing of the tandem, on the centre line. A tailplane on top of a fin is on the fin: no tube goes down to the boom."""
+    spec = parse_spec(example("tandem"))
+    folder = gazebo_export.export(spec, tmp_path / "a")["model"].parent / "meshes"
+    struts = obj_points(folder / "struts.obj")
+    chord = spec.wings[0].area / spec.wings[0].span
+    assert np.abs(struts[:, 1]).max() < 0.04 * chord and np.ptp(struts[:, 2]) > 0.3 * chord  # at y = 0, one near the front of the chord and one near the back
+    assert struts[:, 0].min() == pytest.approx(-0.25, abs=0.01) and struts[:, 0].max() == pytest.approx(0.25, abs=0.01)
+    d = example("quadplane")
+    d["wings"][1]["position_m"] = [-0.74, 0.0, -0.24]
+    folder = gazebo_export.export(parse_spec(d), tmp_path / "b")["model"].parent / "meshes"
+    tail = obj_points(folder / "struts.obj") if (folder / "struts.obj").is_file() else np.zeros((1, 3))
+    assert not ((tail[:, 0] < -0.5) & (tail[:, 2] > 0.02) & (tail[:, 2] < 0.2)).any()
+
+
+def test_the_body_of_an_upright_tailsitter_has_its_nose_up(tmp_path):
+    for name, up in (("tandem", True), ("wing45", False)):
+        folder = gazebo_export.export(parse_spec(example(name)), tmp_path / name)["model"].parent / "meshes"
+        nose, body = obj_points(folder / "nose.obj"), obj_points(folder / "body.obj")
+        assert (nose[:, 2].min() > body[:, 2].mean()) == up and (nose[:, 0].min() > body[:, 0].mean()) == (not up)
+
+
+@pytest.mark.parametrize("name", ["quadplane", "tiltrotor", "wing45", "tricopter_tiltrotor", "tandem", "quad5"])
+def test_no_arm_goes_through_its_propeller(name, tmp_path):
+    """Before, an arm to a wing above the motor went up through the disc of its own propeller."""
+    spec = parse_spec(example(name))
+    folder = gazebo_export.export(spec, tmp_path)["model"].parent / "meshes"
+    for i, r in enumerate(spec.rotors):
+        hub, up = gazebo_export._flu(r.position), gazebo_export._flu(r.axis)
+        t = obj_points(folder / f"arm_{i}.obj").reshape(-1, 3, 3)
+        w = np.random.default_rng(0).dirichlet((1, 1, 1), 400)
+        q = np.einsum("kc,tcx->ktx", w, t).reshape(-1, 3) - hub
+        height = q @ up
+        radius = np.linalg.norm(q - height[:, None] * up, axis=1)
+        assert not ((np.abs(height) < 0.004) & (radius < 0.5 * (r.prop_diameter or spec.prop_diameter))).any(), i
+
+
+def test_an_arm_goes_to_the_main_wing_and_not_to_the_tail(tmp_path):
+    d = example("quadplane")
+    d["wings"][1]["span_m"], d["wings"][1]["area_m2"] = 0.9, 0.12
+    d["wings"][1]["position_m"][0] = -0.45
+    spec = parse_spec(d)
+    folder = gazebo_export.export(spec, tmp_path)["model"].parent / "meshes"
+    for i, r in enumerate(spec.rotors):
+        assert np.abs(obj_points(folder / f"arm_{i}.obj")[:, 0] - gazebo_export._flu(spec.wings[0].position)[0]).min() < 0.03, i
 
 
 @pytest.mark.parametrize("name", ["plane", "flying_wing", "quadplane"])
@@ -236,7 +294,7 @@ def test_a_wing_with_incidence_has_its_nose_up(tmp_path):
 
 
 def test_the_model_does_not_go_below_the_ground(tmp_path):
-    for name in ("quad10", "plane", "quadplane", "heli500"):
+    for name in ("quad10", "plane", "quadplane", "heli500", "wing45", "tandem"):
         written = gazebo_export.export(parse_spec(example(name)), tmp_path / name)
         spawn = max(float(p.text.split()[2]) for p in ET.parse(written["world"]).getroot().findall("./world/include/pose"))
         base = ET.parse(written["model"]).getroot().find("./model/link[@name='base_link']")

@@ -41,7 +41,7 @@ telemetry = false
 cruise_ms = 16
 
 # The leading edge is 30 mm behind the propellers. The motors are 105 mm above the middle of the body,
-# so that the balance point is 1 to 3 % of the chord ahead of the quarter chord. With more, the motors cannot trim the pitch.
+# so that the balance point is 0 to 2.4 % of the chord ahead of the quarter chord (maximum and minimum mass).
 [[wings]]  # front wing, from motor to motor; the first wing is the reference wing
 span_m = 0.60
 area_m2 = 0.168

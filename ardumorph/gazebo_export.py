@@ -910,12 +910,15 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
         child_inertials.append((m_c, p_cruise, rot_c @ i_c_local @ rot_c.T))
         # the look: the motor is at the leading edge of a wing that comes ahead of the nose
         edge = max([0.5 * spec.body_size[0]] + [w.position[0] + 0.25 * w.area / w.span for w in spec.wings if abs(w.position[1]) < 1e-3]) - 0.01
+        cruise_visual = ""  # the STEP file has it as a part of the body
+        if shape is None:
+            cruise_visual, foot_x = look.rotor(meshes, "prop_cruise", diam_c, spec.prop_pitch, spec.prop_blades, 1, spec.stator_diameter, foot=edge - p_cruise[0])
+            base_visuals.append(meshes.visual("nose_mount", look.tube((0.3 * spec.body_size[0], 0, 0), (p_cruise[0] + foot_x, 0, 0), 0.7 * spec.stator_diameter), "carbon"))
         links_xml.append(
             '<link name="prop_cruise">'
             f"{_pose(p_cruise, rpy_c)}"
             f"{_inertial_xml(m_c, np.zeros(3), i_c_local)}"
-            + (look.rotor(meshes, "prop_cruise", diam_c, spec.prop_pitch, spec.prop_blades, 1, spec.stator_diameter, foot=edge - p_cruise[0])[0]
-               if shape is None else "") +  # the STEP file has it as a part of the body
+            f"{cruise_visual}"
             "</link>"
         )
         joints_xml.append(
@@ -1044,10 +1047,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
     if payload > 0:
         lowest_z = min(lowest_z, float(_flu(spec.payload_position)[2]) - 0.5 * float(spec.payload_size[2]))
     if kind == "tailsitter":
-        for wing in spec.wings:
-            chord = wing.area / wing.span
-            cp_w = _flu(wing.position)
-            lowest_z = min(lowest_z, float(cp_w[2]) - 0.5 * chord * abs(math.sin(wing.incidence)) - 0.03)
+        for line, forward, chord in planks:  # the vehicle stands on the trailing edges
+            lowest_z = min(lowest_z, float(line[:, 2].min()) - 0.75 * chord * float(forward[2]))
     if kind in ("plane", "quadplane"):
         # Ensure nose prop clears the ground on runway takeoff.
         lowest_z = min(lowest_z, -0.6 * spec.prop_diameter)
@@ -1067,6 +1068,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
             base_visuals += look.struts(meshes, planks, spec.body_size, tail)
         else:
             base_visuals += look.battery(meshes, spec.battery_size, _flu(spec.battery_position))
+            base_visuals += look.mount(meshes, spec.body_size, spec.battery_size, _flu(spec.battery_position), "battery_mount")
             base_visuals += look.copter_body(meshes, spec, _flu(spec.battery_position))
         if kind in ("multirotor", "heli", "quadplane", "tiltrotor"):
             base_visuals += look.landing_gear(meshes, spec.body_size, lowest_z)
