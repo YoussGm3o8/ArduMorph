@@ -162,7 +162,7 @@ CASES = {
     "final_quad5_off": case("quad5", 416, notch=0, db=None),
     "final_tquad_rigid": case("tquad", 417, mode=0, db=12),
     "final_tricopter_mode": case("tricopter", 418, mode=0.9, db=10),
-    "final_quadplane_mode": case("quadplane", 419, mode=1.2, db=10),
+    # seed 419, quadplane with a mode: no log, this plant has not enough thrust to hover
     "final_quadplane_high25": case("quadplane", 420, notch=1.25, db=None),
     # after the one error of the fourth holdout: RATE logs only, the correction is for these
     "again_quad5_rate": case("quad5", 501, log="none", mode=0.55, db=12),
@@ -173,6 +173,19 @@ CASES = {
     "again_y6_rate": case("y6", 506, log="none", mode=0.75, db=10),
     "again_quad5_low25_rate": case("quad5", 507, log="none", notch=0.75, db=None),
     "again_tricopter_off_rate": case("tricopter", 508, log="none", notch=0, db=None),
+    # after the one error of that set (the copy of a mode)
+    "fresh_y6_rate": case("y6", 601, log="none", mode=0.7, db=14),
+    "fresh_y6_rigid_rate": case("y6", 602, log="none", mode=0, db=12),
+    "fresh_quad10_rate": case("quad10", 603, log="none", mode=0.55, db=14),
+    "fresh_hexa15_rate": case("hexa15", 604, log="none", mode=1.2, db=14),
+    "fresh_hexa15_rigid_rate": case("hexa15", 605, log="none", mode=0, db=12),
+    "fresh_tricopter_rate": case("tricopter", 606, log="none", mode=0.8, db=12),
+    "fresh_deadcat7_rate": case("deadcat7", 607, log="none", mode=0.85, db=14),
+    "fresh_quad5_rate": case("quad5", 608, log="none", mode=0.6, db=14),
+    "fresh_x8_rate": case("x8_coax", 609, log="none", mode=1.2, db=14),
+    "fresh_quad10_batch": case("quad10", 610, log="batch", mode=0.7, db=12),
+    "fresh_y6_batch": case("y6", 611, log="batch", mode=0.85, db=12),
+    "fresh_hexa15_mode": case("hexa15", 612, mode=0.95, db=10),
 }
 
 # vehicles with a mode 25% or more away from 15 / arm length, for `compare`; the second value is the tune profile

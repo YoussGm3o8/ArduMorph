@@ -189,6 +189,14 @@ def test_copies_of_the_lines_from_the_age_of_the_samples(tmp_path, rotors, mode)
     assert result["wrong"] == "" or result["motors"]
 
 
+@pytest.mark.parametrize("hz,db", [(39.0, 20.0), (39.0, 26.0), (30.0, 24.0)])
+def test_the_copy_of_a_mode_is_not_a_mode(tmp_path, hz, db):
+    """SITL flight again_y6_rate: a mode at 38.9 Hz gave the answer 161 Hz, which is its copy at 200 - 39 Hz."""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(68.5, 69.0, 73.0, 73.6), mode=(hz, db, 0.02), kind="rate", late=True, tone=0.4, white=0.001,
+                                     params={"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": 71, "INS_HNTCH_BW": 36, "INS_GYRO_FILTER": 35, "INS_GYRO_RATE": 0}))
+    assert result["mode"] == pytest.approx(hz, rel=0.05)
+
+
 def test_wide_noise_has_no_copies_that_hide_a_motor_line(tmp_path):
     """SITL flight final_quad5_rate: the notch puts the lines of the fast motors below the copy of the noise near 60 Hz, as if this noise were a line."""
     rotors = (134.0, 136.0, 142.5, 143.0)

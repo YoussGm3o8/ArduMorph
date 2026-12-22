@@ -660,7 +660,9 @@ def lines(flight) -> dict:
         moved = np.array([k * m["hz"] * flight.commands[m["motor"]] / comb[0][m["motor"]] for m in motors for k in (1, 2)])  # [lines, W] Hz
         copies = np.concatenate([_fold(sign * moved + flight.gyro_hz, flight.hz) for sign in (1, -1)])
         far = flight.good & (np.abs(copies - p["hz"]).min(0) > max(p["width"], 0.05 * p["hz"] + 2.5 * f[1]))
-        return far.sum() >= MIN_WINDOWS and repeats(p, far)
+        power = (mean if p["axis"] is None else flight.before[:, p["axis"]])[:, np.abs(f - p["hz"]) <= max(0.015 * p["hz"], f[1])].mean(1)
+        # a mode keeps its power: stick movements put 30 dB more noise at the place of a copy
+        return far.sum() >= MIN_WINDOWS and abs(db(np.median(power[far])) - db(np.median(power[steady]))) < 2 * STAYS and repeats(p, far)
 
     lowest = MODE_BAND[0] if flight.slow else 2 * MODE_BAND[0]
     for axis in (None, 0, 1, 2):
@@ -671,6 +673,15 @@ def lines(flight) -> dict:
                 why = "the motor speed did not change, so a motor line and a mode look the same: include the takeoff and move the sticks"
             elif p["loss"] < STAYS and (not is_copy(p) or stays_without_copies(p)):
                 found.append(p)
+    if flight.source == RATE_ONLY and found:  # each peak has copies, not only a motor line
+        level = db(np.median(flight.after[steady], 0).mean(0))  # as logged
+        low, high = _sides(f, level, lines)
+        logged = _peaks(f, level, np.where(np.isnan(low + high), np.fmax(low, high), 0.5 * (low + high)), MODE_DB)
+        height = lambda p: float(np.interp(p["hz"], f, level))
+        copy_of = lambda p, q: height(q) > height(p) + COPY_DB and any(
+            abs(float(_fold(flight.gyro_hz + sign * q["hz"], flight.hz)) - p["hz"]) < max(p["width"], 2.5 * f[1]) for sign in (1, -1))
+        motor = lambda q: any(abs(q["hz"] - x) < max(0.03 * x, 2.5 * f[1]) for x in lines)  # stays_without_copies has judged these
+        found = [p for p in found if not any(copy_of(p, q) for q in logged if not motor(q))]
     best = max(found, key=lambda p: p["over"], default=None)
     first = np.cumsum(steady) <= steady.sum() / 2
     if best and not (repeats(best, steady & first) and repeats(best, steady & ~first)):
