@@ -878,7 +878,7 @@ def analyse(path) -> dict:
 
 def mode_text(hz) -> str:
     """What the user must do with the peak at hz before the tuner uses it."""
-    return (f"a fan or a loose part can give the same peak: tap the frame and listen for {hz:.0f} Hz, or fly without the part. If it is the frame, "
+    return (f"a fan or a loose part can give the same peak: tap the frame and measure the sound, or fly without the part. If it is the frame, "
             f"add this line to [mass] in the specification: bending_hz = {hz:.4g}")
 
 
