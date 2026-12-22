@@ -124,7 +124,7 @@ ardumorph gazebo-export SPEC OUT_DIR [--payload KG] [--step FILE [--front-deg DE
 
 ## `step`
 
-Read the geometry of a multirotor from a STEP file of the whole vehicle. The command needs the extra `cad` (`uv sync --extra cad`):
+Read the geometry of a multirotor, a tiltrotor or a QuadPlane from a STEP file of the whole vehicle. The command needs the extra `cad` (`uv sync --extra cad`):
 
 ```sh
 ardumorph step FILE [--spec SPEC -o NEW.toml] [--front-deg DEG] [--propellers NAME]
@@ -134,6 +134,8 @@ ardumorph step FILE [--spec SPEC -o NEW.toml] [--front-deg DEG] [--propellers NA
 - `-o` writes a new specification: the geometry comes from the STEP file, and the weight, the motor and the battery come from `--spec`.
 - `--front-deg` is the direction of the nose, counterclockwise from above, from the CAD X axis. Without it, the command takes a direction that fits a standard frame.
 - `--propellers` is a part of the names of the propellers, or the numbers of the parts (`3,8,12,15`). Use it when the names do not contain "prop" or "rotor". The error message gives the numbers of the largest parts.
+
+For a vehicle with a wing, start from a specification with the same layout, for example `examples/tricopter_tiltrotor.toml`. The command also reads the wing, the tail and the fin. It turns tilted motors to the hover position. The origin of the new specification is the quarter chord of the wing: set the battery position to get your balance point.
 
 A STEP file does not give the weight, the motor data, the propeller pitch and the spin directions. Check these values.
 

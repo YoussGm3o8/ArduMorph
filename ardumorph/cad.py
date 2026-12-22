@@ -1,22 +1,23 @@
-"""Read a STEP file of a whole multirotor: motor positions, propellers, drag area, and the shape for Gazebo.
+"""Read a STEP file of a whole multirotor or tiltrotor: motor positions, propellers, wings, drag area, and the shape for Gazebo.
 
-cascadio (extra "cad") makes triangles from the STEP file. The propellers are the parts with a propeller name. A STEP file has no
-reliable masses, motor data or propeller pitch: the user gives them.
+cascadio (extra "cad") makes triangles from the STEP file. The propellers are the parts with a propeller name, or with twisted blades
+when no part has such a name. A STEP file has no reliable masses, motor data or propeller pitch: the user gives them.
 """
 
 import copy
 import functools
 import hashlib
+import itertools
 import json
 import math
 import re
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
-from .spec import SpecError, _num, _positive, frame_motors
+from .spec import SpecError, _num, _positive, frame_motors, motor_channels, parse_spec
 
 PROPELLER = re.compile(r"(prop(?!uls)|rotor|airscrew)(?!.*(guard|duct|mount|nut|adapt|hold|shaft|cover|spinner|protect|motor))", re.I)
 FRAMES = ((1, 1), (1, 0), (2, 1), (2, 0), (3, 1), (3, 0), (4, 1), (4, 0), (5, 10), (12, 1), (12, 0), (7, 0))  # class and type, in the order of preference
@@ -63,6 +64,9 @@ class Geometry:
     drag_area: float
     front_deg: float  # the nose, from the CAD axis, counterclockwise from above
     lowest: float
+    tilted: list  # for each rotor: the CAD file has it tilted forward. Its place here is the one in hover
+    nacelles: list  # for each rotor: the parts that tilt with it (motor and mount)
+    wings: list  # the [[wings]] tables without a mass: the wing, the tail and the fin that were found
     notes: list = field(default_factory=list)
 
 
@@ -156,9 +160,11 @@ def _find_propellers(found: tuple, wanted: str | None) -> list:
     else:
         match = (lambda name: wanted.lower() in name.lower()) if wanted else PROPELLER.search
         chosen = [i for i, p in enumerate(found) if match(p.name) or (p.path and match(p.path[-1]) and not re.search("motor|mount|screw|bolt", p.name, re.I))]
+        if not chosen and not wanted:
+            chosen = [i for i, p in enumerate(found) if _twisted(p.points)]
     if not chosen:
         big = sorted(range(len(found)), key=lambda i: -np.linalg.norm(found[i].high - found[i].low))[:25]
-        raise SpecError(f"no part has {repr(wanted) if wanted else 'a propeller'} in its name. Name the propellers \"propeller\" in the CAD program, or give the "
+        raise SpecError(f"no part has {repr(wanted) if wanted else 'a propeller'} in its name{'' if wanted else ', and no part has the twisted blades of one'}. Name the propellers \"propeller\" in the CAD program, or give the "
                         "numbers of the propeller parts. The largest parts: " + ", ".join(f"{i + 1} {found[i].name}" for i in big))
     groups = [([i], found[i].low, found[i].high) for i in chosen]
     k = 0
@@ -174,6 +180,56 @@ def _find_propellers(found: tuple, wanted: str | None) -> list:
     return [g[0] for g in groups]
 
 
+def _normals(points: np.ndarray) -> tuple:
+    """The unit normal and the area of each triangle."""
+    normal = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
+    size = np.linalg.norm(normal, axis=1)
+    return normal / np.maximum(size, 1e-15)[:, None], size / 2
+
+
+def _twisted(points: np.ndarray) -> bool:
+    """A propeller: the angle of its blades gets smaller from the root to the tip. Plates, ribs and tubes have no twist."""
+    if len(points) < 50:
+        return False
+    r = _rotor(points)
+    away = points.mean(1) - r.position
+    high = away @ r.axis
+    out = np.linalg.norm(away - np.outer(high, r.axis), axis=1) / (r.diameter / 2)
+    if np.ptp(high) > 0.3 * r.diameter:
+        return False
+    unit, area = _normals(points)
+    angle, bands = np.degrees(np.arccos(np.clip(np.abs(unit @ r.axis), 0, 1))), []
+    for low, top in ((0.3, 0.5), (0.55, 0.7), (0.75, 0.95)):
+        here = (out > low) & (out < top)
+        if not here.any():
+            return False
+        order = np.argsort(angle[here])
+        total = np.cumsum(area[here][order])
+        bands.append(angle[here][order][np.searchsorted(total, total[-1] / 2)])  # half of the area has a smaller angle
+    return bool(75 > bands[0] > bands[1] + 2 and bands[1] > bands[2] + 1 and bands[2] > 2)
+
+
+def _hub_axis(points: np.ndarray, centre: np.ndarray, radius: float, guess: np.ndarray) -> np.ndarray | None:
+    """The axis of the hub: most of its faces are parallel to the axis or square to it. None: the part has no such hub."""
+    away = np.linalg.norm(points.mean(1) - centre, axis=1) / radius
+    all_unit, all_area = _normals(points)
+    found = []
+    for size in (0.05, 0.08, 0.12):
+        unit, area = all_unit[away < size], all_area[away < size]
+        if not area.sum():
+            continue
+        same, which = np.unique(np.round(unit, 2), axis=0, return_inverse=True)  # a flat face can be many small triangles
+        largest = np.argsort(-np.bincount(which.ravel(), area))[:100]
+        options = np.stack([area[which.ravel() == k] @ unit[which.ravel() == k] for k in largest])
+        options /= np.linalg.norm(options, axis=1, keepdims=True)
+        along = np.abs(options @ unit.T)
+        share = ((along > 0.9995) | (along < 0.03)) @ area / area.sum()
+        best = np.argmax(share + 0.05 * np.abs(options @ guess))  # a square hub: the direction that is nearest to the axis of the blades
+        found.append((share[best], tuple(options[best])))
+    share, axis = max(found, default=(0, None))
+    return np.array(axis) if share > 0.5 else None
+
+
 def _rotor(points: np.ndarray) -> Rotor:
     """The centre, the axis, the diameter and the blade count of the triangles of one propeller."""
     area = np.linalg.norm(np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0]), axis=1)
@@ -183,6 +239,9 @@ def _rotor(points: np.ndarray) -> Rotor:
     spread = 9 * np.einsum("t,ti,tj", area, away, away) + np.einsum("t,tci,tcj", area, sides, sides)  # the exact second moment of the surface
     axis = np.linalg.eigh(spread)[1][:, 0]  # a propeller is thin along its axis
     corners = points.reshape(-1, 3) - centre
+    # two blades that are mirror images (a CAD file that only has to look right) lean the thin direction: the hub is better
+    hub = _hub_axis(points, centre, np.linalg.norm(corners, axis=1).max(), axis)
+    axis = axis if hub is None else hub
     radius = np.linalg.norm(corners - np.outer(corners @ axis, axis), axis=1).max()
     side = np.linalg.svd(axis[None])[2][1:]  # two directions in the disc
     x, y = side @ away.T
@@ -192,8 +251,8 @@ def _rotor(points: np.ndarray) -> Rotor:
     return Rotor(centre, axis, 2 * radius, blades, points)
 
 
-def _silhouette(points: np.ndarray, across: np.ndarray, up: np.ndarray, cell: float) -> float:
-    """m^2, the area of the shadow of the triangles on the plane of two directions."""
+def _shadow(points: np.ndarray, across: np.ndarray, up: np.ndarray, cell: float) -> np.ndarray:
+    """The cells (n, 2) of the shadow of the triangles on the plane of two directions."""
     flat = np.stack([points @ across, points @ up], -1) / cell
     seen = []
     longest = np.linalg.norm(flat - np.roll(flat, 1, axis=1), axis=2).max(1)
@@ -205,13 +264,106 @@ def _silhouette(points: np.ndarray, across: np.ndarray, up: np.ndarray, cell: fl
         some, many = flat[steps == n], max(500000 // len(weight), 1)
         for k in range(0, len(some), many):
             at = np.floor(np.einsum("wc,tcx->twx", weight, some[k:k + many])).astype(np.int64).reshape(-1, 2)
-            seen.append(np.unique(at[:, 0] * (1 << 32) + at[:, 1]))
-    return len(np.unique(np.concatenate(seen))) * cell**2
+            seen.append(np.unique(at[:, 0] * (1 << 32) + at[:, 1] + (1 << 31)))
+    seen = np.unique(np.concatenate(seen))
+    return np.stack([seen >> 32, (seen & 0xFFFFFFFF) - (1 << 31)], 1)
+
+
+def _silhouette(points: np.ndarray, across: np.ndarray, up: np.ndarray, cell: float) -> float:
+    """m^2, the area of the shadow of the triangles on the plane of two directions."""
+    return len(_shadow(points, across, up, cell)) * cell**2
 
 
 def _drag_area(points: np.ndarray, cell: float) -> float:
     """m^2: with the nose down, the air comes from the front and from above."""
     return _silhouette(points, np.array([0.0, 1.0, 0.0]), np.array([-math.sin(DRAG_LEAN), 0.0, math.cos(DRAG_LEAN)]), cell)
+
+
+def _panels(points: np.ndarray, across: np.ndarray, cell: float, thin: int, fin: bool = False) -> list:
+    """The plates in the shadow on the plane of x and across. Each one: (span, area, x of the quarter chord at the
+    middle, middle of the span, sweep (deg), triangles). Booms, legs and skids that are narrower than thin cells go away first.
+    A wing has two halves that are the same; a fin has one straight panel."""
+    forward = np.array([1.0, 0.0, 0.0])
+    at = _shadow(points, forward, across, cell)
+    low = at.min(0) - thin
+    grid = np.zeros(at.max(0) - low + thin + 1, bool)
+    grid[tuple((at - low).T)] = True
+    for shrink in (True, False):
+        for axis in (0, 1):
+            pad = [(0, 0), (0, 0)]
+            pad[axis] = (0, thin - 1) if shrink else (thin - 1, 0)
+            view = np.lib.stride_tricks.sliding_window_view(np.pad(grid, pad), thin, axis)
+            grid = view.all(-1) if shrink else view.any(-1)
+    label = np.where(grid, np.arange(1, grid.size + 1).reshape(grid.shape), 0)
+    while True:  # the smallest number of the neighbours goes through each plate
+        new = label.copy()
+        for axis in (0, 1):
+            for step in (1, -1):
+                near = np.roll(new, step, axis)
+                new = np.where(grid & (near > 0) & (near < new), near, new)
+        if (new == label).all():
+            break
+        label = new
+    own = np.floor(np.stack([points.mean(1) @ forward, points.mean(1) @ across], 1) / cell).astype(int) - low
+    own = label[tuple(own.T)]
+    out = []
+    for k in np.unique(label[grid]):
+        inside = label == k
+        rows = np.flatnonzero(inside.any(0))
+        front = inside.shape[0] - np.argmax(inside[::-1, rows], 0) + low[0]
+        back = np.argmax(inside[:, rows], 0) + low[0]
+        middle = (rows[0] + rows[-1] + 1) / 2
+        side = rows + 0.5 - middle if fin else np.abs(rows + 0.5 - middle)
+        clear = np.full(len(rows), True) if fin else side > 0.3 * side.max()  # the fuselage is in the middle of a wing
+        use = clear
+        if use.sum() < 6:
+            continue
+        for _ in range(3):  # straight edges, without what is before or behind the wing
+            edges = [np.polyfit(side[use], e[use], 1) for e in (front, back)]
+            miss = np.maximum(*(np.abs(e - np.polyval(p, side)) for e, p in zip((front, back), edges)))
+            use = clear & (miss <= max(2.0, 1.5 * np.median(miss[use])))
+            if use.sum() < 6:
+                break
+        if fin and use.any():  # without the clamp below it
+            side = side[np.argmax(use):len(use) - np.argmax(use[::-1])]
+        chord = np.polyval(edges[0] - edges[1], side)
+        slope, root = 0.75 * edges[0] + 0.25 * edges[1]
+        if chord.min() > 0:
+            out.append((len(side) * cell, chord.sum() * cell**2, float(root + slope * side.mean() * fin) * cell, (middle + side.mean() * fin + low[1]) * cell,
+                        -math.degrees(math.atan(slope)), points[own == k]))
+    return out
+
+
+def _wings(points: np.ndarray) -> list:
+    """The [[wings]] tables, without masses, of the wing, the tail and the fin in the body (Gazebo axes)."""
+    width = np.ptp(points[..., 1])
+    cell = max(width / 300, 0.001)
+    left, up = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    level = [p for p in _panels(points, left, cell, math.ceil(0.03 * width / cell)) if p[0] ** 2 > p[1]]
+    main = max(level, key=lambda p: p[0], default=None)
+    if main is None or main[0] < 0.5 * width or main[0] ** 2 < 2.5 * main[1]:
+        return []
+    centre, found = main[3], [main]
+    tail = [p for p in level if p is not main and abs(p[3] - centre) < 0.05 * main[0] and 0.15 * main[0] < p[0] and p[1] > 0.04 * main[1]]
+    found += sorted(tail, key=lambda p: -p[1])[:1]
+    tables = []
+    for span, area, x, y, sweep, own in found:
+        middle = own.mean(1)
+        weight = _normals(own)[1]
+        side = np.abs(middle[:, 1] - y)
+        some = side > 0.15 * span
+        rise, z = np.polyfit(side[some], middle[some, 2], 1, w=np.sqrt(weight[some])) if some.sum() > 2 else (0.0, float(middle[:, 2].mean()))
+        lean = math.degrees(math.atan(rise))
+        tables.append((span, area, x, y, float(z), lean if abs(lean) > 1 else 0.0, sweep))
+    thin = 0.12 * width  # the fin is a plate near the centre line
+    near = points[(np.abs(points[..., 1] - centre) < thin / 2).all(1)]
+    fins = []
+    for span, area, x, z, sweep, _ in _panels(near, up, cell, math.ceil(0.03 * width / cell), fin=True) if len(near) else []:
+        if span**2 > 0.8 * area and span > 0.06 * width and abs(x - main[2]) > main[1] / main[0]:  # not the fuselage
+            fins.append((span, area, x, centre, z, 90.0, sweep))
+    tables += sorted(fins, key=lambda f: -f[1])[:1]
+    return [{"span_m": round(float(s), 4), "area_m2": round(float(a), 5), "dihedral_deg": round(d, 1), "sweep_deg": round(float(np.clip(w, -60, 60)), 1),
+             "position_m": [round(float(v), 4) for v in (x, -y, -z)]} for s, a, x, y, z, d, w in tables]
 
 
 def _places(cls: int, typ: int) -> np.ndarray:
@@ -237,16 +389,33 @@ def read(path, front_deg: float | None = None, propellers: str | None = None) ->
     widest = max(r.diameter for r in all_rotors)
     keep = [k for k, r in enumerate(all_rotors) if r.diameter > 0.3 * widest]  # a screw of the propeller is not a propeller
     rotors, groups = [all_rotors[k] for k in keep], [groups[k] for k in keep]
-    if len(rotors) < 3:
-        raise SpecError(f"the STEP file has {len(rotors)} propeller{'s' * (len(rotors) != 1)}: the import needs a multirotor with 3 or more")
+    used = {i for g in groups for i in g}
+    rest = [p for i, p in enumerate(found) if i not in used]
+    if not rest:
+        raise SpecError("the STEP file has only propellers")
+    steep = math.cos(math.radians(45))
     vertical = int(sum(np.abs(r.axis) for r in rotors).argmax())
+    if any(abs(r.axis[vertical]) < steep for r in rotors):  # some are tilted for cruise: a vehicle with a wing is flat
+        vertical = int((np.max([p.high for p in rest], 0) - np.min([p.low for p in rest], 0)).argmin())
     up, first = np.eye(3)[vertical], np.eye(3)[(vertical + 1) % 3]
     level = np.stack([first, np.cross(up, first), up])  # CAD -> x, y, up; right-handed
-    for r in rotors:
-        r.axis = level @ r.axis * (1 if r.axis[vertical] > 0 else -1)
-        if r.axis[2] < math.cos(math.radians(45)):
-            raise SpecError("a propeller does not point up: put the tilt motors in the hover position in the CAD program")
-    at = np.array([level @ r.position for r in rotors])
+    rotors = [Rotor(level @ r.position, level @ r.axis * (1 if r.axis[vertical] > 0 else -1), r.diameter, r.blades, r.points @ level.T) for r in rotors]
+    rest = [replace(p, points=p.points @ level.T) for p in rest]
+    tilted = [bool(r.axis[2] < steep) for r in rotors]
+    nacelles, notes = [[] for _ in rotors], []
+    if sum(tilted) == 1:  # the cruise motor of a QuadPlane is a part of the body
+        k = tilted.index(True)
+        rest.append(Part("cruise propeller", (), rotors[k].points, found[groups[k][0]].colour))
+        for things in (rotors, tilted, nacelles):
+            del things[k]
+        notes.append("One propeller points forward: it is the cruise motor, not a hover motor.")
+    elif any(tilted):
+        nose = _swing_up(rotors, tilted, rest, nacelles)
+        front_deg = nose if front_deg is None else front_deg
+        notes.append(f"{sum(tilted)} motors are tilted forward in the file. The specification has them in the hover position.")
+    if len(rotors) < 3 and not any(tilted):
+        raise SpecError(f"the STEP file has {len(rotors)} propeller{'s' * (len(rotors) != 1)}: the import needs a multirotor with 3 or more")
+    at = np.array([r.position for r in rotors])
     places, heights = at[:, :2], at[:, 2]
     # coaxial pairs: the lower rotor of two at the same place
     lower = ((np.linalg.norm(places[:, None] - places[None], axis=2) < 0.25 * widest) & (heights[:, None] < heights[None])).any(1)
@@ -271,19 +440,15 @@ def read(path, front_deg: float | None = None, propellers: str | None = None) ->
     nose = np.array([[math.cos(t), math.sin(t), 0], [-math.sin(t), math.cos(t), 0], [0, 0, 1.0]])
 
     def move(x):
-        return (x @ level.T - centre) @ nose.T
+        return (x - centre) @ nose.T
 
     rotors = [Rotor(move(r.position), nose @ r.axis, r.diameter, r.blades, move(r.points)) for r in rotors]
-    used = {i for g in groups for i in g}
-    body = [Part(p.name, p.path, move(p.points), p.colour) for i, p in enumerate(found) if i not in used]
-    if not body:
-        raise SpecError("the STEP file has only propellers")
+    body, *nacelles = [[replace(p, points=move(p.points)) for p in some] for some in (rest, *nacelles)]
     shape = np.concatenate([p.points for p in body])
     area = _drag_area(shape, max(arm / 200, 0.001))
 
     motors = _motor_tables(rotors, lower)
     diameters = [r.diameter / 0.0254 for r in rotors]
-    notes = []
     if max(diameters) > 1.05 * min(diameters):
         notes.append(f"The propellers have different diameters ({min(diameters):.1f} to {max(diameters):.1f} in): the specification has the mean.")
     if frame and any("axis" in m for m in motors):
@@ -291,7 +456,36 @@ def read(path, front_deg: float | None = None, propellers: str | None = None) ->
         notes.append("The motors are tilted, so the specification has the position and the direction of each motor.")
     counts = [r.blades for r in rotors]
     return Geometry(rotors, body, frame, motors, round(float(np.mean(diameters)), 1), max(set(counts), key=counts.count), area,
-                    float(front_deg % 360), float(shape[..., 2].min()), notes)
+                    float(front_deg % 360), float(shape[..., 2].min()), tilted, nacelles, _wings(shape), notes)
+
+
+def _swing_up(rotors: list, tilted: list, rest: list, nacelles: list) -> float:
+    """Turn the tilted motors to the hover position, each about its hinge, and move their parts from rest to nacelles. Returns the
+    direction of the nose (deg): where they tilt to. The hinge is in the part that is the farthest behind the propeller."""
+    middle = np.mean([(p.high + p.low) / 2 for p in rest], 0)
+    for k in np.flatnonzero(tilted):
+        r = rotors[k]
+        if r.axis[2] < 0.05 and r.axis @ (r.position - middle) < 0:  # flat: the propellers are ahead of the body
+            r.axis = -r.axis
+        near = [p for p in rest if np.linalg.norm(p.points - r.position, axis=2).max() < 0.25 * r.diameter]
+        rest[:] = [p for p in rest if not any(p is q for q in near)]
+        behind = min([((p.high + p.low) / 2 - r.position) @ r.axis for p in near], default=0.0)
+        hinge = r.position + behind * r.axis
+        across = np.cross(r.axis, (0.0, 0.0, 1.0))
+        x, y, z = across / np.linalg.norm(across)
+        a = math.acos(np.clip(r.axis[2], -1, 1))
+        k3 = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+        turn = np.eye(3) + math.sin(a) * k3 + (1 - math.cos(a)) * k3 @ k3
+
+        def swing(points, turn=turn, hinge=hinge):
+            return (points - hinge) @ turn.T + hinge
+
+        nacelles[k] = [replace(p, points=swing(p.points)) for p in near]
+        rotors[k] = Rotor(swing(r.position), np.array([0.0, 0.0, 1.0]), r.diameter, r.blades, swing(r.points))
+        tilted[k] = r.axis  # for the nose; True again below
+    nose = sum(a for a in tilted if a is not False)
+    tilted[:] = [a is not False for a in tilted]
+    return math.degrees(math.atan2(nose[1], nose[0]))
 
 
 def _motor_tables(rotors: list, lower: np.ndarray) -> list:
@@ -322,8 +516,12 @@ def _circle(p: np.ndarray) -> np.ndarray:
 
 def apply(d: dict, g: Geometry) -> dict:
     """A copy of the specification with the geometry of the STEP file. The measured values of another propeller or frame go."""
+    if "vtol" in d and d["vtol"].get("type") != "tailsitter":
+        return _apply_vtol(copy.deepcopy(d), g)
     if any(k in d for k in ("wing", "wings", "heli", "vtol")):
-        raise SpecError("the STEP import is for a multirotor without wings")
+        raise SpecError("the STEP import is for a multirotor, a QuadPlane or a tiltrotor")
+    if any(g.tilted):
+        raise SpecError("the STEP file has a tiltrotor. Start from the specification of one, for example tricopter_tiltrotor or tiltrotor")
     d = copy.deepcopy(d)
     for key in ("frame", "motors", "tilt", "vanes", "yaw_servo"):
         d.pop(key, None)
@@ -331,15 +529,70 @@ def apply(d: dict, g: Geometry) -> dict:
         d["frame"] = dict(g.frame)
     else:
         d["motors"] = copy.deepcopy(g.motors)
-    prop = d.setdefault("prop", {})
+    _set_propeller(d.setdefault("prop", {}), g)
+    for table, key in (("motor", "tau_s"), ("mass", "inertia_kgm2")):
+        d.get(table, {}).pop(key, None)
+    d["aero"] = {"body_drag_area_m2": round(g.drag_area, 5)}
+    return d
+
+
+def _set_propeller(prop: dict, g: Geometry) -> None:
     if abs(prop.get("diameter_in", 0) - g.prop_in) > 0.15 or prop.get("blades", 2) != g.blades:
         for key in ("mass_kg", "thrust_max_n", "torque_scale"):
             prop.pop(key, None)
         ratio = prop["pitch_in"] / prop["diameter_in"] if {"pitch_in", "diameter_in"} <= prop.keys() else 0.4
         prop |= {"diameter_in": g.prop_in, "pitch_in": round(ratio * g.prop_in, 1), "blades": g.blades}
+
+
+def _apply_vtol(d: dict, g: Geometry) -> dict:
+    """The motor positions, the propellers and the wings go into the specification of a similar vehicle. The origin is the quarter chord of
+    the wing: a plane balances near it, and the centre of the propellers of a tricopter is not near the CG."""
+    spec = parse_spec(d)
+    if len(spec.rotors) != len(g.rotors):
+        raise SpecError(f"the STEP file has {len(g.rotors)} hover motors and the specification has {len(spec.rotors)}: start from one with the same layout")
+    if not g.wings:
+        raise SpecError("no wing was found in the STEP file")
+    origin = np.array([*g.wings[0]["position_m"][:2], 0.0])
+    there = np.array([r.position for r in g.rotors]) * (1, -1, -1) - origin
+    here = np.array([r.position for r in spec.rotors])
+
+    def spread(p):
+        p = p[:, :2] - p[:, :2].mean(0)
+        return p / np.linalg.norm(p, axis=1).max()
+
+    apart = np.linalg.norm(spread(here)[:, None] - spread(there)[None], axis=2)
+    order = min(itertools.permutations(range(len(there))), key=lambda o: sum(apart[i, k] for i, k in enumerate(o)))
+    if max(apart[i, k] for i, k in enumerate(order)) > 0.5:
+        raise SpecError("the motors of the STEP file have another layout than those of the specification: start from one with the same layout")
+    given = {m.get("index", n): m for n, m in enumerate(d.get("motors", []), 1)}
+    d["motors"] = []
+    d.get("frame", {}).pop("size_m", None)  # each motor has its position
+    for i, k in enumerate(order):
+        table = {key: v for key, v in given.get(i + 1, {}).items() if key != "index"}
+        table |= {"position_m": [round(float(v), 4) for v in there[k]], "spin": "ccw" if spec.rotors[i].spin > 0 else "cw"}
+        d["motors"].append(table)
+        if "diameter_in" in table:
+            _set_propeller(table, replace(g, prop_in=round(float(g.rotors[k].diameter) / 0.0254, 1), blades=g.rotors[k].blades))
+        table.pop("tau_s", None)
+    _set_propeller(d.setdefault("prop", {}), g)
+    if d["vtol"]["type"] == "tiltrotor" and any(g.tilted):
+        channels = motor_channels(spec.frame_class, len(spec.rotors))
+        d["vtol"]["tilt_mask"] = sum(1 << channels[i] for i, k in enumerate(order) if g.tilted[k])
+
+    def kind(dihedral, area, largest):
+        return "fin" if abs(dihedral) > 60 else "wing" if area == largest else "tail"
+
+    tables = d["wings"] if "wings" in d else [d["wing"]]
+    flat = max(w["area_m2"] for w in tables if abs(w.get("dihedral_deg", 0)) <= 60)
+    new = {kind(w["dihedral_deg"], w["area_m2"], g.wings[0]["area_m2"]): w for w in g.wings}
+    for w in tables:
+        found = new.pop(kind(w.get("dihedral_deg", 0), w["area_m2"], flat), None)
+        if found is None:
+            raise SpecError("the specification has a wing, a tail or a fin that is not in the STEP file: start from one with the same layout")
+        w["mass_kg"] = round(w["mass_kg"] * found["area_m2"] / w["area_m2"], 4)
+        w |= found | {"position_m": [round(float(v), 4) for v in np.array(found["position_m"]) - origin]}
     for table, key in (("motor", "tau_s"), ("mass", "inertia_kgm2")):
         d.get(table, {}).pop(key, None)
-    d["aero"] = {"body_drag_area_m2": round(g.drag_area, 5)}
     return d
 
 
@@ -347,15 +600,22 @@ def text(g: Geometry) -> str:
     """What the import found, for the user to compare with the vehicle."""
     size = 2 * np.mean([np.hypot(*r.position[:2]) for r in g.rotors])
     layout = "a standard ArduPilot frame" if g.frame else "no standard frame, so each motor has its position"
+    wings = [f"{name} {w['span_m']:.2f} m and {w['area_m2']:.3f} m²" for name, w in
+             zip(("Wing", "tail", "fin") if len(g.wings) != 2 or g.wings[1]["dihedral_deg"] != 90 else ("Wing", "fin"), g.wings)]
+    if wings and (any(g.tilted) or g.notes):
+        return " ".join([f"The STEP file has {len(g.rotors)} hover motors with propellers of {g.prop_in:g} in and {g.blades} blades.", ", ".join(wings) + ".",
+                         *g.notes, "It does not give the weight, the balance point, the motor and the propeller pitch: check them."])
     return " ".join([f"The STEP file has {len(g.rotors)} propellers of {g.prop_in:g} in with {g.blades} blades, motor to motor {1000 * size:.0f} mm, {layout}, "
                      f"and a drag area of {1e4 * g.drag_area:.0f} cm².", *g.notes,
                      "It does not give the weight, the motor, the propeller pitch and the spin directions: check them."])
 
 
-def body_by_colour(g: Geometry) -> list:
-    """[(colour, triangles)]: the body without the parts that are too small to see, in at most COLOURS colours."""
-    span = np.ptp(np.concatenate([p.points.reshape(-1, 3) for p in g.body]), axis=0).max()
-    seen = [p for p in g.body if (p.high - p.low).max() > 0.01 * span]
+def by_colour(parts: list) -> list:
+    """[(colour, triangles)]: the parts without those that are too small to see, in at most COLOURS colours."""
+    if not parts:
+        return []
+    span = np.ptp(np.concatenate([p.points.reshape(-1, 3) for p in parts]), axis=0).max()
+    seen = [p for p in parts if (p.high - p.low).max() > 0.01 * span]
     area = {}
     for p in seen:
         area[p.colour] = area.get(p.colour, 0) + float(np.prod(np.sort(p.high - p.low)[1:]))

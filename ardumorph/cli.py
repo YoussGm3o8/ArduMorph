@@ -178,7 +178,7 @@ def _step(args):
 
 
 def _add_step(p):
-    p.add_argument("--front-deg", type=float, metavar="DEG", help="direction of the nose from the CAD X axis, counterclockwise from above; default: a direction that fits the frame")
+    p.add_argument("--front-deg", type=float, metavar="DEG", help="direction of the nose from the CAD X axis, counterclockwise from above; default: where the motors tilt to, or a direction that fits the frame")
     p.add_argument("--propellers", metavar="NAME", help="a part of the names of the propellers in the CAD file, or the numbers of the parts: 3,8,12,15")
 
 
@@ -264,7 +264,7 @@ def main(argv=None):
     _add_step(p)
     p.set_defaults(run=_gazebo_export)
 
-    p = sub.add_parser("step", help="read the motor positions, the propellers and the drag area from a STEP file of a multirotor")
+    p = sub.add_parser("step", help="read the motor positions, the propellers and the drag area from a STEP file of a multirotor, a tiltrotor or a QuadPlane")
     p.add_argument("step", metavar="FILE", help="STEP file (.step, .stp) of the whole vehicle")
     p.add_argument("--spec", help="specification with the weight, the motor and the battery")
     p.add_argument("-o", "--out", help="write the specification with the geometry of the STEP file")

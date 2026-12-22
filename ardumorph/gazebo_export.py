@@ -746,11 +746,13 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
             tilt_link = f"tilt_{i}_link"
             tilt_joint = f"tilt_{i}_joint"
             child_inertials.append((nac_mass, p_flu, _NACELLE_INERTIA))
+            nacelle = shape.nacelles[i] if shape is not None else []
             links_xml.append(
                 f'<link name="{tilt_link}">'
                 f"{_pose(p_flu)}"
                 f"{_inertial_xml(nac_mass, np.zeros(3), _NACELLE_INERTIA)}"
-                "</link>"
+                + "".join(meshes.visual(f"nacelle_{i}_{n}", points - p_flu, colour) for n, (colour, points) in enumerate(nacelle))
+                + "</link>"
             )
             joints_xml.append(
                 f'<joint name="{tilt_joint}" type="revolute">'
@@ -909,7 +911,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
             '<link name="prop_cruise">'
             f"{_pose(p_cruise, rpy_c)}"
             f"{_inertial_xml(m_c, np.zeros(3), i_c_local)}"
-            f'{look.rotor(meshes, "prop_cruise", diam_c, spec.prop_pitch, spec.prop_blades, 1, spec.stator_diameter, foot=edge - p_cruise[0])[0]}'
+            + (look.rotor(meshes, "prop_cruise", diam_c, spec.prop_pitch, spec.prop_blades, 1, spec.stator_diameter, foot=edge - p_cruise[0])[0]
+               if shape is None else "") +  # the STEP file has it as a part of the body
             "</link>"
         )
         joints_xml.append(
@@ -936,7 +939,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
         aspect = wing.span**2 / wing.area
         cp_base = _flu(wing.position)
         forward = np.array([math.cos(wing.incidence), 0.0, math.sin(wing.incidence)])
-        for part, start, end, colour in (("wing", -0.5, 0.5, "white"), ("tip_right", 0.44, 0.501, "orange"), ("tip_left", -0.501, -0.44, "orange")):
+        for part, start, end, colour in (("wing", -0.5, 0.5, "white"), ("tip_right", 0.44, 0.501, "orange"), ("tip_left", -0.501, -0.44, "orange")) if shape is None else ():
             line = np.array([_flu(p) for p in aero.span_points(wing, np.linspace(end, start, 21))])
             base_visuals.append(meshes.visual(f"{part}_{wi}", look.wing(line, forward, chord * (1.0 if part == "wing" else 1.01)), colour))
         wing_surfs = surf_by_wing.get(wi, [])
@@ -1393,7 +1396,11 @@ def _match_shape(spec: Spec, shape) -> SimpleNamespace:
     """The propeller of the STEP file for each motor of the specification, and the body by colour."""
     from . import cad
 
-    left, rotors = list(shape.rotors), []
+    move = np.zeros(3)
+    if spec.wings:  # the origin of the specification is near the wing, not in the middle of the propellers
+        move = np.mean([_flu(r.position) for r in spec.rotors], 0) - np.mean([r.position for r in shape.rotors], 0)
+    left = [SimpleNamespace(position=r.position + move, points=r.points + move, nacelle=n) for r, n in zip(shape.rotors, shape.nacelles)]
+    rotors = []
     for i, rotor in enumerate(spec.rotors):
         at = _flu(rotor.position)
         near = min(left, key=lambda r: np.linalg.norm(r.position - at), default=None)
@@ -1402,7 +1409,8 @@ def _match_shape(spec: Spec, shape) -> SimpleNamespace:
                              "specification first, with the same front direction")
         rotors.append(near)
         left = [r for r in left if r is not near]
-    return SimpleNamespace(rotors=rotors, colours=cad.body_by_colour(shape), lowest=shape.lowest)
+    colours, *nacelles = [[(c, points + move) for c, points in cad.by_colour(parts)] for parts in (shape.body, *(r.nacelle for r in rotors))]
+    return SimpleNamespace(rotors=rotors, colours=colours, nacelles=nacelles, lowest=shape.lowest + move[2])
 
 
 def export(spec: Spec, out_dir: str | Path, payload: float = 0.0, shape=None) -> dict[str, Path]:
@@ -1419,8 +1427,8 @@ def export(spec: Spec, out_dir: str | Path, payload: float = 0.0, shape=None) ->
     kind = _vehicle_kind(spec)
     vehicle = physics.analyze(spec)
     if shape is not None:
-        if kind != "multirotor":
-            raise ValueError("a STEP shape is for a multirotor without wings")
+        if kind not in ("multirotor", "tiltrotor", "quadplane"):
+            raise ValueError("a STEP shape is for a multirotor, a QuadPlane or a tiltrotor")
         shape = _match_shape(spec, shape)
     meshes = look.Meshes(spec.name)
     model_sdf, params, spawn_z = _build_model_and_params(vehicle, payload, meshes, shape)

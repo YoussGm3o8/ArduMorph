@@ -45,7 +45,7 @@ The look has no effect on the physics. The colour at each propeller tip and moto
 
 ## Use the shape of your vehicle
 
-A STEP file of the whole multirotor can replace the standard look. It needs the extra `cad` (`uv sync --extra cad`).
+A STEP file of the whole multirotor, tiltrotor or QuadPlane can replace the standard look. It needs the extra `cad` (`uv sync --extra cad`).
 
 1. Put the geometry of the STEP file into the specification:
 
@@ -64,7 +64,7 @@ In the desktop app, click **Import STEP file…**, then **Export to Gazebo…**.
 
 The STEP file gives the look and the height above the ground. The mass, the inertia and the thrust come from the specification. The contact with the ground is a box, not the exact shape.
 
-The import does not support wings, helicopters or tilted cruise positions.
+The motors of a tiltrotor tilt with their mounts in Gazebo. The control surfaces and the cruise propeller of a QuadPlane do not move on the screen. The import does not support helicopters, tailsitters and planes without hover motors.
 
 ## Fly the exported model
 
