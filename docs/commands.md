@@ -48,7 +48,7 @@ If the log has `BAT` messages, `calibrate` also fits the pack resistance: `BAT.V
 
 If the gyro data shows the bending mode of the frame, `calibrate` writes it to `mass.bending_hz`. Refer to [`analyze`](#analyze) for the log settings. The tuner then uses the measured mode in place of the estimate from the arm length.
 
-Six vehicles flew in SITL with a mode that is 25 % or more away from the estimate (`python tests/noise_flights.py compare`, commit `87ae90c`). The table gives the lowest roll and pitch margins of the two tunes in the same plant:
+Six vehicles flew in SITL with a mode that is 25 % or more away from the estimate (`python tests/noise_flights.py compare`, commit `149c2f3`). The table gives the lowest roll and pitch margins of the two tunes in the same plant:
 
 | Vehicle | Profile | Mode: true, estimate, found (Hz) | Tune without the mode | Tune with the mode |
 |---|---|---|---|---|
@@ -147,7 +147,7 @@ With `INS_HNTCH_MODE` 2 to 5, the check needs the `FCNS` messages with the frequ
 If the notch is off and the log has good ESC telemetry of all motors, the command proposes `INS_HNTCH_MODE` 3. The notch then follows the RPM of the motors. Zero, invalid or frozen RPM values for more than 0.2 % of the flight are not good telemetry.
 The verdict is for the parameters of the flight. If you corrected them after the landing, the command prints no `change`.
 
-The check comes from 133 SITL hover logs of 10 frames with a known truth (`python tests/noise_flights.py score`, commit `80a48e5`). These flights are clean hovers with a takeoff, short stick movements and a landing. They are not chirp flights:
+The check comes from 133 SITL hover logs of 10 frames with a known truth (`python tests/noise_flights.py score`, commit `5c18316`). These flights are clean hovers with a takeoff, short stick movements and a landing. They are not chirp flights:
 
 | Check | Logs | Result |
 |---|---|---|
@@ -157,8 +157,8 @@ The check comes from 133 SITL hover logs of 10 frames with a known truth (`pytho
 | Wrong notch: off, or 25 % too low or too high | 27 | 26 corrected |
 | Right notch | 106 | No false correction |
 
-In two logs with only `RATE`, the command cannot tell. Most of these logs were in use during the development. The last 12 flights were new for the code at commit `86fa649`: 11 were right, and one was `cannot tell`.
-Chirp flights with two payloads are a different test. In 117 `RATE` logs of SITL flights with the notch of ArduMorph, commit `86fa649` proposed 13 corrections, and 9 were false. Commit `80a48e5` proposes none.
+In two logs with only `RATE`, the command cannot tell. Most of these logs were in use during the development. The last 12 flights were new for the code at commit `d02c203`: 11 were right, and one was `cannot tell`.
+Other flights are a different test. In 117 `RATE` logs of other SITL flights with the notch of ArduMorph, many with chirps and two payloads, commit `d02c203` proposed 13 corrections, and 9 were false. Commit `5c18316` proposes none.
 `RATE` logs are the weak case: they gave 5 of the 10 errors that new flights showed during the development. Use `INS_RAW_LOG_OPT` 9.
 
 The **Log** tab of the app shows the margins, the guard cuts and the slew limiter.
