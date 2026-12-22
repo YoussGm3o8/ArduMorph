@@ -137,7 +137,7 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 | 34 random winged tailsitters: hover | 204 | 54.5 | 11.0 | -3.2 |
 | 34 random winged tailsitters: above stall | 198 | 43.5 | 8.9 | -3.5 |
 | 34 random winged tailsitters: cruise | 102 | 37.0 | 10.9 | -3.9 |
-| `tandem` (two 45 deg wings, 0.25 m spacing): all 5 points | 15 | **48.9** | **11.0** | -1.8 |
+| `tandem` (biplane, a wing between each pair of motors): all 5 points | 15 | **56.7** | **9.4** | -1.6 |
 
 ### VTOL transitions: ArduMorph parameters vs ArduPlane defaults
 
@@ -147,10 +147,10 @@ All 100 unseen random multirotors met `>= 45 deg` PM and `>= 6 dB` GM on every a
 |---|---|---:|---:|---|
 | `wing45` | QHOVER to FBWB | 4.78 / 1.79 | **1.40** / 0.14 (-71% loss) | Transition FW done |
 | `wing45` | FBWB to QHOVER | 0.01 / 8.13 | 0.44 / **3.86** (-53% climb) | Transition VTOL done |
-| `tandem` | QHOVER to FBWB | 4.86 / 1.91 | 4.70 / 2.12 | Transition FW done |
-| `tandem` | FBWB to QHOVER | 0.01 / 9.85 (timeout) | 0.27 / 9.91 (timeout) | Transition VTOL done |
+| `tandem` | QHOVER to FBWB | not flown | 1.37 / 6.67 | Transition FW done |
+| `tandem` | FBWB to QHOVER | not flown | 0.01 / **3.51** | Transition VTOL done |
 
-The ArduMorph column uses the current export: `Q_TAILSIT_RAT_FW` of 10 to 20 deg/s, `Q_TAILSIT_ANGLE` up to the wing angle, and `Q_TAILSIT_THR_VT` for a quarter of hover thrust (`ardumorph sitl`, 2026-12-22, at commit `15c05c8`). The defaults column is from 2026-12-16, with the older propeller model. On `tandem`, the transitions are not better than with the defaults: its quarter-hover throttle does not stop the climb as on `wing45`. The lowest margins of these flights, from hover to 18 m/s at both masses: `wing45` 59.8 deg and 12.5 dB, `tandem` 54.5 deg and 13.9 dB. See `CHANGELOG.md`.
+The ArduMorph column uses the current export: `Q_TAILSIT_RAT_FW` of 10 to 20 deg/s, `Q_TAILSIT_ANGLE` up to the wing angle, and `Q_TAILSIT_THR_VT` for a quarter of hover thrust (`ardumorph sitl`, 2026-12-22, at commit `15c05c8`). The defaults column is from 2026-12-16, with the older propeller model. The lowest margins of these flights: `wing45` 59.8 deg and 12.5 dB from hover to 18 m/s, `tandem` 56.7 deg and 9.4 dB from hover to 11.8 m/s. `tandem` cruises at 84 deg of lean, and QHOVER stops at 80 deg, so its margins at the 16 m/s cruise are from the model only. In Gazebo, `tandem` lost 6.6 m in the forward transition and climbed 6.3 m in the back transition. The cause of the difference is not known. See `CHANGELOG.md`.
 
 ### Other ArduPilot 4.7 vehicle classes
 
