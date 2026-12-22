@@ -67,7 +67,7 @@ uv run --extra upload ardumorph upload out/undo_<date>_<time> COM3
 ```
 
 In the desktop app, open the same arrow menu, click **Undo the last upload** and click the port. The app shows the date of the upload and each change. Click **Undo the upload on …** to start the undo.
-The app uses the newest undo folder of the connected vehicle. If the app shows a warning about the ID of the vehicle, check the date and the values.
+The app uses the newest undo folder of the connected vehicle.
 If an upload or an undo fails, start it again. The undo then goes back to the values before the first try.
 
 **Manual load.** Use these steps if you do not use the upload command:

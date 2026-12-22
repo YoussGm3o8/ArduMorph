@@ -1,7 +1,6 @@
 """ardumorph upload without a vehicle: a fake MAVLink link whose new parameters appear after a reboot."""
 
 import io
-import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -630,23 +629,6 @@ def test_after_any_number_of_failed_tries_the_undo_goes_back_to_before_the_first
     assert {n: link.current[n] for n in start} == start and link.card == {LUA: b"-- old"}
 
 
-def test_a_newer_upload_to_an_unknown_vehicle_does_not_hide_the_failed_one(monkeypatch, tmp_path):
-    """Before, the retry then saved a mix, and its undo left values of two tunes with no warning."""
-    from ardumorph import app
-
-    link, run = _live(monkeypatch, tmp_path, A=1.0, B=2.0)
-    run({"A": 10, "B": 20}, breaks=1)
-    (failed,) = (tmp_path / "ArduMorph" / "backups").glob("undo_*")
-    other = failed.with_name("undo_29991231_235959")
-    other.mkdir()
-    (other / "undo.json").write_text(json.dumps(upload._undo_info(failed) | {"vehicle": "", "when": "2999-12-31 23:59:59", "finished": True}))
-    result = run({"A": 10, "B": 20})
-    assert result["undo"] == str(failed)
-    run(str(failed))
-    assert (link.current["A"], link.current["B"]) == (1.0, 2.0)
-    assert app.undo("fake")
-
-
 @pytest.mark.parametrize("wrote", [True, False])
 def test_an_undo_stops_when_the_script_of_the_last_upload_cannot_be_read(monkeypatch, tmp_path, wrote):
     """The script of an upload that ended at the last reboot starts later: the undo must not leave it with the old gains. A board without
@@ -702,24 +684,31 @@ def test_an_undo_after_another_failed_upload_leaves_no_value_of_it(monkeypatch, 
     assert link.current == {"A": 1.0, "B": 2.0, "C": 3.0}
 
 
-def test_a_vehicle_without_an_id_never_gets_the_values_of_another_one(monkeypatch, tmp_path):
+def test_a_vehicle_without_an_id_gets_nothing(monkeypatch, tmp_path):
+    """A lost ID: the retry with the ID would save the mix of a failed try, and values of another vehicle could go to this one."""
     from ardumorph import app
 
     link, run = _live(monkeypatch, tmp_path, A=1.0, B=2.0)
     run({"A": 10, "B": 20}, breaks=1)
     (failed,) = (tmp_path / "ArduMorph" / "backups").glob("undo_*")
-    before = (failed / "ardumorph.param").read_text(), upload._undo_info(failed)
-    link.uid, link.current["A"] = "", 7.0  # another vehicle
-    assert app.undo("fake") is None
-    for files in ({"ardumorph.param": "A,10\n"}, str(failed)):  # it can also be the first vehicle: the ID was lost
+    link.uid, before = "", dict(link.current)
+    for files in ({"ardumorph.param": "A,10\n"}, str(failed)):
         with pytest.raises(ValueError, match="ID of the vehicle did not arrive.*Nothing was set"):
             app.upload(files, "fake")
-    assert link.current["A"] == 7.0
-    failed.rename(tmp_path / "elsewhere")  # what the message says for a vehicle without an ID
-    result = run({"A": 10, "B": 20})
-    assert any("not known" in w for w in result["warnings"]) and app.undo("fake")["folder"] == result["undo"]
-    failed = tmp_path / "elsewhere"
-    assert ((failed / "ardumorph.param").read_text(), upload._undo_info(failed)) == before and not before[1]["finished"]
+    with pytest.raises(ValueError, match="ID of the vehicle did not arrive"):
+        app.undo("fake")
+    assert link.current == before
+
+
+def test_the_undo_of_a_broken_undo_still_knows_that_a_script_was_written(monkeypatch, tmp_path):
+    """The upload ended at the last reboot, and its undo broke off: the script of the upload is on the card and starts later."""
+    link, run = _live(monkeypatch, tmp_path, A=1.0, B=2.0)
+    link.card = {}
+    folder = run({"A": 10, "B": 20})["undo"]
+    run(folder, breaks=1)
+    link.ftp_fails = {"get": 1}
+    with pytest.raises(ValueError, match="[Nn]othing was set"):
+        run(folder)
 
 
 @pytest.mark.parametrize("damage", ["", "[]", "{}", "{\"vehicle\": "])
@@ -834,8 +823,6 @@ def test_an_undo_is_for_its_own_vehicle(monkeypatch, tmp_path):
     assert app.undo("fake") == {"when": "2026-12-22 08:38:01", "folder": folders["a1"]}
     warned = lambda uid, text: [w for w in app.upload(folders[uid], "fake", True)["warnings"] if text in w]
     assert not warned("a1", "vehicle") and warned("b2", "another vehicle")
-    link.uid = ""  # the vehicle does not tell its ID
-    assert app.undo("fake") is None and warned("b2", "not known") and warned("b2", "another vehicle")
     link.uid = "c3"
     assert app.undo("fake") is None
 

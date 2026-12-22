@@ -145,10 +145,17 @@ def _vehicle_id(m) -> str:
     return ""
 
 
+def _known_id(m) -> str:
+    """The ID of the board. Without it, a retry of a failed upload could save a mix of two tunes as the old values."""
+    if vehicle := _vehicle_id(m):
+        return vehicle
+    raise RuntimeError("the ID of the vehicle did not arrive: try again, or use USB")
+
+
 def vehicle_id(device, baud=115200) -> str:
     m = _connect(device, baud)
     try:
-        return _vehicle_id(m)
+        return _known_id(m)
     finally:
         m.close()
 
@@ -190,8 +197,8 @@ def _write(path, text):
 
 
 def _undo_info(folder, warn=lambda _text: None) -> dict | None:
-    """undo.json of an undo folder, or None: {"vehicle": ID of the board or "", "when": time of the last try, "finished": the upload is complete,
-    "absent": names that the firmware did not have, "undoes": the undo folder that this upload loads, or None, "script": the upload writes one}."""
+    """undo.json of an undo folder, or None: {"vehicle": ID of the board, "when": time of the last try, "finished": the upload is complete,
+    "absent": names that the firmware did not have, "undoes": the undo folder that this upload loads, or None, "script": the upload writes or replaces one}."""
     path = Path(folder) / "undo.json"
     try:
         info = json.loads(path.read_text(encoding="utf-8"))
@@ -204,9 +211,9 @@ def _undo_info(folder, warn=lambda _text: None) -> dict | None:
 
 
 def undo_folders(folder, vehicle=None, warn=lambda _text: None) -> list:
-    """(path, undo.json) of each upload to this vehicle (None: to all), the newest last. Also the uploads to a vehicle with an unknown ID ("")."""
+    """(path, undo.json) of each upload to this vehicle (None: to all), the newest last."""
     found = [(path.parent, _undo_info(path.parent, warn)) for path in Path(folder).glob("undo_*/undo.json")]
-    return sorted(((path, info) for path, info in found if info and (vehicle is None or info["vehicle"] in ("", vehicle))), key=lambda x: (x[1]["when"], x[0]))
+    return sorted(((path, info) for path, info in found if info and (vehicle is None or info["vehicle"] == vehicle)), key=lambda x: (x[1]["when"], x[0]))
 
 
 def _save_undo(current, values, script, writes, folder, vehicle, undoes, failed, kept) -> tuple:
@@ -229,7 +236,7 @@ def _save_undo(current, values, script, writes, folder, vehicle, undoes, failed,
     added = {name: old for name, old, _ in _changes(current, values) if name not in kept and name not in info["absent"]}
     info["absent"] += [name for name, old in added.items() if old is None]
     _write(path / "ardumorph.param", "".join(f"{name},{old:.9g}\n" for name, old in (kept | added).items() if old is not None))
-    info |= {"when": time.strftime("%Y-%m-%d %H:%M:%S", now), "finished": False, "undoes": undoes, "script": writes or info.get("script", False)}
+    info |= {"when": time.strftime("%Y-%m-%d %H:%M:%S", now), "finished": False, "undoes": undoes, "script": writes or script is not None or info.get("script", False)}
     _write(path / "undo.json", json.dumps(info))
     return path, info
 
@@ -331,20 +338,13 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
     try:
         if m.motors_armed():
             raise RuntimeError("the vehicle is armed: disarm before the upload")
-        vehicle, warnings = _vehicle_id(m), []
+        vehicle, warnings = _known_id(m), []
         info = _undo_info(out, warnings.append)
         folder = Path(backup_dir or (out.parent if info else out))
-        if not vehicle:
-            warnings.append("the ID of the vehicle is not known: ArduMorph cannot recognise an earlier upload to it that failed")
-        if info and not (vehicle and info["vehicle"] == vehicle):
-            warnings.append("this undo folder can be from another vehicle: check its values")
-        # the last upload when it did not finish, but never one that can be to another vehicle
-        earlier = [x for x in undo_folders(folder, None, warnings.append) if x[1]["vehicle"] and x[1]["vehicle"] == (vehicle or x[1]["vehicle"])]
-        failed = [x for x in earlier[-1:] if not x[1]["finished"]] if vehicle else []
-        open_ones = [str(x[0]) for x in earlier if not x[1]["finished"]]
-        if open_ones and not vehicle:  # it can be this vehicle: a new undo folder would then save a mix of two tunes
-            raise RuntimeError(f"the ID of the vehicle did not arrive, and an earlier upload did not finish: try again, or use USB. If that upload was "
-                               f"to another vehicle and this one has no ID, move {' and '.join(open_ones)} to another place")
+        if info and info["vehicle"] != vehicle:
+            warnings.append("this undo folder is from another vehicle: check its values")
+        earlier = undo_folders(folder, vehicle, warnings.append)
+        failed = [x for x in earlier[-1:] if not x[1]["finished"]]
         kept = read_param_file(failed[0][0] / "ardumorph.param") if failed else {}
         current = _param_values(m)
         if current is None:
