@@ -6,6 +6,7 @@
 - Gazebo export (fix): no part floats. Each wing, motor, battery, camera and skid joins the body through a boom, an arm or a tube. An arm does not go through its propeller, and a tailsitter stands on the trailing edges of its wings. The nose of a tailsitter with upright wings points up.
 - Log of a normal hover (new): ArduMorph tells for each axis if the gains that flew are good, too high or too low. A chirp is not necessary. The Log tab, `ardumorph calibrate` and the MCP tool `analyze_log` show it. In 12 SITL flights, 35 of 36 measured phase margins were in the given range.
 - Calibration (fix): a light quad that hovers below 5 % throttle is calibrated. Before, the error was "the vehicle did not leave the ground".
+- App, steps before the first flight: the first step names the setup that ArduMorph does not do (sensor, radio and ESC calibration, battery monitor, flight modes, failsafes). The upload of the app comes before the way with Mission Planner.
 - App: a QuadPlane, a tiltrotor and a biplane tailsitter are in the example list.
 - App, Log tab: it shows the motor noise and the filters of a flight. Before, only `ardumorph analyze` did.
 - Gazebo export (fix): a propeller loses its thrust at the same airspeed as in `ardumorph sitl`, a stalled wing keeps lift up to 90 deg, and the body and the wings have a drag at a zero angle of attack. Before, a tailsitter sank in a transition and flew too fast in cruise.

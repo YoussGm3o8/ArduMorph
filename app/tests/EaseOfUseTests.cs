@@ -201,6 +201,8 @@ public class EaseOfUseTests
             await me.Click(me.Find<Button>("First-flight tune"));
             var seconds = await me.Until(() => me.All<SplitButton>().Any(b => Pilot.Name(b).StartsWith("Export tune")), 120, "tune");
             Shot(window, "tuned");
+            Assert.Contains(view.TuneTextsForTest, t => t.StartsWith("Do the setup that ArduMorph does not do") && t.Contains("compass") && t.Contains("failsafes"));
+            Assert.Contains(view.TuneTextsForTest, t => t.Contains("Upload to flight controller"));
             await me.Click(me.All<Button>().Single(b => b.Name == "PART_SecondaryButton"));
             await me.Until(() => me.All<MenuItem>().Any(), 5, "export menu");
             await me.Click(me.Find<MenuItem>("Upload to flight controller"));
