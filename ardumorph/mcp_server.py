@@ -218,8 +218,8 @@ def preview_upload(
     out_dir: OutDir = "",
     device: Annotated[str, Field(description="COM3, /dev/ttyACM0, udp:0.0.0.0:14550 or tcp:host:port. Empty: list the serial ports")] = "",
 ) -> dict:
-    """Compare the tune with the parameters of the connected vehicle: "changes" is [[name, old or null, new]], and "script" is the Lua script
-    that the upload writes. It saves a backup of all the parameters of the vehicle and sets nothing. "token" is for upload_tune."""
+    """Compare the tune with the parameters of the connected vehicle: "changes" is [[name, old or null, new]], "script" is the Lua script
+    that the upload writes, and "removed" is the old script that it removes. It saves a backup of all the parameters of the vehicle and sets nothing. "token" is for upload_tune."""
     if not device:
         return {"ports": app.ports()}
     files = _files(out_dir)
@@ -227,7 +227,7 @@ def preview_upload(
     token = secrets.token_hex(4)
     PREVIEWS[token] = (device, files)
     changes = [[name, *(x if x is None else float(f"{x:.7g}") for x in values)] for name, *values in r["changes"]]  # a float32 has 7 digits
-    return {k: r[k] for k in ("script", "backup", "warnings")} | {"changes": changes, "token": token}
+    return {k: r[k] for k in ("script", "removed", "backup", "warnings")} | {"changes": changes, "token": token}
 
 
 @_tool(ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True))
@@ -236,7 +236,8 @@ def upload_tune(
     device: Annotated[str, Field(description="The device of preview_upload")],
     token: Annotated[str, Field(description="The token of preview_upload. Use it only after the user saw the changes and said yes")],
 ) -> dict:
-    """Set the parameters on the flight controller, write ardumorph.lua and reboot it. The vehicle must be disarmed, with its propellers off."""
+    """Set the parameters on the flight controller, write ardumorph.lua and reboot it. The vehicle must be disarmed, with its propellers off.
+    "undo" is a folder with the old parameters and the old script. To undo the upload, give this folder as out_dir to preview_upload, then to upload_tune."""
     files = _files(out_dir)
     if PREVIEWS.get(token) != (device, files):
         raise ValueError("nothing was set: no preview_upload of these files on this device has this token. Call preview_upload and show the user the changes")

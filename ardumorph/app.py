@@ -300,7 +300,7 @@ def ports() -> list[str]:
 def upload(files: dict, device: str, dry_run: bool = False) -> dict:
     """Load the exported files (name -> text) into the flight controller at device: ardumorph.upload.upload.
     dry_run: only compare the tune with the parameters of the vehicle.
-    The backup of the old parameters goes to ~/ArduMorph/backups: the folder of the files is temporary."""
+    The backup of the old parameters and the undo folder go to ~/ArduMorph/backups: the folder of the files is temporary."""
     import tempfile
     from pathlib import Path
 
@@ -317,8 +317,21 @@ def upload(files: dict, device: str, dry_run: bool = False) -> dict:
             raise ValueError(str(error)) from error
 
 
+def undo() -> dict | None:
+    """The newest undo folder of upload(): {"when": time of the upload that it undoes, "files": {name: text}}. An upload of the files is the undo."""
+    import time
+    from pathlib import Path
+
+    saved = sorted((Path.home() / "ArduMorph" / "backups").glob(f"undo_{'[0-9]' * 8}_{'[0-9]' * 6}/ardumorph.param"))
+    if not saved:
+        return None
+    folder = saved[-1].parent
+    when = time.strftime("%Y-%m-%d %H:%M", time.strptime(folder.name, "undo_%Y%m%d_%H%M%S"))
+    return {"when": when, "files": {p.name: p.read_text(encoding="utf-8") for p in (folder / "ardumorph.param", folder / "ardumorph.lua") if p.is_file()}}
+
+
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": analyze_log, "train": train, "read": tomllib.loads, "write": spec.to_toml,
-             "ports": ports, "upload": upload, "motors": motors, "parts": parts, "design": design, "step": step, "gazebo": gazebo}
+             "ports": ports, "upload": upload, "undo": undo, "motors": motors, "parts": parts, "design": design, "step": step, "gazebo": gazebo}
 
 
 def call(name: str, arguments: str, progress=None) -> str:

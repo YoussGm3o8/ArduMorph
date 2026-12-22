@@ -1,12 +1,57 @@
 """ardumorph upload without a vehicle: a fake MAVLink link whose new parameters appear after a reboot."""
 
+import io
+import sys
+from types import ModuleType, SimpleNamespace
+
 import pytest
 
 from ardumorph import upload
 
+LUA = "/APM/scripts/ardumorph.lua"
+
+
+class FakeFtp:
+    """MAVFTP on link.card, the files of the SD card (path -> bytes). link.ftp_fails: operation -> MAVFTP error code."""
+
+    def __init__(self, link, *_):
+        self.link, self.code = link, 0
+
+    def _do(self, operation, code):
+        self.code = self.link.ftp_fails.get(operation, code)
+        self.link.ftp.append(operation)
+        return self.code == 0
+
+    def cmd_get(self, args, callback):
+        callback(io.BytesIO(self.link.card[args[0]]) if self._do("get", 0 if args[0] in self.link.card else 10) else None)
+
+    def cmd_put(self, args):
+        if self._do("put", 0):
+            with open(args[0], "rb") as f:
+                self.link.card[args[1]] = f.read()
+
+    def cmd_mkdir(self, args):
+        self._do("mkdir", 8)
+
+    def cmd_rm(self, args):
+        if self._do("rm", 0 if args[0] in self.link.card else 10):
+            del self.link.card[args[0]]
+        return self.process_ftp_reply("")
+
+    def process_ftp_reply(self, _name, timeout=5):
+        return SimpleNamespace(return_code=self.code)
+
+
+@pytest.fixture(autouse=True)
+def fake_ftp(monkeypatch):
+    package = ModuleType("pymavlink")
+    package.mavftp = SimpleNamespace(MAVFTP=FakeFtp)
+    monkeypatch.setitem(sys.modules, "pymavlink", package)
+
 
 class FakeLink:
     def __init__(self, known, refused=()):
+        self.card, self.ftp_fails, self.ftp = {}, {}, []
         self.known, self.refused, self.values, self.reboots, self.pending, self.closed = set(known), set(refused), {}, 0, None, False
         self.target_system = self.target_component = 1
 
@@ -348,3 +393,167 @@ def test_the_upload_tells_when_the_script_did_not_start(monkeypatch, tmp_path, r
     assert any("did not start" in w for w in warnings) == (not runs)
     assert any("vehicle is ready" in line for line in lines) == runs
     assert link.closed
+
+
+OLD = {"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "INS_HNTCH_FREQ": 60.0, "SERIAL1_BAUD": 57.0}
+
+
+def _undo(folder):
+    (path,) = folder.glob("undo_*")
+    return path
+
+
+def test_the_upload_writes_an_undo_folder_before_the_first_set(monkeypatch, tmp_path):
+    """Only the parameters that the upload changes: a full backup also has counters, calibration and device ids. A name that the firmware
+    did not have is left out. The old script is there as it was."""
+    link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "SERIAL1_BAUD"}, current=OLD)
+    link.card = {LUA: b"-- old", "/APM/scripts/other.lua": b"-- other"}
+    _setup(monkeypatch, tmp_path, link, after_reboot={"INS_HNTCH_FREQ", "AMRF_ENABLE"})
+    link.param_fetch_one = lambda name: setattr(link, "pending", (name, 1.0))
+    (tmp_path / "ardumorph.lua").write_text("-- new", encoding="utf-8")
+    at_first_set, send = [], link.param_set_send
+    link.param_set_send = lambda *a: (at_first_set or at_first_set.append(sorted(p.name for p in _undo(tmp_path).iterdir())), send(*a))
+    lines = []
+    result = upload.upload(tmp_path, "COM3", log=lines.append)
+    undo = _undo(tmp_path)
+    assert at_first_set == [["ardumorph.lua", "ardumorph.param"]]
+    assert upload.read_param_file(undo / "ardumorph.param") == {"ATC_RAT_RLL_P": 0.135}
+    assert (undo / "ardumorph.lua").read_bytes() == b"-- old"
+    assert result["undo"] == str(undo) and result["removed"] is None
+    assert any(f'ardumorph upload "{undo}" COM3' in line for line in lines)
+    assert link.card == {LUA: b"-- new", "/APM/scripts/other.lua": b"-- other"}
+
+
+def test_an_undo_gives_the_old_parameters_and_the_old_script_and_can_be_undone(monkeypatch, tmp_path):
+    link = ListingLink(OLD, current=dict(OLD))
+    link.values = link.current  # a set changes the list
+    link.card = {"scripts/ardumorph.lua": b"-- old"}  # SITL
+    _setup(monkeypatch, tmp_path, link, after_reboot={"AMRF_ENABLE"})
+    link.param_fetch_one = lambda name: setattr(link, "pending", (name, 1.0))
+    (tmp_path / "ardumorph.lua").write_text("-- new", encoding="utf-8")
+    first = upload.upload(tmp_path, "fake", log=lambda *_: None)["undo"]
+    assert link.current["ATC_RAT_RLL_P"] == 0.1 and link.card == {"scripts/ardumorph.lua": b"-- new"}
+    link.current.pop("AMRF_ENABLE", None)
+    second = upload.upload(first, "fake", log=lambda *_: None, backup_dir=tmp_path / "again")["undo"]
+    assert {n: link.current[n] for n in OLD} == OLD and link.card == {"scripts/ardumorph.lua": b"-- old"}
+    link.current.pop("AMRF_ENABLE", None)
+    upload.upload(second, "fake", log=lambda *_: None, backup_dir=tmp_path / "third")
+    assert link.current["ATC_RAT_RLL_P"] == 0.1 and link.card == {"scripts/ardumorph.lua": b"-- new"}
+
+
+def test_a_folder_without_a_script_removes_the_old_script(monkeypatch, tmp_path):
+    """The script of an earlier tune schedules the gains: with the parameters of another tune, the vehicle flies the wrong gains."""
+    link = ListingLink(OLD, current=OLD)
+    link.card = {LUA: b"-- old", "/APM/scripts/other.lua": b"-- other"}
+    _setup(monkeypatch, tmp_path, link)
+    lines = []
+    dry = upload.upload(tmp_path, "fake", log=lines.append, dry_run=True)
+    assert dry["removed"] == LUA and dry["undo"] is None and LUA in link.card
+    assert any("removes" in line and LUA in line for line in lines)
+    assert not list(tmp_path.glob("undo_*"))
+    result = upload.upload(tmp_path, "fake", log=lines.append)
+    assert result["script"] is None and result["removed"] == LUA
+    assert link.card == {"/APM/scripts/other.lua": b"-- other"}
+    assert (_undo(tmp_path) / "ardumorph.lua").read_bytes() == b"-- old"
+
+
+@pytest.mark.parametrize("new_script", [True, False])
+def test_an_old_script_that_cannot_be_read_stops_the_upload_before_a_set(monkeypatch, tmp_path, new_script):
+    link = ListingLink(set(OLD) | {"AMRF_ENABLE"}, current=OLD | {"AMRF_ENABLE": 1.0})
+    link.card, link.ftp_fails = {LUA: b"-- old"}, {"get": 73}
+    _setup(monkeypatch, tmp_path, link)
+    if new_script:
+        (tmp_path / "ardumorph.lua").write_text("-- new", encoding="utf-8")
+    with pytest.raises(RuntimeError, match=r"/APM/scripts/ardumorph.lua.*[Nn]othing was set"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert link.sent == [] and link.card == {LUA: b"-- old"} and link.closed and not list(tmp_path.glob("undo_*"))
+
+
+def test_a_board_without_an_sd_card_takes_a_tune_without_a_script(monkeypatch, tmp_path):
+    """No script runs and the tune has none: a plane on a board with no card or no MAVFTP still gets its parameters, with a warning."""
+    link = ListingLink(OLD, current=OLD)
+    link.ftp_fails = {"get": 2}
+    _setup(monkeypatch, tmp_path, link)
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert result["set"] == 3 and any(LUA in w for w in result["warnings"])
+
+
+def test_no_parameter_list_means_no_undo_folder(monkeypatch, tmp_path):
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    assert upload.upload(tmp_path, "fake", log=lambda *_: None)["undo"] is None
+    assert not list(tmp_path.glob("undo_*"))
+
+
+def _broken(*_):
+    raise OSError("the port is gone")
+
+
+@pytest.mark.parametrize("case,state", [
+    ("set", "new parameters with the old ardumorph.lua: do not fly"),
+    ("put", "new parameters with the old ardumorph.lua or an incomplete one: do not fly"),
+    ("rm", "new parameters with the old ardumorph.lua: do not fly"),
+    ("reboot", "new parameters and ardumorph.lua are on the vehicle: restart it"),
+])
+def test_an_error_after_the_first_set_tells_what_the_vehicle_has(monkeypatch, tmp_path, case, state):
+    link = ListingLink(OLD, current=OLD)
+    link.card = {LUA: b"-- old"}
+    _setup(monkeypatch, tmp_path, link)
+    if case != "rm":
+        (tmp_path / "ardumorph.lua").write_text("-- new", encoding="utf-8")
+    if case == "set":
+        send = link.param_set_send
+        link.param_set_send = lambda name, value: _broken() if link.sent else send(name, value)
+    elif case == "reboot":
+        monkeypatch.setattr(upload, "_reboot", _broken)
+    else:
+        link.ftp_fails = {case: 73}
+    with pytest.raises(RuntimeError) as error:
+        upload.upload(tmp_path, "COM3", log=lambda *_: None)
+    assert state in str(error.value) and f'ardumorph upload "{_undo(tmp_path)}" COM3' in str(error.value)
+    assert "scripts/ardumorph.lua" not in link.card  # a second script in another folder would hide that the old one still runs
+
+
+def test_a_vehicle_that_arms_before_the_first_set_gets_no_undo_folder(monkeypatch, tmp_path):
+    """The app undoes the newest folder: a folder of an upload that set nothing would hide the one of the last upload."""
+    link = ListingLink(OLD, current=OLD)
+    _setup(monkeypatch, tmp_path, link)
+    armed = []
+    link.motors_armed = lambda: bool(armed)
+    full = link.param_fetch_all
+    link.param_fetch_all = lambda: (full(), armed.append(1))
+    with pytest.raises(RuntimeError, match="armed") as error:
+        upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert "do not fly" not in str(error.value) and not list(tmp_path.glob("undo_*"))
+
+
+def test_the_undo_has_the_saved_gains_and_not_the_gains_that_the_old_script_set_in_ram(monkeypatch, tmp_path):
+    """The script starts with the maximum-mass gains in RAM, and the parameter list shows them. ardumorph.param has the minimum-mass set."""
+    from ardumorph import lua, physics
+    from ardumorph.spec import load_spec
+    from pathlib import Path
+
+    vehicle = physics.analyze(load_spec(Path(__file__).parent.parent / "examples" / "quad10.toml"))
+    low, high = {"ATC_RAT_RLL_P": 0.12, "SCR_ENABLE": 1.0}, {"ATC_RAT_RLL_P": 0.2, "SCR_ENABLE": 1.0}
+    script = lua.render(vehicle, low, high, {"accel": 0.5, "angle_p": 0.8, "input_tc": 1.5}).replace("\n", "\r\n").encode()
+    for enable, saved in ((1.0, 0.12), (0.0, 0.2)):  # AMRF_ENABLE 0: the script sets nothing, so the list has the saved values
+        link = ListingLink(set(OLD) | {"AMRF_ENABLE"}, current=OLD | {"ATC_RAT_RLL_P": 0.2, "AMRF_ENABLE": enable})
+        link.card = {LUA: script}
+        _setup(monkeypatch, tmp_path, link)
+        keep = tmp_path / str(enable)
+        upload.upload(tmp_path, "fake", log=lambda *_: None, backup_dir=keep)
+        assert upload.read_param_file(_undo(keep) / "ardumorph.param") == {"ATC_RAT_RLL_P": saved, "INS_HNTCH_FREQ": 60.0}
+        assert (_undo(keep) / "ardumorph.lua").read_bytes() == script
+
+
+def test_the_app_finds_the_newest_undo_folder(monkeypatch, tmp_path):
+    from ardumorph import app
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    assert app.FUNCTIONS["undo"]() is None
+    for name in ("undo_20261221_120000", "undo_20261222_083801", "undo_notes"):
+        folder = tmp_path / "ArduMorph" / "backups" / name
+        folder.mkdir(parents=True)
+        (folder / "ardumorph.param").write_text(f"A,1  # {name}\n", encoding="utf-8")
+    (tmp_path / "ArduMorph" / "backups" / "undo_20261222_083801" / "undo_20261222_090000").mkdir()  # the undo from the command line writes here
+    assert app.FUNCTIONS["undo"]() == {"when": "2026-12-22 08:38", "files": {"ardumorph.param": "A,1  # undo_20261222_083801\n"}}
