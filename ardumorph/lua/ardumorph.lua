@@ -40,6 +40,7 @@ local AC = {
     -- An oscillation from too much gain is above the crossover of the loop. A gust moves the vehicle below it (0.4 to 0.8, a smooth S-turn 0.06),
     -- and a cut then takes away the control that holds the vehicle.
     DIFF = 1.5,
+    WIND = 0.6,           -- largest level of the slew rate from flight in wind, as a part of AMRF_OSC: the limit is then 9 at most
     OSC_DEFAULT = 5,      -- AMRF_OSC default. The gyro-only floor AC.MIN scales with AMRF_OSC above it.
 }
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)
@@ -200,6 +201,7 @@ local function new_gyro_state()  -- per axis of the attitude controller unless n
             raw = zeros(),  -- (rad/s)^2, mean square AC body rate
             power = zeros(),  -- (rad/s)^2, raw, but 0 during a manoeuvre and until it ends
             level = {},  -- (rad/s)^2, power in normal flight, learned like osc_level
+            wind = {},  -- slew rate of each axis in a gust, until osc_level has a value from quiet flight
             buf = {},  -- body rate in the frame of the attitude controller
             fast = 0,  -- (rad/s)^2, 0.2 s mean square AC body rate of all axes, for the fast trip and the movement test
             calm_time = 0,  -- s of continuous calm (no turn, no pilot input)
@@ -390,9 +392,9 @@ local function update_guard(flying)
         if not flying then
             osc_time[axis] = 0
         else
-            local base = osc_level[axis] or 0
+            local base = osc_level[axis] or ogs.wind[axis] or 0
             local limit = math.max(OSC:get(), OSC_RATIO * base)
-            local ac_min = AC.MIN * math.max(1, OSC:get() / AC.OSC_DEFAULT)  -- raise AMRF_OSC for a chirp or a rough vehicle: the gyro count follows
+            local ac_min = (ogs.level[axis] and AC.MIN or OSC_QUIET) * math.max(1, OSC:get() / AC.OSC_DEFAULT)  -- raise AMRF_OSC for a chirp or a rough vehicle: the gyro count follows
             local ac_limit = math.max(ac_min * ac_min, OSC_RATIO * OSC_RATIO * (ogs.level[axis] or 0))
             if osc_flying >= OSC_WARMUP and quiet then
                 if osc_level[axis] == nil then
@@ -409,11 +411,12 @@ local function update_guard(flying)
                     ogs.level[axis] = ogs.level[axis] * (1 - DT / OSC_TC) + ogs.power[axis] * DT / OSC_TC
                 end
             end
-            -- After a takeoff into wind there is no quiet flight. Motion slower than AC.DIFF is a gust: the level learns the controller noise,
-            -- up to AMRF_OSC, so the limit goes to 3 x AMRF_OSC at most. A slew rate of 2 x AMRF_OSC or more is no noise: it teaches nothing.
-            if osc_flying >= OSC_WARMUP and calm and not quiet and value < 2 * OSC:get() and ogs.diff[axis] < AC.DIFF * ogs.raw[axis] then
-                local seen = math.min(value, OSC:get())
-                osc_level[axis] = math.max(base, base + DT / OSC_TC * (seen - base), osc_level[axis] and 0 or seen)
+            -- After a takeoff into wind there is no quiet flight. Until the first one, motion slower than AC.DIFF (a gust) gives a level for the
+            -- controller noise. It is low (AC.WIND), so a real oscillation stays above the limit.
+            local osc = math.min(OSC:get(), AC.OSC_DEFAULT)  -- not the high value for a chirp
+            if osc_level[axis] == nil and osc_flying >= OSC_WARMUP and calm and value < 2 * osc and ogs.diff[axis] < AC.DIFF * ogs.raw[axis] then
+                local seen = math.min(value, AC.WIND * osc)
+                ogs.wind[axis] = ogs.wind[axis] and ogs.wind[axis] + DT / OSC_TC * (seen - ogs.wind[axis]) or seen
             end
             -- a flip or a spin: the steady part of the body rate is most of it
             local steady = math.abs(ogs.turn[axis]) > AC.TURN and ogs.raw[axis] < 0.25 * ogs.turn[axis] ^ 2

@@ -450,7 +450,7 @@ def test_lua_guard_trips_on_a_gyro_oscillation_with_a_low_slew_rate():
 
 def test_lua_guard_does_not_cut_when_a_gust_moves_the_vehicle():
     """The first-flight tune in the gusts of bench/flights.py: 12 deg/s RMS at 1 to 3 Hz with a slew rate of 0.5 to 2. The gyro count once
-    took this for an oscillation: it cut the gains to 0.25, and 38 of 96 random vehicles fell."""
+    took this for an oscillation: it cut the gains to 0.25, and 38 of 96 random vehicles fell or lost control."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
     init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
     scenario = GUARD_PREFIX + """
@@ -488,6 +488,52 @@ def test_lua_guard_learns_the_slew_level_after_a_takeoff_into_wind(slew, cut):
     """ % slew
     out = _run_lua(p.script, scenario, init=init)
     assert (out["gr"] < 1.0) == cut
+
+
+@pytest.mark.parametrize("wind_first, slew", [(False, 7.0), (True, 14.0)])
+def test_lua_guard_does_not_learn_a_slow_oscillation(wind_first, slew):
+    """A real oscillation of 3 Hz at 40 deg/s RMS once became the level of normal flight: no cut. After quiet flight, motion teaches
+    nothing. Without quiet flight, the level follows the noise in both directions and stays low."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.gyro_len = 0
+    local function fly(seconds, slew, hz, size)
+        state.srate = {slew, 0.2, 0.2}
+        for i = 1, 25 * seconds do
+            state.gyro_dc = size * math.sin(2 * math.pi * hz * i / 25)
+            update()
+        end
+    end
+    if %s then fly(3, 6, 2, 0.3); fly(20, 0.8, 2, 0.3) else fly(10, 1.5, 2, 0) end
+    local before = state.logs[#state.logs].vals[3]
+    fly(20, %.1f, 3, 1.0)
+    print(string.format('{"before":%%.3f,"gr":%%.3f}', before, state.logs[#state.logs].vals[3]))
+    """ % (str(wind_first).lower(), slew)
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["before"] == pytest.approx(1.0) and out["gr"] <= 0.65
+
+
+def test_lua_guard_gyro_count_ignores_vibration_in_wind():
+    """No quiet flight, so no level of the vibration: 5 deg/s RMS of propeller vibration in a gust cut the yaw gains of a correct 200 g quad."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.srate = {0.4, 0.4, 0.4}
+    state.gyro_len = 0.075  -- 4.3 deg/s RMS with a change of sign on every update
+    for i = 1, 25 * 30 do
+        state.gyro_dc = 0.25 * math.sin(2 * math.pi * 0.3 * i / 25)
+        update()
+    end
+    print(string.format('{"n":%d}', #state.amrg))
+    """
+    assert _run_lua(p.script, scenario, init=init)["n"] == 0
 
 
 def test_lua_guard_does_not_take_a_large_slow_oscillation_for_a_turn():

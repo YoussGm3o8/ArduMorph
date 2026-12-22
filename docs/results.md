@@ -51,9 +51,9 @@ The 100 random vehicles of section 2 fly in this plant (`gust = 0`), with one ra
 
 #### 100 first flights in gusts (2026-12-22)
 
-Each of the 100 random multirotors flies the maiden hover of [flight-test.md](flight-test.md) with its first-flight tune: takeoff to 10 m without payload, 30 s of hover, quick sticks on roll, pitch and yaw. The plant has noise, vibration, gusts and errors in thrust, torque, inertia and CG. The oscillation guard is on. A vehicle fell if it went below 1 m, or if the roll or pitch error was more than 45 deg.
+Each of the 100 random multirotors flies the maiden hover of [flight-test.md](flight-test.md) with its first-flight tune: takeoff to 10 m without payload, 30 s of hover, quick sticks on roll, pitch and yaw. The plant has noise, vibration, gusts and errors in thrust, torque, inertia and CG. The oscillation guard is on. A vehicle fell or lost control if it went below 1 m, or if the roll or pitch error was more than 45 deg.
 
-| Guard | Flown | Fell | Vehicles with a gain cut | Largest attitude error, median / worst (deg) |
+| Guard | Flown | Fell or lost control | Vehicles with a gain cut | Largest attitude error, median / worst (deg) |
 |---|---:|---:|---:|---:|
 | Before 2026-12-22 | 96 | 38 | 51 | 16.8 / 180 |
 | Now | 100 | **0** | 1 | **6.0 / 17.6** |
