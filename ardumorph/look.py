@@ -205,12 +205,12 @@ def rotor(meshes: Meshes, name: str, diameter: float, pitch: float, count: int, 
     return "".join(meshes.visual(f"{name}_{part}", mesh + move, look, clear=clear) for part, mesh, look, clear in parts), end + move[2]
 
 
-def heli_rotor(meshes: Meshes, name: str, diameter: float, count: int, chord: float, height: float) -> str:
-    """Blades of constant chord with a small pitch angle, on a metal head."""
+def heli_rotor(meshes: Meshes, name: str, diameter: float, count: int, spin: int, chord: float, height: float) -> str:
+    """Blades of constant chord with a small pitch angle, on a metal head. spin: as in blades()."""
     hub = 0.03 * diameter
     return "".join((
-        meshes.visual(f"{name}_blades", blades(diameter, 0.2 * diameter, count, 1, last=0.93, chord=chord) + (0, 0, height), "carbon"),
-        meshes.visual(f"{name}_tips", blades(diameter, 0.2 * diameter, count, 1, first=0.93, chord=chord) + (0, 0, height), "orange"),
+        meshes.visual(f"{name}_blades", blades(diameter, 0.2 * diameter, count, spin, last=0.93, chord=chord) + (0, 0, height), "carbon"),
+        meshes.visual(f"{name}_tips", blades(diameter, 0.2 * diameter, count, spin, first=0.93, chord=chord) + (0, 0, height), "orange"),
         meshes.visual(f"{name}_head", np.concatenate([turned([(-0.6 * hub, hub), (0.6 * hub, hub)])] + [
             tube((0, 0, 0), (0.12 * diameter * math.cos(a), 0.12 * diameter * math.sin(a), 0), 0.8 * hub) for a in np.arange(count) * 2 * math.pi / count]) + (0, 0, height), "metal"),
         meshes.visual(f"{name}_disc", turned([(-0.0005, diameter / 2), (0.0005, diameter / 2)]) + (0, 0, height), "black", clear=0.93),

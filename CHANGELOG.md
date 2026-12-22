@@ -35,6 +35,12 @@
 - New field `battery.avionics_wh`: a separate battery for the avionics. The hover time then does not include the avionics power, and a warning tells you when this battery is empty before the flight battery.
 - New: the STEP import reads tiltrotors and QuadPlanes: the wing, the tail, the fin, and the motors in the hover position. It finds propellers without a name by the twist of their blades. Fix: the axis of a propeller with mirrored blades was up to 40° off.
 - New: STEP import. `ardumorph step` and **Import STEP file…** in the desktop app read the motor positions, the frame, the propellers and the drag area from a CAD file of a whole multirotor. `ardumorph gazebo-export --step` shows its shape in Gazebo. This needs the new extra `cad`.
+- STEP import (fix): propellers that are near each other stay separate. Before, an octa could become a quad with propellers of twice the size.
+- STEP import (fix): a vehicle with the name "Quadrotor", a propane tank, a rotor arm or a guard is not a propeller.
+- STEP import (fix): it reads files and folders with accents in the name. With Y up in the CAD file, `--front-deg` starts at the X axis.
+- STEP import (fix): `ardumorph step` prints the spins of the frame that it writes. A Y6 with equal angles gets the frame Y6B. A frame of another size does not keep `mass.arm_kg` and `mass.body_size_m`.
+- STEP import in the app (fix): an edit during a long import stays. After an import that failed, **Export to Gazebo…** and **Turn the nose 90°** use the file of the vehicle on the screen.
+- Gazebo export (fix): the propellers of a STEP file keep their height on the motors, and the blades of the main rotor of a helicopter point in the direction of rotation.
 - Gazebo export: the model looks like a drone. It has carbon plates and arms, motors, propellers with blades, a battery with a label, landing gear and wings with a profile. Before, it had boxes and discs. The physics are the same. The desktop app has **Export to Gazebo…**.
 - App (fix): the checkbox of the fast rate loop showed `FSTRATEENABLE`, not `FSTRATE_ENABLE`. The grey text in empty fields is easier to read. Four controls without a name have one for screen readers.
 - App: the new **Log** tab shows the results of `ardumorph analyze` for a flight log: guard cuts, stability margins, rate errors and the lowest `Dmod`.

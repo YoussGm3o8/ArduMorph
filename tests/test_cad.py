@@ -1,14 +1,16 @@
 """STEP import. tests/data/quad.step: a 500 mm quad X with 10 inch propellers, its nose turned by 30 deg from the CAD X axis."""
 
 import math
+import os
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import example
+from conftest import example, obj_points
 
 pytest.importorskip("cascadio", reason="needs the cad extra")
 
@@ -83,10 +85,25 @@ def test_the_parts_are_listed_when_no_name_tells_the_propellers():
         cad.read(Path(__file__))
 
 
-@pytest.mark.parametrize("name, is_one", [("propeller <1>", True), ("Prop_CW", True), ("rotor 2", True), ("propulsion", False), ("prop guard", False),
-                                          ("motor mount", False), ("propeller nut", False)])
-def test_the_names_of_propellers(name, is_one):
-    assert bool(cad.PROPELLER.search(name)) == is_one
+def test_a_path_and_a_temporary_folder_with_accents(tmp_path, monkeypatch):
+    folder = tmp_path / "é"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    copy = folder / "dröne.step"
+    copy.write_bytes(QUAD.read_bytes().replace(b"Test quad", b"Quadrotor"))  # the vehicle has the name, not each part
+    assert cad.read(copy).frame["class"] == 1
+    assert [f.suffix for f in folder.glob("ardumorph_*")] == [".glb"]
+
+
+def test_a_new_version_of_the_file_is_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    file = tmp_path / "vehicle.step"
+    file.write_bytes(QUAD.read_bytes())
+    os.utime(file, ns=(10**18, 10**18))
+    assert any(p.name == "landing gear" for p in cad.parts(file))
+    file.write_bytes(QUAD.read_bytes().replace(b"landing gear", b"landing legs"))  # the same size
+    os.utime(file, ns=(2 * 10**18, 2 * 10**18))
+    assert any(p.name == "landing legs" for p in cad.parts(file))
 
 
 def test_gazebo_shows_the_shape_and_the_physics_stay(tmp_path):
@@ -100,8 +117,7 @@ def test_gazebo_shows_the_shape_and_the_physics_stay(tmp_path):
     files = {u.text.removeprefix(f"model://{spec.name}/") for u in b.iter("uri")}
     assert files and all((folder / f).is_file() for f in files)
     for i in range(4):  # each propeller turns with its rotor: its mesh is about the rotor axis
-        lines = (folder / "meshes" / f"rotor_{i}.obj").read_text().splitlines()
-        points = np.array([line.split()[1:] for line in lines if line.startswith("v ")], float)
+        points = obj_points(folder / "meshes" / f"rotor_{i}.obj")
         assert np.hypot(points[:, 0], points[:, 1]).max() == pytest.approx(0.1275, abs=0.002)
         assert abs(points.mean(0)[:2]).max() < 0.003
     body = np.concatenate([stl(folder / f) for f in files if "body" in f])

@@ -1,6 +1,7 @@
 import tomllib
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from ardumorph import predict, upset
@@ -32,3 +33,8 @@ def _serial_check(monkeypatch):
 def example(name):
     """The parsed examples/<name>.toml."""
     return tomllib.loads((Path(__file__).resolve().parents[1] / "examples" / f"{name}.toml").read_text(encoding="utf8"))
+
+
+def obj_points(file):
+    """The corners (n, 3) of a Wavefront OBJ file."""
+    return np.array([line.split()[1:] for line in file.read_text().splitlines() if line.startswith("v ")], float)

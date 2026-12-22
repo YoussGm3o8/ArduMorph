@@ -18,19 +18,21 @@ public partial class MainView
     readonly StackPanel stepNames = new() { Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false };
     Button? turnNose;
     string? stepFile;  // the STEP file of the vehicle on the screen; null after another vehicle comes
+    string? stepParts;  // the propeller names that this file was read with
+    string? stepAsked;  // the file that Read again reads: the last one, also when it failed
     double stepFront;
     bool stepIsError;
 
     StackPanel BuildStep()
     {
         AutomationProperties.SetName(stepPropellers, "Propeller parts");
-        turnNose = UiTheme.ToolButton("Turn the nose 90°", () => Safe(() => ReadStep(stepFile!, stepFront + 90)));
+        turnNose = UiTheme.ToolButton("Turn the nose 90°", () => Safe(() => ReadStep(stepFile!, stepFront + 90, stepParts)));
         turnNose.IsVisible = false;
         ToolTip.SetTip(turnNose, "The STEP file does not tell which side is the front. Turn it until the nose is right.");
         stepNames.Children.AddRange([
             new TextBlock { Text = "Propeller parts", VerticalAlignment = VerticalAlignment.Center },
             stepPropellers,
-            UiTheme.ToolButton("Read again", () => Safe(() => ReadStep(stepFile!, null))),
+            UiTheme.ToolButton("Read again", () => Safe(() => ReadStep(stepAsked!, null, stepPropellers.Text))),
         ]);
         var row = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         row.Children.AddRange([
@@ -49,23 +51,25 @@ public partial class MainView
         await ReadStep(path, null);
     }
 
-    internal async Task ReadStep(string path, double? front)
+    internal async Task ReadStep(string path, double? front, string? parts = null)
     {
+        var mine = edits;
         var (d, problem) = Read();
         if (d == null) { ShowStep(problem, isError: true); return; }
         ShowStep($"Reading {Path.GetFileName(path)}. A large file takes up to some minutes.", isError: false);
-        var names = string.IsNullOrWhiteSpace(stepPropellers.Text) ? null : stepPropellers.Text.Trim();
+        var names = string.IsNullOrWhiteSpace(parts) ? null : parts.Trim();
         var (r, error) = await Long("step", [d, JsonValue.Create(path), front is { } deg ? JsonValue.Create(deg) : null, names == null ? null : JsonValue.Create(names)], steps: false);
         outputDrawer.IsVisible = false;
+        if (mine != edits) { ShowStep("The airframe changed during the import. Import the STEP file again.", isError: true); return; }
         if (r == null)
         {
-            stepFile = path;
+            stepAsked = path;  // stepFile stays: the vehicle on the screen is still that of the other file
             stepNames.IsVisible = names != null || (error?.Contains("in its name") ?? false);
             ShowStep(error, isError: true);
             return;
         }
         if (!Load(r["spec"]!.DeepClone().AsObject())) return;
-        (stepFile, stepFront) = (path, (double)r["front_deg"]!);
+        (stepFile, stepAsked, stepParts, stepFront) = (path, path, names, (double)r["front_deg"]!);
         ShowStep((string)r["text"]!, isError: false);
         turnNose!.IsVisible = true;
     }
@@ -99,7 +103,7 @@ public partial class MainView
         if (d == null) { ShowStep(problem, isError: true); return; }
         var shape = turnNose!.IsVisible ? stepFile : null;
         var (r, error) = await Long("gazebo", [d, JsonValue.Create(folder), shape == null ? null : JsonValue.Create(shape), JsonValue.Create(stepFront),
-            string.IsNullOrWhiteSpace(stepPropellers.Text) ? null : JsonValue.Create(stepPropellers.Text.Trim())], steps: false);
+            stepParts == null ? null : JsonValue.Create(stepParts)], steps: false);
         outputDrawer.IsVisible = false;
         ShowStep(r == null ? error : (string)r!, isError: r == null);
     }

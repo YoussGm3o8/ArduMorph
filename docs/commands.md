@@ -209,13 +209,16 @@ ardumorph step FILE [--spec SPEC -o NEW.toml] [--front-deg DEG] [--propellers NA
 ```
 
 - It finds the propellers from the names of the parts. It then gives the motor positions, the frame, the propeller diameter, the blades and the drag area.
-- `-o` writes a new specification: the geometry comes from the STEP file, and the weight, the motor and the battery come from `--spec`.
-- `--front-deg` is the direction of the nose, counterclockwise from above, from the CAD X axis. Without it, the command takes a direction that fits a standard frame.
-- `--propellers` is a part of the names of the propellers, or the numbers of the parts (`3,8,12,15`). Use it when the names do not contain "prop" or "rotor". The error message gives the numbers of the largest parts.
+- The blades and the hub of one propeller must touch. If they are separate parts, each one must have the name of a propeller, or its number in `--propellers`. Without the hub, each blade counts as a propeller.
+- Open the blades of folding propellers in the CAD program before you save the STEP file. Folded blades give a wrong diameter and a wrong direction.
+- `-o` writes a new specification: the geometry comes from the STEP file, and the weight, the motor and the battery come from `--spec`. When the arm length changes by more than 10 %, the command removes `mass.arm_kg` and `mass.body_size_m` of the old frame. ArduMorph then estimates them.
+- A Y6 with equal angles between its arms gets the ArduPilot frame Y6B. Each motor keeps its real position.
+- `--front-deg` is the direction of the nose, counterclockwise from above, from the CAD X axis (the Y axis when X is up). Without it, the command takes a direction that fits a standard frame.
+- `--propellers` is a part of the names of the propellers, or the numbers of the parts (`3,8,12,15`). One number alone (`5045`) is a part of a name. Use it when the names do not contain "prop" or "rotor". The error message gives the numbers of the largest parts.
 
 For a vehicle with a wing, start from a specification with the same layout, for example `examples/tricopter_tiltrotor.toml`. The command also reads the wing, the tail and the fin. It turns tilted motors to the hover position. The origin of the new specification is the quarter chord of the wing: set the battery position to get your balance point.
 
-A STEP file does not give the weight, the motor data, the propeller pitch and the spin directions. Check these values.
+The command prints the position and the spin of each motor that it writes. A STEP file does not give the weight, the motor data, the propeller pitch and the spin directions. Check these values.
 
 ## `mcp`
 

@@ -172,15 +172,17 @@ def _step(args):
     g = cad.read(args.step, args.front_deg, args.propellers)
     print(cad.text(g))
     print(f"front: {g.front_deg:.1f} deg. When the nose is not there, give another --front-deg")
-    for m in g.motors:
-        print(f"motor at {m['position_m']} m, spin {m['spin']}" + (f", axis {m['axis']}" if "axis" in m else ""))
+    motors = g.motors
     if args.out:
         if not args.spec:
             raise ValueError("-o needs --spec: the specification that has the weight, the motor and the battery")
         out = cad.apply(tomllib.loads(Path(args.spec).read_text(encoding="utf-8")), g)
         spec.parse_spec(out)
         Path(args.out).write_text(spec.to_toml(out), encoding="utf-8")
+        motors = out.get("motors", motors)  # a vehicle with a wing keeps the order and the spins of the specification
         print(f"Wrote {args.out}")
+    for m in motors:
+        print(f"motor at {m['position_m']} m, spin {m['spin']}" + (f", axis {m['axis']}" if "axis" in m else ""))
 
 
 def _add_step(p):
