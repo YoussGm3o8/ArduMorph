@@ -763,7 +763,7 @@ def axis_plants(vehicle, case, delay=NOMINAL_DELAY) -> Plant:
     return Plant(
         ka=t(case.ka), tau_m=t(case.tau_m if tau_m is None else tau_m), tau_z=t([0.0, 0.0, case.tau_z]), delay=t(delay), sat=t(case.sat),
         gyro_hz=t(vehicle.gyro_filter_hz), notch_hz=t(np.clip(case.hover_hz, 10.0, 495.0)), fltt_hz=t(vehicle.target_filter_hz()),
-        acc_max=t(accel_limits(case)), flex_hz=t(FLEX_HZ_M / vehicle.arm_length), flex_gain=t(0.0),
+        acc_max=t(accel_limits(case)), flex_hz=t(vehicle.spec.bending_hz or FLEX_HZ_M / vehicle.arm_length), flex_gain=t(0.0),
         yaw=np.array([False, False, True]),
         damping=None if damping is None else t(damping),
         ff=None if ff is None else t(ff),

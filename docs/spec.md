@@ -80,6 +80,7 @@ body_size_m = [0.22, 0.14, 0.08]
 payload_position_m = [0.0, 0.0, 0.05]
 payload_size_m = [0.12, 0.12, 0.08]
 inertia_kgm2 = [0.025, 0.030, 0.048]  # Optional measured diagonal [Ixx, Iyy, Izz]
+bending_hz = 45.0               # Optional measured bending mode of the arms, 5 to 400 Hz; default: 15 / arm length in metres
 ```
 
 ## `[motor]`, `[prop]`, `[battery]`, `[esc]`

@@ -342,3 +342,38 @@ def test_a_transition_message_names_only_the_true_causes(tmp_path):
 def test_a_good_transition_gives_no_message(tmp_path, monkeypatch):
     p = transition_log(tmp_path / "good.bin", end="Transition airspeed reached 15.1", reached=15.1)
     assert logs._transitions(p) == []
+
+
+def test_the_reader_in_parts_with_sync_bytes_in_the_data(tmp_path, monkeypatch):
+    """Arrays of 32 numbers (ISBD), a sync sequence in the data of a message, garbage between messages, a cut last message."""
+    head = lambda number, size, name, codes, columns: struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, number, size + 3, name, codes, columns)
+    x = np.random.default_rng(0).integers(-3000, 3000, (300, 3, 32)).astype("<i2")
+    x[::3, 1, 5] = struct.unpack("<h", b"\xa3\x95")[0]
+    x[::3, 1, 6] = 40  # the number of ISBD: these three bytes look like the start of a message
+    body = b"".join(b"\xa3\x95" + bytes([40]) + struct.pack("<QHH", 1000 * i, 7, i % 32) + x[i].tobytes() + b"\0junk" * (i % 50 == 0) for i in range(300))
+    data = head(40, 204, b"ISBD", b"QHHaaa", b"TimeUS,N,seqno,x,y,z") + body + b"\xa3\x95" + bytes([40]) + b"\0" * 50
+    for block in (1 << 25, 1000, 211):
+        monkeypatch.setattr(logs, "BLOCK", block, raising=False)
+        path = tmp_path / f"{block}.bin"
+        path.write_bytes(data)
+        table = logs.read(path, ("ISBD",))["ISBD"]
+        assert np.allclose(table["t"], np.arange(300) * 1e-3)
+        assert (table["seqno"] == np.arange(300) % 32).all()
+        for axis, name in enumerate("xyz"):
+            assert (table[name] == x[:, axis]).all()
+    assert table.get("Q") is None and "x" in table
+
+
+def test_bytes_that_look_like_a_format_row_do_not_change_the_messages(tmp_path):
+    """From a SITL log: raw gyro data had the bytes of an FMT row for message 41 with a wrong length, and sync bytes after it. The
+    reader then lost each message that came after a message 41."""
+    head = lambda number, size, name, codes, columns: struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, number, size + 3, name, codes, columns)
+    x = np.random.default_rng(0).integers(1, 200, (300, 192)).astype("u1")
+    x[200, 7:12] = 0xA3, 0x95, 128, 41, 141
+    x[200, 96:98] = 0xA3, 0x95
+    rows = [b"\xa3\x95" + bytes([40]) + struct.pack("<QHH", 1000 * i, 7, i % 32) + x[i].tobytes()
+            + b"".join(b"\xa3\x95" + bytes([number]) + struct.pack("<Qf", 1000 * i, i) for number in (41, 42)) for i in range(300)]
+    path = tmp_path / "a.bin"
+    path.write_bytes(head(40, 204, b"ISBD", b"QHHaaa", b"TimeUS,N,seqno,x,y,z") + head(41, 12, b"RCIN", b"Qf", b"TimeUS,C1") + head(42, 12, b"RCOU", b"Qf", b"TimeUS,C1") + b"".join(rows))
+    out = logs.read(path, ("ISBD", "RCIN", "RCOU"))
+    assert [len(out[name]["t"]) for name in ("ISBD", "RCIN", "RCOU")] == [300, 300, 300]
