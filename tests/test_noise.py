@@ -189,6 +189,14 @@ def test_copies_of_the_lines_from_the_age_of_the_samples(tmp_path, rotors, mode)
     assert result["wrong"] == "" or result["motors"]
 
 
+def test_wide_noise_has_no_copies_that_hide_a_motor_line(tmp_path):
+    """SITL flight final_quad5_rate: the notch puts the lines of the fast motors below the copy of the noise near 60 Hz, as if this noise were a line."""
+    rotors = (134.0, 136.0, 142.5, 143.0)
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=rotors, mode=(63.0, 16.0, 0.05), kind="rate", white=0.02, tone=0.4,
+                                     params={"INS_RAW_LOG_OPT": 0, "INS_HNTCH_FREQ": 143, "INS_HNTCH_BW": 71, "INS_GYRO_FILTER": 72, "INS_GYRO_RATE": 0}))
+    assert near(result["motors"], rotors, 0.015)
+
+
 @pytest.mark.parametrize("spikes", [0, 60])
 @pytest.mark.parametrize("kind", ["raw", "rate"])
 def test_a_wrong_pole_number_shows_in_the_esc_telemetry(tmp_path, kind, spikes):

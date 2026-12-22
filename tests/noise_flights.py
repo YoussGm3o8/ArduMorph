@@ -164,6 +164,15 @@ CASES = {
     "final_tricopter_mode": case("tricopter", 418, mode=0.9, db=10),
     "final_quadplane_mode": case("quadplane", 419, mode=1.2, db=10),
     "final_quadplane_high25": case("quadplane", 420, notch=1.25, db=None),
+    # after the one error of the fourth holdout: RATE logs only, the correction is for these
+    "again_quad5_rate": case("quad5", 501, log="none", mode=0.55, db=12),
+    "again_quad5_rigid_rate": case("quad5", 502, log="none", mode=0, db=12),
+    "again_deadcat7_rate": case("deadcat7", 503, log="none", mode=0.7, db=12),
+    "again_quad10_rate": case("quad10", 504, log="none", mode=0, db=12),
+    "again_hexa15_rate": case("hexa15", 505, log="none", mode=0.9, db=10),
+    "again_y6_rate": case("y6", 506, log="none", mode=0.75, db=10),
+    "again_quad5_low25_rate": case("quad5", 507, log="none", notch=0.75, db=None),
+    "again_tricopter_off_rate": case("tricopter", 508, log="none", notch=0, db=None),
 }
 
 # vehicles with a mode 25% or more away from 15 / arm length, for `compare`; the second value is the tune profile

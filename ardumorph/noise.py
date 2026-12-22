@@ -45,6 +45,7 @@ GYRO = ("GyrX", "GyrY", "GyrZ")
 RATE = ("R", "P", "Y")
 TYPES = ("GYR", "RATE", "ISBH", "ISBD", "CTUN", "QTUN", "FCNS", "FCN", "IMU", "PARM", "RCOU", "BARO", "ARM", "TILT", "ESC")
 TILTED = 10.0  # deg: with the rotors tilted more than this, a tiltrotor is not in a hover
+LINE_DB = 12.0  # height of a line in a RATE log that can have a copy above the noise: the copy is 14 dB or more lower
 COPY_DB = 4.0  # margin over the theoretical height of a copy of a line in a RATE log (_copies)
 TELEMETRY_BAD = 0.002  # share of invalid RPM samples. The firmware puts the notch at each sample, also at 630000 rpm
 TELEMETRY_HZ = 20.0  # RPM samples each second for a notch that follows them
@@ -497,10 +498,11 @@ def _copies(flight, hz):
         return np.zeros(np.shape(hz), bool)
     f = flight.f
     level = db(np.median(flight.after[flight.steady], 0).mean(0))  # as logged: the copy comes after the filters
-    top = lambda x, reach: np.max([np.interp(x + k * f[1], f, level) for k in range(-reach, reach + 1)], 0)
+    line = np.where(level - _floor(f, level) > LINE_DB, level, -300.0)  # wide noise has only wide copies
+    top_line = lambda x: np.max([np.interp(x + k * f[1], f, line) for k in range(-2, 3)], 0)
     # the age changes by one gyro sample at most, so the phase of the line changes by pi x / rate to each side
-    copy = lambda x: top(x, 2) + 20 * np.log10(np.maximum(np.pi * x / flight.gyro_hz, 1e-6))
-    return np.maximum(copy(_fold(c - hz, flight.hz)), copy(_fold(c + hz, flight.hz))) + COPY_DB > top(hz, 1)
+    copy = lambda x: top_line(x) + 20 * np.log10(np.maximum(np.pi * x / flight.gyro_hz, 1e-6))
+    return np.maximum(copy(_fold(c - hz, flight.hz)), copy(_fold(c + hz, flight.hz))) + COPY_DB > np.max([np.interp(hz + k * f[1], f, level) for k in (-1, 0, 1)], 0)
 
 
 def _comb(flight, spectra):
