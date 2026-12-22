@@ -867,7 +867,7 @@ def analyse(path) -> dict:
         out |= {"wrong": wrong, "changes": [[name, old[name], _round(value)] for name, value in new.items() if old[name] != _round(value)]}
         if out["changes"]:
             poles = next((name for name in ("SERVO_FTW", "SERVO_BLH") if any(flight.params.get(name + key) for key in ("_MASK", "_AUTO", "_BDMASK"))), "")
-            out["condition"] = f"right only if the motors turn at {60 * np.mean(out['motors']):.0f} RPM in this hover and " + (
+            out["condition"] = f"check first: the change is right only if the motors turn at {60 * np.mean(out['motors']):.0f} RPM in this hover and " + (
                 f"a motor has {flight.params.get(poles + '_POLES', 14):.0f} magnets ({poles}_POLES)" if poles else "the pole number of the ESC is the number of magnets of the motor")
             out["phase_new"] = phase(_with(flight, new)) if at else None
     return out
@@ -903,7 +903,7 @@ def text(result) -> list[str]:
     if not result["unsure"]:
         out.append(f"filter verdict: {result['wrong'] or 'the notch and the gyro filter agree with the motor lines'}")
     if result["changes"]:
-        out += ["change: " + show(result["changes"]), result["condition"]]
+        out += [result["condition"], "change: " + show(result["changes"])]
         new = f"take {result['phase_new']:.0f} deg at the crossover, {result['phase']:.0f} deg before" if result["phase_new"] is not None else "have another phase"
         out.append(f"after the change, the filters {new}: tune again before the flight")
     if result["next"]:

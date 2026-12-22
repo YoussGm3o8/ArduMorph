@@ -728,8 +728,8 @@ def test_a_correction_has_its_condition(tmp_path, params, words):
     """A wrong pole number with the lines of the motors under the noise looks like a right log: the user must know the RPM or the magnets."""
     result = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, params=OFF | params))
     says = noise.text(result)
-    line = next(x for x in says if x.startswith("right only if"))
-    assert says.index(line) == next(i for i, x in enumerate(says) if x.startswith("change: ")) + 1 and words in line
+    line = next(x for x in says if x.startswith("check first: "))  # before the change: the user reads it first
+    assert says.index(line) == next(i for i, x in enumerate(says) if x.startswith("change: ")) - 1 and words in line
     assert float(line.split(" RPM")[0].split()[-1]) == pytest.approx(60 * 79.5, rel=0.01)
 
 

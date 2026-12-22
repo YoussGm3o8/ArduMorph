@@ -120,8 +120,8 @@ motor lines: 147.3, 148.9, 151.2, 153.8 Hz, 35 dB over the noise
 bending mode: not found (no peak that stays when the motors change speed)
 filters: gyro noise 9.17 -> 1.78 deg/s, delay 3.9 ms
 filter verdict: the notch is at 119 Hz and takes only 4 dB off the motor noise at 151 Hz
+check first: the change is right only if the motors turn at 9018 RPM in this hover and a motor has 14 magnets (SERVO_BLH_POLES)
 change: INS_HNTCH_FREQ 107.2 -> 150.6, INS_HNTCH_BW 53.6 -> 80.2, INS_HNTCH_REF 0.0725 -> 0.08996
-right only if the motors turn at 9018 RPM in this hover and a motor has 14 magnets (SERVO_BLH_POLES)
 after the change, the filters have another phase: tune again before the flight
 ```
 
@@ -136,8 +136,8 @@ lines that follow the motors: 78.6 Hz (the filters take 17 dB), 157.2 Hz (the fi
 - `lines that follow the motors`: Only with `cannot tell`. The 8 highest lines that change with the motor speed, the lines that agree with the motor outputs, and what the filters take off each line.
 - `bending mode`: A peak that can be the first bending mode of the arms, or the reason why the log does not show one.
 - `filters`: The gyro noise above 20 Hz before and after the filters, and the delay of the filters. The crossover is an estimate from the stick movement.
+- `check first`: The condition of the `change`. Examine it before you use the `change`.
 - `change`: The parameters that correct the filters.
-- `right only if`: The condition of the `change`. Examine it before you use the `change`.
 - `after the change`: The phase of the filters at the crossover, with and without the change. More phase decreases the margins of your gains. Tune again, then fly and analyze again.
 
 A loose part, a belt or a bearing cage can turn with the motors. Its line then looks like a motor line, and it can be the higher one. A blade-pass line looks like the line of a motor with a higher speed. The line at the true motor speed can be under the noise. Thus `analyze` prints a `change` only when the log has all of these:
@@ -149,7 +149,7 @@ A loose part, a belt or a bearing cage can turn with the motors. Its line then l
 - No line above the motor speed that is not a multiple of it.
 - The same filter parameters in the flight and at the end of the log. If you changed them after the landing, fly again.
 
-These checks find most wrong pole numbers, but not all. With a wrong pole number, the RPM can be at the blade-pass lines. If the line at the true motor speed is then more than about 25 dB lower, the log does not show it. If a loose part turns at the wrong RPM, the log also does not show the error. Thus examine the condition that is printed after each `change`:
+These checks find most wrong pole numbers, but not all. With a wrong pole number, the RPM can be at the blade-pass lines. If the line at the true motor speed is then more than about 25 dB lower, the log does not show it. If a loose part turns at the wrong RPM, the log also does not show the error. Thus examine the condition that is printed before each `change`:
 
 1. Measure the RPM of the motors in the hover, for example with a tachometer. Compare it with the printed RPM.
 2. Alternatively, count the magnets of a motor. Compare the number with the printed number.
