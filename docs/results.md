@@ -72,7 +72,7 @@ The five frames flew four seeds each with the specification-only tune. The basel
 - The gust plant had 20 flights: 18 completed, and 5 met both limits. Ten had an axis that the gust hid. Three read below a limit.
 - **The true number of margin failures is 2 of 18.** The two are the same in calm air. The gust does not lower the margin: errors in the airframe do.
 - Two flights did not complete. `x8_coax` seed 1 cannot lift its maximum mass (thrust to weight 0.94). `x8_coax` seed 2 touched the ground after the yaw chirp. Its true margin is 43.7 deg: a third margin loss.
-- The chirp was too small for the gust. With a chirp of twice the size for 60 s, the same estimator reads a known loop within 3 deg and 1 dB (`tests/test_validate.py`).
+- The chirp was too small for the gust. With a larger and longer chirp (60 s), the same estimator reads a known loop within 3 deg and 1 dB (`tests/test_validate.py`).
 
 ### Plant before 2026-12-14 (no sag, ESC delay or braking model)
 

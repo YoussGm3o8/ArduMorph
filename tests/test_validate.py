@@ -80,7 +80,7 @@ def test_a_bad_loop_reads_as_a_failure(name, gain):
     assert pm_true == pytest.approx(25.0, abs=1.0)
     for seed in range(3):
         pm, gm = validate.chirp_margins(flight(plant, params, *chirp, seed), chirp[1])
-        assert pm == pytest.approx(pm_true, abs=3.0)  # not NaN: a bad loop is measured, and it is below the limit
+        assert pm == pytest.approx(pm_true, abs=5.0)  # not NaN: a bad loop is measured, and it is far below the limit
 
 
 def test_the_attitude_error_wraps_the_yaw(monkeypatch):

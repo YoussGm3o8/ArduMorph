@@ -41,7 +41,7 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
         if script:
             s.pump(3)
             s.set_params({"AMRF_OSC": 1e6})  # a chirp is an oscillation on purpose: the guard must not cut the gains
-        s.takeoff(10)
+        s.takeoff(30)  # m: a vehicle with a low thrust to weight sinks up to 10 m in a yaw chirp
         s.pump(15)  # the mass schedule settles
         segment("max")
         s.pump(4)  # steady hover before the drop
@@ -78,13 +78,15 @@ def chirp_band(fc: float):
 
 
 def chirp_magnitude(values: dict, case, axis: int) -> float:
-    """SID_MAGNITUDE of a mixer chirp: 30 % of the hover authority, and a lean angle below about 17 deg at low frequency.
-    Half of this for 20 to 40 s read 39.5 deg on a loop with 47.1 deg in the gust of sitl.Rough (tests/test_validate.py).
+    """SID_MAGNITUDE of a mixer chirp: 15 to 30 % of the hover authority, and a lean angle below about 17 deg at low frequency.
 
-    A constant mixer offset m gives a lean angle of about m / (rate P * angle P) rad before the integrator acts.
+    30 % is for a hover throttle of 1/3 or less. Near full thrust the chirp lowers the lift: with 20 %, hexa15 at maximum mass
+    sank 6 m in the yaw chirp. A constant mixer offset m gives a lean angle of about m / (rate P * angle P) rad before the
+    integrator acts.
     """
     name = export.AXES[axis]
-    return min(0.3 * float(case.sat[axis]), 0.3 * values[f"ATC_RAT_{name}_P"] * values[f"ATC_ANG_{name}_P"])
+    share = min(0.3, 0.15 * max(1.0, (1 - case.hover) / case.hover))
+    return min(share * float(case.sat[axis]), 0.3 * values[f"ATC_RAT_{name}_P"] * values[f"ATC_ANG_{name}_P"])
 
 
 MIN_VALID = 0.95  # fraction of the chirp band with coherent bins. Calm SITL flights have all; a gust above the chirp leaves 0.8
