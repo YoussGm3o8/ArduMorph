@@ -96,8 +96,9 @@ sealed class Pilot(Window window)
         await Click(Find<TextBox>(field));
         Assert.True(Find<TextBox>(field).IsFocused, $"The click on \"{field}\" gave the focus to {TopLevel.GetTopLevel(window)!.FocusManager!.GetFocusedElement()}");
         await Press(PhysicalKey.A, RawInputModifiers.Control);
+        if (text == "") await Press(PhysicalKey.Delete);
         await Type(text);
-        Assert.Equal(text, Find<TextBox>(field).Text);
+        Assert.Equal(text, Find<TextBox>(field).Text ?? "");
     }
 
     public static async Task Settle() { Dispatcher.UIThread.RunJobs(); await Task.Yield(); Dispatcher.UIThread.RunJobs(); }
@@ -577,6 +578,40 @@ public class EaseOfUseTests
             await me.Fill("Propeller diameter", "10");
             await me.Until(() => Marked().Length == 0 && !me.Sees("—"), 10, "end of the mark");
             Assert.True(string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(me.Find<TextBox>("Propeller diameter"))));
+
+            async Task Wrong(string field, string wrong, string right, params string[] marks)
+            {
+                await me.Fill(field, wrong);
+                await me.Until(() => Marked().Length > 0, 10, $"mark for {field} = {wrong}");
+                Assert.Equal(marks.Length == 0 ? [field] : marks, Marked());
+                await me.Fill(field, right);
+                await me.Until(() => Marked().Length == 0, 10, $"end of the mark for {field}");
+            }
+            await Wrong("Max payload (kg)", "20", "0.5");  // the weight is right: the payload is too large
+            await me.Click(me.Find<Expander>("Per-motor overrides"));
+            await me.Click(me.Find<Button>("+ Override motor"));
+            await Wrong("Pitch (in)", "40", "", "Prop (in)", "Pitch (in)");  // the fields of the override, not of the main propeller
+            await Wrong("KV", ".", "");
+
+            var examples = me.All<ComboBox>().First(b => Pilot.Name(b) == "Example");
+            examples.SelectedIndex = examples.Items.IndexOf("Fixed-wing plane");
+            await me.Until(() => me.Sees("Stall speed"), 20, "figures of the plane");
+            await Wrong("Span (mm)", "0", "1800");
+            await Wrong("Span (mm)", "", "1800");  // a blank field that is necessary
+            await Wrong("Max (°)", "90", "20");
+            foreach (var section in me.All<Expander>().ToArray()) section.IsExpanded = false;
+            view.SetFieldForTest("aero.airspeed_min_ms", "50");
+            await me.Until(() => Marked().Length == 2, 10, "a mark in a closed section");  // the minimum and the cruise airspeed: the section opens
+
+            var toml = new JsonArray(File.ReadAllText(Path.Combine(RepoRoot(), "examples", "quadplane.toml"))).ToJsonString();
+            Assert.True(view.Load(JsonNode.Parse(await App.Tuner("read", toml, null, _ => { }, default))!["result"]!.AsObject()));
+            await me.Until(() => Marked().Length == 0, 10, "end of the marks for another vehicle");
+            view.SetFieldForTest("aero.airspeed_min_ms", "");
+            view.SetFieldForTest("vtol.assist_speed_ms", "16");
+            await me.Until(() => finished.ToArray()[^1].Contains("\"assist_speed_ms\":16"), 10, "check");
+            Assert.Empty(Marked());
+            await view.InvokeTuneForTest();
+            Assert.Equal(2, Marked().Length);  // only the tune knows this limit
         }
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }

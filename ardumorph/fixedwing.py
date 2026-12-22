@@ -109,7 +109,7 @@ def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -
     lifts = [lift_z(a) for a in grid]
     k = int(np.argmax(lifts))
     if lifts[k] < mass * G * 0.5:
-        raise SpecError(f"wings cannot generate enough lift at {airspeed:.1f} m/s for {mass:.2f} kg; increase airspeed_min_ms or wing area")
+        raise SpecError(f"wings cannot generate enough lift at {airspeed:.1f} m/s for {mass:.2f} kg; increase aero.airspeed_min_ms or the wing area")
     lo, hi = float(grid[max(k - 1, 0)]), float(grid[min(k + 1, len(grid) - 1)])
     for _ in range(30):  # ternary search of the peak between the grid points
         m1, m2 = lo + (hi - lo) / 3, hi - (hi - lo) / 3

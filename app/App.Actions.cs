@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 
@@ -178,25 +179,70 @@ public partial class MainView
         return (reply["result"], reply["details"] is { } details ? $"{reply["error"]}\n{details}" : (string?)reply["error"], [.. (reply["fields"] as JsonArray ?? []).Select(f => (string)f!)]);
     }
 
+    // Each number box that is in use, with its path in the specification. Required: a blank box is an error.
+    IEnumerable<(TextBox Box, string Path, double Scale, bool Required)> Inputs()
+    {
+        for (var i = 0; i < Fields.Length; i++)
+        {
+            var (group, path, scale) = (Fields[i].Group, Fields[i].Path, Fields[i].Scale);
+            if (!GroupShown(group)) continue;
+            var some = boxes[i].Any(b => !string.IsNullOrWhiteSpace(b.Text));  // all the numbers of a vector, or none
+            foreach (var box in boxes[i]) yield return (box, path == "payload" ? "mass.max_kg" : path, scale, some);
+        }
+        for (var i = 0; i < (Custom || explicitMotors ? rows.Count : 0); i++)
+            foreach (var box in rows[i].Position) yield return (box, $"motors[{i}].position_m", 1000, true);
+        for (var i = 0; i < (Custom || explicitMotors ? 0 : overrideRows.Count); i++)
+        {
+            var r = overrideRows[i];
+            var motor = $"motors[{(Number(r.Index.Text) ?? 0) - 1}].";
+            yield return (r.Index, $"motors[{i}].index", 1, true);
+            foreach (var (box, key) in new[] { (r.PropIn, "diameter_in"), (r.PitchIn, "pitch_in"), (r.Blades, "blades"), (r.Kv, "kv"), (r.StatorD, "stator_diameter_mm"), (r.StatorH, "stator_height_mm"), (r.CantDeg, "axis") })
+                yield return (box, motor + key, 1, false);
+        }
+        if (!GroupShown("wing")) yield break;
+        for (var i = 0; i < wingRows.Count; i++)
+            for (var j = 0; j < WingColumns.Length; j++)
+                yield return (wingRows[i].Boxes[j], $"wings[{i}].{WingColumns[j].Key}", WingColumns[j].Scale, j is not (4 or 5));
+        for (var i = 0; i < (VtolKind() != null ? surfaceRows.Count : 0); i++)
+        {
+            var r = surfaceRows[i];
+            foreach (var (box, key) in new[] { (r.WingIdx, "wing"), (r.SpanStart, "span_fraction"), (r.SpanEnd, "span_fraction"), (r.ChordFrac, "chord_fraction"), (r.MaxDeg, "max_deg"), (r.TauMs, "tau_s") })
+                yield return (box, $"surfaces[{i}].{key}", 1, true);
+        }
+    }
+
     // A red line on the fields of an error and on the fields with no number. A screen reader reads the reason.
     void MarkWrong(string? problem, string[] paths)
     {
-        void Mark(TextBox box, string path, double scale)
+        var wrong = new Dictionary<TextBox, string>();
+        if (problem != null)
+            foreach (var (box, path, scale, required) in Inputs())
+                if (string.IsNullOrWhiteSpace(box.Text) ? required : Number(box.Text, scale) == null) wrong[box] = "Enter a number.";
+                else if (paths.Contains(path)) wrong[box] = problem;
+        foreach (var box in marked.Where(b => !wrong.ContainsKey(b)))
         {
-            var wrong = problem != null && (paths.Contains(path) || !string.IsNullOrWhiteSpace(box.Text) && Number(box.Text, scale) == null);
-            box.Classes.Set("wrong", wrong);
-            Avalonia.Automation.AutomationProperties.SetHelpText(box, wrong ? problem! : "");
+            box.Classes.Remove("wrong");
+            Avalonia.Automation.AutomationProperties.SetHelpText(box, "");
         }
-        for (var i = 0; i < Fields.Length; i++)
-            foreach (var box in boxes[i]) Mark(box, GroupShown(Fields[i].Group) ? Fields[i].Path : "", Fields[i].Scale);
-        for (var i = 0; i < wingRows.Count; i++)
-            for (var j = 0; j < WingColumns.Length; j++)
-                Mark(wingRows[i].Boxes[j], $"wings[{i}].{(j < 6 ? WingColumns[j].Key : "position_m")}", WingColumns[j].Scale);
+        foreach (var (box, why) in wrong)
+        {
+            if (!marked.Contains(box))
+                foreach (var section in box.GetLogicalAncestors().OfType<Expander>()) section.IsExpanded = true;  // a mark in a closed section shows nothing
+            box.Classes.Set("wrong", true);
+            Avalonia.Automation.AutomationProperties.SetHelpText(box, why);
+        }
+        marked = [.. wrong.Keys];
     }
 
     async Task<(JsonNode? Result, string? Error)> Long(string name, JsonNode?[] arguments, bool steps = true, byte[]? log = null)
     {
-        if (!tune.IsEnabled) return (null, "Wait until the current operation ends.");
+        var (result, error, _) = await LongAsk(name, arguments, steps, log);
+        return (result, error);
+    }
+
+    async Task<(JsonNode? Result, string? Error, string[] Fields)> LongAsk(string name, JsonNode?[] arguments, bool steps = true, byte[]? log = null)
+    {
+        if (!tune.IsEnabled) return (null, "Wait until the current operation ends.", []);
         tune.IsEnabled = false;
         outputDrawer.IsVisible = true;
         uploadButton.IsVisible = false;  // an upload that waits for a click belongs to the operation before this one
@@ -205,7 +251,7 @@ public partial class MainView
         bar.Value = 0;
         stop.IsVisible = Desktop;
         tune.IsVisible = !Desktop;  // Stop takes the place of the tune button, so the toolbar keeps its width
-        try { return await Call(name, arguments, log, stopping.Token); }
+        try { return await Ask(name, arguments, log, stopping.Token); }
         finally
         {
             var old = stopping;
@@ -301,8 +347,9 @@ public partial class MainView
         outputDrawer.IsVisible = true;
         result.Text = "Computing tune…";
         var profile = sport.IsChecked == true ? "sport" : "standard";
-        var (r, problem) = await Long("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model), JsonValue.Create(profile)], true);
+        var (r, problem, wrong) = await LongAsk("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model), JsonValue.Create(profile)], true);
         if (mine != edits) problem = "Airframe changed during tuning. Run tune again.";
+        else if (r == null) MarkWrong(problem, wrong);  // some limits are in the tune only
         if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
 
         var factor = (double?)r["factor"] ?? 1.0;

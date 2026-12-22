@@ -170,6 +170,7 @@ public partial class MainView : UserControl
     readonly CheckBox sport = new() { Content = "Sport", IsChecked = false, IsVisible = false, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly CheckBox firstFlight = new() { Content = "Gentle first flight", [ToolTip.TipProperty] = "On: the tune lowers the bandwidth (how fast the loops respond) to 70% for calmer gains on the first flight. Off: full bandwidth.", IsChecked = true, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly List<MotorRow> rows = [];
+    TextBox[] marked = [];  // the boxes with a red line
     readonly List<OverrideRow> overrideRows = [];
     readonly List<WingRow> wingRows = [];
     internal readonly List<SurfaceRow> surfaceRows = [];

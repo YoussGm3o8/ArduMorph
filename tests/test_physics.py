@@ -497,5 +497,5 @@ def test_a_weight_in_grams_gets_a_hint_about_the_unit():
     with pytest.raises(SpecError, match=r"cannot lift 1100.00 kg.*Is the weight in kilograms\?"):
         analyze(parse_spec(d))
     d["mass"].update(min_kg=5.0, max_kg=6.0)
-    with pytest.raises(SpecError, match=r"cannot lift 5.00 kg: maximum thrust is [0-9.]+ kg$"):
+    with pytest.raises(SpecError, match=r"cannot lift 5.00 kg \(mass.min_kg\): maximum thrust is [0-9.]+ kg$"):
         analyze(parse_spec(d))

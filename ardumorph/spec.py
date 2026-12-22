@@ -317,8 +317,8 @@ PROPULSION_KEYS = {"motor": "kv", "prop": "diameter_in", "battery": "cells"}  # 
 def _default_non_multirotor(d: dict, low: float, has_heli: bool, is_plane: bool):
     if not (has_heli or is_plane):
         return
-    diam_in = round(_num(d["heli"], "rotor_diameter_m", "heli") / 0.0254, 2) if has_heli else 10.0
-    blades = d["heli"].get("blades", 2) if has_heli else 2
+    diam_in = round(_positive(_num(d["heli"], "rotor_diameter_m", "heli"), "heli.rotor_diameter_m") / 0.0254, 2) if has_heli else 10.0
+    blades = _positive(_num(d["heli"], "blades", "heli", default=2), "heli.blades") if has_heli else 2
     defaults = {"prop": {"diameter_in": diam_in, "pitch_in": 6.0, "blades": blades, "mass_kg": 0.02},
                 "motor": {"kv": 900, "resistance_ohm": 0.1, "no_load_current_a": 0.5, "mass_kg": 0.08, "stator_diameter_mm": 28},
                 "battery": {"cells": 6 if has_heli else 4, "mass_kg": 0.2 * low}}
@@ -335,8 +335,8 @@ def _reference_arm(d: dict, motors: list, diameter_in: float, has_heli: bool, is
     if has_heli:
         return 0.4 * _positive(_num(d["heli"], "rotor_diameter_m", "heli"), "heli.rotor_diameter_m")
     if is_plane:
-        w0 = d["wing"] if "wing" in d else (d["wings"][0] if isinstance(d.get("wings"), list) and d["wings"] else {})
-        return 0.3 * _positive(_num(w0, "span_m", "wing"), "wing.span_m")
+        w0, where = (d["wing"], "wing") if "wing" in d else (d["wings"][0] if isinstance(d.get("wings"), list) and d["wings"] else {}, "wings[0]")
+        return 0.3 * _positive(_num(w0, "span_m", where), f"{where}.span_m")
     arm = sum(math.hypot(*_vec(m, "position_m", f"motors[{i}]")[:2]) for i, m in enumerate(motors)) / max(len(motors), 1)
     if frame_class in (8, 9):
         return max(arm, d.get("vanes", {}).get("arm_m", 0.5 * diameter_in * 0.0254), 0.1)
@@ -383,7 +383,7 @@ def motor_estimates(stator_diameter_mm: float, stator_height_mm: float, kv: floa
 
 
 def _estimate_motor_and_prop(prop: dict, motor: dict, diameter: float, estimate):
-    estimate("prop", "mass_kg", prop_mass(diameter, _num(prop, "blades", "prop")))
+    estimate("prop", "mass_kg", prop_mass(diameter, _positive(_num(prop, "blades", "prop"), "prop.blades")))
     if any(k not in motor for k in ("mass_kg", "resistance_ohm", "no_load_current_a")) or "stator_height_mm" in motor:
         wide = _positive(_num(motor, "stator_diameter_mm", "motor"), "motor.stator_diameter_mm")
         high = _positive(_num(motor, "stator_height_mm", "motor"), "motor.stator_height_mm")
@@ -557,9 +557,9 @@ def _wings(d, allow_low_incidence=False):
     if aero["cd0"] < 0 or aero["body_drag_area"] < 0:
         raise SpecError(f"{a_where}.cd0 and {a_where}.body_drag_area_m2 must be >= 0")
     if aero["airspeed_min"] is not None and aero["airspeed_min"] >= aero["cruise"]:
-        raise SpecError(f"{a_where}.airspeed_min_ms must be < cruise_ms")
+        raise SpecError(f"{a_where}.airspeed_min_ms must be < {a_where}.cruise_ms")
     if aero["airspeed_max"] is not None and aero["airspeed_max"] <= aero["cruise"]:
-        raise SpecError(f"{a_where}.airspeed_max_ms must be > cruise_ms")
+        raise SpecError(f"{a_where}.airspeed_max_ms must be > {a_where}.cruise_ms")
     for key, limit in (("airspeed_min", 100), ("airspeed_max", 200)):  # AIRSPEED_MIN and AIRSPEED_MAX ranges
         if aero[key] is not None and aero[key] > limit:
             raise SpecError(f"{a_where}.{key}_ms must be at most {limit} m/s (the firmware range of AIRSPEED_{key[-3:].upper()})")
@@ -821,11 +821,12 @@ def _validate_spec(spec: Spec, frame: dict):
             raise SpecError(f"{name} must be >= 0, got {value}")
     if not 1 <= spec.cells <= 14:
         raise SpecError("battery.cells must be from 1 to 14")
+    _between(spec.kv, "motor.kv", 5, 50000)
     if not 0 < spec.cell_v_min < spec.cell_v_max:
         raise SpecError("battery.cell_v_min must be > 0 and < battery.cell_v_max")
     if spec.cells * spec.cell_v_min < 2.0 or spec.cells * spec.cell_v_max > 63.0:  # MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX ranges
-        raise SpecError(f"battery.cells * cell_v_min ({spec.cells * spec.cell_v_min:g} V) must be at least 2 V and "
-                        f"battery.cells * cell_v_max ({spec.cells * spec.cell_v_max:g} V) at most 63 V (the firmware ranges of MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX)")
+        raise SpecError(f"battery.cells * battery.cell_v_min ({spec.cells * spec.cell_v_min:g} V) must be at least 2 V and "
+                        f"battery.cells * battery.cell_v_max ({spec.cells * spec.cell_v_max:g} V) at most 63 V (the firmware ranges of MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX)")
     if len(spec.rotors) > 16:
         raise SpecError(f"{len(spec.rotors)} motors are too many: ArduPilot has 16 servo channels")
     if not (isinstance(spec.name, str) and re.fullmatch(r"[\w.-]+", spec.name)
@@ -852,7 +853,7 @@ def _validate_spec(spec: Spec, frame: dict):
     if spec.heli is None and spec.rotors:
         ratio = spec.prop_pitch / spec.prop_diameter
         if not 0.25 <= ratio <= 1.0:
-            raise SpecError(f"prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
+            raise SpecError(f"prop.pitch_in / prop.diameter_in = {ratio:.2f} is outside the model range 0.25 to 1.0")
     if (spec.frame_class is None) != (spec.frame_type is None):
         raise SpecError("frame.class and frame.type must be given together")
     if spec.heli is not None:

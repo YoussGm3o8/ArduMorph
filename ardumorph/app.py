@@ -24,10 +24,12 @@ _PLAIN = {
     "frame.size_m": "the frame size", "frame.class": "the frame class", "frame.type": "the frame type",
     "battery.cells": "the battery cells", "battery.cell_v_min": "the minimum cell voltage", "battery.cell_v_max": "the maximum cell voltage",
     "motor.stator_diameter_mm": "the stator diameter", "motor.stator_height_mm": "the stator height",
+    "motor.mass_kg": "the weight of one motor", "motor.no_load_current_a": "the no-load current of the motor",
+    "prop.mass_kg": "the weight of one propeller", "battery.mass_kg": "the battery weight", "mass.arm_kg": "the weight of one arm",
     "motor.kv": "the motor KV", "motor.resistance_ohm": "the motor resistance", "motor.tau_s": "the motor lag",
     "prop.diameter_in": "the propeller diameter", "prop.pitch_in": "the propeller pitch",
     "prop.thrust_max_n": "the thrust of one motor", "prop.torque_scale": "the propeller torque scale", "prop.blades": "the propeller blades",
-    "prop pitch/diameter": "propeller pitch divided by diameter", "esc.telemetry": "ESC telemetry",
+    "esc.telemetry": "ESC telemetry",
     "wing.span_m": "the wing span", "wing.area_m2": "the wing area", "wing.incidence_deg": "the wing angle",
     "wing.dihedral_deg": "the wing dihedral", "wing.sweep_deg": "the wing sweep", "wing.cm0": "the wing pitching moment",
     "wing.position_m": "the wing centre", "wing.mass_kg": "the wing weight", "wing.cruise_ms": "the cruise airspeed",
@@ -54,15 +56,9 @@ _PLAIN = {
 }
 
 
-# words in a message with no field name -> the fields that it is about
-_ABOUT = {"prop pitch/diameter": ("prop.diameter_in", "prop.pitch_in"), "cannot lift": ("mass.min_kg", "mass.max_kg"),
-          "hover throttle at": ("mass.min_kg", "mass.max_kg"), "is less than motors + props": ("mass.min_kg",)}
-
-
 def _fields(text: str) -> list[str]:
     """The specification fields that an error message is about: the app marks them."""
-    named = [m[0] for m in re.finditer(r"\b([a-z_]+)(?:\[\d+\])?\.([a-z_]\w*)", text) if m[2] in spec.KEYS.get(m[1], ())]
-    return list(dict.fromkeys(named + [f for words, fields in _ABOUT.items() if words in text for f in fields]))
+    return list(dict.fromkeys(m[0] for m in re.finditer(r"\b([a-z_]+)(?:\[\d+\])?\.([a-z_]\w*)", text) if m[2] in spec.KEYS.get(m[1], ())))
 
 
 def _figures(v) -> list[dict]:

@@ -87,7 +87,8 @@ def test_a_tandem_round_trips_and_a_wing_error_names_the_wing():
 
 @pytest.mark.parametrize("change,fields", [
     ({"prop.diameter_in": 0}, ["prop.diameter_in"]), ({"mass.max_kg": 0.1}, ["mass.max_kg", "mass.min_kg"]), ({"battery.cells": 40}, ["battery.cells"]),
-    ({"prop.pitch_in": 45}, ["prop.diameter_in", "prop.pitch_in"]), ({"mass.min_kg": 1100, "mass.max_kg": 2100}, ["mass.max_kg", "mass.min_kg"]),
+    ({"prop.pitch_in": 45}, ["prop.diameter_in", "prop.pitch_in"]), ({"mass.min_kg": 1100, "mass.max_kg": 2100}, ["mass.min_kg"]),
+    ({"mass.max_kg": 20}, ["mass.max_kg"]), ({"prop.blades": 0}, ["prop.blades"]), ({"motor.kv": 92000}, ["motor.kv"]), ({"battery.mass_kg": 470}, ["battery.mass_kg", "mass.min_kg"]),
     ({"mass.min_kg": None}, ["mass.min_kg"]), ({"frame.class": 99}, [])])
 def test_an_error_tells_which_fields_it_is_about(change, fields):
     """The app marks these fields. Before, it showed only the text at the top of the window."""
@@ -99,6 +100,32 @@ def test_an_error_tells_which_fields_it_is_about(change, fields):
             del d[table][key]
     answer = call("check", d)
     assert answer["error"] and sorted(answer.get("fields", [])) == fields
+
+
+def test_an_error_marks_the_field_that_has_the_wrong_value():
+    """Each number of these examples, one at a time, with a wrong value: the reply has the path of that field."""
+    skip = {"frame.class", "frame.type"}  # a list in the app, not a text field
+    for name in ("quad10", "heli500", "plane", "quadplane"):
+        d = example(name)
+        tables = [(k + ".", v) for k, v in d.items() if isinstance(v, dict)]
+        tables += [(f"{k}[{i}].", row) for k, v in d.items() if isinstance(v, list) for i, row in enumerate(v)]
+        for prefix, table in tables:
+            for key, old in list(table.items()):
+                if isinstance(old, (int, float)) and not isinstance(old, bool) and prefix + key not in skip:
+                    for wrong in (0, -1):
+                        table[key] = wrong
+                        answer = call("check", d)
+                        assert "error" not in answer or prefix + key in answer.get("fields", []), (name, prefix + key, wrong, answer)
+                    table[key] = old
+
+
+def test_an_error_of_a_motor_override_is_not_about_the_main_motor():
+    d = example("quad10")
+    d["frame"]["size_m"] = 0.5
+    d["motors"] = [{"index": 2, "pitch_in": 20}]
+    assert call("check", d)["fields"] == ["motors[1].pitch_in", "motors[1].diameter_in"]
+    d["motors"] = [{"index": 2, "resistance_ohm": 500}]
+    assert call("check", d)["fields"] == ["motors[1].resistance_ohm", "motors[1].no_load_current_a"]
 
 
 def test_the_desktop_worker_serve_protocol():

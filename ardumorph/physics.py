@@ -5,6 +5,7 @@ dimensionless morphology invariants. Formulas are in docs/method.md.
 """
 
 import math
+import re
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -169,7 +170,7 @@ def _rotor_props(spec: Spec, base_prop: Propulsion) -> list[Propulsion] | None:
     if not any(getattr(r, f) is not None for r in spec.rotors for f in fields):
         return None
     out = []
-    for r in spec.rotors:
+    for i, r in enumerate(spec.rotors):
         if all(getattr(r, f) is None for f in fields):
             out.append(base_prop)
             continue
@@ -178,8 +179,11 @@ def _rotor_props(spec: Spec, base_prop: Propulsion) -> list[Propulsion] | None:
             sub = replace(sub, thrust_max=None)  # prop.thrust_max_n is measured for the base motor and propeller, not this one
         ratio = sub.prop_pitch / sub.prop_diameter
         if not 0.25 <= ratio <= 1.0:
-            raise SpecError(f"motor prop pitch/diameter = {ratio:.2f} is outside the model range 0.25 to 1.0")
-        p = propulsion(sub)
+            raise SpecError(f"motors[{i}].pitch_in / motors[{i}].diameter_in = {ratio:.2f} is outside the model range 0.25 to 1.0")
+        try:
+            p = propulsion(sub)
+        except SpecError as e:  # the fields of this motor, not of the main one
+            raise SpecError(re.sub(r"\b(motor|prop)\.", f"motors[{i}].", str(e))) from None
         p.expo = base_prop.expo
         out.append(p)
     return out
@@ -210,6 +214,10 @@ def mass_properties(spec: Spec, payload: float):
         rotor_mass = spec.heli.blades * spec.heli.blade_mass * (2 if spec.heli.dual_separation else 1)
     body = spec.mass_min - rotor_mass - n * spec.arm_mass - spec.battery_mass - sum(w.mass for w in spec.wings)
     if body <= 0:
+        for name, mass in (("motor.mass_kg", spec.motor_mass), ("prop.mass_kg", spec.prop_mass), ("mass.arm_kg", spec.arm_mass), ("battery.mass_kg", spec.battery_mass),
+                           *((f"wings[{i}].mass_kg", w.mass) for i, w in enumerate(spec.wings))):
+            if mass >= spec.mass_min:
+                raise SpecError(f"{name} ({mass:.4g} kg) must be less than mass.min_kg ({spec.mass_min:.4g} kg)")
         raise SpecError(f"mass.min_kg is less than motors + props + arms + battery + wings by {-body:.3f} kg")
     # (mass, centre, inertia about own centre)
     parts = [(body, np.zeros(3), _box_inertia(body, spec.body_size)),
@@ -427,7 +435,7 @@ def _vectored_yaw(spec: Spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate, props)
-    hover, twr = _solve_hover_throttle(mass, b[3], factors, prop, props, _correction(spec))
+    hover, twr = _solve_hover_throttle(spec, mass, b[3], factors, prop, props)
 
     x = hover * factors[:, 3]
     h = 1e-3
@@ -455,12 +463,13 @@ def _correction(spec: Spec) -> float:
     return spec.site_correction if spec.air != 1.0 else 1.0
 
 
-def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop: Propulsion, props, correction: float) -> tuple[float, float]:
+def _solve_hover_throttle(spec: Spec, mass: float, up: np.ndarray, factors: np.ndarray, prop: Propulsion, props) -> tuple[float, float]:
     """Solve hover throttle in [0, 1] and thrust-to-weight ratio for mass. The limit is for the value that the firmware learns (learned_hover)."""
     lift = lambda x: float(up @ _thrust_vec(prop, props, x * factors[:, 3]))
-    max_lift = lift(1.0)
+    max_lift, correction = lift(1.0), _correction(spec)
+    weight = f"{mass:.2f} kg (mass.{'max' if mass > spec.mass_min + 1e-6 else 'min'}_kg)"
     if max_lift <= mass * G:
-        raise SpecError(f"the vehicle cannot lift {mass:.2f} kg: maximum thrust is {max_lift / G:.2f} kg"
+        raise SpecError(f"the vehicle cannot lift {weight}: maximum thrust is {max_lift / G:.2f} kg"
                         + (". Is the weight in kilograms?" if mass * G > 30 * max_lift else ""))
     lo, hi = 0.0, 1.0
     for _ in range(50):
@@ -468,7 +477,7 @@ def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop
         lo, hi = (mid, hi) if lift(mid) < mass * G else (lo, mid)
     hover = 0.5 * (lo + hi)
     if hover * correction > HOVER_MAX:
-        raise SpecError(f"hover throttle at {mass:.2f} kg is {hover * correction:.2f}; the firmware limit is {HOVER_MAX}")
+        raise SpecError(f"hover throttle at {weight} is {hover * correction:.2f}; the firmware limit is {HOVER_MAX}")
     return hover, max_lift / (mass * G)
 
 
@@ -654,7 +663,7 @@ def _non_matrix_mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, 
     """MassCase for Tricopter (7), SingleCopter (8), CoaxCopter (9), Bicopter (10)."""
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate, props)
-    hover, twr = _solve_hover_throttle(mass, b[3], factors, prop, props, _correction(spec))
+    hover, twr = _solve_hover_throttle(spec, mass, b[3], factors, prop, props)
     x = hover * factors[:, 3]
     xc = np.clip(x, 1e-3, 1 - 1e-3)
     slope = (_thrust_vec(prop, props, xc + 1e-3) - _thrust_vec(prop, props, xc - 1e-3)) / 2e-3
@@ -689,7 +698,7 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
     # Approximate max collective thrust: C_T_max ~ 0.015 for typical symmetric airfoil at collective_max
     t_max = 0.5 * RHO * area_disk * (omega * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0)) * (2 if h.dual_separation else 1)
     if t_max <= thrust:
-        raise SpecError(f"helicopter rotor cannot lift {mass:.2f} kg (max thrust {t_max / G:.2f} kg)")
+        raise SpecError(f"helicopter rotor cannot lift {mass:.2f} kg (mass.{'max' if mass > spec.mass_min + 1e-6 else 'min'}_kg): maximum thrust is {t_max / G:.2f} kg")
     hover = min(max(thrust / t_max, 0.15), 0.65)
     twr = t_max / thrust
     n_heads = 2 if h.dual_separation else 1
@@ -796,7 +805,7 @@ def analyze(spec: Spec) -> Vehicle:
         # to the outputs, so invert the effectiveness per unit output, not per newton: the thrust slope at hover for the
         # roll, pitch and yaw columns, and thrust over output at hover for the throttle column (no moment in hover).
         for _ in range(3):
-            hover, _ = _solve_hover_throttle(mass, b[3], factors, prop, props, _correction(spec))
+            hover, _ = _solve_hover_throttle(spec, mass, b[3], factors, prop, props)
             x = np.clip(hover * factors[:, 3], 1e-3, 1 - 1e-3)
             slope = (_thrust_vec(prop, props, x + 1e-3) - _thrust_vec(prop, props, x - 1e-3)) / 2e-3
             factors = mixer_factors(spec, b * slope[None, :])
