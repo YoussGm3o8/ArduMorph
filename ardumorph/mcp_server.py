@@ -206,7 +206,7 @@ def analyze_log(
     """Measure a flight with the tune: gain cuts of the oscillation guard, rate errors, the lowest Dmod (below 1: the slew limiter worked), failed transitions with the reason
     and, with SYSID chirps, the phase margin "pm" (deg, 45 or more is good) and gain margin "gm" (dB, 6 or more is good). null: the response has no crossing in the band of the chirp, or the measurement is not valid.
     "noise" has the motor noise and the filters. A change of a parameter there is right only if the "Check first" line before it is true: ask the user.
-    "flown" (with spec) has the margins without a chirp as [low, high]. "verdict": good, near (the limit), unknown (wind), high or low (the gains are too high or too low) or wrong (too little margin): for these three, calibrate_airframe, then tune_airframe.
+    "flown" (with spec) has the margins without a chirp as [low, high]. "verdict": good, near (the limit), unknown (wind), high (gains), low (gains, or I or angle P is too high) or wrong (too little margin): for these three, calibrate_airframe, then tune_airframe.
     The numbers are for calm air. They do not include an ESC with more than about 7 ms of delay or a frame that is softer than usual."""
     out = app.analyze_log(None if spec is None else _spec(spec), str(Path(log).expanduser()))
     out |= {k: v for k, v in out.pop("calibration", {}).items() if k.startswith("flown")}

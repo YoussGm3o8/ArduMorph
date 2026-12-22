@@ -99,9 +99,10 @@ public partial class MainView
                     };
                 })));
                 logPanel.Children.Add(Text((wrong ? "These gains do not fit the vehicle. Make a new tune."
-                    : verdicts.Contains("near") ? "The vehicle is stable, but a margin can be below the limit. A new tune has more margin."
+                    : verdicts.Contains("near") ? "A margin can be below the limit. A new tune has more margin."
                     : verdicts.Contains("unknown") ? "" : "The gains fit this vehicle.")
-                    + (verdicts.Contains("unknown") ? " Wind or small stick movements hide an axis. Fly again in calm air." : "")
+                    + (verdicts.Contains("low") ? " Too low can also show an I gain or an angle P that is too high." : "")
+                    + (!wrong && verdicts.Contains("unknown") ? " Wind or small stick movements hide an axis. Fly again in calm air." : "")
                     + (verdicts.Length > 0 && (string?)flown[0]!["source"] == "parameters" ? " The log has no PID messages, so the gains are those of its parameters." : "")));
                 var retune = UiTheme.ToolButton("Make a new tune from this log", () => Safe(async () =>
                 {
