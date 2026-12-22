@@ -273,11 +273,11 @@ def test_the_propeller_and_battery_catalogs_give_valid_tables():
     for p in props:
         assert p["source"].startswith("https://")
         assert "mass_kg" not in p or 1 / 3 < p["mass_kg"] / spec.prop_mass(p["diameter_in"], p["blades"]) < 3
-        spec.parse_spec(dict(SHORT, prop={k: v for k, v in p.items() if k not in ("name", "source")}))  # in the model range
+        spec.parse_spec(dict(SHORT, prop={k: v for k, v in p.items() if k not in ("name", "source", "library")}))  # in the model range
     for b in packs:
         assert b["source"].startswith("https://")
         d = json.loads(json.dumps(SHORT))
-        d["battery"] = {k: v for k, v in b.items() if k not in ("name", "source")}
+        d["battery"] = {k: v for k, v in b.items() if k not in ("name", "source", "library")}
         spec.parse_spec(d)  # chemistry, cells in the firmware voltage range, positive values
     assert "error" in call("parts", "motors")
 
