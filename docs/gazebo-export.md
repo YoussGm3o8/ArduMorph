@@ -60,7 +60,7 @@ A STEP file of the whole multirotor, tiltrotor or QuadPlane can replace the stan
     ardumorph gazebo-export drone.toml out/drone --step drone.step
     ```
 
-In the desktop app, click **Import STEP file…**, then **Export to Gazebo…**. **Turn the nose 90°** corrects the front.
+In the desktop app, click **Import STEP file…**, then **Export to Gazebo…**. **Turn the nose 90°** corrects the front. It also reads the file again after an import that failed.
 
 The STEP file gives the look and the height above the ground. The mass, the inertia and the thrust come from the specification. The contact with the ground is a box, not the exact shape.
 
