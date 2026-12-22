@@ -30,6 +30,10 @@ SPREAD = 1.45  # speed of the fastest rotor over the speed of the slowest: below
 NOTCH_DB = -6.0  # the notch takes at least this off the power of the motor lines
 STICK_COHERENCE = 0.8  # of the stick movement and the rate, for the crossover: with 0.6, one SITL log gave 29 Hz for a loop of 6 Hz
 MOTOR_FUNCTIONS = (*range(33, 41), *range(82, 86))  # SERVOn_FUNCTION of motor 1 to 12
+SERVOS = {7: (39,), 8: (33, 34, 35, 36), 9: (33, 34, 35, 36)}  # FRAME_CLASS: motor functions that are a servo (tail of a Tricopter, flaps)
+SPEED_CURVE = 0.8  # motor speed over the throttle of its ESC, as a power: within 1.3% on the reference set, from 0.19 to 0.94
+SPEED_CURVES = (0.8, 0.6, 0.7, 0.9, 1.0, 1.1)  # the comb tries each: a real ESC and propeller can have another one
+SLOW_MODE = 25.0  # Hz: below this the steps of the 1 s windows are more than 5% of the frequency
 MOTOR_LAG = 0.06  # s, thrust lag for the crossover: within about 30% of the calibrated model on the SITL reference set
 RAW = "raw gyro"
 RATE_ONLY = "filtered gyro (RATE)"
@@ -304,18 +308,18 @@ def _activity(log, middle):
 
 
 def _commands(log, params, middle):
-    """Flight.commands from the output of each motor (RCOU) and the thrust curve of ArduPilot."""
-    get = lambda name, default: float(params.get("Q_M_" + name, params.get("MOT_" + name, default)))
-    low, high, first, last, expo = (get(*x) for x in (("PWM_MIN", 1000), ("PWM_MAX", 2000), ("SPIN_MIN", 0.15), ("SPIN_MAX", 0.95), ("THST_EXPO", 0.65)))
-    channels = [f"C{k}" for k in range(1, 15) if params.get(f"SERVO{k}_FUNCTION") in MOTOR_FUNCTIONS]
-    if "RCOU" not in log or not channels or not high > low or not last > first or not set(channels) <= log["RCOU"].keys():
+    """Flight.commands from the output of each motor (RCOU)."""
+    get = lambda name, default: float(params.get("Q_" + name, params.get(name, default)))
+    low, high = get("M_PWM_MIN", params.get("MOT_PWM_MIN", 1000)), get("M_PWM_MAX", params.get("MOT_PWM_MAX", 2000))
+    motors = set(MOTOR_FUNCTIONS) - set(SERVOS.get(int(get("FRAME_CLASS", 1)), ()))
+    channels = [f"C{k}" for k in range(1, 15) if params.get(f"SERVO{k}_FUNCTION") in motors]
+    if "RCOU" not in log or not channels or not high > low or not set(channels) <= log["RCOU"].keys():
         return np.empty((0, len(middle)))
     rows, out = log["RCOU"], []
     t = rows["t"]
     a, b = np.searchsorted(t, middle - 0.5), np.searchsorted(t, middle + 0.5)
     for channel in channels:
-        x = np.clip(((rows[channel] - low) / (high - low) - first) / (last - first), 0, 1)
-        speed = np.r_[0, np.cumsum(np.sqrt((1 - expo) * x + expo * x * x))]
+        speed = np.r_[0, np.cumsum(np.clip((rows[channel] - low) / (high - low), 0, 1) ** SPEED_CURVE)]
         out.append((speed[b] - speed[a]) / np.maximum(b - a, 1))
     return np.array(out)
 
@@ -423,9 +427,18 @@ def _comb(flight, spectra):
 
 
 def _teeth(flight, comb, scales):
-    """(Hz of each motor, height at it) [scales, motors] when the motors turn at exp(scales) times their commanded speed."""
-    at = np.exp(scales)[:, None] * comb[0]
-    return at, np.minimum(np.stack([np.interp(at[:, i], flight.f, h) for i, h in enumerate(comb[1])], 1), 40.0)
+    """(Hz of each motor, height at it, score) [scales, motors] when the motors turn at exp(scales) times their commanded speed. The
+    speed curve with the best score; the score is the mean height, or -1 when a motor has no line."""
+    best, top = None, -math.inf
+    for power in SPEED_CURVES:
+        speed = comb[0] ** (power / SPEED_CURVE)
+        at = np.exp(scales)[:, None] * speed * comb[0].mean() / speed.mean()
+        teeth = np.minimum(np.stack([np.interp(at[:, i], flight.f, h) for i, h in enumerate(comb[1])], 1), 40.0)
+        score = np.where(teeth.min(1) > MIN_DB, teeth.mean(1), -1.0)
+        value = score.max() - 3 * (power != SPEED_CURVE)  # lines that are close together fit more than one curve
+        if value > top:
+            best, top = (at, teeth, score), value
+    return best
 
 
 def _doubt(flight, spectra, motors, comb) -> str:
@@ -438,8 +451,7 @@ def _doubt(flight, spectra, motors, comb) -> str:
         return ""  # the lines are where the notch is
     if comb is not None:
         for centre in centres:
-            teeth = _teeth(flight, comb, np.log(centre / comb[0].mean()) + np.linspace(-0.08, 0.08, 65))[1]
-            if (teeth.mean(1)[teeth.min(1) > MIN_DB] > 10).any():
+            if _teeth(flight, comb, np.log(centre / comb[0].mean()) + np.linspace(-0.08, 0.08, 65))[2].max() > 10:
                 return "the filters hide a part of the noise"
     changed = np.flatnonzero(flight.good & (np.abs(flight.speed - 1) > CHANGED))
     if not len(changed):
@@ -465,8 +477,7 @@ def _rotors(flight, spectra, comb) -> list[dict]:
     scales = np.arange(math.log(12 / hover.min()), math.log(0.42 * flight.hz / hover.max()), 0.0025)
     if not len(scales):
         return []
-    at, teeth = _teeth(flight, comb, scales)
-    score = np.where(teeth.min(1) > MIN_DB, teeth.mean(1), -1.0)
+    at, teeth, score = _teeth(flight, comb, scales)
     best = int(np.argmax(score))
     if score[best] < 10:
         return []
@@ -520,11 +531,18 @@ def lines(flight) -> dict:
         """p is a motor line, or a harmonic: one above half the sample rate shows at a lower place."""
         if flight.source == RATE_ONLY and db(np.abs(_notch_gain(flight.notches, np.array([p["hz"]]), flight.gyro_hz)) ** 2)[0] < -15:
             return True  # the notch took too much for a judgement
-        folded = [abs((k * m["hz"] + flight.hz / 2) % flight.hz - flight.hz / 2) for m in motors for k in range(1, 7) if k < 5 or 2 * k * m["hz"] < flight.hz]
+        speeds = [m["hz"] for m in motors]
+        # rotors wander, so the harmonics of two rotors with almost the same speed fill the space between them
+        speeds += [x for a, b in zip(speeds, speeds[1:]) if b < 1.1 * a for x in np.linspace(a, b, 4)[1:3]]
+        harmonics = np.array([k * x for x in speeds for k in range(1, 7) if k < 5 or 2 * k * x < flight.hz])
+        if flight.source == RATE_ONLY and len(harmonics):  # the filters are before the log: a line that they take away does not fold
+            harmonics = harmonics[(harmonics < 0.5 * flight.hz) | (db(np.abs(gain(flight, harmonics)) ** 2) > -6 - max(m["db"] for m in motors))]
+        folded = np.abs((harmonics + flight.hz / 2) % flight.hz - flight.hz / 2).tolist()
         if (uneven := abs(flight.params.get("SIM_RATE_HZ", flight.gyro_hz) - flight.gyro_hz)) > 1:
             # SITL samples its gyro steps of 1/1200 s at 1 kHz: a line has copies. Only the raw log has the sample times, and _fill removes
             # the copies of the lines below 0.35 of the rate
             real = [q["hz"] for q in every if q["hz"] > 0.35 * flight.hz] if flight.source == RAW else [k * m["hz"] for m in motors for k in (1, 2, 3)]
+            real.append(0.0)  # the slow motion
             folded += [abs(n * uneven + sign * x) for x in real for n in (1, 2, 3) for sign in (1, -1)]
         return any(abs(x - p["hz"]) < max(0.03 * p["hz"], 2.5 * f[1]) for x in folded)
 
@@ -538,9 +556,9 @@ def lines(flight) -> dict:
             elif p["loss"] < STAYS:
                 found.append(p)
     best = max(found, key=lambda p: p["over"], default=None)
-    if best and flight.slow:
+    if best and flight.slow and best["hz"] < SLOW_MODE:
         at, power = flight.slow
-        near = np.abs(at / best["hz"] - 1) < 0.15
+        near = np.abs(at / best["hz"] - 1) < 0.1
         near &= power > 0.5 * power[near].max()
         best |= {"hz": float(power[near] @ at[near] / power[near].sum())}
     return {"motors": motors, "mode": best, "why": "" if best else why or "no peak that stays when the motors change speed", "doubt": "", "peaks": every}

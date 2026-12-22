@@ -16,7 +16,7 @@ from ardumorph.spec import SpecError, parse_spec, to_toml
 DATA = Path(__file__).parent / "data"
 HZ = 1000.0  # gyro
 PARAMS = {"INS_RAW_LOG_OPT": 9, "INS_GYRO_FILTER": 40, "INS_HNTCH_ENABLE": 1, "INS_HNTCH_MODE": 1, "INS_HNTCH_FREQ": 80, "INS_HNTCH_BW": 40, "INS_HNTCH_REF": 0.3,
-          "INS_HNTCH_ATT": 40, "INS_HNTCH_HMNCS": 3, "INS_HNTCH_OPTS": 0, "MOT_PWM_MIN": 1000, "MOT_PWM_MAX": 2000, "MOT_SPIN_MIN": 0.15, "MOT_SPIN_MAX": 0.95, "MOT_THST_EXPO": 0.65,
+          "INS_HNTCH_ATT": 40, "INS_HNTCH_HMNCS": 3, "INS_HNTCH_OPTS": 0, "MOT_PWM_MIN": 1000, "MOT_PWM_MAX": 2000,
           "ATC_RAT_RLL_P": 0.09, "ATC_RAT_RLL_I": 0.09, "ATC_RAT_RLL_D": 0.004, "ATC_RAT_RLL_FLTD": 20, "ATC_RAT_PIT_P": 0.09, "ATC_RAT_PIT_I": 0.09, "ATC_RAT_PIT_D": 0.004,
           "ATC_RAT_PIT_FLTD": 20}
 
@@ -32,11 +32,11 @@ def message(number, name, codes, columns: dict) -> bytes:
 
 
 def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone=0.15, blade=0.7, params=(), kind="raw", seconds=40.0, climb=True, sticks=True, throttle=0.3,
-              plane=False, keep=None, gyro_hz=HZ, clock=None, extra=None, other=0.0):
+              plane=False, keep=None, gyro_hz=HZ, clock=None, extra=None, other=0.0, servo=False, curve=0.8):
     """A hover with a climb, stick doublets and a landing. mode: (Hz, dB over the white noise, damping). kind: the gyro data of the
     log ("raw": before and after, "post", "batch", "rate", "none"). keep: which raw samples the log has. clock: their time stamps.
-    other: speed of a part that turns with the motors (a belt, a bearing cage), over the motor speed."""
-    params = PARAMS | dict(params)
+    curve: the motor speed is the throttle of its ESC to this power. servo: a tail servo on the output of motor 7, as on a Tricopter. other: speed of a part that turns with the motors (a belt, a bearing cage), over the motor speed."""
+    params = PARAMS | dict(params) | ({"FRAME_CLASS": 7, f"SERVO{len(rotors) + 1}_FUNCTION": 39} if servo else {})
     gyro_hz = 1200.0 if kind in ("rate", "none") else gyro_hz  # RATE is each third sample: 400 Hz
     n, random = int(seconds * gyro_hz), np.random.default_rng(1)
     t = np.arange(n) / gyro_hz
@@ -79,10 +79,8 @@ def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone
             at(us), *(x for axis in range(3) for x in (np.degrees(0.3 * at(push[axis])), deg[axis], at(push[axis]))), zero, zero, at(throttle * up), at(throttle * up))))))
     else:
         data.append(message(50, "QTUN", "Qf", {"TimeUS": at(us), "ThO": at(throttle * up)}))
-    expo, low, high = 0.65, 0.15, 0.95
-    x = (-(1 - expo) + np.sqrt((1 - expo) ** 2 + 4 * expo * thrust[:, ::100])) / (2 * expo)
-    pwm = np.where(thrust[:, ::100] > 0, 1000 + 1000 * (low + x * (high - low)), 1000)
-    data.append(message(52, "RCOU", "Q" + "H" * len(rotors), {"TimeUS": us[::100]} | {f"C{k + 1}": p for k, p in enumerate(pwm)}))
+    pwm = np.minimum(1000 + 450 * (speed[:, ::100] / np.mean(rotors)) ** (1 / curve), 2000)  # the ESC throttle is 0.45 in the hover
+    data.append(message(52, "RCOU", "Q" + "H" * (len(rotors) + servo), {"TimeUS": us[::100]} | {f"C{k + 1}": p for k, p in enumerate(pwm)} | {f"C{k + 1}": 1500 + 0 * p for k, p in enumerate(pwm[:int(servo)], len(rotors))}))
     data[0] += message(51, "PARM", "QNf", {"TimeUS": np.zeros(len(rotors)), "Name": np.array([f"SERVO{k + 1}_FUNCTION".encode() for k in range(len(rotors))]), "Value": 33.0 + np.arange(len(rotors))})
     stamp = us if clock is None else clock(us)
     keep = np.ones(n, bool) if keep is None else keep(t)
@@ -134,6 +132,21 @@ def test_a_rigid_frame_has_no_mode(tmp_path, kind, rotors):
     assert result["wrong"] == ""
     if not (kind == "rate" and hz > 0.42 * 400):  # above the band of the RATE messages
         assert near(result["motors"], rotors)
+
+
+@pytest.mark.parametrize("curve", [0.6, 1.0])
+def test_motors_with_another_speed_curve(tmp_path, curve):
+    rotors = (68.0, 76.0, 85.0, 96.0)
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=rotors, curve=curve, params={"INS_HNTCH_FREQ": 82, "INS_HNTCH_BW": 62}))
+    assert near(result["motors"], rotors, 0.01) and result["wrong"] == ""
+
+
+def test_the_tail_servo_of_a_tricopter_is_not_a_motor(tmp_path):
+    """Two rotors are near each other. Without the motor outputs their lines are one line, and the space between the blade-pass lines of
+    85.3, 86.5 and 92.2 Hz looks like a mode at 177 Hz (SITL flight weak_none_tricopter)."""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=(92.2, 85.3, 86.5), servo=True, tone=0.4, params={"INS_HNTCH_FREQ": 88, "INS_HNTCH_BW": 44, "INS_GYRO_FILTER": 44}))
+    assert len(result["motors"]) == 3 and near(result["motors"], (85.3, 86.5, 92.2), 0.02)
+    assert result["mode"] is None
 
 
 @pytest.mark.parametrize("kind", ["raw", "rate"])

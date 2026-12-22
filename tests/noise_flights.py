@@ -127,6 +127,21 @@ CASES = {
     "weak_none_x8": case("x8_coax", 214, mode=0, db=8),
     "weak_none_deadcat7": case("deadcat7", 215, noise=0.03, db=None),
     "weak_none_tricopter": case("tricopter", 216, mode=0, db=5, vibration=0.4),
+    # third holdout, for the changes that the second one caused (speed curve of the motors, tail servo, folded lines)
+    "last_quad10_rate": case("quad10", 301, log="none", mode=0.7, db=12),
+    "last_hexa15_rate": case("hexa15", 302, log="none", mode=1.2, db=10),
+    "last_tricopter_rate": case("tricopter", 303, log="none", mode=0, db=8),
+    "last_y6_low25_rate": case("y6", 304, log="none", notch=0.75, db=None),
+    "last_y6_batch": case("y6", 305, log="batch", mode=0.8, db=12),
+    "last_tricopter_batch": case("tricopter", 306, log="batch", mode=0, db=8),
+    "last_tricopter_weak": case("tricopter", 307, mode=1.0, db=-1),
+    "last_tricopter_high25": case("tricopter", 308, notch=1.25, noise=0.03, db=None),
+    "last_quad5_rigid": case("quad5", 309, mode=0, db=8, blade=1.2),
+    "last_quad5_weak": case("quad5", 310, mode=0.5, db=-2),
+    "last_x8_weak": case("x8_coax", 311, mode=1.4, db=0),
+    "last_deadcat7_low25": case("deadcat7", 312, notch=0.75, db=None),
+    "last_quadplane_rigid": case("quadplane", 313, mode=0, db=8),
+    "last_tquad_high25": case("tquad", 314, notch=1.25, db=None),
 }
 
 # vehicles with a mode 25% or more away from 15 / arm length, for `compare`; the second value is the tune profile
