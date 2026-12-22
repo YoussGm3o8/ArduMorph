@@ -13,10 +13,12 @@ EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 
 def _hwing(tmp_path):
-    """wing45 at one mass (1.7 kg) with the wing at 50 deg: the tailsitter of the updraft report (18 m/s cruise)."""
+    """wing45 at one mass (1.7 kg) with the wing at 50 deg and 10 x 4.5 in propellers: the tailsitter of the updraft report (18 m/s cruise).
+    That flight had a pitch of 5.5 in and zero thrust at 1.1 times the pitch speed: about the same speed as 4.5 in at the measured 1.28."""
     text = (EXAMPLES / "wing45.toml").read_text()
     text = text.replace('name = "wing45"', 'name = "hwing"').replace("min_kg = 1.6", "min_kg = 1.7").replace("max_kg = 2.1", "max_kg = 1.7")
     text = text.replace("incidence_deg = 45", "incidence_deg = 50")
+    text = text.replace("pitch_in = 5.5", "pitch_in = 4.5")
     path = tmp_path / "hwing.toml"
     path.write_text(text)
     return spec.load_spec(path)

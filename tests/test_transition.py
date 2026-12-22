@@ -193,7 +193,7 @@ def test_a_top_speed_below_airspeed_min_warns_that_the_transition_can_fail():
     d = example("tricopter_tiltrotor")
     v = physics.analyze(spec.parse_spec(d))
     assert not any("transition to forward flight can fail" in w for w in physics.warnings(v))
-    d["prop"]["pitch_in"] = 2.5
+    d["prop"]["pitch_in"], d["aero"]["airspeed_min_ms"] = 2.5, 15.0
     v = physics.analyze(spec.parse_spec(d))
     low, = [w for w in physics.warnings(v) if w.startswith("Low top speed")]
     assert "the transition to forward flight can fail" in low and "AIRSPEED_MIN" in low
