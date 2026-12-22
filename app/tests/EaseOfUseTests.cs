@@ -94,6 +94,7 @@ sealed class Pilot(Window window)
     public async Task Fill(string field, string text)
     {
         await Click(Find<TextBox>(field));
+        Assert.True(Find<TextBox>(field).IsFocused, $"The click on \"{field}\" gave the focus to {TopLevel.GetTopLevel(window)!.FocusManager!.GetFocusedElement()}");
         await Press(PhysicalKey.A, RawInputModifiers.Control);
         await Type(text);
         Assert.Equal(text, Find<TextBox>(field).Text);
