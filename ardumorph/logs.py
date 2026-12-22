@@ -112,17 +112,17 @@ def _scan(path, types: tuple[str, ...]) -> dict:
                     break
                 number, length, name, codes, columns = struct.unpack_from("<BB4s16s64s", data, at + 3)
                 name, codes, columns = (x.rstrip(b"\0").decode("ascii", "replace") for x in (name, codes, columns))
+                if not (name.isalnum() and codes.isalpha()):
+                    continue  # not a format row: data of another message with the same first bytes
                 columns = columns.split(",")
                 dtype = None
                 if columns != [""] and len(columns) == len(codes) and all(c in _FORMATS for c in codes) and len(set(columns)) == len(columns):
                     dtype = np.dtype([(column, _FORMATS[c][0]) for column, c in zip(columns, codes)])
                     dtype = dtype if dtype.itemsize == length - 3 else None
-                # an FMT row in the data of another message has no valid layout, and no message after it
-                if dtype is not None or data[at + _FMT_SIZE:at + _FMT_SIZE + 2] in (_SYNC, b""):
-                    size[number] = max(length, 3)
-                    if name in types and dtype is not None:
-                        layout[number] = name, dtype, {column: _FORMATS[c][1] for column, c in zip(columns, codes)}
-                        rows.setdefault(number, [])
+                size[number] = max(length, 3)
+                if name in types and dtype is not None:
+                    layout[number] = name, dtype, {column: _FORMATS[c][1] for column, c in zip(columns, codes)}
+                    rows.setdefault(number, [])
             at, rest = _messages(data, places, size, not block)
             if len(at) and layout:
                 kind = np.frombuffer(data, "u1")[at + 2]
