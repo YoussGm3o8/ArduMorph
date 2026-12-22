@@ -164,6 +164,7 @@ def test_a_log_that_is_slower_than_the_loop_gives_the_gains_from_p(tmp_path, mon
     monkeypatch.setattr(calibrate, "_flown_gains", lambda *a, real=calibrate._flown_gains: seen.append((real(*a), a[1])) or seen[-1][0])
     _verdicts(tmp_path, flown=lambda t: 0.65)
     gains, logged = seen[0][0][0], seen[0][1]
+    assert seen[0][0][1] == "P only"
     assert gains[0, :3] == pytest.approx([0.65 * logged[f"ATC_RAT_RLL_{k}"] for k in "PID"], rel=0.01)
 
 
@@ -172,6 +173,22 @@ def test_an_axis_with_no_margin_is_wrong_and_not_unknown(tmp_path, monkeypatch):
     real = calibrate.measure
     monkeypatch.setattr(calibrate, "measure", lambda v, log: dataclasses.replace(real(v, log), misfit=np.full(3, 0.6)))
     assert {r["verdict"] for r in _verdicts(tmp_path, flown=lambda t: 8.0)[:2]} == {"high"}
+
+
+def test_a_gain_that_a_transmitter_knob_changes_gives_no_verdict(tmp_path):
+    """The firmware writes no PARM row for the tuning knob. Before, an angle P of 2.5 times the logged one got the verdict good."""
+    d = example("quad10")
+    hover_log(tmp_path / "hover.bin", d, ka=np.ones(3), tau=1.0)
+    _add_gains(tmp_path / "hover.bin", d)
+    out, m = calibrate.calibrate(d, tmp_path / "hover.bin")
+    knob = lambda values: _pack_message(65, "PTUN", "QBfff", ["TimeUS", "Param", "TunVal", "TunMin", "TunMax"], [(int(t * 1e6), 1, v, 2.0, 9.0) for t, v in enumerate(values, 3)])
+    path = tmp_path / "hover.bin"
+    plain = path.read_bytes()
+    path.write_bytes(plain + knob([4.5, 4.5]))
+    assert len(calibrate.flown(out, m, path)) == 3
+    path.write_bytes(plain + knob([3.2, 8.0]))
+    with pytest.raises(calibrate.LogError, match="tuning knob"):
+        calibrate.flown(out, m, path)
 
 
 def test_gusts_that_hide_the_margins_give_no_verdict(tmp_path, monkeypatch):

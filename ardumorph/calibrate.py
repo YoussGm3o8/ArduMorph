@@ -365,13 +365,18 @@ def _flown_gains(log, logged: dict, prefix: str, start: float, end: float) -> tu
     """[3, 6] rate P, I, D, FLTD, FLTE and angle P of roll, pitch and yaw that flew from start to end (s), and their source. The PID messages give P, I
     and D to 0.1 %: ardumorph.lua and its guard change the gains in flight, and the parameters in the log do not show it."""
     pids = ("PIQR", "PIQP", "PIQY") if prefix == "Q_A_" else ("PIDR", "PIDP", "PIDY")
-    messages = logs.read(log, (*pids, "AMRF"))
+    messages = logs.read(log, (*pids, "AMRF", "PTUN"))
+    if "PTUN" in messages:  # the tuning knob of the transmitter: the firmware changes a parameter and writes no PARM row
+        knob = np.asarray(messages["PTUN"]["TunVal"], float)[messages["PTUN"]["t"] <= end]
+        if len(knob) and np.ptp(knob) > 0.02 * np.abs(knob).max():
+            raise LogError("the tuning knob of the transmitter changed a parameter in this flight")
     try:
         out = np.array([[logged[f"{prefix}RAT_{axis}_{k}"] for k in ("P", "I", "D", "FLTD", "FLTE")] + [logged[f"{prefix}ANG_{axis}_P"]] for axis in ("RLL", "PIT", "YAW")])
     except KeyError as missing:
         raise LogError(f"the log has no parameter {missing.args[0]}") from None
     if not any(name in messages for name in pids) and "AMRF" not in messages:
         return out, "parameters"  # no script changed them
+    source = "flight"
     for row, word, name in zip(out, logs.AXES, pids):
         here = (messages[name]["t"] >= start) & (messages[name]["t"] <= end) if name in messages else np.zeros(1, bool)
         if here.sum() < 200 or np.ptp(messages[name]["t"][here]) < 0.9 * (end - start):
@@ -396,7 +401,8 @@ def _flown_gains(log, logged: dict, prefix: str, start: float, end: float) -> tu
                 row[k] = fit(x, y)
         if not each_step and given > 0:
             row[1:3] *= row[0] / given  # the script and the guard change P, I and D about equally
-    return out, "flight"
+            source = "P only"
+    return out, source
 
 
 def flown(d: dict, m: Measured, log) -> list[dict]:
@@ -407,7 +413,8 @@ def flown(d: dict, m: Measured, log) -> list[dict]:
     frame that bends near the frequency of the model or at twice this frequency, 5 ms more delay of the ESC), 0 if one of them is unstable.
     verdict: "good", "near" (only low is under a limit), "high" or "low" (other rate gains, all multiplied by the same factor,
     meet the limits: the gains are too high or too low), "wrong": a margin is too low, and one factor does not correct it, or
-    "unknown": the log does not agree with the model well enough (MISFIT). source: "flight" (PID messages) or "parameters"."""
+    "unknown": the log does not agree with the model well enough (MISFIT). source of the gains: "flight" (PID messages), "P only" (the log is slower than the
+    rate loop: I and D are those of the parameters) or "parameters"."""
     vehicle = analyze(parse_spec(d))
     if vehicle.spec.heli is not None:
         raise LogError("the gains of a helicopter need a chirp")

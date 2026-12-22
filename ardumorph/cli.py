@@ -51,7 +51,8 @@ def _calibrate(args):
                 continue
             print(f"{a['axis']} with the gains of this flight: phase margin {a['pm'][0]:.0f} to {a['pm'][1]:.0f} deg, gain margin {a['gm'][0]:.1f} to {a['gm'][1]:.1f} dB: {verdicts[a['verdict']]}")
         print("These margins are for calm air. With a slow ESC or a very soft frame, the margin can be below the lower number."
-              + (" The log has no PID messages, so the gains are those of its parameters." if rows[0]["source"] == "parameters" else ""))
+              + {"parameters": " The log has no PID messages, so the gains are those of its parameters.",
+                 "P only": " The log is slower than the rate loop, so I and D are those of its parameters."}.get(rows[0]["source"], ""))
     except calibrate.LogError as error:
         print(f"margins of this flight: not measured, {error}")
     if m.battery_ohm is not None:
