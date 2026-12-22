@@ -206,11 +206,14 @@ v_i = v_h + 0.7 (v_glauert - v_h)
 - `v_h` is the induced speed in hover, and `v_glauert` is the induced speed of an ideal rotor in the airflow.
 - `P_profile` is the rest of the hover power, scaled with the third power of the rotor speed.
 - The factor 0.7 is a fit to published flights of 7 DJI drones (0.25 to 4 kg, 11 values): hover time, and flight time or distance at a stated speed. The RMS error is 10 %. The ideal inflow (factor 1) gives 16 %.
+- The two rotors of a coaxial pair share the air of one disc in forward flight.
 - The power at zero speed is the hover power, so the flight time starts at the hover time.
 
-**Wings.** The drag of the body and the wings gives the thrust, and the propeller model of the SITL plant gives the torque. A pusher with only `vtol.cruise_motor_thrust_n` has no motor data: its propeller efficiency is at most 0.80. The slowest speed is 1.2 times the stall speed, or `airspeed_min_ms`.
+**Wings.** The drag of the body and the wings gives the thrust, and the propeller model of the SITL plant gives the torque. A pusher with only `vtol.cruise_motor_thrust_n` has no motor data: its propeller efficiency is at most 0.80. The slowest speed is 1.2 times the stall speed, or `airspeed_min_ms`. The speeds are true airspeeds at `[site]`.
 
 One published wing (0.69 kg, 0.96 m, 50 min) agrees to 6 % at 12.5 m/s. The figures are for no wind and 80 % of the pack.
+
+The 10 % is the error of the change with speed. The error of the hover time comes on top: it depends on the motor and propeller data. On an estimated motor, the hover time can be 40 % too long. Calibrate the model with a log, or compare the hover current with your power module.
 
 ### Filter seeds
 
@@ -231,9 +234,19 @@ The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 
 
 ### Position and altitude loops
 
-`ardumorph/outer.py` calculates the margins of the horizontal speed, horizontal position, vertical speed and altitude loops of ArduCopter 4.7 around the tune. It uses the firmware gains, the shaping of the lean target (`ATC_INPUT_TC`), the rate loop, the motor lag, the firmware filters and 12 to 32 ms of delay. The limits are 45 deg and 6 dB.
+`ardumorph/outer.py` calculates the margins of the horizontal speed, horizontal position, vertical speed and altitude loops of ArduCopter 4.7 around the tune. It uses the firmware gains, the shaping of the lean target (`ATC_INPUT_TC`), the rate loop, the motor lag, the firmware filters and 12 to 32 ms of delay.
 
-The firmware gains meet the limits on all example multirotors: 52 deg and 9 dB or more. If the horizontal loops do not meet them, ArduMorph multiplies `PSC_NE_VEL_P`, `I` and `D` by 0.85, 0.70, 0.50 or 0.35. The margins are from the model: these loops have no SITL chirp yet. Vehicles with a wing and helicopters do not have this check.
+This is a check. The report shows the margins, and names a loop with less than 45 deg or 6 dB. The parameter file keeps the firmware gains. Lower `PSC_NE_VEL_*` gains are not a repair: with the same `PSC_NE_POS_P`, they take margin from the position loop.
+
+SITL chirps of the horizontal speed loop, against the model:
+
+| Vehicle | Measured | Model |
+|---|---|---|
+| `quad10`, minimum mass | 64 deg, 13.1 dB | 61 deg, 11.9 dB |
+| `x8_coax`, maximum mass | 64 deg, 8.0 dB | 54 deg, 10.1 dB |
+| `hexa15` with a motor lag of 0.25 s | 64 deg, 9.3 dB | 49 deg, 4.2 dB |
+
+The altitude loop has no chirp yet. Vehicles with a wing and helicopters do not have this check.
 
 ### Direct parameters
 

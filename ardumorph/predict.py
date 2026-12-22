@@ -157,12 +157,11 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     case_min, case_max = vehicle.min, vehicle.max
     low = export.scheduled(vehicle, case_min, params[:3])
     high = export.scheduled(vehicle, case_max, params[3:])
-    position, position_margins = outer.gains(vehicle, low, high)
-    values = export.fixed(vehicle) | low | slew.smax(vehicle, params[:3], params[3:]) | position
+    values = export.fixed(vehicle) | low | slew.smax(vehicle, params[:3], params[3:])
     script_low, script_high = (low, high) if takeoff == 1 else (export.scheduled(vehicle, case_min, script_params[:3]), export.scheduled(vehicle, case_max, script_params[3:]))
     script = lua.render(vehicle, script_low, script_high, GENTLE, takeoff=takeoff)
     tuned = {"min": params[:3], "max": params[3:]}
-    report = export.report(vehicle, tuned, checks, maiden, start, result, factor=factor, takeoff=takeoff, first_flight=first_flight, position=(position, position_margins))
+    report = export.report(vehicle, tuned, checks, maiden, start, result, factor=factor, takeoff=takeoff, first_flight=first_flight, position=outer.lowest(vehicle, low, high))
     return Prediction(vehicle, tuned, checks, maiden, values, low, high, script, report, factor=factor, takeoff=takeoff)
 
 

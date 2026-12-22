@@ -437,6 +437,7 @@ public partial class MainView
             telemetry.IsChecked = Flag(Get(d, "esc.telemetry"));
             hasWing.IsChecked = d["wings"] != null;
             UpdateFrameVisibility();
+            calibrationWarnings = [];  // those of the vehicle before
             calibratedFromLog = IsCalibrated(d);  // any measured value: inertia, thrust, torque scale or motor lag
             firstFlight.IsChecked = !calibratedFromLog;
             UpdateTuneButtonLabel();

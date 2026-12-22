@@ -3,7 +3,7 @@
 import numpy as np
 from conftest import example
 
-from ardumorph import outer, params, physics, tune
+from ardumorph import outer
 from ardumorph.predict import predict
 from ardumorph.spec import parse_spec
 
@@ -14,16 +14,12 @@ def test_the_firmware_gains_fit_a_usual_vehicle_and_the_report_tells_so():
     assert "## Position and altitude loops" in p.report and "The firmware gains fit this vehicle" in p.report
 
 
-def test_slow_motors_get_lower_horizontal_speed_gains():
-    v = physics.analyze(parse_spec(example("hexa15")))
-    slow = lambda c: physics.replace(c, tau_m=0.35)
-    v = physics.replace(v, min=slow(v.min), max=slow(v.max))
-    values = {"ATC_RAT_RLL_P": 0.1, "ATC_RAT_PIT_P": 0.1, "ATC_INPUT_TC": 0.15, "PSC_D_ACC_P": 0.03, "PSC_D_ACC_I": 0.06}
-    changed, margins = outer.gains(v, values, values)
-    before = outer.margins(v, v.min, values)["horizontal speed"]
-    assert before[1] < tune.GM_LIMIT <= margins["horizontal speed"][1]
-    assert 0.35 * 2 <= changed["PSC_NE_VEL_P"] < 2 and changed["PSC_NE_VEL_I"] == changed["PSC_NE_VEL_P"] / 2
-    params.check(changed)
+def test_the_report_names_a_loop_with_a_low_margin():
+    d = example("hexa15")
+    d["motor"]["tau_s"] = 0.25
+    p = predict(parse_spec(d), iters=60)
+    assert not [n for n in p.values if n.startswith("PSC_NE")]  # lower speed gains alone gave the position loop 9 deg
+    assert "dB: horizontal speed" in p.report and "Look for a slow oscillation" in p.report
 
 
 def test_the_margins_of_a_known_loop():

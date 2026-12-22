@@ -567,16 +567,15 @@ def _report_forward_flight(vehicle: Vehicle, speed, hover_limit) -> list[str]:
     return lines
 
 
-def _report_position(position) -> list[str]:
-    """position: outer.gains."""
-    changed, margins = position
+def _report_position(margins: dict) -> list[str]:
+    """margins: outer.lowest."""
     lines = ["", "## Position and altitude loops", "",
-             "The firmware gains around this tune (`PSC_NE_*`, `PSC_D_POS_P`, `PSC_D_VEL_P`), the lower of the two mass cases:", "",
+             "The firmware gains around this tune (`PSC_NE_*`, `PSC_D_POS_P`, `PSC_D_VEL_P`). The parameter file does not change them. An estimate, the lower of the two mass cases:", "",
              "| Loop | Phase margin (deg) | Gain margin (dB) |", "|---|---:|---:|"]
     lines += [f"| {name} | {pm:.0f} | {gm:.1f} |" for name, (pm, gm) in margins.items()]
-    return lines + ["", "The motors of this vehicle are slow, so the parameter file has lower horizontal speed gains: "
-                    + ", ".join(f"`{name}` {value:g}" for name, value in changed.items()) + "." if changed
-                    else "The firmware gains fit this vehicle: the parameter file does not change them.", ""]
+    under = [name for name, (pm, gm) in margins.items() if pm < tune.PM_LIMIT or gm < tune.GM_LIMIT]
+    return lines + ["", f"Less than {tune.PM_LIMIT:g} deg or {tune.GM_LIMIT:g} dB: {', '.join(under)}. The motors of this vehicle are slow. Look for a slow oscillation in ALT_HOLD first, then in LOITER."
+                    if under else "The firmware gains fit this vehicle.", ""]
 
 
 def _report_margins(spec, checks: dict, speed) -> list[str]:

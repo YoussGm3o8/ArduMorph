@@ -14,7 +14,7 @@ namespace ArduMorph;
 
 public partial class MainView
 {
-    // Parts: motor, propeller and battery in words. PartsKg: their weight together.
+    // Parts: frame, motor, propeller and battery in words. PartsKg: their weight together.
     record Build(JsonObject Spec, string[] Parts, (string Label, string Value, string Note)[] Figures, double? PartsKg, double? Weight);
 
     const int MostKept = 3;
@@ -22,23 +22,25 @@ public partial class MainView
     readonly StackPanel comparePanel = new() { Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, 24, UiTheme.SpaceLg), HorizontalAlignment = HorizontalAlignment.Left };
     readonly List<Build> kept = [];
     Build? current;  // the airframe in the fields, null while it has an error
+    int checkedEdits;  // the value of `edits` that `current` is for
 
     // d: the specification of the fields. c: the answer of the check.
-    static Build ToBuild(JsonObject d, JsonNode c, (string, string, string)[] figures)
+    static Build ToBuild(JsonObject d, JsonNode c, string frame, (string, string, string)[] figures)
     {
         double? V(string path) => AsDouble(Get(d, path)) ?? AsDouble(c["estimated"]?[path]);
         string N(string path, string format) => V(path) is { } v ? F(v, format) : "?";
-        string[] parts = d["motor"] == null && d["prop"] == null ? ["", "", ""] :
-            [$"{N("motor.stator_diameter_mm", "0.#")} mm, {N("motor.kv", "0")} KV", $"{N("prop.diameter_in", "0.#")} × {N("prop.pitch_in", "0.#")} in, {N("prop.blades", "0")} blades",
+        string[] parts = d["motor"] == null && d["prop"] == null ? [frame, "", "", ""] :
+            [frame, $"{N("motor.stator_diameter_mm", "0.#")} mm, {N("motor.kv", "0")} KV", $"{N("prop.diameter_in", "0.#")} × {N("prop.pitch_in", "0.#")} in, {N("prop.blades", "0")} blades",
              $"{N("battery.cells", "0")}S {F(AsDouble(c["capacity_mah"]) ?? 0, "0")} mAh, {(V("battery.mass_kg") is { } g ? F(1000 * g, "0") : "?")} g"];
         return new((JsonObject)d.DeepClone(), parts, figures, AsDouble(c["parts_kg"]), V("mass.min_kg"));
     }
 
-    Task Keep()
+    async Task Keep()
     {
+        for (var i = 0; i < 100 && checkedEdits != edits; i++) await Task.Delay(50);  // a click right after an edit: wait for its check
+        if (checkedEdits != edits) return;
         if (current != null && kept.Count < MostKept) kept.Add(current);
         RenderCompare();
-        return Task.CompletedTask;
     }
 
     void RenderCompare()
@@ -81,12 +83,24 @@ public partial class MainView
             if (strong) t.FontWeight = FontWeight.SemiBold;
             return t;
         }
+        Control Noted(TextBlock main, string? note)
+        {
+            if (string.IsNullOrEmpty(note)) return main;
+            var small = Text(note, muted, 11);
+            small.TextAlignment = main.TextAlignment;
+            return new StackPanel { Children = { main, small } };
+        }
         static string Letter(int i) => $"Airframe {(char)('A' + i)}";
         Row(Text(""), columns.Select((b, i) => Cell(i < kept.Count ? Letter(i) : "In the fields", strong: true)));
-        foreach (var (name, i) in new[] { ("Motor", 0), ("Propeller", 1), ("Battery", 2) })
+        foreach (var (name, i) in new[] { ("Frame", 0), ("Motor", 1), ("Propeller", 2), ("Battery", 3) })
             if (columns.Any(b => b?.Parts[i] is { Length: > 0 })) Row(Text(name, muted), columns.Select(b => Cell(b?.Parts[i] ?? "–")));
         foreach (var label in columns.SelectMany(b => b?.Figures ?? []).Select(f => f.Label).Distinct())
-            Row(Text(label, muted), columns.Select(b => Cell(b?.Figures.FirstOrDefault(f => f.Label == label).Value ?? "–")));
+        {
+            // the condition of a figure: under its name if it is the same for all, else under each value
+            var cells = columns.Select(b => b?.Figures.FirstOrDefault(f => f.Label == label) ?? default).ToArray();
+            var notes = cells.Select(f => f.Note).Where(n => !string.IsNullOrEmpty(n)).Distinct().ToArray();
+            Row(Noted(Text(label, muted), notes.Length == 1 ? notes[0] : null), cells.Select(f => Noted(Cell(f.Value ?? "–"), notes.Length > 1 ? f.Note : null)));
+        }
         Row(Text(""), columns.Select((b, i) =>
         {
             if (i == kept.Count) return (Control)Text("");
@@ -97,12 +111,14 @@ public partial class MainView
             return new StackPanel { Orientation = Orientation.Horizontal, Spacing = UiTheme.SpaceSm, Children = { use, remove } };
         }));
         comparePanel.Children.Add(table);
-        // The takeoff weight is the user's: a heavier battery does not change it.
+        // The takeoff weight is the user's: a heavier battery does not change it. More than half of the change must be there.
         if (current is { PartsKg: { } now, Weight: { } weight })
             foreach (var (b, i) in kept.Select((b, i) => (b, i)))
-                if (b is { PartsKg: { } then, Weight: { } before } && Math.Abs(weight - before) < 1e-6 && Math.Abs(now - then) > 0.01 * before)
+                if (b is { PartsKg: { } then, Weight: { } before } && Math.Abs(now - then) > 0.01 * before
+                    && Math.Sign(now - then) * (weight - before) < 0.5 * Math.Abs(now - then))
                     comparePanel.Children.Add(Spaced(Text($"The motors, propellers and battery in the fields are {F(1000 * Math.Abs(now - then), "0")} g {(now > then ? "heavier" : "lighter")} than those of {Letter(i)}, "
-                        + "but the takeoff weight is the same. Correct the takeoff weight, or the comparison is not fair.", UiTheme.WarnFg(darkMode)), UiTheme.SpaceMd));
+                        + (Math.Abs(weight - before) < 5e-4 ? "but the takeoff weight is the same. " : $"but the takeoff weight is {F(1000 * Math.Abs(weight - before), "0")} g {(weight > before ? "higher" : "lower")}. ")
+                        + "Correct the takeoff weight, or the comparison is not fair.", UiTheme.WarnFg(darkMode)), UiTheme.SpaceMd));
 
         static TextBlock Spaced(TextBlock t, double top) { t.Margin = new Thickness(0, top, 0, 0); return t; }
     }

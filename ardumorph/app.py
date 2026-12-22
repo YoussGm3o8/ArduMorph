@@ -73,24 +73,24 @@ def _figures(v) -> list[dict]:
         lo, hi = (f"{x:.{digits}f}" for x in (min(values), max(values)))
         out.append({"label": label, "value": (lo if lo == hi else f"{lo}–{hi}") + unit, "note": note, "more": more})
 
+    cases = (air.min, air.max) if s.mass_max > s.mass_min else (air.max,)
     if s.rotors and s.heli is None:
-        cases = (air.min, air.max) if s.mass_max > s.mass_min else (air.max,)
         ends = [physics.pack_ends(air, c) for c in cases]
         add("Hover time", [physics.hover_minutes(air, c, e) for c, e in zip(cases, ends)], " min", f"Still air, {100 * physics.USABLE:.0f}% of the pack", 1)
         add("Hover current", [e.hover_current_full for e in ends], " A", "Full pack", 1)
         add("Full throttle current", [ends[-1].full_current], " A", f"{ends[-1].motor_current_max:.0f} A in the largest motor")
         add("Lean limit, empty pack", [ends[-1].lean_empty], "°", "Full payload, below 30° is low")
         add("Motor heat in hover", [ends[-1].hover_loss], " W", "Hottest motor, full payload")
-        flights = [cruise.cruise(v, c) for c in cases]
-        if all(flights):
-            i = [f.range_index for f in flights]
-            add("Range", [float(f.km[k]) for f, k in zip(flights, i)], " km", f"At {flights[-1].speed[i[-1]]:.0f} m/s with full payload", 1)
-            add("Longest flight", [float(f.minutes.max()) for f in flights], " min", f"At {flights[-1].speed[flights[-1].endurance_index]:.0f} m/s, full payload", 1, more=True)
-        climbs = [cruise.climb_rate(v, c) for c in cases]
-        if all(climbs):
-            add("Climb, full throttle", climbs, " m/s", "Full pack", 0, more=True)
         if not s.wings:
             add("Level speed", [export.level_speed(air, air.max, min(export.ANGLE_MAX_DEFAULT, export.lean_limit(air.max)))], " m/s", "Lean of 30° or less, full payload")
+    flights = [cruise.cruise(v, c) for c in cases]
+    if all(flights):
+        i = [f.range_index for f in flights]
+        add("Range", [float(f.km[k]) for f, k in zip(flights, i)], " km", f"Estimate at {flights[-1].speed[i[-1]]:.0f} m/s, no wind", 1)
+        add("Longest flight", [float(f.minutes.max()) for f in flights], " min", f"Estimate at {flights[-1].speed[flights[-1].endurance_index]:.0f} m/s, no wind", 1, more=True)
+    climbs = [cruise.climb_rate(v, c) for c in cases]
+    if all(climbs):
+        add("Climb, full throttle", climbs, " m/s", "Estimate, full pack", 0, more=True)
     if s.wings:
         add("Stall speed", [aero.stall_speed(s, v.max.mass)], " m/s", "Full payload", 1)
         top = aero.max_level_speed(v)

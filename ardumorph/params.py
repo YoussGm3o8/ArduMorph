@@ -26,9 +26,6 @@ RANGES = {
     "MOT_YAW_SV_ANGLE": (10.0, 80.0),  # deg, tricopter tail servo max angle
     "PSC_D_ACC_P": (0.010, 0.250),
     "PSC_D_ACC_I": (0.000, 0.500),
-    "PSC_NE_VEL_P": (0.10, 10.0),
-    "PSC_NE_VEL_I": (0.10, 10.0),
-    "PSC_NE_VEL_D": (0.0, 1.0),
     "FRAME_CLASS": (0, 17),
     "FRAME_TYPE": (0, 21),
     "LOG_BITMASK": (0, 4194303),

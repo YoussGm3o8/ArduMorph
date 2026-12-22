@@ -282,6 +282,7 @@ public class EaseOfUseTests
             await PickPart(me, "Battery from the catalog", "2200");
             await me.Until(() => me.Sees("heavier than those of Airframe A"), 20, "warning about the weight");
             Assert.Equal(2, me.All<TextBlock>().Count(t => t.Text is { } s && s.Contains(" mAh, ") && s.EndsWith(" g")));
+            Assert.True(me.Sees("Frame") && me.Sees("Quad X") && me.Sees("Estimate at"));
             Shot(window, "compare parts");
             Assert.Empty(Audit(window, me));
             await me.Fill("Takeoff weight (no payload) (kg)", "1.45");

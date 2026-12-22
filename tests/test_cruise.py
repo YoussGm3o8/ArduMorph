@@ -72,6 +72,27 @@ def test_no_figure_without_the_data_for_it():
         assert cruise.cruise(v, v.max) is None and cruise.climb_rate(v, v.max) is None
 
 
+def test_a_wing_does_not_climb_faster_than_it_flies_and_thin_air_gives_no_range():
+    for name in ("tandem", "wing45"):  # more thrust than weight
+        v = physics.analyze(parse_spec(example(name)))
+        assert cruise.climb_rate(v, v.min) <= cruise.aero.max_level_speed(v)  # before: 23 m/s of climb at 14 m/s
+    d = example("quadplane")
+    high, sea = (physics.analyze(parse_spec(d | {"site": {"altitude_m": h}})) for h in (4000, 0))
+    a, b = cruise.cruise(high, high.max), cruise.cruise(sea, sea.max)
+    assert a.speed[0] == pytest.approx(b.speed[0] / math.sqrt(physics.at_site(high).spec.air), rel=0.01)  # the stall speed goes up
+    assert a.km.max() == pytest.approx(b.km.max(), rel=0.15)  # a little more: the electronics run for less time per km. Before: 34 % more
+
+
+def test_a_plane_with_motor_data_shows_its_range():
+    from ardumorph.app import _figures
+
+    d = example("plane")
+    d |= {"motor": {"kv": 900, "stator_diameter_mm": 28, "stator_height_mm": 12}, "prop": {"diameter_in": 10, "pitch_in": 7}, "battery": {"cells": 4, "mass_kg": 0.4}}
+    v = physics.analyze(parse_spec(d))
+    assert cruise.cruise(v, v.max) is not None
+    assert {"Range", "Longest flight", "Climb, full throttle"} <= {f["label"] for f in _figures(v)}
+
+
 @pytest.mark.parametrize("name", ["tandem", "wing45", "quadplane", "tiltrotor"])
 def test_a_wing_flies_longer_than_the_rotors_hover(name):
     v = physics.analyze(parse_spec(example(name)))
