@@ -5,11 +5,12 @@
 
 A person types the values and reads the results. The terms of eCalc (section 2.4) do not allow automated calculations, and
 its results have a copyright (section 9.1). Thus this script does not open eCalc, and git ignores local/ecalc.toml. Do not commit
-or publish the results. tests/test_ecalc.py does the same comparison when the file is there.
+or publish the results. This is a check by hand, not a test.
 """
 
 import sys
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 from ardumorph import physics
@@ -24,8 +25,8 @@ FIGURES = {"hover_min": "Hover Flight Time (min)", "twr": "Thrust-Weight", "hove
 
 
 def ours(name: str) -> dict[str, float]:
-    """The figures of ArduMorph at maximum mass, full pack, sea level."""
-    v = physics.analyze(load_spec(ROOT / "examples" / f"{name}.toml"))
+    """The figures of ArduMorph at maximum mass, full pack, sea level, without prop.thrust_max_n: eCalc has no such input."""
+    v = physics.analyze(replace(load_spec(ROOT / "examples" / f"{name}.toml"), thrust_max=None))
     ends, idle = physics.pack_ends(v, v.max), v.spec.avionics_power / (v.spec.cells * v.spec.cell_v_max)
     return {"hover_min": physics.hover_minutes(v, v.max, ends), "twr": ends.twr_full, "hover_current_a": ends.hover_current_full - idle,
             "full_current_a": ends.full_current - idle}
@@ -49,7 +50,7 @@ def sheet(name: str) -> str:
     nominal = CHEMISTRIES[s.battery_chemistry]
     lines = [
         ("Model weight", f"{1000 * s.mass_max:.0f} g, incl. Drive"),
-        ("Rotors", f"{n // 2 if coax else n}, {'coax' if coax else 'flat'}"),
+        ("Rotors", f"{n}, {'coax' if coax else 'flat'}"),
         ("FCU tilt limit, elevation, temperature, pressure", "no limit, 0 m, 15 °C, 1013 hPa"),
         ("Battery", f"custom, {s.cells}S 1P, {1000 * physics.battery_capacity(s):.0f} mAh, max. discharge {100 * physics.USABLE:.0f} %, charge state full"),
         ("Battery cell", f"{physics.battery_resistance(s) / s.cells:.4f} Ohm, {1000 * s.battery_mass / s.cells:.0f} g, {nominal[0]:g} V when full"),

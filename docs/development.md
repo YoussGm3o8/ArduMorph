@@ -81,7 +81,7 @@ python bench/ecalc.py sheet
 python bench/ecalc.py compare
 ```
 
-When the file exists, `tests/test_ecalc.py` fails for each figure that is more than 15 % off. This is the accuracy that eCalc gives for itself. Without the file, pytest skips this test.
+The script marks each figure that is more than 15 % off. This is the accuracy that eCalc gives for itself. This is a check by hand: the test suite does not contain it.
 
 ## SITL tests
 
