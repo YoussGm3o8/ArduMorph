@@ -41,7 +41,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[mcp]" lupa pytest pytest-xdist  # lupa: Lua 5.3 for the tests of the mixer script
+      - run: pip install -e ".[mcp,cad]" lupa pytest pytest-xdist  # lupa: Lua 5.3 for the tests of the mixer script
       - run: pytest -ra --durations=10 -n auto
       - if: matrix.python == '3.12' && runner.os == 'Linux'
         uses: actions/setup-dotnet@v4

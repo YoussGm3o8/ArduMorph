@@ -285,7 +285,7 @@ def mount(meshes: Meshes, body, payload_size, payload_at) -> list:
     side, r = (1 if z > 0 else -1), 0.06 * float(min(payload_size[:2]))
     if abs(z) - h <= 0.5 * body[2] and max(np.abs(payload_at[:2]) - 0.5 * np.asarray(payload_size[:2]) - 0.5 * np.asarray(body[:2])) <= 0:
         return []
-    posts = [tube((payload_at[0] + k * 0.25 * payload_size[0], payload_at[1], z), (np.clip(payload_at[0] + k * 0.25 * payload_size[0], -0.3 * body[0], 0.3 * body[0]), 0, 0.46 * side * body[2]), 2 * r)
+    posts = [tube((payload_at[0] + k * 0.25 * payload_size[0], payload_at[1], z), (np.clip(payload_at[0] + k * 0.25 * payload_size[0], -0.3 * body[0], 0.3 * body[0]), 0, 0.49 * side * body[2]), 2 * r)
              for k in (1, -1)]
     return [meshes.visual("payload_mount", np.concatenate(posts), "metal")]
 
