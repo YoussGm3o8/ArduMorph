@@ -49,6 +49,20 @@ The 100 random vehicles of section 2 fly in this plant (`gust = 0`), with one ra
 - The gain-margin estimate changes by several dB between flights of the same plant, with low outliers. The 3.8 dB value (vehicle 58) was 10.7 dB when the same plant flew again. The phase margin repeats within about 2 deg. Do not read one low gain margin as a bad tune.
 - In the gusty plant (`gust = 0.05`, rerun of 2026-12-17), the specification-only tune met both limits on 33 of 89 vehicles (noise) and 19 of 88 (noise and errors). The gust adds random attitude motion near the crossover, which biases the chirp margins low.
 
+#### 100 first flights in gusts (2026-12-22)
+
+Each of the 100 random multirotors flies the maiden hover of [flight-test.md](flight-test.md) with its first-flight tune: takeoff to 10 m without payload, 30 s of hover, quick sticks on roll, pitch and yaw. The plant has noise, vibration, gusts and errors in thrust, torque, inertia and CG. The oscillation guard is on. A vehicle fell if it went below 1 m, or if the roll or pitch error was more than 45 deg.
+
+| Guard | Flown | Fell | Vehicles with a gain cut | Largest attitude error, median / worst (deg) |
+|---|---:|---:|---:|---:|
+| Before 2026-12-22 | 96 | 38 | 51 | 16.8 / 180 |
+| Now | 100 | **0** | 1 | **6.0 / 17.6** |
+
+- The guard caused the falls. It took the motion in a gust for an oscillation and cut the gains to 0.25. No vehicle without a cut fell. [method.md](method.md), Layer 3, gives the new rule.
+- The earlier test flights did not show it: they measure the margins with chirps, and a chirp needs the guard off.
+- The one cut that is left is in yaw, from propeller vibration on a 200 g quad. It flew normally.
+- Command: `python bench/flights.py --set random100 --plant gust --method maiden --out runs/first`. Data: `docs/data/first-flights-2026-12-22.csv`.
+
 #### Gust plant: margin loss or measurement error (2026-12-21)
 
 The five frames flew four seeds each with the specification-only tune. The baseline ran at commit `d5bcb50`: `python bench/flights.py --set scorecard --plant calm,gust --method ardumorph --seeds 0,1,2,3`. The quiet plant ran at commit `88bb8f1` (`--plant quiet`). It has the same airframe errors, but no gust, gyro noise or vibration. Its chirps read the true margins. Each cell is the lowest phase margin (deg) and the lowest gain margin (dB) of the axes that were measured.
