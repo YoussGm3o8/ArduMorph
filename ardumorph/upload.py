@@ -4,6 +4,7 @@ import re
 import time
 from pathlib import Path
 
+SCRIPT_START = 30.0  # s, longest wait for the start of the script after the last reboot
 SCRIPT_DIRS = ("/APM/scripts", "scripts")  # ChibiOS boards (SD card), then SITL
 REBOOTS = 3  # parameters such as SCR_ENABLE, INS_HNTCH_ENABLE and Q_ENABLE add more parameters after a reboot
 
@@ -148,6 +149,17 @@ def _reboot(m, device, baud):
     return _connect(device, baud)
 
 
+def _script_runs(m) -> bool:
+    """True when the vehicle has AMRF_ENABLE: ardumorph.lua makes this parameter when it starts."""
+    end = time.time() + SCRIPT_START
+    while time.time() < end:
+        m.param_fetch_one("AMRF_ENABLE")
+        ack = m.recv_match(type="PARAM_VALUE", condition="PARAM_VALUE.param_id=='AMRF_ENABLE'", blocking=True, timeout=1.0)
+        if ack is not None and _ours(m, ack):
+            return True
+    return False
+
+
 def _put_script(m, text: str, log) -> str:
     """Write ardumorph.lua with MAVFTP. Returns the remote path."""
     import tempfile
@@ -231,8 +243,14 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
         if script.is_file():
             remote = _put_script(m, script.read_text(encoding="utf-8"), log)
             log(f"wrote {remote}")
-        _reboot(m, device, baud).close()  # the script and the reboot-only parameters start
-        log("rebooted: the vehicle is ready")
+        m = _reboot(m, device, baud)  # the script and the reboot-only parameters start
+        if remote and not _script_runs(m):
+            warnings.append("ardumorph.lua did not start, so do not fly this tune. Read the messages of the vehicle in the ground station, "
+                            "for example \"Insufficent memory loading\"")
+            log(f"warning: {warnings[-1]}")
+        else:
+            log("rebooted: the vehicle is ready")
+        m.close()
         return {"set": len(values), "script": remote, "backup": backup, "warnings": warnings}
     except BaseException as error:
         m.close()  # the current link (a reboot makes a new one): the serial port is free for the next try

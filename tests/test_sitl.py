@@ -349,7 +349,8 @@ def test_heli_plant_roll_and_pitch_authority_and_damping_follow_the_firmware_cyc
 @pytest.mark.sitl
 def test_upload_sets_every_parameter_and_starts_the_script(tmp_path):
     """`ardumorph upload` on a SITL with default parameters: every exported value is set (with the reboots that new
-    parameters need), the script is written with MAVFTP and runs after the last reboot."""
+    parameters need), the script is written with MAVFTP and runs after the last reboot. With too little memory for the script, the
+    firmware does not load it, and the upload tells it."""
     from ardumorph import export, upload
 
     p = predict(load_spec(ROOT / "examples" / "deadcat7.toml"), iters=30)
@@ -360,18 +361,20 @@ def test_upload_sets_every_parameter_and_starts_the_script(tmp_path):
         device = f"tcp:127.0.0.1:{5760 + 10 * 150}"
         out = upload.upload(tmp_path, device)
         assert out["script"] == "scripts/ardumorph.lua"
+        assert not [w for w in out["warnings"] if "did not start" in w]
         assert out["backup"] and len(upload.read_param_file(out["backup"])) > 500  # all parameters of the vehicle before the set
         assert (ROOT / "local/sitl/pytest_upload/scripts/ardumorph.lua").read_text(encoding="utf-8") == p.script
         m = upload._connect(device, 115200)
         values = upload.read_param_file(tmp_path / "ardumorph.param")
-        for name in ("FRAME_CLASS", "SCR_ENABLE", "ATC_RAT_RLL_P", "INS_HNTCH_FREQ"):
+        for name in ("FRAME_CLASS", "SCR_ENABLE", "MOT_THST_EXPO", "INS_HNTCH_FREQ"):  # the running script changes the gains
             if name in values:
                 m.param_fetch_one(name)
                 got = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=10)
                 assert got is not None and got.param_value == pytest.approx(values[name], rel=1e-5, abs=1e-7), name
-        text = m.recv_match(type="STATUSTEXT", condition="'ArduMorph' in STATUSTEXT.text", blocking=True, timeout=60)
-        assert text is not None, "the script did not start"
         m.close()
+        param = tmp_path / "ardumorph.param"
+        param.write_text(param.read_text(encoding="utf-8").replace("SCR_HEAP_SIZE,102400", "SCR_HEAP_SIZE,61440"), encoding="utf-8")
+        assert [w for w in upload.upload(tmp_path, device)["warnings"] if "did not start" in w]
         s.mav = upload._connect(device, 115200)  # for the exit
 
 

@@ -55,6 +55,7 @@ Use the serial port of your board (`/dev/ttyACM0` on Linux), or `udpin:0.0.0.0:1
 The command first saves all parameters of the board to `out/backup_<date>_<time>.param` and prints each change as `NAME: old -> new`. Add `--dry-run` to see the changes and set nothing.
 The command sets each parameter and reads it back. It reboots when new parameters appear (for example `Q_` parameters after `Q_ENABLE`), then sets them.
 It writes `ardumorph.lua` to `APM/scripts` with MAVFTP and reboots the board. The vehicle must be disarmed.
+After the reboot, it checks that the script runs. A warning tells you when the script did not start: do not fly then.
 After the upload, do step 6 below.
 In the desktop app, open the arrow menu of **Export tune…** and click **Upload to flight controller**. Then click the port.
 

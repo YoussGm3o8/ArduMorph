@@ -331,3 +331,20 @@ def test_a_vehicle_that_arms_during_the_parameter_list_is_not_changed(monkeypatc
     with pytest.raises(RuntimeError, match="armed"):
         upload.upload(tmp_path, "fake", log=lambda *_: None)
     assert link.sent == [] and link.closed
+
+
+@pytest.mark.parametrize("runs", [True, False])
+def test_the_upload_tells_when_the_script_did_not_start(monkeypatch, tmp_path, runs):
+    """AMRF_ENABLE exists only while ardumorph.lua runs. Before, the upload said that the vehicle was ready, also when the firmware had
+    too little memory to load the script."""
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link, after_reboot={"AMRF_ENABLE"} if runs else ())
+    (tmp_path / "ardumorph.lua").write_text("-- script", encoding="utf-8")
+    monkeypatch.setattr(upload, "_put_script", lambda *_: "scripts/ardumorph.lua")
+    monkeypatch.setattr(upload, "SCRIPT_START", 0.2, raising=False)
+    link.param_fetch_one = lambda name: setattr(link, "pending", (name, 1.0))
+    lines = []
+    warnings = upload.upload(tmp_path, "fake", log=lines.append)["warnings"]
+    assert any("did not start" in w for w in warnings) == (not runs)
+    assert any("vehicle is ready" in line for line in lines) == runs
+    assert link.closed
