@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -68,6 +69,10 @@ static class UiTheme
         // Not(":disabled"): a selector with a state wins over the value in the template.
         app.Styles.Add(new Style(x => x.OfType<TextBox>().Not(y => y.Class(":disabled")).Template().OfType<TextBlock>()) { Setters = { new Setter(Visual.OpacityProperty, 1.0) } });
         app.Styles.Add(new Style(x => x.OfType<ComboBox>().Not(y => y.Class(":disabled")).Template().OfType<TextBlock>()) { Setters = { new Setter(Visual.OpacityProperty, 1.0) } });
+        app.Styles.Add(new Style(x => x.OfType<TextBox>().Class("wrong").Template().Name("PART_BorderElement"))  // the field of an error, also with the focus or the pointer
+        {
+            Setters = { new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("WrongFieldBrush")), new Setter(Border.BorderThicknessProperty, new Thickness(2)) },
+        });
         // Secondary buttons and the off state of toggle buttons: the panel color with a hairline border, not the Fluent grey fill,
         // which reads as a disabled button. The on state of a toggle button keeps the accent.
         foreach (var dark in new[] { false, true })
@@ -75,7 +80,7 @@ static class UiTheme
             var (rest, over, down, line, lineOver) = dark
                 ? ("#18181B", "#27272A", "#3F3F46", "#52525B", "#71717A")
                 : ("#FFFFFF", "#F4F4F5", "#E4E4E7", "#A1A1AA", "#71717A");  // border: visible against white
-            var keys = new ResourceDictionary();
+            var keys = new ResourceDictionary { ["WrongFieldBrush"] = ErrFg(dark) };
             foreach (var kind in new[] { "Button", "ToggleButton", "SplitButton", "RepeatButton" })
             {
                 keys[kind + "Background"] = Brush(rest);

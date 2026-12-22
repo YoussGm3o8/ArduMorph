@@ -54,6 +54,17 @@ _PLAIN = {
 }
 
 
+# words in a message with no field name -> the fields that it is about
+_ABOUT = {"prop pitch/diameter": ("prop.diameter_in", "prop.pitch_in"), "cannot lift": ("mass.min_kg", "mass.max_kg"),
+          "hover throttle at": ("mass.min_kg", "mass.max_kg"), "is less than motors + props": ("mass.min_kg",)}
+
+
+def _fields(text: str) -> list[str]:
+    """The specification fields that an error message is about: the app marks them."""
+    named = [m[0] for m in re.finditer(r"\b([a-z_]+)(?:\[\d+\])?\.([a-z_]\w*)", text) if m[2] in spec.KEYS.get(m[1], ())]
+    return list(dict.fromkeys(named + [f for words, fields in _ABOUT.items() if words in text for f in fields]))
+
+
 def _figures(v) -> list[dict]:
     """The pre-build figures of the report for the Airframe tab: [{"label", "value", "note"}]. A range goes over the payload."""
     from . import aero, export, physics
@@ -327,7 +338,8 @@ def call(name: str, arguments: str, progress=None) -> str:
         text = re.sub(r"motors\[(\d+)\]\.(\w+)", lambda m: f"motor {int(m[1]) + 1} {m[2].replace('_', ' ')}", text)
         for field, plain in _PLAIN.items():
             text = text.replace(field, plain)
-        return json.dumps({"error": text[:1].upper() + text[1:]})
+        fields = _fields(str(error))
+        return json.dumps({"error": text[:1].upper() + text[1:]} | ({"fields": fields} if fields else {}))
     except Exception as error:  # noqa: BLE001 - the app shows it
         return json.dumps({"error": "The tuner stopped with an error.", "details": f"{type(error).__name__}: {error}"})
 

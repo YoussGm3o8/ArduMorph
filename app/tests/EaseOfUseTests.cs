@@ -550,6 +550,37 @@ public class EaseOfUseTests
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
 
+    /// <summary>A wrong value: its field has a red line and tells the reason, and no other field has one. The line goes away with the error.</summary>
+    [AvaloniaFact(Timeout = 120_000)]
+    public async Task AWrongValueMarksItsField()
+    {
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
+        var (window, view, me) = Start();
+        string[] Marked() => [.. me.All<TextBox>().Where(b => b.Classes.Contains("wrong")).Select(b => Pilot.Name(b))];
+        try
+        {
+            await me.Until(() => me.Sees("Hover throttle") && !me.Sees("—"), 60, "live figures");
+            Assert.Empty(Marked());
+            await me.Fill("Propeller diameter", "0");
+            await me.Until(() => Marked().Length > 0, 10, "mark");
+            Assert.StartsWith("Propeller diameter", Assert.Single(Marked()));
+            Assert.Contains("must be > 0", Avalonia.Automation.AutomationProperties.GetHelpText(me.Find<TextBox>("Propeller diameter")));
+            await me.Click(me.Find<TextBox>("Propeller pitch"));  // the line stays when the focus goes away
+            var line = me.Find<TextBox>("Propeller diameter").GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_BorderElement");
+            Assert.Equal(UiTheme.ErrFg(false).ToString(), line.BorderBrush!.ToString());
+            Shot(window, "wrong-field");
+            Assert.Empty(Audit(window, me));
+            await me.Fill("Propeller diameter", ".");  // not a number: the app finds this without the worker
+            await me.Until(() => me.Sees("Propeller diameter: enter a number."), 10, "message");
+            Assert.StartsWith("Propeller diameter", Assert.Single(Marked()));
+            await me.Fill("Propeller diameter", "10");
+            await me.Until(() => Marked().Length == 0 && !me.Sees("—"), 10, "end of the mark");
+            Assert.True(string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(me.Find<TextBox>("Propeller diameter"))));
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
     /// <summary>Each screen, in the default and the smallest window, light and dark.</summary>
     [AvaloniaTheory(Timeout = 180_000)]
     [InlineData(1220, 820, false)]

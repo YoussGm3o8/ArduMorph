@@ -167,8 +167,31 @@ public partial class MainView
 
     async Task<(JsonNode? Result, string? Error)> Call(string name, JsonNode?[] arguments, byte[]? log = null, CancellationToken stop = default)
     {
+        var (result, error, _) = await Ask(name, arguments, log, stop);
+        return (result, error);
+    }
+
+    // Fields: the paths in the specification that the error is about
+    async Task<(JsonNode? Result, string? Error, string[] Fields)> Ask(string name, JsonNode?[] arguments, byte[]? log = null, CancellationToken stop = default)
+    {
         var reply = JsonNode.Parse(await App.Tuner(name, new JsonArray(arguments).ToJsonString(), log, x => Dispatcher.UIThread.Post(() => bar.Value = x), stop))!;
-        return (reply["result"], reply["details"] is { } details ? $"{reply["error"]}\n{details}" : (string?)reply["error"]);
+        return (reply["result"], reply["details"] is { } details ? $"{reply["error"]}\n{details}" : (string?)reply["error"], [.. (reply["fields"] as JsonArray ?? []).Select(f => (string)f!)]);
+    }
+
+    // A red line on the fields of an error and on the fields with no number. A screen reader reads the reason.
+    void MarkWrong(string? problem, string[] paths)
+    {
+        void Mark(TextBox box, string path, double scale)
+        {
+            var wrong = problem != null && (paths.Contains(path) || !string.IsNullOrWhiteSpace(box.Text) && Number(box.Text, scale) == null);
+            box.Classes.Set("wrong", wrong);
+            Avalonia.Automation.AutomationProperties.SetHelpText(box, wrong ? problem! : "");
+        }
+        for (var i = 0; i < Fields.Length; i++)
+            foreach (var box in boxes[i]) Mark(box, GroupShown(Fields[i].Group) ? Fields[i].Path : "", Fields[i].Scale);
+        for (var i = 0; i < wingRows.Count; i++)
+            for (var j = 0; j < WingColumns.Length; j++)
+                Mark(wingRows[i].Boxes[j], $"wings[{i}].{(j < 6 ? WingColumns[j].Key : "position_m")}", WingColumns[j].Scale);
     }
 
     async Task<(JsonNode? Result, string? Error)> Long(string name, JsonNode?[] arguments, bool steps = true, byte[]? log = null)
@@ -205,8 +228,9 @@ public partial class MainView
         {
             var token = cts.Token;
             var (d, error) = Read();
-            var (c, problem) = d == null ? (null, error) : await Call("check", [d], stop: token);
+            var (c, problem, wrong) = d == null ? (null, error, []) : await Ask("check", [d], stop: token);
             if (mine != round || token.IsCancellationRequested) return;
+            MarkWrong(c == null ? problem : null, wrong);
             shownWings = d?["wings"] as JsonArray;
             if (c == null)
             {

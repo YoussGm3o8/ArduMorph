@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from conftest import example
 
 from ardumorph import app, spec, tune
@@ -27,7 +28,7 @@ def test_check_of_the_short_specification():
 def test_a_missing_value_has_its_name_in_the_app():
     d = json.loads(json.dumps(SHORT))
     del d["motor"]["stator_height_mm"]
-    assert call("check", d) == {"error": "Enter the stator height"}
+    assert call("check", d) == {"error": "Enter the stator height", "fields": ["motor.stator_height_mm"]}
 
 
 
@@ -81,7 +82,23 @@ def test_a_tandem_round_trips_and_a_wing_error_names_the_wing():
     assert call("read", call("write", d)["result"])["result"] == d
     assert call("check", d)["result"]["wing"]
     d["wings"][1]["span_m"] = 0
-    assert call("check", d) == {"error": "The wing span (wing 2) must be > 0, got 0.0"}
+    assert call("check", d) == {"error": "The wing span (wing 2) must be > 0, got 0.0", "fields": ["wings[1].span_m"]}
+
+
+@pytest.mark.parametrize("change,fields", [
+    ({"prop.diameter_in": 0}, ["prop.diameter_in"]), ({"mass.max_kg": 0.1}, ["mass.max_kg", "mass.min_kg"]), ({"battery.cells": 40}, ["battery.cells"]),
+    ({"prop.pitch_in": 45}, ["prop.diameter_in", "prop.pitch_in"]), ({"mass.min_kg": 1100, "mass.max_kg": 2100}, ["mass.max_kg", "mass.min_kg"]),
+    ({"mass.min_kg": None}, ["mass.min_kg"]), ({"frame.class": 99}, [])])
+def test_an_error_tells_which_fields_it_is_about(change, fields):
+    """The app marks these fields. Before, it showed only the text at the top of the window."""
+    d = example("quad10")
+    for path, value in change.items():
+        table, key = path.split(".")
+        d[table][key] = value
+        if value is None:
+            del d[table][key]
+    answer = call("check", d)
+    assert answer["error"] and sorted(answer.get("fields", [])) == fields
 
 
 def test_the_desktop_worker_serve_protocol():
