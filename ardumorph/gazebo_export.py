@@ -678,6 +678,9 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
     plugins_xml: list[str] = []
     controls_xml: list[str] = []
     base_visuals: list[str] = []
+    # the airframe as it is drawn: the quarter-chord line from the right to the left, the direction of the chord and the chord of each wing
+    planks = [(np.array([_flu(p) for p in aero.span_points(w, np.linspace(0.5, -0.5, 21))]), np.array([math.cos(w.incidence), 0.0, math.sin(w.incidence)]), w.area / w.span)
+              for w in spec.wings]
     if payload > 0:
         if shape is None:
             base_visuals += look.mount(meshes, spec.body_size, spec.payload_size, _flu(spec.payload_position))
@@ -859,7 +862,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
             above = any(np.linalg.norm((q := _flu(r.position))[:2] - p_flu[:2]) < 0.25 * diam_i and q[2] > p_flu[2] for r in spec.rotors)
             rotor_visual, foot_z = look.rotor(meshes, rotor_link, diam_i, rotor.prop_pitch or spec.prop_pitch, rotor.prop_blades or spec.prop_blades, rotor.spin, stator, above)
             foot = p_flu + axis_flu * foot_z
-            base_visuals.append(meshes.visual(f"arm_{i}", look.arm(foot, [_flu(w.position) for w in spec.wings], spec.body_size, 0.05 * diam_i), "carbon"))
+            base_visuals.append(meshes.visual(f"arm_{i}", look.arm(foot, planks, spec.body_size, 0.05 * diam_i), "carbon"))
         links_xml.append(
             f'<link name="{rotor_link}">'
             f"{_pose(p_flu, rpy_r)}"
@@ -1056,8 +1059,12 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
         lowest_z = shape.lowest
     else:
         if spec.wings or spec.heli:  # the battery is in the smooth body
-            tail = min((float(w.position[0]) for w in spec.wings), default=None)
-            base_visuals += look.fuselage(meshes, spec.body_size, spec.battery_size, _flu(spec.battery_position), tail)
+            # a boom to a tail that is behind the body; the wings of a tailsitter are upright in hover and get struts
+            tail = min((float(w.position[0]) for w in spec.wings if w.incidence < math.radians(40)), default=0.0)
+            tail = tail if tail < -0.55 * spec.body_size[0] else None
+            base_visuals += look.fuselage(meshes, spec.body_size, spec.battery_size, _flu(spec.battery_position), tail,
+                                           bool(spec.wings) and spec.incidence > math.radians(60))
+            base_visuals += look.struts(meshes, planks, spec.body_size, tail)
         else:
             base_visuals += look.battery(meshes, spec.battery_size, _flu(spec.battery_position))
             base_visuals += look.copter_body(meshes, spec, _flu(spec.battery_position))

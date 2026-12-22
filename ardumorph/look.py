@@ -218,20 +218,52 @@ def heli_rotor(meshes: Meshes, name: str, diameter: float, count: int, spin: int
 
 
 def arm(foot: np.ndarray, wings: list, body, width: float) -> np.ndarray:
-    """The tube that holds a motor, from the body; on an aircraft with wings, from the nearest wing when the motor is beside the body."""
+    """The tube that holds a motor, from the body; on an aircraft with wings, from the nearest wing when the motor is beside the body.
+
+    wings: (quarter-chord line from right to left, chord direction, chord) of each wing."""
     start = np.array([0.0, 0.0, min(max(foot[2], -0.3 * body[2]), 0.3 * body[2])])
     if wings and abs(foot[1]) > 0.6 * body[1]:
-        near = min(wings, key=lambda w: abs(w[0] - foot[0]))
-        start = np.array([near[0], foot[1], near[2]])
+        level = [np.array([np.interp(foot[1], line[:, 1], line[:, k]) for k in range(3)]) for line, _, _ in wings]  # the place beside the motor, or the tip
+        start = min(level, key=lambda p: np.linalg.norm(p - foot))
     if np.linalg.norm(foot - start) < width:  # the motor is on the body or on the wing
         start = foot - (width, 0.0, 0.0)
     return tube(start, foot, width, 0.8 * width)
 
 
+def struts(meshes: Meshes, wings: list, body, tail_x: float | None) -> list:
+    """Two tubes to each wing that does not touch the rest of the aircraft, from the nearest part that is already on the body.
+
+    The body is the root. The nearest wing joins first, so a tailplane can sit on a fin, and the fin on the boom. wings: as in arm()."""
+    core = 0.3 * np.asarray(body, float)
+    def plate(line, forward, chord, first, last):
+        return (line[:, None] + np.linspace(0.25 - first, 0.25 - last, 5)[:, None] * chord * forward).reshape(-1, 3)
+
+    def link(points, joined):
+        """The shortest way to the joined parts: (length, start, end). In a tie, the point nearest to the centre line."""
+        starts = [np.clip(points, -core, core)]
+        if tail_x is not None:
+            starts.append(np.column_stack([np.clip(points[:, 0], tail_x, 0.0), np.zeros((len(points), 2))]))
+        for other in joined:
+            starts.append(other[np.linalg.norm(points[:, None] - other, axis=2).argmin(1)])
+        length, k, i = min((np.linalg.norm(points[i] - s[i]) + 1e-3 * abs(points[i, 1]), k, i) for k, s in enumerate(starts) for i in range(len(points)))
+        return length, starts[k][i], points[i]
+
+    todo, joined, tubes = [(plate(*w, 0.05, 0.95), w) for w in wings], [], []
+    while todo:
+        points, w = todo.pop(min(range(len(todo)), key=lambda k: link(todo[k][0], joined)[0]))
+        thick = 0.055 * w[2]
+        if link(points, joined)[0] > thick:
+            for part in ((0.1, 0.35), (0.55, 0.8)):
+                _, start, end = link(plate(*w, *part), joined)
+                tubes.append(tube(start, end, max(thick, 0.006)))
+        joined.append(points)
+    return [meshes.visual("struts", np.concatenate(tubes), "carbon")] if tubes else []
+
+
 def wheels(meshes: Meshes, places, radius: float, body) -> list:
-    """A wheel at each place, with a leg to the body or the wing."""
+    """A wheel at each place, with a leg to the body."""
     tyre = turned([(-0.3 * radius, 0.8 * radius), (-0.2 * radius, radius), (0.2 * radius, radius), (0.3 * radius, 0.8 * radius)])[:, :, [0, 2, 1]][:, ::-1]  # the axle is y
-    legs = [tube(np.asarray(p), (p[0] if p[1] else np.clip(p[0], -0.4 * body[0], 0.4 * body[0]), 0.6 * p[1], 0.0), 0.3 * radius) for p in places]
+    legs = [tube(np.asarray(p), np.clip(p, *np.outer((-0.3, 0.3), body)), 0.3 * radius) for p in places]
     return [meshes.visual("wheels", np.concatenate([tyre + np.asarray(p) for p in places]), "black"), meshes.visual("legs", np.concatenate(legs), "metal")]
 
 
@@ -242,7 +274,7 @@ def landing_gear(meshes: Meshes, body, ground: float) -> list:
         return []
     d = min(max(0.06 * body[0], 0.005), 0.4 * drop)
     y, out, x = 0.42 * body[1], 0.35 * drop, 0.32 * body[0]
-    legs = [tube((sx * x, sy * y, -0.5 * body[2]), (sx * x, sy * (y + out), ground + d / 2), 0.8 * d) for sx in (1, -1) for sy in (1, -1)]
+    legs = [tube((sx * x, sy * 0.25 * body[1], -0.25 * body[2]), (sx * x, sy * (y + out), ground + d / 2), 0.8 * d) for sx in (1, -1) for sy in (1, -1)]
     skids = [tube((-0.6 * body[0], sy * (y + out), ground + d / 2), (0.6 * body[0], sy * (y + out), ground + d / 2), d) for sy in (1, -1)]
     return [meshes.visual("legs", np.concatenate(legs), "carbon"), meshes.visual("skids", np.concatenate(skids), "black")]
 
@@ -266,7 +298,8 @@ def copter_body(meshes: Meshes, spec, battery_at) -> list:
         meshes.visual("plates", np.concatenate(plates), "carbon"),
         meshes.visual("posts", np.concatenate(posts), "metal"),
         meshes.visual("nose", block((0.05 * x, 0.6 * y, 1.3 * t)) + (0.44 * x, 0, 0.5 * z), "orange"),
-        meshes.visual("camera", np.concatenate([block((eye, 1.2 * eye, eye)) + (0.5 * x, 0, 0), tube((0.5 * x, 0, 0), (0.5 * x + 0.8 * eye, 0, 0), 0.7 * eye)]), "black"),
+        meshes.visual("camera", np.concatenate([block((eye, 1.2 * eye, eye)) + (0.5 * x, 0, 0), tube((0.46 * x, 0, -0.5 * z), (0.46 * x, 0, 0.5 * z), 0.3 * eye),
+                                                tube((0.5 * x, 0, 0), (0.5 * x + 0.8 * eye, 0, 0), 0.7 * eye)]), "black"),
     ]
     if abs(battery_at[2]) > 0.5 * (z + float(spec.battery_size[2])) - 0.3 * z:  # the battery is not between the plates
         out.append(meshes.visual("electronics", block((0.5 * x, 0.55 * y, 0.5 * z)), "green"))
@@ -283,15 +316,18 @@ def mount(meshes: Meshes, body, payload_size, payload_at) -> list:
     """Two posts that hold a payload below or above the body, when it does not touch it."""
     z, h = float(payload_at[2]), 0.5 * float(payload_size[2])
     side, r = (1 if z > 0 else -1), 0.06 * float(min(payload_size[:2]))
-    if abs(z) - h <= 0.5 * body[2] and max(np.abs(payload_at[:2]) - 0.5 * np.asarray(payload_size[:2]) - 0.5 * np.asarray(body[:2])) <= 0:
+    if abs(z) - h <= 0.3 * body[2] and max(np.abs(payload_at[:2]) - 0.5 * np.asarray(payload_size[:2]) - 0.5 * np.asarray(body[:2])) <= 0:
         return []
-    posts = [tube((payload_at[0] + k * 0.25 * payload_size[0], payload_at[1], z), (np.clip(payload_at[0] + k * 0.25 * payload_size[0], -0.3 * body[0], 0.3 * body[0]), 0, 0.49 * side * body[2]), 2 * r)
+    posts = [tube((payload_at[0] + k * 0.25 * payload_size[0], payload_at[1], z), (np.clip(payload_at[0] + k * 0.25 * payload_size[0], -0.3 * body[0], 0.3 * body[0]), 0, 0.3 * side * body[2]), 2 * r)
              for k in (1, -1)]
     return [meshes.visual("payload_mount", np.concatenate(posts), "metal")]
 
 
-def fuselage(meshes: Meshes, size, battery_size, battery_at, tail_x: float | None) -> list:
-    """A smooth body with the battery in it, and a carbon boom to a tail that is behind it."""
+def fuselage(meshes: Meshes, size, battery_size, battery_at, tail_x: float | None, upright: bool = False) -> list:
+    """A smooth body with the battery in it, and a carbon boom to a tail that is behind it. upright: the nose points up (a tailsitter)."""
+    turn = np.array([[0, 0, -1.0], [0, 1, 0], [1, 0, 0]]) if upright else np.eye(3)  # from the axes of the skin to the axes of the vehicle
+    battery_at = battery_at @ turn
+    size, battery_size = (np.abs(np.asarray(v, float) @ turn) for v in (size, battery_size))
     x, y, z = (float(v) for v in size)
     high = max(0.5 * z, float(battery_at[2]) + 0.62 * float(battery_size[2]))
     low = min(-0.5 * z, float(battery_at[2]) - 0.62 * float(battery_size[2]))
@@ -301,7 +337,7 @@ def fuselage(meshes: Meshes, size, battery_size, battery_at, tail_x: float | Non
     def skin(part, wider):
         return loft([np.column_stack([np.full(32, s * x * wider), oval(0.5 * y * k * wider, 0.5 * z * k * wider, 2.8)]) + (0, 0, middle * min(1, 1.2 - 2.4 * abs(s))) for s, k in part])
 
-    out = [meshes.visual("body", skin(stations, 1.0), "white"), meshes.visual("nose", skin(stations[:3], 1.02), "orange")]
-    if tail_x is not None and tail_x < -0.55 * x:
+    out = [meshes.visual("body", skin(stations, 1.0) @ turn.T, "white"), meshes.visual("nose", skin(stations[:3], 1.02) @ turn.T, "orange")]
+    if tail_x is not None:
         out.append(meshes.visual("boom", tube((-0.35 * x, 0, 0), (tail_x, 0, 0), max(0.25 * min(y, z), 0.008)), "carbon"))
     return out

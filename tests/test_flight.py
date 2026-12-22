@@ -129,7 +129,10 @@ def test_wings_and_aero_tables_give_the_same_vehicle_as_one_wing_table(wing45):
 
 
 def test_tandem_sums_the_wings_with_the_downwash_of_the_front_wing():
-    tandem = analyze(load_spec(EXAMPLES / "tandem.toml"))
+    d = example("tandem")
+    for wing, x, z in zip(d["wings"], (0.11, -0.07), (0.03, 0.21)):  # one behind the other at 45 deg; the biplane has no such wing in cruise
+        wing.update(incidence_deg=45, position_m=[x, 0.0, z])
+    tandem = analyze(parse_spec(d))
     spec = tandem.spec
     front, rear = spec.wings
     chord, normal = aero.wing_axes(front)

@@ -41,6 +41,13 @@ The command writes these files:
 
 In the desktop app, click **Export to Gazebo…** in the **Airframe** tab. This model has no payload.
 
+The export draws the airframe as one connected structure, and the body is its root:
+
+- A boom goes from the body to a tail that is behind it.
+- Each wing joins the nearest part of the structure. If they do not touch, two tubes hold the wing.
+- Each motor is on an arm from the nearest wing or from the body.
+- The body of a tailsitter with upright wings has its nose up.
+
 The look has no effect on the physics. The colour at each propeller tip and motor gives the spin direction: red is counterclockwise, blue is clockwise. Orange marks the nose.
 
 ## Use the shape of your vehicle

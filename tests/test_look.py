@@ -5,11 +5,12 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 from conftest import example, obj_points
+from test_gazebo_export import _rpy_to_rot
 
 from ardumorph import aero, gazebo_export, look
 from ardumorph.spec import parse_spec
 
-FLYABLE = ["quad10", "quad5", "hexa15", "x8_coax", "y6", "deadcat7", "tricopter", "bicopter", "heli500", "plane", "flying_wing", "quadplane", "tiltrotor", "wing45", "tquad"]
+FLYABLE = ["quad10", "quad5", "hexa15", "x8_coax", "y6", "deadcat7", "tricopter", "bicopter", "heli500", "plane", "flying_wing", "quadplane", "tiltrotor", "wing45", "tandem", "tquad"]
 
 
 def closed(t):
@@ -108,6 +109,71 @@ def test_the_battery_and_the_payload_do_not_float(name, tmp_path):
             continue  # it is in the smooth body
         low, high = box(part)
         assert any((low <= b[1] + 0.001).all() and (b[0] - 0.001 <= high).all() for b in body), part
+
+
+CELL = 0.004  # m
+
+
+def cells(t):
+    """The numbers of the cubes with side CELL that the triangles t go through."""
+    split = np.ceil(np.linalg.norm(t[:, [1, 2, 2]] - t[:, [0, 0, 1]], axis=2).max(1) / (0.5 * CELL)).astype(int).clip(1)
+    split = 2 ** np.ceil(np.log2(split)).astype(int)
+    out = []
+    for k in np.unique(split):
+        i, j = (g[np.add.outer(np.arange(k + 1), np.arange(k + 1)) <= k] / k for g in np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij"))
+        corner = t[split == k]
+        points = corner[:, :1] + i[:, None] * (corner[:, 1:2] - corner[:, :1]) + j[:, None] * (corner[:, 2:] - corner[:, :1])
+        out.append(np.unique(np.floor(points.reshape(-1, 3) / CELL).astype(np.int64) @ STEP))
+    return np.unique(np.concatenate(out))
+
+
+STEP = np.array([1 << 40, 1 << 20, 1])
+
+
+def loose_parts(model):
+    """The drawn parts that no chain of parts joins to the body: each gap is more than one or two cells."""
+    parts = {}
+    for link in ET.parse(model).getroot().iter("link"):
+        pose = np.array((link.findtext("pose") or "0 0 0 0 0 0").split(), float)
+        for visual in link.iter("visual"):
+            if not visual.get("name").endswith("_disc"):
+                corners = obj_points(model.parent / "meshes" / visual.findtext(".//uri").rsplit("/", 1)[1])
+                parts[visual.get("name")] = cells((corners @ _rpy_to_rot(*pose[3:]).T + pose[:3]).reshape(-1, 3, 3))
+    around = np.stack(np.meshgrid(*[(-1, 0, 1)] * 3), -1).reshape(-1, 3) @ STEP
+    joined = [parts.pop("body" if "body" in parts else "plates")]
+    for part in joined:
+        near = np.unique(part + around[:, None])
+        for name in [n for n, c in parts.items() if np.isin(c, near).any()]:
+            joined.append(parts.pop(name))
+    return sorted(parts)
+
+
+@pytest.mark.parametrize("name", [*FLYABLE, "bicopter_tiltrotor", "tricopter_tiltrotor"])
+def test_no_part_floats(name, tmp_path):
+    """The model is one piece. Before, the wings of tandem, the skids below a smooth body and the camera were in the air."""
+    assert loose_parts(gazebo_export.export(parse_spec(example(name)), tmp_path)["model"]) == []
+
+
+@pytest.mark.parametrize("change", ["high wing", "tail without a fin", "two fins on the tail", "motors beyond the tips", "long tail"])
+def test_no_part_floats_on_an_unusual_airframe(change, tmp_path):
+    d = example("quadplane" if change != "motors beyond the tips" else "tandem")
+    wing, tailplane, fin = (*d["wings"], None)[:3]
+    if change == "high wing":
+        wing["position_m"][2] = -0.25
+    elif change == "motors beyond the tips":
+        for m in d["motors"]:
+            m["position_m"][1] *= 1.3
+    elif change == "long tail":
+        for w in (tailplane, fin):
+            w["position_m"][0] -= 0.5
+    elif change == "tail without a fin":
+        tailplane["position_m"][2] = -0.25
+        del d["wings"][2]
+        d["surfaces"] = [s for s in d["surfaces"] if s["wing"] < 2]
+    else:  # on the tips of the tailplane
+        fin["position_m"][1] = 0.30
+        d["wings"].append(fin | {"position_m": [-0.74, -0.30, -0.10]})
+    assert loose_parts(gazebo_export.export(parse_spec(d), tmp_path)["model"]) == []
 
 
 @pytest.mark.parametrize("name", ["plane", "flying_wing", "quadplane"])
