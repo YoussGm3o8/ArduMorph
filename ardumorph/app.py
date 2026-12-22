@@ -346,9 +346,14 @@ def undo(device: str | None = None) -> dict | None:
     from . import upload as uploader
 
     with _link_errors():
-        vehicle = uploader.vehicle_id(device) if device else ""
-    last = uploader.undo_folders(Path.home() / "ArduMorph" / "backups", vehicle)[-1:]
-    return {"when": last[0][1]["when"], "folder": str(last[0][0]) if (last[0][0] / "ardumorph.param").is_file() else None} if last else None
+        vehicle = uploader.vehicle_id(device) if device else None
+    folders = uploader.undo_folders(Path.home() / "ArduMorph" / "backups", vehicle)
+    if not folders:
+        return None
+    path, info = folders[-1]
+    if not info["finished"] and info["undoes"] and (again := uploader._undo_info(info["undoes"])):  # an undo that broke off: the same undo again
+        path, info = Path(info["undoes"]), again
+    return {"when": info["when"], "folder": str(path) if (path / "ardumorph.param").is_file() else None}
 
 
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": analyze_log, "train": train, "read": tomllib.loads, "write": spec.to_toml,

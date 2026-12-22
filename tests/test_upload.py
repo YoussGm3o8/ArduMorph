@@ -2,6 +2,7 @@
 
 import io
 import sys
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -553,7 +554,6 @@ def test_the_undo_has_the_saved_gains_and_not_the_gains_that_the_old_script_set_
     """The script starts with the maximum-mass gains in RAM, and the parameter list shows them. ardumorph.param has the minimum-mass set."""
     from ardumorph import lua, physics
     from ardumorph.spec import load_spec
-    from pathlib import Path
 
     vehicle = physics.analyze(load_spec(Path(__file__).parent.parent / "examples" / "quad10.toml"))
     # the feel dial at gentle: a gain with the same value for both masses and ATC_INPUT_TC are not the saved ones either
@@ -596,32 +596,164 @@ def test_a_script_that_was_switched_off_leaves_its_gains_in_ram_until_a_reboot(m
     assert upload.read_param_file(_undo(tmp_path) / "ardumorph.param") == {"ATC_RAT_RLL_P": 0.12, "INS_HNTCH_FREQ": 60.0}
 
 
-def test_after_a_failed_upload_only_its_undo_is_possible(monkeypatch, tmp_path):
-    """A second try would save the new values of the first one: its undo would give a mix of two tunes."""
-    link = ListingLink(OLD, current=dict(OLD))
-    link.values = link.current
+def _live(monkeypatch, tmp_path, **names):
+    """A vehicle that keeps what an upload of the app sets. Returns it and run(files or folder, sets before the link breaks)."""
+    from ardumorph import app
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    link = ListingLink(names, current=dict(names))
+    link.values, link.card = link.current, {LUA: b"-- old"}
+    monkeypatch.setattr(upload, "_connect", lambda *_: link)
+    monkeypatch.setattr(upload, "_reboot", lambda m, *_: m)
+    send = link.param_set_send
+
+    def run(files, breaks=None):
+        left = [breaks]
+
+        def limited(name, value):
+            if left[0] == 0:
+                _broken()
+            left[0] = left[0] and left[0] - 1
+            send(name, value)
+
+        link.param_set_send = limited
+        if isinstance(files, dict):
+            files = {"ardumorph.param": "".join(f"{name},{value}\n" for name, value in files.items()), "ardumorph.lua": f"-- {files}"}
+        if breaks is None:
+            return app.upload(files, "fake")
+        with pytest.raises(ValueError, match="do not fly"):
+            app.upload(files, "fake")
+
+    return link, run
+
+
+def test_after_any_number_of_failed_tries_the_undo_goes_back_to_before_the_first(monkeypatch, tmp_path):
+    """A second try that saved the values of the first one would give a mix of two tunes. The third try is another tune, with other names."""
+    from ardumorph import app
+
+    start = {"A": 1.0, "B": 2.0, "C": 3.0, "D": 4.0}
+    link, run = _live(monkeypatch, tmp_path, **start)
+    run({"A": 10, "B": 20, "NEW": 5}, breaks=1)
+    link.known.add("NEW")  # it came with the first try: an undo that sets it can fail when its function is off again
+    link.current["NEW"] = 0.0
+    run({"A": 10, "B": 20, "NEW": 5}, breaks=2)
+    result = run({"A": 11, "B": 2, "C": 30})
+    (undo,) = (tmp_path / "ArduMorph" / "backups").glob("undo_*")
+    assert result["undo"] == str(undo) == app.undo("fake")["folder"] and upload._undo_info(undo)["finished"]
+    assert upload.read_param_file(undo / "ardumorph.param") == {"A": 1.0, "B": 2.0, "C": 3.0}
+    assert run(result["undo"])["undo"] is not None  # a finished folder: the undo has its own
+    assert {n: link.current[n] for n in start} == start and link.card == {LUA: b"-- old"}
+
+
+def test_an_undo_that_breaks_off_is_offered_again(monkeypatch, tmp_path):
+    """Before, "Undo the last upload" then put back the tune that the user wanted to undo."""
+    from ardumorph import app
+
+    link, run = _live(monkeypatch, tmp_path, A=1.0, B=2.0, C=3.0)
+    run({"A": 10, "B": 20, "C": 30})
+    first = dict(link.current), dict(link.card)
+    undo_b = run({"A": 11, "B": 21, "C": 31})["undo"]
+    second = dict(link.current), dict(link.card)
+    run(undo_b, breaks=2)
+    for _ in range(2):  # a second broken undo changes nothing in this
+        last = app.undo("fake")
+        assert last == {"when": upload._undo_info(undo_b)["when"], "folder": undo_b}
+        run(undo_b, breaks=1)
+    run(app.undo("fake")["folder"])
+    assert (link.current, link.card) == first
+    run(app.undo("fake")["folder"])  # the undo is finished: the last upload is now the undo
+    assert (link.current, link.card) == second
+
+
+def test_an_undo_after_another_failed_upload_leaves_no_value_of_it(monkeypatch, tmp_path):
+    from ardumorph import app
+
+    link, run = _live(monkeypatch, tmp_path, A=1.0, B=2.0, C=3.0)
+    undo = run({"A": 10, "B": 20})["undo"]
+    run({"C": 30, "A": 12}, breaks=1)
+    failed = app.undo("fake")["folder"]
+    assert link.current["C"] == 30 and failed != undo  # first the failed upload
+    assert run(failed)["undo"] is None and link.current == {"A": 10.0, "B": 20.0, "C": 3.0}  # an undo of itself: there is no way back to the mix
+    run({"C": 30, "A": 12}, breaks=1)
+    run(undo)
+    assert link.current == {"A": 1.0, "B": 2.0, "C": 3.0}
+
+
+def test_a_vehicle_without_an_id_never_gets_the_values_of_another_one(monkeypatch, tmp_path):
+    from ardumorph import app
+
+    link, run = _live(monkeypatch, tmp_path, A=1.0, B=2.0)
+    run({"A": 10, "B": 20}, breaks=1)
+    (failed,) = (tmp_path / "ArduMorph" / "backups").glob("undo_*")
+    before = (failed / "ardumorph.param").read_text(), upload._undo_info(failed)
+    link.uid, link.current["A"] = "", 7.0  # another vehicle
+    assert app.undo("fake") is None
+    result = run({"A": 10, "B": 20})
+    assert result["undo"] != str(failed) and any("not known" in w for w in result["warnings"])
+    assert app.undo("fake")["folder"] == result["undo"]
+    run(str(failed))  # on purpose
+    assert ((failed / "ardumorph.param").read_text(), upload._undo_info(failed)) == before and not before[1]["finished"]
+
+
+@pytest.mark.parametrize("damage", ["", "[]", "{}", "{\"vehicle\": "])
+def test_a_damaged_undo_file_is_ignored_with_a_warning(monkeypatch, tmp_path, damage):
+    from ardumorph import app
+
+    link, run = _live(monkeypatch, tmp_path, A=1.0)
+    good = run({"A": 10})["undo"]
+    bad = tmp_path / "ArduMorph" / "backups" / "undo_20991231_000000" / "undo.json"
+    bad.parent.mkdir()
+    bad.write_text(damage, encoding="utf-8")
+    assert app.undo("fake")["folder"] == good
+    assert any(str(bad) in w for w in run(good)["warnings"]) and link.current == {"A": 1.0}
+
+
+def test_an_undo_file_that_cannot_be_written_at_the_end_is_a_warning(monkeypatch, tmp_path):
+    link = ListingLink(OLD, current=OLD)
+    _setup(monkeypatch, tmp_path, link)
+    write = upload._write
+
+    def read_only(path, text):
+        if '"finished": true' in text:
+            raise PermissionError(13, "Permission denied", str(path))
+        write(path, text)
+
+    monkeypatch.setattr(upload, "_write", read_only)
+    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert link.reboots == 1 and any("undo.json" in w for w in result["warnings"])
+
+
+def test_an_undo_from_the_command_line_writes_its_folder_next_to_the_first(monkeypatch, tmp_path):
+    link = ListingLink(OLD, current=OLD)
+    _setup(monkeypatch, tmp_path, link)
+    first = upload.upload(tmp_path, "fake", log=lambda *_: None)["undo"]
+    second = upload.upload(first, "fake", log=lambda *_: None)["undo"]
+    assert Path(second).parent == tmp_path and upload._undo_info(second)["undoes"] == first
+
+
+def test_a_script_and_scripting_switched_off_in_one_session(monkeypatch, tmp_path):
+    """After the reboot there is no AMRF_ parameter, and no parameter of another function that is off now: no long wait, no error."""
+    now = [0.0]
+    monkeypatch.setattr(upload, "time", SimpleNamespace(time=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    lists = iter([None, {"A": 1.0}])
+    monkeypatch.setattr(upload, "_param_values", lambda _m: next(lists))
+    assert upload._list_after_reboot(None, {"A", "AMRF_ENABLE"}) == {"A": 1.0} and now[0] < 5
+    monkeypatch.setattr(upload, "_param_values", lambda _m: {"A": 1.0})
+    assert upload._list_after_reboot(None, {"A", "INS_HNTCH_FREQ"}) == {"A": 1.0} and now[0] < 40
+    monkeypatch.setattr(upload, "_param_values", lambda _m: None)
+    with pytest.raises(RuntimeError, match="full parameter list"):
+        upload._list_after_reboot(None, {"A"})
+
+
+def test_the_comparison_tells_that_the_gains_of_a_script_that_is_off_are_from_ram(monkeypatch, tmp_path):
+    link = ListingLink(set(OLD) | {"AMRF_ENABLE"}, current=OLD | {"AMRF_ENABLE": 0.0})
     link.card = {LUA: b"-- old"}
     _setup(monkeypatch, tmp_path, link)
-    send = link.param_set_send
-    link.param_set_send = lambda name, value: _broken() if link.sent else send(name, value)
-    with pytest.raises(RuntimeError, match="do not fly"):
+    assert any("AMRF_ENABLE" in w for w in upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)["warnings"])
+    monkeypatch.setattr(upload, "_reboot", _broken)  # the link does not come back after the extra reboot
+    with pytest.raises(RuntimeError, match="the port is gone. Nothing was set"):
         upload.upload(tmp_path, "fake", log=lambda *_: None)
-    link.param_set_send = send
-    undo, sent = _undo(tmp_path), len(link.sent)
-    assert link.current["ATC_RAT_RLL_P"] == 0.1
-    for dry in (True, False):
-        with pytest.raises(RuntimeError, match=r"did not finish.*[Nn]othing was set") as error:
-            upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=dry)
-        assert f'ardumorph upload "{undo}" fake' in str(error.value) and len(link.sent) == sent
-    link.uid = "b2"  # another vehicle: the undo folder of a1 is no repair of it
-    assert "undo" in upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)
-    assert upload.upload(undo, "fake", log=lambda *_: None, backup_dir=tmp_path / "b2")["undo"] and not upload._undo_info(undo)["finished"]
-    link.current["ATC_RAT_RLL_P"] = 0.1
-    link.uid = "a1"
-    assert upload.upload(undo, "fake", log=lambda *_: None, backup_dir=tmp_path)["undo"] is None  # no undo folder with the mix
-    assert link.current == OLD and link.card == {LUA: b"-- old"} and _undo(tmp_path) == undo
-    monkeypatch.setattr(upload.time, "strftime", lambda form, *_: "20991231_000000")
-    assert upload.upload(tmp_path, "fake", log=lambda *_: None)["undo"]
+    assert link.sent == [] and not list(tmp_path.glob("undo_*"))
 
 
 def test_an_upload_that_only_misses_the_last_restart_does_not_stop_the_next_one(monkeypatch, tmp_path):
@@ -676,7 +808,7 @@ def test_an_undo_is_for_its_own_vehicle(monkeypatch, tmp_path):
     warned = lambda uid, text: [w for w in app.upload(folders[uid], "fake", True)["warnings"] if text in w]
     assert not warned("a1", "vehicle") and warned("b2", "another vehicle")
     link.uid = ""  # the vehicle does not tell its ID
-    assert app.undo("fake")["folder"] == folders["b2"] and warned("b2", "not known")
+    assert app.undo("fake") is None and warned("b2", "not known") and warned("b2", "another vehicle")
     link.uid = "c3"
     assert app.undo("fake") is None
 
