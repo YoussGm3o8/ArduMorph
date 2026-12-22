@@ -72,6 +72,30 @@ def _parse_param_file(path: Path) -> dict[str, float]:
     return out
 
 
+@pytest.mark.parametrize("name", ["tandem", "quad5", "plane"])
+def test_a_propeller_loses_its_thrust_at_the_same_airspeed_as_in_the_plant(name, tmp_path):
+    """Before, the blade angle was 0.3 rad for each propeller: the thrust of the tandem was zero at 23 m/s, not 34 m/s."""
+    from ardumorph import aero
+
+    spec = load_spec(EXAMPLES / f"{name}.toml")
+    gazebo_export.export(spec, tmp_path)
+    blade = next(p for p in ET.parse(next(tmp_path.rglob("model.sdf"))).iter("plugin")
+                 if "LiftDrag" in p.get("name") and p.findtext("link_name").startswith(("rotor", "prop")))
+    zero = math.tan(float(blade.findtext("a0"))) * abs(_parse_vec(blade.findtext("cp"))[0])  # m/s for each rad/s
+    prop = physics.analyze(spec).prop if name != "plane" else aero.forward_prop(physics.analyze(spec))
+    assert zero == pytest.approx(aero.ZERO_THRUST_ADVANCE * prop.pitch / (2 * math.pi), rel=1e-3)
+
+
+def test_a_stalled_wing_keeps_lift_up_to_90_degrees(tmp_path):
+    """The simple LiftDrag system: lift and drag are linear after the stall. Before, the lift was zero from 45 deg, and a tailsitter sank in the transition."""
+    gazebo_export.export(load_spec(EXAMPLES / "tandem.toml"), tmp_path)
+    wing = next(p for p in ET.parse(next(tmp_path.rglob("model.sdf"))).iter("plugin") if "LiftDrag" in p.get("name") and p.findtext("link_name") == "base_link")
+    cla, cda, stall, cla_stall, cda_stall = (float(wing.findtext(k)) for k in ("cla", "cda", "alpha_stall", "cla_stall", "cda_stall"))
+    lift = lambda deg: cla * stall + cla_stall * (math.radians(deg) - stall)
+    assert lift(45) > 0.35 and lift(90) == pytest.approx(0.0, abs=1e-3)
+    assert cda * stall + cda_stall * (math.pi / 2 - stall) == pytest.approx(2.0, abs=1e-3)
+
+
 @pytest.mark.parametrize("example,payload", [
     ("quad10.toml", 0.0),
     ("quad10.toml", 0.5),

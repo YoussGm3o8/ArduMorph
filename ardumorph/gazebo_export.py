@@ -23,7 +23,6 @@ from .frames import motor_channels
 from .spec import Spec
 
 # Blade LiftDrag calibration constants (iris-style 2-blade rotor with VELOCITY joint control).
-_BLADE_A0 = 0.30
 _BLADE_ALPHA_STALL = 1.40
 _BLADE_RADIUS_FRAC = 0.70  # centre of pressure at 70% of blade radius
 _BLADE_AREA_FACTOR = 0.03  # blade area = factor * prop_diameter^2
@@ -140,15 +139,16 @@ def _blade_lift_drag_xml(
     """Two diametrically opposite LiftDrag blades calibrated to k_t*omega^2 thrust and k_q*omega^2 drag torque."""
     r_cp = _BLADE_RADIUS_FRAC * (0.5 * diameter)
     area = _BLADE_AREA_FACTOR * diameter * diameter
-    cla = (derate * prop.k_t) / (physics.RHO * area * r_cp**2 * _BLADE_A0)
-    cda = prop.k_q / (physics.RHO * area * r_cp**3 * _BLADE_A0)
+    a0 = math.atan(aero.ZERO_THRUST_ADVANCE * prop.pitch / (2 * math.pi * r_cp))  # no thrust at the axial speed of aero.py
+    cla = (derate * prop.k_t) / (physics.RHO * area * r_cp**2 * a0)
+    cda = prop.k_q / (physics.RHO * area * r_cp**3 * a0)
     out = []
     for sign in (1.0, -1.0):
         cp = (sign * r_cp, 0.0, 0.0)
         fwd = (0.0, sign * float(spin), 0.0)
         out.append(
             '<plugin filename="gz-sim-lift-drag-system" name="gz::sim::systems::LiftDrag">'
-            f"<a0>{_BLADE_A0:.6g}</a0>"
+            f"<a0>{a0:.6g}</a0>"
             f"<alpha_stall>{_BLADE_ALPHA_STALL:.6g}</alpha_stall>"
             f"<cla>{cla:.8g}</cla>"
             f"<cda>{cda:.8g}</cda>"
@@ -249,6 +249,9 @@ def _wing_lift_drag_xml(
     cla = 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
     alpha_ref = 0.08  # representative cruise AoA (rad) for linear cda approximation
     cda = cd0 / alpha_ref + (cla**2 * alpha_ref) / (math.pi * aero.OSWALD * aspect)
+    # after the stall: the lift goes to 0 and the drag to that of a flat plate (2) at 90 deg. A tailsitter flies there in each transition
+    past = math.pi / 2 - aero.STALL
+    cla_stall, cda_stall = -cla * aero.STALL / past, (2.0 - cda * aero.STALL) / past
     # High-incidence wings (tailsitters, 20..90 deg) align forward/upward with the wing chord so cruise AoA is ~0 (unstalled).
     if abs(incidence) > 0.25:
         c, s = math.cos(incidence), math.sin(incidence)
@@ -273,8 +276,8 @@ def _wing_lift_drag_xml(
         f"<cla>{cla:.8g}</cla>"
         f"<cda>{cda:.8g}</cda>"
         "<cma>0.0</cma>"
-        f"<cla_stall>{-0.5 * cla:.8g}</cla_stall>"
-        "<cda_stall>1.0</cda_stall>"
+        f"<cla_stall>{cla_stall:.8g}</cla_stall>"
+        f"<cda_stall>{cda_stall:.8g}</cda_stall>"
         "<cma_stall>0.0</cma_stall>"
         f"<area>{area:.8g}</area>"
         f"<air_density>{physics.RHO:.6g}</air_density>"
