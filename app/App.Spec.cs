@@ -486,9 +486,9 @@ public partial class MainView
     void AddRow(double[] mm, bool cw, JsonObject? extra = null)
     {
         var position = mm.Concat([0, 0, 0]).Take(3).Select(v => UiTheme.NumericBox(NumericKind.SignedFloat, Show(Math.Round(v, 1)))).ToArray();
-        var spin = new ComboBox { ItemsSource = new[] { "CCW", "CW" }, SelectedIndex = cw ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 28, FontSize = 12, Padding = new Thickness(8, 4) };
+        var spin = new ComboBox { ItemsSource = new[] { "CCW", "CW" }, SelectedIndex = cw ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 28, FontSize = 12, Padding = new Thickness(4) };
         var number = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Text = $"{rows.Count + 1}", FontWeight = FontWeight.SemiBold, FontSize = 12 };
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*,4,*,4,*,4,68,4,28") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*,4,*,4,*,4,70,4,28") };
         var remove = new Button { Content = "×", Padding = new Thickness(8, 4), MinHeight = 28, FontSize = 12 };
         ToolTip.SetTip(remove, "Remove this motor");
         foreach (var (box, name) in position.Cast<Control>().Append(spin).Append(remove).Zip(["X (mm)", "Y (mm)", "Z (mm)", "Spin", "Remove this motor"]))

@@ -661,6 +661,7 @@ public class EaseOfUseTests
             await me.Click(me.Find<CheckBox>("Enable wings"));
             view.SetFrameByClassForTest(0);  // Custom layout: a row for each motor
             await Pilot.Settle();
+            await me.Click(me.Find<Button>("+ Add motor"));  // CCW is the longer text
             await Screen("Custom layout");
             view.SetFrameByClassForTest(1, 1);
             await me.Click(me.Find<Button>("First-flight tune"));
@@ -668,6 +669,9 @@ public class EaseOfUseTests
             await Screen("Tune");
             await me.Click(me.Find<TabItem>("Log"));
             await Screen("Log");
+            view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{"roll":1.0,"pitch":1.0},"surfaces":[],"axes":[{"axis":"roll","tracking":{"rate_error_rms_deg_s":12.2,"rate_target_rms_deg_s":12.9}},{"axis":"pitch"}],"noise_text":["Motor lines: 80.1 Hz","Check first: the motors turn at 4800 RPM","Change: INS_HNTCH_FREQ 60 -> 80"],"calibration":{"flown":[{"axis":"roll","pm":[3.4,27.2],"gm":[0.4,4.3],"verdict":"high"},{"axis":"pitch","pm":[35.0,56.0],"gm":[5.0,12.0],"verdict":"near"}]}}""")!, "hover.bin");
+            await Pilot.Settle();
+            await Screen("Log result");
             await me.Click(me.Find<TabItem>("Airframe"));
             foreach (var (cls, name) in new[] { (6, "Helicopter"), (7, "Tricopter"), (9, "Coaxial"), (-2, "Plane") })
             {

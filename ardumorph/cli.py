@@ -42,6 +42,12 @@ def _calibrate(args):
     for axis, ka in zip(("roll", "pitch", "yaw"), m.ka):
         print(f"{axis} response {ka:.2f} x the model")
     print(f"motor time constant {m.tau:.2f} x the model")
+    verdicts = {"good": "good", "near": "near the limit", "high": "too low, the gains are too high", "low": "too low, the gains are too low"}
+    try:
+        for a in calibrate.flown(out, m.hover, args.log):
+            print(f"{a['axis']} with the gains of this flight: phase margin {a['pm'][0]:.0f} to {a['pm'][1]:.0f} deg, gain margin {a['gm'][0]:.1f} to {a['gm'][1]:.1f} dB: {verdicts[a['verdict']]}")
+    except calibrate.LogError as error:
+        print(f"margins of this flight: not measured, {error}")
     if m.battery_ohm is not None:
         kept = given["battery"].get("resistance_mohm")
         print(f"battery resistance {1e3 * m.battery_ohm:.1f} mohm" + ("" if kept is None else f" (the specification gives {kept:g} mohm: kept)"))

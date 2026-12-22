@@ -642,6 +642,10 @@ public class SpecRoundTripTests
         Assert.DoesNotContain("Failed transitions", view.LogTextsForTest);
         view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"transitions":[{"t":20,"seconds":10,"airspeed":13.2,"ground_speed":15.8,"why":"The airspeed reached 13.2 m/s."}],"surfaces":[],"axes":[]}""")!, "vtol.bin");
         Assert.Contains("At 20.0 s, after 10.0 s: The airspeed reached 13.2 m/s.", view.LogTextsForTest);
+        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"surfaces":[],"axes":[{"axis":"roll"},{"axis":"pitch"}],"calibration":{"flown":[{"axis":"roll","pm":[3.4,27.2],"gm":[0.4,4.3],"verdict":"high"},{"axis":"pitch","pm":[47.0,56.0],"gm":[9.0,12.0],"verdict":"good"}]}}""")!, "hover.bin");
+        foreach (var text in new[] { "3 to 27°", "0.4 to 4.3 dB", "Too high", "47 to 56°", "Good", "These gains do not fit the vehicle. Make a new tune." }) Assert.Contains(text, view.LogTextsForTest);
+        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"surfaces":[],"axes":[{"axis":"roll"}],"calibration_problem":"the hover throttle in the log does not agree with the specification"}""")!, "other.bin");
+        Assert.Contains("Not measured: the hover throttle in the log does not agree with the specification.", view.LogTextsForTest);
         view.ShowLogForTest(null, "bad.bin", "The log has no RATE messages");
         Assert.Contains("The log has no RATE messages", view.LogTextsForTest);
         Assert.DoesNotContain("41.2°", view.LogTextsForTest);

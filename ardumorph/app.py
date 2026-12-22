@@ -210,11 +210,16 @@ def calibrate(d: dict, log: str) -> dict:
 
     before = analyze(spec.parse_spec(d)).min
     out, m = calibration.calibrate(d, log)
-    return {"spec": out, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
+    try:
+        flown = calibration.flown(out, m.hover, log)
+    except calibration.LogError:  # the gains changed in the flight: no margins, and the calibration is good
+        flown = []
+    return {"spec": out, "flown": flown, "hover": [before.hover, m.hover], "response": m.ka.tolist(), "motor_lag": m.tau, "warnings": list(m.warnings)}
 
 
-def analyze_log(log: str) -> dict:
-    """logs.summary of the dataflash log at the path log, for the Log tab. A gain margin that is infinite (no crossing in the band of
+def analyze_log(d: dict | None, log: str) -> dict:
+    """logs.summary of the dataflash log at the path log, for the Log tab. d: the specification of the vehicle: then "calibration" has the
+    result of calibrate(), with the margins of the gains that flew, or "calibration_problem" tells why not. A gain margin that is infinite (no crossing in the band of
     the chirp) or a margin that is not a number becomes null: JSON has no such numbers. noise_text: the lines of noise.text."""
     from . import logs, noise
 
@@ -222,6 +227,11 @@ def analyze_log(log: str) -> dict:
     out["noise_text"] = [line[:1].upper() + line[1:] for line in noise.text(out["noise"])]
     for row in out["surfaces"] + out["axes"]:
         row |= {k: row[k] if math.isfinite(row[k]) else None for k in ("pm", "gm") if k in row}
+    if d is not None:
+        try:
+            out["calibration"] = calibrate(d, log)
+        except ValueError as error:
+            out["calibration_problem"] = str(error)
     return out
 
 
