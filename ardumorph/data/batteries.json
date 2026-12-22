@@ -1,8 +1,9 @@
 {
- "source": "FPV-DB, https://fpv-db.com, https://github.com/fpvdb/fpv-db-data",
- "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+ "source": "FPV-DB, https://fpv-db.com, https://github.com/fpvdb/fpv-db-data; OpenCopterCalc, https://github.com/TotallyNotAHackerTrustMeIAmADolphin/opencoptercalc",
+ "license": "FPV-DB: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/; OpenCopterCalc: MIT, LICENSE-OpenCopterCalc.txt",
  "changes": "filtered to the fields of ArduMorph, units in kg and m, implausible propeller masses and entries that the spec refuses left out",
  "revision": "6505182bba2e3ed8eb307f0c3902c0bf3043f0e8",
+ "open_revision": "98d4c22cbb869e8613e581dccb4dbbd2dae8df11",
  "items": [
   {
    "name": "Auline 18650 1C w/ Built-In Protective Board 2600mAh 4S",
@@ -12,6 +13,33 @@
    "mass_kg": 0.2024,
    "c_rating": 1.0,
    "source": "https://www.racedayquads.com/products/auline-14-8v-4s-18650-2600mah-1c-li-ion-battery-w-built-in-protective-board-for-dji-goggles-xt60"
+  },
+  {
+   "name": "Auline 18650 V45 3S 3000mAh 11.1V 45A Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 3,
+   "capacity_mah": 3000,
+   "mass_kg": 0.16,
+   "source": "https://www.racedayquads.com/products/auline-18650-v45-3s-3000mah-11-1v-45a-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Auline 18650 V45 4S 3000mAh 14.8V 45A Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 4,
+   "capacity_mah": 3000,
+   "mass_kg": 0.208,
+   "source": "https://www.racedayquads.com/products/auline-18650-v45-4s-3000mah-14-8v-45a-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Auline 18650 V45 6S2P 6000mAh 22.2V 90A Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 6000,
+   "mass_kg": 0.594,
+   "source": "https://www.racedayquads.com/products/auline-18650-v45-6s2p-6000mah-22-2v-90a-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Auline 1C 4800mAh 3S",
@@ -26,6 +54,33 @@
     0.042
    ],
    "source": "https://www.racedayquads.com/products/auline-11-1v-3s-4800mah-1c-li-ion-battery-xt60"
+  },
+  {
+   "name": "Auline 21700 S70 4500mAh 14.8V 70A 4S Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 4,
+   "capacity_mah": 4500,
+   "mass_kg": 0.291,
+   "source": "https://www.racedayquads.com/products/auline-21700-s70-4500mah-14-8v-70a-4s-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Auline 21700 S70 4500mAh 6S 22.2V 70A  Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 4500,
+   "mass_kg": 0.428,
+   "source": "https://www.racedayquads.com/products/auline-21700-s70-4500mah-6s-22-2v-70a-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Auline 21700 V45 3000mAh 6S 22.2V 45A Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 3000,
+   "mass_kg": 0.37,
+   "source": "https://www.racedayquads.com/products/auline-21700-v45-3000mah-6s-22-2v-45a-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Auline 3000mAh 3S",
@@ -161,6 +216,176 @@
    "source": "https://www.racedayquads.com/products/betafpv-3-8v-1s-1100mah-15c-lihv-aquila16-exclusive-battery-2-pack-bt2-0"
   },
   {
+   "name": "BetaFPV BT2.0 450mAh 1S Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 450,
+   "mass_kg": 0.0127,
+   "c_rating": 30.0,
+   "source": "https://www.betafpv.com/products/bt2-0-450mah-1s-30c-battery-4pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV BT2.0 550mAh 1S Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 550,
+   "mass_kg": 0.014,
+   "c_rating": 40.0,
+   "source": "https://www.betafpv.com/products/bt2-0-550mah-1s-battery-4pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 1S 260mAh 80C Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 260,
+   "mass_kg": 0.0071,
+   "c_rating": 80.0,
+   "source": "https://betafpv.com/products/lava-1s-260mah-80c-battery-5pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 1S 300mAh 75C Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 300,
+   "mass_kg": 0.0083,
+   "c_rating": 75.0,
+   "source": "https://www.betafpv.com/products/lava-1s-300mah-75c-battery-5pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 1S 450mAh 75C Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 450,
+   "mass_kg": 0.0122,
+   "c_rating": 75.0,
+   "source": "https://www.betafpv.com/products/lava-1s-450mah-75c-battery-4pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 1S 550mAh 75C Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 550,
+   "mass_kg": 0.014,
+   "c_rating": 75.0,
+   "source": "https://www.betafpv.com/products/lava-1s-550mah-75c-battery-4pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 2S 450mAh 75C",
+   "chemistry": "lihv",
+   "cells": 2,
+   "capacity_mah": 450,
+   "mass_kg": 0.0261,
+   "c_rating": 75.0,
+   "source": "https://betafpv.com/products/lava-2s-3s-4s-450mah-75c-battery-2pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 2S 550mAh 75C",
+   "chemistry": "lihv",
+   "cells": 2,
+   "capacity_mah": 550,
+   "mass_kg": 0.0295,
+   "c_rating": 75.0,
+   "source": "https://betafpv.com/products/lava-2s-3s-4s-550mah-75c-battery-2pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 3S 450mAh 75C",
+   "chemistry": "lihv",
+   "cells": 3,
+   "capacity_mah": 450,
+   "mass_kg": 0.0378,
+   "c_rating": 75.0,
+   "source": "https://betafpv.com/products/lava-2s-3s-4s-450mah-75c-battery-2pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 3S 550mAh 75C",
+   "chemistry": "lihv",
+   "cells": 3,
+   "capacity_mah": 550,
+   "mass_kg": 0.0432,
+   "c_rating": 75.0,
+   "source": "https://betafpv.com/products/lava-2s-3s-4s-550mah-75c-battery-2pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 4S 850mAh LiPo Battery",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 850,
+   "mass_kg": 0.098,
+   "c_rating": 100.0,
+   "source": "https://www.betafpv.com/products/lava-series-4s-850mah-lipo-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA 6S 1100mAh LiPo Battery",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1100,
+   "mass_kg": 0.192,
+   "c_rating": 100.0,
+   "source": "https://www.betafpv.com/products/lava-6s-1100mah-lipo-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA II 1S 280mAh 95C Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 280,
+   "mass_kg": 0.0068,
+   "c_rating": 95.0,
+   "source": "https://betafpv.com/products/lava-ii-1s-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA II 1S 320mAh 95C Battery",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 320,
+   "mass_kg": 0.0082,
+   "c_rating": 95.0,
+   "source": "https://betafpv.com/products/lava-ii-1s-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA II 1S 480mAh 95C",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 480,
+   "mass_kg": 0.0126,
+   "c_rating": 95.0,
+   "source": "https://betafpv.com/products/lava-ii-1s-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA II 1S 580mAh 95C",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 580,
+   "mass_kg": 0.0141,
+   "c_rating": 95.0,
+   "source": "https://betafpv.com/products/lava-ii-1s-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "BetaFPV LAVA II 1S 680mAh 95C",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 680,
+   "mass_kg": 0.0162,
+   "c_rating": 95.0,
+   "source": "https://betafpv.com/products/lava-ii-1s-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "BetaFPV LAVA II Pack 280mAh 1S",
    "chemistry": "lihv",
    "cells": 1,
@@ -229,6 +454,16 @@
     0.0065
    ],
    "source": "https://www.racedayquads.com/products/betafpv-lava-ii-680mah-1s-95c-lihv-battery-pack-4-pcs-bt2-0"
+  },
+  {
+   "name": "Bonka PSN Series 6S 22.2V 120C 6000mAh Long Range/Cinelifter Lipo Battery - XT90",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 6000,
+   "mass_kg": 0.87,
+   "c_rating": 120.0,
+   "source": "https://www.pyrodrone.com/products/bonka-psn-series-6s-22-2v-120c-6000mah-long-range-cinelifter-lipo-battery-xt90",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "CNHL 5200mAh 3S",
@@ -329,6 +564,26 @@
    "source": "https://web.archive.org/web/20250317084459/https://chinahobbyline.com/products/cnhl-black-series-1300mah-22-2v-6s-100c-lipo-battery-with-xt60-plug"
   },
   {
+   "name": "CNHL Black Series 2000mAh 14.8V 4S 100C Lipo Battery with XT60 Plug",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 2000,
+   "mass_kg": 0.234,
+   "c_rating": 100.0,
+   "source": "https://newbeedrone.com/products/cnhl-black-series-2000mah-14-8v-4s-100c-lipo-battery-with-xt60-plug",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "CNHL Black Series 2000mAh 22.2V 6S 100C Lipo Battery with XT60 Plug",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 2000,
+   "mass_kg": 0.346,
+   "c_rating": 100.0,
+   "source": "https://newbeedrone.com/products/cnhl-black-series-2000mah-22-2v-6s-100c-lipo-battery-with-xt60-plug",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "CNHL Black Series 2000mAh 4S",
    "chemistry": "lipo",
    "cells": 4,
@@ -369,6 +624,16 @@
     0.035
    ],
    "source": "https://www.racedayquads.com/products/cnhl-black-series-22-2v-6s-1100mah-100c-lipo-battery-xt60"
+  },
+  {
+   "name": "CNHL Black Series V2.0 1300mAh 14.8V 4S 130C Lipo Battery - XT60",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 1300,
+   "mass_kg": 0.151,
+   "c_rating": 130.0,
+   "source": "https://www.pyrodrone.com/products/cnhl-black-series-v2-0-1300mah-14-8v-4s-130c-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "CNHL Black Series V2.0 1300mAh 4S",
@@ -439,6 +704,16 @@
     0.028
    ],
    "source": "https://www.racedayquads.com/products/chnl-speedy-pizza-1550mah-4s-120c-lipo-battery-xt60"
+  },
+  {
+   "name": "CNHL G+Plus 4000mAh 14.8V 4S 70C Lipo Battery with XT90 Plug",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 4000,
+   "mass_kg": 0.418,
+   "c_rating": 70.0,
+   "source": "https://newbeedrone.com/products/cnhl-g-plus-4000mah-14-8v-4s-70c-lipo-battery-with-xt90-plug",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "CNHL MiniStar 1500mAh 4S",
@@ -623,6 +898,26 @@
    "source": "https://www.racedayquads.com/products/cnhl-speedypizza-14-8v-4s-600mah-120c-lipo-battery-xt30"
   },
   {
+   "name": "CNHL Ultra Black 4S 1550mAh 150C LiPo Battery with XT60 Connector",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 1550,
+   "mass_kg": 0.171,
+   "c_rating": 150.0,
+   "source": "https://www.rotorriot.com/products/ultra-black-4s-1550mah-150c-lipo-battery-with-xt60-connector",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "CNHL Ultra Black 6S 1400mAh 150C LiPo Battery with XT60 Connector",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1400,
+   "mass_kg": 0.239,
+   "c_rating": 150.0,
+   "source": "https://www.rotorriot.com/products/ultra-black-6s-1400mah-150c-lipo-battery-with-xt60-connector",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "CNHL Ultra Black Series 1050mAh 6S",
    "chemistry": "lipo",
    "cells": 6,
@@ -679,6 +974,16 @@
    "source": "https://www.racedayquads.com/products/cnhl-ultra-black-series-22-2v-6s-1550mah-150c-lipo-battery-xt60"
   },
   {
+   "name": "CNHL ministar 650mah 22.2v 6s 70c lipo battery with xt30 plug",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 650,
+   "mass_kg": 0.125,
+   "c_rating": 70.0,
+   "source": "https://newbeedrone.com/products/cnhl-ministar-650mah-22-2v-6s-70c-lipo-battery-with-xt30-plug",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Caddx Curve 580mAh 1S",
    "chemistry": "lipo",
    "cells": 1,
@@ -705,6 +1010,36 @@
     0.0065
    ],
    "source": "https://www.racedayquads.com/products/caddx-curve-680mah-1s-95c-lipo-battery-4pcs-a30"
+  },
+  {
+   "name": "Dan Energy Li-Ion Drone Battery 15000mAh 43.2V 12S3P Molicel P50B (TN12S3P-P50B)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 15000,
+   "mass_kg": 2.77,
+   "c_rating": 12.0,
+   "source": "https://www.danenergy.com/catalog/lithium-ion-battery-packs/li-ion-drone-battery-15000mah-43-2v-75a-12s3p-p50b",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Dan Energy Li-Ion Drone Battery 30000mAh 43.2V 12S6P Molicel P50B (TN12S6P-P50B)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 30000,
+   "mass_kg": 5.54,
+   "c_rating": 12.0,
+   "source": "https://danenergy.com/catalog/lithium-ion-battery-packs/li-ion-drone-battery-30000mah-43-2v-150a-12s6p-p50b",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Dan Energy Premium High Density 39000mAh 43.2V 12S6P Molicel M65A (TN12S6P-M65A)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 39000,
+   "mass_kg": 5.54,
+   "c_rating": 4.0,
+   "source": "https://www.danenergy.com/catalog/lithium-ion-battery-packs/premium-high-density-molicel-m65a-li-ion-battery-39000mah-43-2v-156a-max-tn12s6p-m65a",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Dogcom 1300mAh 4S",
@@ -985,6 +1320,15 @@
    "source": "https://www.racedayquads.com/products/flywoo-explorer-4-35v-1s-450mah-80c-lihv-battery-4-pack-gnb27"
   },
   {
+   "name": "Flywoo Explorer 4S 18650 Molicel P30B 3000mAh",
+   "chemistry": "liion",
+   "cells": 4,
+   "capacity_mah": 3000,
+   "mass_kg": 0.1965,
+   "source": "https://flywoo.net/products/flywoo-explorer-molicell-p30b-18650-4s1p-3000mah-lionpack-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Flywoo Explorer V2 450mAh 1S",
    "chemistry": "lihv",
    "cells": 1,
@@ -1029,6 +1373,16 @@
     0.00636
    ],
    "source": "https://www.racedayquads.com/products/10-pack-of-rdq-series-3-8v-1s-380mah-1s-60c-lihv-whoop-micro-battery-ph2-0-plastic-head"
+  },
+  {
+   "name": "GNB 6S 3500mAh 110C LiPo Battery with XT60 Connector",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 3500,
+   "mass_kg": 0.52,
+   "c_rating": 110.0,
+   "source": "https://www.rotorriot.com/products/gnb-3500mah-6s",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "GNB Gaoneng (Square Type) 650mAh 2S",
@@ -1992,6 +2346,86 @@
    "source": "https://www.racedayquads.com/products/gaoneng-gnb-22-2v-6s-930mah-120c-lipo-micro-battery-xt30"
   },
   {
+   "name": "GNB Gaoneng GNB 4500mAh 22.2V 6S 120C Long Range/Cinelifter Lipo Battery - XT90",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 4500,
+   "mass_kg": 0.64,
+   "c_rating": 120.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-4500mah-22-2v-6s-120c-long-range-cinelifter-lipo-battery-xt90",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "GNB Gaoneng GNB 4S 15.2V 1100mAh 160C HV Lipo Battery - XT60",
+   "chemistry": "lihv",
+   "cells": 4,
+   "capacity_mah": 1100,
+   "mass_kg": 0.125,
+   "c_rating": 160.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-4s-15-2v-1100mah-160c-hv-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "GNB Gaoneng GNB 4S 15.2V 1300mAh 160C HV Lipo Battery - XT60",
+   "chemistry": "lihv",
+   "cells": 4,
+   "capacity_mah": 1300,
+   "mass_kg": 0.138,
+   "c_rating": 160.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-4s-15-2v-1300mah-160c-hv-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "GNB Gaoneng GNB 4S 15.2V 650mAh 160C HV Lipo Battery - XT30",
+   "chemistry": "lihv",
+   "cells": 4,
+   "capacity_mah": 650,
+   "mass_kg": 0.077,
+   "c_rating": 160.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-4s-15-2v-650mah-160c-hv-lipo-battery-xt30",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "GNB Gaoneng GNB 6S 22.8V 1100mAh 160C HV Lipo Battery - XT60",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 1100,
+   "mass_kg": 0.177,
+   "c_rating": 160.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-6s-22-8v-1100mah-160c-hv-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "GNB Gaoneng GNB 6S 22.8V 880mAh 160C HV Lipo Battery - XT30",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 880,
+   "mass_kg": 0.14,
+   "c_rating": 160.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-6s-22-8v-880mah-160c-hv-lipo-battery-xt30",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "GNB Gaoneng GNB 8000mAh 22.2V 6S 10C 6S2P made with Samsung 21700 40T Long Range/Cinelifter Li-Ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 8000,
+   "mass_kg": 0.904,
+   "c_rating": 10.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-8000mah-22-2v-6s-10c-6s2p-made-with-samsung-21700-40t-long-range-cinelifter-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "GNB Gaoneng GNB Flight 1400mAh 22.2V 6S 160C Lipo Battery - XT60",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1400,
+   "mass_kg": 0.233,
+   "c_rating": 160.0,
+   "source": "https://www.pyrodrone.com/products/gaoneng-gnb-flight-1400mah-22-2v-6s-160c-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "GNB Gaoneng w 450mAh 2S",
    "chemistry": "lipo",
    "cells": 2,
@@ -2130,6 +2564,173 @@
     0.008
    ],
    "source": "https://www.racedayquads.com/products/happymodel-3-8v-1s-650mah-60c-lihv-micro-battery-ph2-0"
+  },
+  {
+   "name": "Herewin 10C 12S1P 46.2V 28500mAh Semi-Solid LiHV UAV Battery",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 28500,
+   "mass_kg": 4.57,
+   "c_rating": 10.0,
+   "source": "https://www.herewinpower.com/product-category/drone-battery/high-voltage%c2%b7-highenergy-density-uav-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 10C 14S1P 53.9V 28500mAh Semi-Solid LiHV UAV Battery",
+   "chemistry": "semisolid",
+   "cells": 14,
+   "capacity_mah": 28500,
+   "mass_kg": 5.29,
+   "c_rating": 10.0,
+   "source": "https://www.herewinpower.com/product-category/drone-battery/high-voltage%c2%b7-highenergy-density-uav-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 10C 6S1P 23.1V 28500mAh Semi-Solid LiHV UAV Battery",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 28500,
+   "mass_kg": 2.41,
+   "c_rating": 10.0,
+   "source": "https://www.herewinpower.com/product-category/drone-battery/high-voltage%c2%b7-highenergy-density-uav-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 12S 43.8V 39Ah 400Wh/kg High Energy Density UAV Battery",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 39000,
+   "mass_kg": 4.8,
+   "c_rating": 8.0,
+   "source": "https://www.herewinpower.com/product-category/semi-solid-state-battery/high-energy-density-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 12S1P 44.4V 16000mAh 30C UAV Battery",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 4.48,
+   "c_rating": 30.0,
+   "source": "https://www.herewinpower.com/product-category/drone-battery/smart-drone-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 12S1P 45.6V 16000mAh Fast Charging UAV Battery 25C",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 4.08,
+   "c_rating": 25.0,
+   "source": "https://www.herewinpower.com/product-category/drone-battery/smart-drone-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 12S1P 45.6V 22000mAh Smart UAV Battery 25C PRO+",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 6.18,
+   "c_rating": 25.0,
+   "source": "https://www.herewinpower.com/product-category/drone-battery/smart-drone-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 14S 47000mAh 20C LiHV Drone Battery",
+   "chemistry": "lihv",
+   "cells": 14,
+   "capacity_mah": 47000,
+   "mass_kg": 12.5,
+   "c_rating": 20.0,
+   "source": "https://www.herewinpower.com/product/14s-47000mah-20c-lihv-drone-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 14S 51.1V 39Ah 400Wh/kg High Energy Density Drone Battery",
+   "chemistry": "semisolid",
+   "cells": 14,
+   "capacity_mah": 39000,
+   "mass_kg": 5.6,
+   "c_rating": 8.0,
+   "source": "https://www.herewinpower.com/product-category/semi-solid-state-battery/high-energy-density-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 14S1P 51.8V 22000mAh Smart UAV Battery 25C PRO",
+   "chemistry": "lipo",
+   "cells": 14,
+   "capacity_mah": 22000,
+   "mass_kg": 6.85,
+   "c_rating": 25.0,
+   "source": "https://www.herewinpower.com/product-category/drone-battery/smart-drone-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 43.8V 41Ah 400Wh/kg Semi-Solid UAV Battery 12S",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 41000,
+   "mass_kg": 5.05,
+   "c_rating": 8.0,
+   "source": "https://www.herewinpower.com/product-category/semi-solid-state-battery/high-energy-density-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 51.1V 41Ah 400Wh/kg Semi-Solid UAV Battery 14S",
+   "chemistry": "semisolid",
+   "cells": 14,
+   "capacity_mah": 41000,
+   "mass_kg": 6.0,
+   "c_rating": 8.0,
+   "source": "https://www.herewinpower.com/product-category/semi-solid-state-battery/high-energy-density-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Herewin 8C 14S1P 51.8V 34000mAh Semi-Solid UAV Battery",
+   "chemistry": "semisolid",
+   "cells": 14,
+   "capacity_mah": 34000,
+   "mass_kg": 5.57,
+   "c_rating": 8.0,
+   "source": "https://www.herewinpower.com/product-category/semi-solid-state-battery/high-energy-density-battery/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "LG INR18650-HG2 (Einzelzelle 18650)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 3000,
+   "mass_kg": 0.047,
+   "source": "https://files.batteryjunction.com/frontend/files/lg-hg2-18650.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "LG INR18650-MJ1 (Einzelzelle 18650)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 3500,
+   "mass_kg": 0.049,
+   "source": "https://cdn.shopify.com/s/files/1/0721/2761/1190/files/LG-MJ1.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "LG INR21700-M50LT (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 4800,
+   "mass_kg": 0.0682,
+   "source": "https://evwest.com/support/21700_M50LT_datasheet.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "LemonRC (Pichler) 4300mAh 4S 35C/70C XT90 (Pichler 15733)",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 4300,
+   "mass_kg": 0.422,
+   "c_rating": 35.0,
+   "source": "https://www.galaxus.de/de/s5/product/pichler-lemonrc-xt-4300-148v-35c-lipo-akku-4300-mah-1480-v-rc-akku-24449893",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Lumenier (JST) 1300mAh 3S",
@@ -2482,6 +3083,16 @@
    "source": "https://www.racedayquads.com/products/lumenier-1800mah-4s-75c-lipo-battery"
   },
   {
+   "name": "Lumenier 1800mAh 4s 95c Lipo Battery (XT60)",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 1800,
+   "mass_kg": 0.23,
+   "c_rating": 95.0,
+   "source": "https://www.racedayquads.com/products/lumenier-1800mah-4s-95c-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Lumenier 500mAh 2S",
    "chemistry": "lipo",
    "cells": 2,
@@ -2508,6 +3119,16 @@
     0.038
    ],
    "source": "https://www.racedayquads.com/products/lumenier-5200mah-4s-35c-lipo-battery"
+  },
+  {
+   "name": "Lumenier 520mAh 1S 80c Micro HV LiPo Battery JST-2.0PXH",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 520,
+   "mass_kg": 0.0139,
+   "c_rating": 80.0,
+   "source": "https://www.racedayquads.com/products/lumenier-520mah-1s-80c-micro-hv-lipo-battery-jst-2-0pxh",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Lumenier 8000mAh 4S",
@@ -2757,6 +3378,16 @@
    "source": "https://www.racedayquads.com/products/lumenier-n2o-850mah-6s-120c-lipo-battery-xt-60"
   },
   {
+   "name": "Lumenier N2O Extreme 1550mAh 4s 150c Lipo Battery",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 1550,
+   "mass_kg": 0.196,
+   "c_rating": 150.0,
+   "source": "https://www.racedayquads.com/products/lumenier-n2o-extreme-1550mah-4s-150c-lipo-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Lumenier N2O Feather-Lite (XT-60) 1550mAh 6S",
    "chemistry": "lipo",
    "cells": 6,
@@ -2897,6 +3528,89 @@
    "source": "https://www.racedayquads.com/products/lumenier-silicon-graphene-1300mah-6s-95c-lipo-battery"
   },
   {
+   "name": "MaxAmps 14000 12S4P Li-ion (MA-14000-12s4p)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 14000,
+   "mass_kg": 2.302,
+   "source": "https://cdn.shopify.com/s/files/1/0609/0811/0079/files/MaxAmps_14000_12S4P_Li-ion_Data_sheet.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "MaxAmps 17000 12S Smart LiPo (MA-17000-12s)",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 17000,
+   "mass_kg": 3.754,
+   "c_rating": 28.0,
+   "source": "https://cdn.shopify.com/s/files/1/0609/0811/0079/files/MaxAmps_17000_12S_Smart_LiPo_Datasheet.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Molicel (2 loose cells) 2x INR-18650-P30B in the Rekon35 V2 holder (2S1P)",
+   "chemistry": "liion",
+   "cells": 2,
+   "capacity_mah": 3000,
+   "mass_kg": 0.094,
+   "c_rating": 10.0,
+   "source": "https://fsaeonline.com/content/INR-18650-P30B-80111.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Molicel INR-18650-P28A (Einzelzelle 18650)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 2800,
+   "mass_kg": 0.046,
+   "source": "https://www.rosebatteries.com/hubfs/INR18650P28A-V2-80093.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Molicel INR-18650-P30B (Einzelzelle 18650)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 3000,
+   "mass_kg": 0.047,
+   "source": "https://fsaeonline.com/content/INR-18650-P30B-80111.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Molicel INR-21700-P42A (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 4200,
+   "mass_kg": 0.07,
+   "source": "https://www.rcscomponents.kiev.ua/datasheets/INR21700P42A-V4-80092.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Molicel INR-21700-P45B (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 4500,
+   "mass_kg": 0.07,
+   "source": "https://www.kronium.cz/uploads/p45b-datasheet.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Molicel INR-21700-P50B (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 5000,
+   "mass_kg": 0.071,
+   "source": "https://www.fsaeonline.com/content/Molicel-TDS--INR-21700-P50B-80122.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Murata US21700VTC6A (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 4160,
+   "mass_kg": 0.0675,
+   "source": "https://cdn.shopify.com/s/files/1/0481/9678/0183/files/US21700VTC6A-Product_information_Ver.0.1_17.12.14.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "NewBeeDrone Nitro Nectar HV - NX69 300mAh 1S",
    "chemistry": "lihv",
    "cells": 1,
@@ -2913,6 +3627,176 @@
    "mass_kg": 0.0143,
    "c_rating": 80.0,
    "source": "https://www.racedayquads.com/products/newbeedrone-nitro-nectar-550mah-1s-80c-hv-lipo-battery-2pcs-nx69"
+  },
+  {
+   "name": "Ovonic 100C 22.2V 6S 850mAh XT60 LiPo Battery for Cinewhoops",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 850,
+   "mass_kg": 0.142,
+   "c_rating": 100.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-100c-22-2v-6s-850mah-xt60-lipo-battery-for-cinewhoops",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 100C 6S 1800mAh 22.2V LiPo Battery for FPV - XT60 Plug",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1800,
+   "mass_kg": 0.278,
+   "c_rating": 100.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-100c-1800mah-6s-22-2v-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 120C 4S 2200mAh 14.8V LiPo Battery Pack for FPV RC Aircraft - XT60 Plug",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 2200,
+   "mass_kg": 0.24,
+   "c_rating": 120.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-120c-4s-2200mah-14-8v-lipo-battery-pack-xt60-plug",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 14000mAh 6S1P 22.2V 15C XT90-S Plug LiPo Battery for UAV agriculture drone",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 14000,
+   "mass_kg": 1.755,
+   "c_rating": 15.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-14000mah-6s1p-22-2v-15c-xt90-plug-lipo-battery-for-uav-agriculture-drone",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 1550mAh 4S 14.8V 100C LiPo Battery with XT60 Plug for 5'' 6''FPV drone",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 1550,
+   "mass_kg": 0.187,
+   "c_rating": 100.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-1550mah-4s-14-8v-100c-lipo-battery-xt60-plug-for-fpv",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 22.2V 25C 6S 14000mAh LiPo Battery Pack with AS150 +XT150 Plug for Multirotors Drone",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 14000,
+   "mass_kg": 1.85,
+   "c_rating": 25.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-22-2v-25c-6s-14000mah-lipo-battery-pack-with-as150-xt150-plug-for-multirotors-drone",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 3.8V 80C 300mAh 1S LiHV LiPo Battery with BT2.0 Plug",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 300,
+   "mass_kg": 0.008,
+   "c_rating": 80.0,
+   "source": "https://www.ovonicshop.com/products/5-x-ovonic-3-8v-80c-300mah-1s-lihv-lipo-battery-with-bt2-0-plug-for-1s-tinywhoop-betafpv-whoop-drones",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 6S 1480mAh 160C 22.2V LiPo Battery with XT60 Plug",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1480,
+   "mass_kg": 0.223,
+   "c_rating": 160.0,
+   "source": "https://www.ovonicshop.com/products/2x-ovonic-6s-1480mah-160c-22-2v-lipo-battery-with-xt60-plug",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 6S 22.2V 16000mAh 25C LiPo Battery Pack with AS150 Plug for UAV Drone",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 16000,
+   "mass_kg": 1.85,
+   "c_rating": 25.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-6s-22-2v-16000mah-25c-lipo-battery-pack-with-as150-plug-for-dji-s800-s1000-gryphon-x8-onyxstar-fox-c8-hd-and-professional-uavs-and-e1200-multirotors",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic 850mAh 4S 80C LiPo Battery (XT30)",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 850,
+   "mass_kg": 0.098,
+   "c_rating": 80.0,
+   "source": "https://rcdrone.top/de/products/ovonic-850mah-4s-battery",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic Rebel 2.0 150C 6S 1400mah 22.2V Lipo Battery Pack with XT60 Plug for FPV Racing Freestyle Drone",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1400,
+   "mass_kg": 0.21,
+   "c_rating": 150.0,
+   "source": "https://www.ovonicshop.com/products/2-ovonic-rebel-2-0-150c-6s-1400mah-22-2v-lipo-battery-pack-with-xt60-plug-for-fpv-racing-freestyle-drone",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic Roam Series 5200mAh 6S1P 150C 22.2V Long Range Lipo Battery with XT90-S Anti Spark Plug for 7-10 inch Long Range Drone 6S HD Cinelifter Multirotor X-Class",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 5200,
+   "mass_kg": 0.706,
+   "c_rating": 150.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-22-2v-150c-6s-5200mah-lipo-battery-xt90-for-align-rc-heli-jet-drone-car",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic Roam Series 6S Lipo Battery 3500mAh 6S1P 150C 22.2V Long Range Lipo Battery with XT60 Plug for 6-8 Inch Long Range X-Class 6S HD Cinelifter",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 3500,
+   "mass_kg": 0.522,
+   "c_rating": 150.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-3500mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt60-plug-for-6-8-inch-long-range-x-class-6s-hd-cinelifter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic Roam Series 6S Lipo Battery 4000mAh 6S1P 150C 22.2V Long Range Lipo Battery with XT90 Plug for 7-10 inch Long Range Drone Taurus X8 6S HD Cinelifter Multirotor X-Class",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 4000,
+   "mass_kg": 0.566,
+   "c_rating": 150.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-22-2v-150c-6s-4000mah-lipo-battery-xt90-for-align-rc-heli-jet-drone-car",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic Roam Series 6S Lipo Battery 6000mAh 6S1P 150C 22.2V Long Range Lipo Battery with XT90-S Anti Spark Plug for 7-10 inch Cinelifter Multirotor X-Class Long Range FPV Drone",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 6000,
+   "mass_kg": 0.81,
+   "c_rating": 150.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-6000mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt90-s-anti-spark-plug-for-7-10-inch-cinelifter-multirotor-x-class-long-range-fpv-drone",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic Roam Series 6S Lipo Battery 6500mAh 6S1P 150C 22.2V Long Range Lipo Battery with XT90-S Anti Spark Plug for 6-10 Inch Long Range Cenilifter Multirotor X-Class",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 6500,
+   "mass_kg": 0.777,
+   "c_rating": 150.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-6500mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt90-s-anti-spark-plug-for-6-10-inch-long-range-cenilifter-multirotor-x-class",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ovonic Roam Series 6S Lipo Battery 8000mAh 6S1P 150C 22.2V Lipo Battery with XT90-S Anti Spark Plug for DJI UAV Drone X-CLASS 6S HD Cinelifter RC Car",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 8000,
+   "mass_kg": 1.023,
+   "c_rating": 150.0,
+   "source": "https://www.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-8000mah-6s1p-150c-22-2v-lipo-battery-with-xt90-s-anti-spark-plug-for-dji-uav-drone-x-class-6s-hd-cinelifter-long-range",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "RDQ RDQ Series (Square Type) 650mAh 3S",
@@ -3716,6 +4600,70 @@
    "source": "https://www.racedayquads.com/products/3-pack-of-cnhl-black-series-22-2v-6s-1500mah-100c-lipo-battery-xt60-1"
   },
   {
+   "name": "Racepow Ultra PowerCore 21700 10000mAh 6S2P 10C",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 10000,
+   "mass_kg": 0.846,
+   "c_rating": 10.0,
+   "source": "https://racepow.co/products/22-2v-10000mah-21700-lipo-battery-pack",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Samsung SDI INR18650-30Q (Einzelzelle 18650)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 3000,
+   "mass_kg": 0.048,
+   "source": "https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/196/samsung_5F00_30q_5F00_data_5F00_sheet.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Samsung SDI INR18650-35E (Einzelzelle 18650)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 3450,
+   "mass_kg": 0.05,
+   "source": "https://cdn.shopify.com/s/files/1/0613/3327/4870/files/35eDatasheet.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Samsung SDI INR21700-40T (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 4000,
+   "mass_kg": 0.07,
+   "source": "https://piekarz.pl/pdf/50840",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Samsung SDI INR21700-50E (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 4900,
+   "mass_kg": 0.069,
+   "source": "https://static.rapidonline.com/pdf/10-5180_v1.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Samsung SDI INR21700-50S (Einzelzelle 21700)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 5000,
+   "mass_kg": 0.0727,
+   "source": "https://salespot.com.ua/content/files/introduction-of-inr21700-50s_2021_v220210104-66391931.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Sony/Murata US18650VTC6 (Einzelzelle 18650)",
+   "chemistry": "liion",
+   "cells": 1,
+   "capacity_mah": 3120,
+   "mass_kg": 0.0466,
+   "source": "https://files.batteryjunction.com/frontend/files/sony_us18650vtc6-2.pdf",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Tattu 1300mAh 3S",
    "chemistry": "lipo",
    "cells": 3,
@@ -3728,6 +4676,66 @@
     0.022
    ],
    "source": "https://www.racedayquads.com/products/tattu-11-1v-3s-1300mah-75c-lipo-micro-battery-xt60"
+  },
+  {
+   "name": "Tattu 1S 550mAh 75C 3.8V HV Lipo Battery Pack with BT 2.0 Plug",
+   "chemistry": "lihv",
+   "cells": 1,
+   "capacity_mah": 550,
+   "mass_kg": 0.015,
+   "c_rating": 75.0,
+   "source": "https://newbeedrone.com/products/tattu-1s-550mah-75c-3-8v-hv-lipo-battery-pack-with-bt-2-0-plug-5pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu 2200mah 6S 95C 22.2V R-Line Lipo Battery for 7\" Quads - XT60",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 2200,
+   "mass_kg": 0.321,
+   "c_rating": 95.0,
+   "source": "https://www.pyrodrone.com/products/tattu-2200mah-6s-95c-22-2v-r-line-lipo-battery-for-7-quads-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu 3.5 20000mAh 14S 53.2V 25C",
+   "chemistry": "lihv",
+   "cells": 14,
+   "capacity_mah": 20000,
+   "mass_kg": 7.9,
+   "c_rating": 25.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-agricultural-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu 3.5 30000mAh 14S 53.2V 35C",
+   "chemistry": "lihv",
+   "cells": 14,
+   "capacity_mah": 30000,
+   "mass_kg": 11.4,
+   "c_rating": 35.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-agricultural-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu 4.0 20000mAh 14S 53.2V 25C ACES (TA4TAS20K1425X)",
+   "chemistry": "lihv",
+   "cells": 14,
+   "capacity_mah": 20000,
+   "mass_kg": 8.244,
+   "c_rating": 9.0,
+   "source": "https://genstattu.com/tattu-4-0-20000mah-53-2v-14s1p-25c-lipo-smart-battery-pack-with-aces-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu 4.0 30000mAh 14S 53.2V 35C ACES (TA430K14S35XHV)",
+   "chemistry": "lihv",
+   "cells": 14,
+   "capacity_mah": 30000,
+   "mass_kg": 11.4,
+   "c_rating": 9.0,
+   "source": "https://genstattu.com/tattu-4-0-30000mah-53-2v-14s1p-35c-lipo-smart-battery-pack-with-aces-plug/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Tattu 450mAh 3S",
@@ -3758,6 +4766,16 @@
    "source": "https://www.racedayquads.com/products/tattu-450mah-4s-75c-lipo-battery-pack-with-xt30-plug"
   },
   {
+   "name": "Tattu 500mAh 3.7V 95C 1S1P Lipo Battery Pack With JST-PHR Plug",
+   "chemistry": "lipo",
+   "cells": 1,
+   "capacity_mah": 500,
+   "mass_kg": 0.014,
+   "c_rating": 95.0,
+   "source": "https://newbeedrone.com/products/tattu-500mah-3-7v-95c-1s1p",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Tattu 550mAh 6S",
    "chemistry": "lipo",
    "cells": 6,
@@ -3786,6 +4804,26 @@
    "source": "https://www.racedayquads.com/products/tattu-14-8v-4s1-650mah-95c-lipo-micro-battery-xt30"
   },
   {
+   "name": "Tattu 650mAh 4s 14.8V 95C R-Line Lipo Battery Pack with XT30 Plug",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 650,
+   "mass_kg": 0.082,
+   "c_rating": 95.0,
+   "source": "https://newbeedrone.com/products/tattu-r-line-650mah-14-8v-95c-4s-lipo-battery-xt30",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu 750mAh 4S 95C 14.8V R-Line Lipo Battery Pack with XT30 Plug",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 750,
+   "mass_kg": 0.084,
+   "c_rating": 95.0,
+   "source": "https://newbeedrone.com/products/tattu-r-line-750mah-4s-95c",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Tattu 850mAh 3S",
    "chemistry": "lipo",
    "cells": 3,
@@ -3812,6 +4850,36 @@
     0.0305
    ],
    "source": "https://www.racedayquads.com/products/tattu-850mah-4s-75c-battery-for-3-and-4-quads-xt30"
+  },
+  {
+   "name": "Tattu AGRI 22000mAh 12S 44.4V 25C AS150U-F (TAFFAS22K1225X)",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 5.85,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-agri-22000mah-44-4v-25c-12s1p-lipo-battery-pack-with-as150-f/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu AGRI HV 16000mAh 12S 45.6V 25C AS150U-F (TAFFCG16K1225X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 4.55,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-agri-16000mah-45-6v-25c-12s1p-high-voltage-lipo-battery-pack-with-as150u-f/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu AGRI HV 22000mAh 12S 45.6V 25C AS150U-F (TAFFCG22K1225X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 5.85,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-agri-22000mah-45-6v-25c-12s1p-high-voltage-lipo-battery-pack-with-as150-f/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Tattu FunFly 1300mAh 4S",
@@ -3870,6 +4938,36 @@
    "source": "https://www.racedayquads.com/products/tattu-g-tech-16000mah-6s-30c-lipo-battery-xt90-s"
   },
   {
+   "name": "Tattu G-Tech 25000mAh 7S 25.9V 25C QS9 (TAA25000257SQ9)",
+   "chemistry": "lipo",
+   "cells": 7,
+   "capacity_mah": 25000,
+   "mass_kg": 3.89,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-25000mah-7s1p-25-9v-qs9-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu G-Tech 3500mAh 6S 150C Lipo Battery Pack - XT90-S",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 3500,
+   "mass_kg": 0.58,
+   "c_rating": 150.0,
+   "source": "https://www.pyrodrone.com/products/tattu-g-tech-3500mah-6s-150c-lipo-battery-pack-xt90-s",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu G-Tech 6000mAh 6S 150C Lipo Battery Pack with AS150 Plug",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 6000,
+   "mass_kg": 0.945,
+   "c_rating": 150.0,
+   "source": "https://newbeedrone.com/products/tattu-g-tech-6000mah-6s-150c-lipo-battery-pack-with-as150-plug",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Tattu G-Tech 9000mAh 6S",
    "chemistry": "lipo",
    "cells": 6,
@@ -3884,6 +4982,66 @@
    "source": "https://www.racedayquads.com/products/tattu-g-tech-9000mah-6s-25c-lipo-battery-xt60"
   },
   {
+   "name": "Tattu HV 11000mAh 6S 22.8V 25C (TAA11K6S25HVX)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 11000,
+   "mass_kg": 1.296,
+   "c_rating": 25.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu HV 17000mAh 6S 22.8V 15C XT90 (TAA17K6S15XT9)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 17000,
+   "mass_kg": 1.857,
+   "c_rating": 15.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu HV 23000mAh 6S 22.8V 25C XT90 (TAA23K6S25XT9)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 23000,
+   "mass_kg": 2.474,
+   "c_rating": 25.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu HV 25000mAh 6S 22.8V 10C XT90 (TAA25K6S10XT9)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 25000,
+   "mass_kg": 2.542,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu HV 32000mAh 6S 22.8V 10C XT90 (TAA32K6S10XT9)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 32000,
+   "mass_kg": 3.42,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu HV 40000mAh 6S 22.8V 10C AS150 (TAA40K6S10AS150)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 40000,
+   "mass_kg": 4.13,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Tattu JST-SYP 450mAh 2S",
    "chemistry": "lipo",
    "cells": 2,
@@ -3896,6 +5054,326 @@
     0.014
    ],
    "source": "https://www.racedayquads.com/products/tattu-7-4v-2s-450mah-75c-lipo-micro-battery-jst-syp"
+  },
+  {
+   "name": "Tattu LCO LiHV 12S 25000mAh 45.6V 10C",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 25000,
+   "mass_kg": 5.0,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu LCO LiHV 12S 40000mAh 45.6V 25C",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 40000,
+   "mass_kg": 7.95,
+   "c_rating": 25.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Low-Temp 14500mAh 6S 22.2V 30C XT90-S",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 14500,
+   "mass_kg": 1.961,
+   "c_rating": 30.0,
+   "source": "https://www.grepow.com/uav-battery/low-temperature-6s-14500mah-22-2v-30c-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu NMC811 Semi-Solid State 30000mAh 12S 44.4V (TARBG3030K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 30000,
+   "mass_kg": 4.9,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-nmc811-semi-solid-state-30000mah-5c-44-4v-12s1p-as150u-f",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo 29000mAh 12S 47.4V UHV 5C Prolanv bottom (TANE29K12S5HVX)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 29000,
+   "mass_kg": 5.95,
+   "c_rating": 5.0,
+   "source": "https://genstattu.com/tattu-neo-29000mah-12s-47-4v-uhv-5c-smart-lipo-battery-with-prolanv-bottom-plug-neo/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo 30000mAh 12S 44.4V 5C Prolanv bottom (TANEO30K12S5)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 30000,
+   "mass_kg": 5.88,
+   "c_rating": 5.0,
+   "source": "https://genstattu.com/tattu-neo-30000mah-12s-44-4v-5c-smart-lipo-battery-with-prolanv-bottom-plug-neo/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo 30000mAh 12S 47.4V UHV 5C Prolanv side (TANEO30K12S5HV)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 30000,
+   "mass_kg": 5.95,
+   "c_rating": 5.0,
+   "source": "https://genstattu.com/tattu-neo-30000mah-12s-47-4v-uhv-5c-smart-lipo-battery-with-prolanv-side-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 16000mAh 12S 44.4V 10C AS150U-F (TANEG3316K12S10X)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 2.85,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-16000mah-12s-44-4v-10c-smart-lipo-battery-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 26000mAh 12S 44.4V 10C AS150U-F (TANEG3326K12S10X)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 26000,
+   "mass_kg": 4.25,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-26000mah-12s-44-4v-10c-smart-lipo-battery-with-as150u-f-plug-neo-compact/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 27000mAh 12S 47.4V UHV 10C AS150U-F (TANEUHV27K12S10X)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 27000,
+   "mass_kg": 5.33,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-27000mah-12s-47-4v-uhv-10c-smart-lipo-battery-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 33000mAh 12S 44.4V 10C AS150U-F (TANEG3333K12S10X)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 33000,
+   "mass_kg": 5.148,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-33000mah-12s-44-4v-10c-smart-lipo-battery-with-as150u-f-plug-neo-compact/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 33000mAh 14S 51.8V 10C AS150U-F (TANEG3333K14S10X)",
+   "chemistry": "liion",
+   "cells": 14,
+   "capacity_mah": 33000,
+   "mass_kg": 5.912,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-33000mah-14s-51-8v-10c-smart-lipo-battery-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 33000mAh 6S 22.2V 10C AS150U-F (TANEG3333K6S10X)",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 33000,
+   "mass_kg": 2.804,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/semi-solid-state-battery/compact-smart-batteries-tattu-neo-series.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 36000mAh 12S 44.4V 10C AS150U-F (TANEG3536K12S10X)",
+   "chemistry": "liion",
+   "cells": 12,
+   "capacity_mah": 36000,
+   "mass_kg": 5.501,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-36000mah-12s-44-4v-10c-smart-lipo-battery-with-as150u-f-plug-neo-compact/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 36000mAh 14S 51.8V 10C AS150U-F (TANEG3536K14S10X)",
+   "chemistry": "liion",
+   "cells": 14,
+   "capacity_mah": 36000,
+   "mass_kg": 6.781,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-36000mah-14s-51-8v-10c-smart-lipo-battery-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 41000mAh 14S 55.3V UHV 10C AS150U-F (TANEUHV41K14S10X)",
+   "chemistry": "liion",
+   "cells": 14,
+   "capacity_mah": 41000,
+   "mass_kg": 9.062,
+   "c_rating": 10.0,
+   "source": "https://genstattu.com/tattu-neo-compact-41000mah-14s-55-3v-uhv-10c-smart-lipo-battery-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Neo Compact 80400mAh 14S 51.8V 10C",
+   "chemistry": "liion",
+   "cells": 14,
+   "capacity_mah": 80400,
+   "mass_kg": 13.208,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/semi-solid-state-battery/compact-smart-batteries-tattu-neo-series.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Plus 1.0 Compact 10000mAh 12S 44.4V 15C Smart LiPo (AS150U)",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 10000,
+   "mass_kg": 2.978,
+   "c_rating": 15.0,
+   "source": "https://genstattu.com/tattu-plus-1-0-compact-version-10000mah-44-4v-15c-12s1p-lipo-smart-battery-pack-with-as150uplug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Plus 1.0 Compact 16000mAh 12S 44.4V 15C Smart LiPo",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 4.25,
+   "c_rating": 15.0,
+   "source": "https://www.grepow.com/company-news/tattu-plus-16000mah-12s-compact-smart-light-weight-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Plus 10000mAh 6S 22.2V 25C Smart Lipo Battery EC5 (New Version)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 10000,
+   "mass_kg": 1.517,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/ta-p2-25c-10000-6s1p-ec5.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Plus 12000mAh 6S 22.2V 15C Smart Lipo Battery (New Version)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 12000,
+   "mass_kg": 1.67,
+   "c_rating": 15.0,
+   "source": "https://www.genstattu.com/tattu-plus2-15c-12000mah-6s1p-as150-lipo-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Plus 16000mAh 6S 22.2V 15C Smart Lipo Battery XT90-S",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 16000,
+   "mass_kg": 1.932,
+   "c_rating": 15.0,
+   "source": "https://genstattu.com/tattu-plus-16000mah-6s-15c-22-2v-lipo-battery-pack-with-xt90s/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Plus 22000mAh 12S 44.4V 25C Smart LiPo (AS150)",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 5.8,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-plus-22000mah-44-4v-25c-12s1p-lipo-smart-battery-pack-with-as150-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Plus 22000mAh 6S 22.2V 25C Smart Lipo Battery (New Version)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 22000,
+   "mass_kg": 2.65,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/ta-p2-25c-22000-6s1p-as150.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro 22000mAh 12S 44.4V 25C AS150U-F (TAPRAS22K1225X)",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 6.3,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-pro-22000mah-44-4v-25c-12s-1p-lipo-smart-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro 22000mAh 14S 51.8V 25C Smart LiPo (AS150U-F)",
+   "chemistry": "lipo",
+   "cells": 14,
+   "capacity_mah": 22000,
+   "mass_kg": 7.35,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-pro-22000mah-51-8v-25c-14s-1p-lipo-smart-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro HV 16000mAh 12S 45.6V 25C AS150U-F (TAPRCG16K1225X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 4.65,
+   "c_rating": 25.0,
+   "source": "https://genstattu.com/tattu-Pro-25c-16000mah-12s1p-as150-smart-lipo-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro HV 22000mAh 12S 45.6V 25C AS150U-F (TAPRCG22K1225X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 5.75,
+   "c_rating": 4.5,
+   "source": "https://genstattu.com/tattu-pro-22000mah-45-6v-25c-12s1p-hv-lipo-smart-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro HV 22000mAh 14S 53.2V 25C AS150U-F (TAPRCG22K1425X)",
+   "chemistry": "lihv",
+   "cells": 14,
+   "capacity_mah": 22000,
+   "mass_kg": 7.2,
+   "c_rating": 4.5,
+   "source": "https://genstattu.com/tattu-pro-22000mah-53-2v-25c-14s1p-hv-lipo-smart-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro Max HV 16000mAh 12S 45.6V 25C AS150U-F (TAPMHV16K12S25XN)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 4.7,
+   "c_rating": 6.25,
+   "source": "https://genstattu.com/tattu-16000mah-12s-25c-45-6v-hv-smart-lipo-battery-as150u-f-plug-tattu-pro-max/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro Max HV 22000mAh 12S 45.6V 25C AS150U-F (TAPMHV22K12S25XN)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 5.8,
+   "c_rating": 5.0,
+   "source": "https://genstattu.com/tattu-22000mah-12s-25c-45-6v-hv-smart-lipo-battery-as150u-f-plug-tattu-pro-max/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Pro Max HV 22000mAh 14S 53.2V 25C AS150U-F (TAPMHV22K14S25XN)",
+   "chemistry": "lihv",
+   "cells": 14,
+   "capacity_mah": 22000,
+   "mass_kg": 6.6,
+   "c_rating": 5.0,
+   "source": "https://genstattu.com/tattu-22000mah-14s-25c-53-2v-hv-smart-lipo-battery-as150u-f-plug-tattu-pro-max/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Tattu R-Line 500mAh 1S",
@@ -3947,6 +5425,16 @@
     0.031
    ],
    "source": "https://www.racedayquads.com/products/tattu-r-line-850mah-14-8v-95c-4s1p-lipo-battery-pack-with-xt30-plug"
+  },
+  {
+   "name": "Tattu R-Line V4.0 1550mAh 6S 130C",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1550,
+   "mass_kg": 0.242,
+   "c_rating": 130.0,
+   "source": "https://www.getfpv.com/tattu-r-line-version-4-0-1550mah-6s-130c-lipo-battery-xt60.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Tattu R-Line V6.0 1600mAh 6S",
@@ -4047,6 +5535,26 @@
    "source": "https://www.racedayquads.com/products/tattu-r-line-version-4-0-22-2v-6s-1400mah-130c-lipo-battery-xt60"
   },
   {
+   "name": "Tattu R-Line Version 4.0 4S 1550mAh 130C LiPo Battery with XT60 Connector",
+   "chemistry": "lipo",
+   "cells": 4,
+   "capacity_mah": 1550,
+   "mass_kg": 0.167,
+   "c_rating": 130.0,
+   "source": "https://www.rotorriot.com/products/r-line-4s-1550mah-130c-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu R-Line Version 4.0 6S 1300mAh 130C LiPo Battery with XT60 Connector",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1300,
+   "mass_kg": 0.2,
+   "c_rating": 130.0,
+   "source": "https://www.rotorriot.com/products/r-line-version-3-0-22-2v-6s-1300mah-120c-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Tattu R-Line Version 5.0 1050mAh 6S",
    "chemistry": "lipo",
    "cells": 6,
@@ -4115,6 +5623,16 @@
     0.039
    ],
    "source": "https://www.racedayquads.com/products/copy-of-tattu-r-line-version-4-0-22-2v-6s-1400mah-130c-lipo-battery-xt60"
+  },
+  {
+   "name": "Tattu R-Line Version 5.0 1480mAh 6S 22.2V 150C Lipo Battery Pack - XT60",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1480,
+   "mass_kg": 0.237,
+   "c_rating": 150.0,
+   "source": "https://www.pyrodrone.com/products/tattu-r-line-version-5-0-1480mah-6s-22-2v-150c-lipo-battery-pack-xt60",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Tattu R-Line Version 5.0 1550mAh 6S",
@@ -4187,6 +5705,16 @@
    "source": "https://www.racedayquads.com/products/tattu-r-line-version-5-0-850mah-6s-22-2v-150c-lipo-battery-xt30"
   },
   {
+   "name": "Tattu R-Line Version 6.0 1700mAh 6S 22.2V 160C ST Lipo Battery Pack - XT60",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 1700,
+   "mass_kg": 0.246,
+   "c_rating": 160.0,
+   "source": "https://www.pyrodrone.com/products/tattu-r-line-version-6-0-1700mah-6s-22-2v-160c-st-lipo-battery-pack-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Tattu R-Line Version 6.0 SQ 1480mAh 6S",
    "chemistry": "lipo",
    "cells": 6,
@@ -4199,6 +5727,584 @@
     0.0365
    ],
    "source": "https://www.racedayquads.com/products/tattu-r-line-version-6-0-sq-1480mah-160c-6s-22-2v-lipo-battery-xt60"
+  },
+  {
+   "name": "Tattu Semi-Solid 12S 17000mAh 44.4V (TARBG3017K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 17000,
+   "mass_kg": 2.655,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-Solid 12S 22000mAh 44.4V (TARBG3022K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 3.421,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-Solid State 330Wh/kg 25000mAh 12S 44.4V 10C",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 25000,
+   "mass_kg": 3.788,
+   "source": "https://genstattu.com/tattu-semi-solid-state-330wh-kg-25000mah-10c-44-4v-12s1p-lipo-battery-pack-with-as150u-f-plug",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 20000mAh 6S 22.2V 5C XT90-S (TAA200006S5X9S)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 20000,
+   "mass_kg": 1.82,
+   "c_rating": 5.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-20000mah-6s-5c-22-2v-lipo-battery-pack-with-xt90s-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 25000mAh 12S 44.4V 10C (TARBG3025K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 25000,
+   "mass_kg": 3.906,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 26300mAh 12S 44.4V 10C (TARBG3526312S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 26300,
+   "mass_kg": 3.574,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 28000mAh 6S 22.2V 5C XT90-S (TAA280006S5X9S)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 28000,
+   "mass_kg": 2.5,
+   "c_rating": 5.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-28000mah-6s-5c-22-2v-lipo-battery-pack-with-xt90s-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 30000mAh 6S 22.2V 5C XT90-S (TARB1130K0605X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 30000,
+   "mass_kg": 2.525,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-30000mah-22-2v-5c-6s1p-g-tech-lipo-battery-pack-with-xt90-s-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 300Wh/kg 17000mAh 6S 22.2V 10C XT90S-F (TARBG3017K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 17000,
+   "mass_kg": 1.432,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-300wh-kg-17000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 300Wh/kg 22000mAh 6S 22.2V 10C XT90S-F (TARBG3022K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 22000,
+   "mass_kg": 1.807,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-300wh-kg-22000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 300Wh/kg 25000mAh 6S 22.2V 10C XT90S-F (TARBG3025K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 25000,
+   "mass_kg": 2.048,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-300wh-kg-25000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 300Wh/kg 30000mAh 6S 22.2V 10C XT90-S (TARBG3030K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 30000,
+   "mass_kg": 2.4,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-300wh-kg-30000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 330Wh/kg 25000mAh 6S 22.2V 10C XT90-S (TARBG3325K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 25000,
+   "mass_kg": 1.921,
+   "source": "https://genstattu.com/tattu-semi-solid-state-330wh-kg-25000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90-s-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 330Wh/kg 33000mAh 12S 44.4V 10C AS150U-F (TARBG3333K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 33000,
+   "mass_kg": 4.866,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-330wh-kg-33000mah-10c-44-4v-12s1p-lipo-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 330Wh/kg 33000mAh 14S 51.8V 10C AS150U-F (TARBG3333K14S10X)",
+   "chemistry": "semisolid",
+   "cells": 14,
+   "capacity_mah": 33000,
+   "mass_kg": 5.701,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-330wh-kg-33000mah-10c-51-8v-14s1p-lipo-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 330Wh/kg 33000mAh 6S 22.2V 10C XT90-S (TARBG3333K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 33000,
+   "mass_kg": 2.4495,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-330wh-kg-33000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90-s-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 330Wh/kg 76000mAh 12S 44.4V 10C QS12 (TARBG3376K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 76000,
+   "mass_kg": 10.949,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-330wh-kg-76000mah-10c-44-4v-12s1p-lipo-battery-pack-with-qs12-s-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 350Wh/kg 33000mAh 12S 44.4V 10C AS150U-F (TARBG3533K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 33000,
+   "mass_kg": 4.686,
+   "c_rating": 3.0,
+   "source": "https://genstattu.com/tattu-semi-solid-state-350wh-kg-33000mah-10c-44-4v-12s1p-lipo-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 350Wh/kg 33000mAh 14S 51.8V 10C AS150U-F (TARBG3533K14S10X)",
+   "chemistry": "semisolid",
+   "cells": 14,
+   "capacity_mah": 33000,
+   "mass_kg": 5.4865,
+   "source": "https://genstattu.com/tattu-semi-solid-state-350wh-kg-33000mah-10c-51-8v-14s1p-lipo-battery-pack-with-as150u-f-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 350Wh/kg 33000mAh 6S 22.2V 10C XT90-S (TARBG3533K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 33000,
+   "mass_kg": 2.355,
+   "source": "https://genstattu.com/tattu-semi-solid-state-350wh-kg-33000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90-s-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 380Wh/kg 12000mAh 6S 22.2V 10C XT90S-F (TARBG3812K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 12000,
+   "mass_kg": 0.8,
+   "source": "https://genstattu.com/tattu-12000mah-6s-10c-22-2v-lipo-battery-xt90-plug-semi-solid-380wh-kg/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 380Wh/kg 36000mAh 12S 44.4V 10C AS150U-F (TARBG3836K12S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 36000,
+   "mass_kg": 4.5,
+   "source": "https://genstattu.com/tattu-36000mah-12s-10c-44-4v-lipo-battery-as150-plug-semi-solid-380wh-kg/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 380Wh/kg 36000mAh 6S 22.2V 10C XT90S-F (TARBG3836K06S10X)",
+   "chemistry": "semisolid",
+   "cells": 6,
+   "capacity_mah": 36000,
+   "mass_kg": 2.2,
+   "source": "https://genstattu.com/tattu-36000mah-6s-10c-22-2v-lipo-battery-xt90-plug-semi-solid-380wh-kg/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 80400mAh 12S 44.4V 10C (TARBG3580412S10X)",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 80400,
+   "mass_kg": 10.877,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Semi-solid 84Ah 12S 44.4V 10C",
+   "chemistry": "semisolid",
+   "cells": 12,
+   "capacity_mah": 84000,
+   "mass_kg": 13.277,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Standard LiPo 12S 10000mAh 30C",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 10000,
+   "mass_kg": 2.8,
+   "c_rating": 30.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Standard LiPo 12S 16000mAh 30C",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 16000,
+   "mass_kg": 4.0,
+   "c_rating": 30.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Standard LiPo 12S 22000mAh 30C",
+   "chemistry": "lipo",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 4.65,
+   "c_rating": 30.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UAV Classic 10000mAh 6S 22.2V 30C (TAA100006S30AX)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 10000,
+   "mass_kg": 1.36,
+   "c_rating": 30.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UAV Classic 12000mAh 6S 22.2V 30C EC5 (TAA120006S30E)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 12000,
+   "mass_kg": 1.532,
+   "c_rating": 30.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UAV Classic 22000mAh 6S 22.2V 30C XT90 (TAA22000BS30X)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 22000,
+   "mass_kg": 2.46,
+   "c_rating": 30.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UAV Classic 28000mAh 6S 22.2V 25C AS150+XT150 (TAA28K6S25ASX)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 28000,
+   "mass_kg": 3.413,
+   "c_rating": 25.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UAV Classic 30000mAh 6S 22.2V 25C (TARBAS30K0625X)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 30000,
+   "mass_kg": 3.494,
+   "c_rating": 25.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UAV Classic 8000mAh 6S 22.2V 25C (TARBAS08K0625X)",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 8000,
+   "mass_kg": 1.14,
+   "c_rating": 25.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 17000mAh 12S 47.4V 10C (TARBUHV17K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 17000,
+   "mass_kg": 3.102,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 17000mAh 6S 23.7V 10C (TARBUHV17K06S10X)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 17000,
+   "mass_kg": 1.586,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 22000mAh 6S 23.7V 10C (TARBUHV22K06S10X)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 22000,
+   "mass_kg": 2.018,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 27000mAh 12S 47.4V 10C (TARBUHV27K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 27000,
+   "mass_kg": 4.928,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 27000mAh 6S 23.7V 10C (TARBUHV27K06S10X)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 27000,
+   "mass_kg": 2.444,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 32000mAh 6S 23.7V 10C (TARBUHV32K06S10X)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 32000,
+   "mass_kg": 2.846,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 33000mAh 12S 47.4V 10C (TARBUHV33K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 33000,
+   "mass_kg": 6.051,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 33000mAh 6S 23.7V 10C (TARBUHV33K06S10X)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 33000,
+   "mass_kg": 2.972,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 41000mAh 12S 47.4V 10C (TARBUHV41K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 41000,
+   "mass_kg": 7.379,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 54000mAh 12S 47.4V 10C (TARBUHV54K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 54000,
+   "mass_kg": 9.677,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 54000mAh 6S 23.7V 10C (TARBUHV54K06S10X)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 54000,
+   "mass_kg": 4.676,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 68000mAh 12S 47.4V 10C (TARBUHV68K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 68000,
+   "mass_kg": 12.255,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV 68000mAh 6S 23.7V 10C (TARBUHV68K06S10X)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 68000,
+   "mass_kg": 5.888,
+   "c_rating": 3.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV Classic 41000mAh 12S 47.4V 5C QS8 (TARBAE41K1205X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 41000,
+   "mass_kg": 7.25,
+   "c_rating": 2.4,
+   "source": "https://genstattu.com/tattu-ultra-high-voltage-41000mah-5c-47-4v-12s1p-lipo-battery-with-qs8-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu UHV Classic 41000mAh 6S 23.7V 5C QS8 (TARBAE41K0605QS8)",
+   "chemistry": "lihv",
+   "cells": 6,
+   "capacity_mah": 41000,
+   "mass_kg": 3.79,
+   "c_rating": 1.5,
+   "source": "https://genstattu.com/tattu-ultra-high-voltage-41000mah-5c-23-7v-6s1p-g-tech-lipo-battery-with-qs8-plug/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Ultra-High Voltage 12S 22000mAh 47.4V 10C (TARBUHV22K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 22000,
+   "mass_kg": 4.0213,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tattu Ultra-High Voltage 12S 32000mAh 47.4V 10C (TARBUHV32K12S10X)",
+   "chemistry": "lihv",
+   "cells": 12,
+   "capacity_mah": 32000,
+   "mass_kg": 5.783,
+   "c_rating": 10.0,
+   "source": "https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Green V2 4000mAh 4S Amprius Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 4,
+   "capacity_mah": 4000,
+   "mass_kg": 0.206,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-green-v2-4000mah-4s-amprius-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Green V2 4000mAh 6S Amprius Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 4000,
+   "mass_kg": 0.305,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-green-v2-4000mah-6s-amprius-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Green V2 8000mAh 4S Amprius Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 4,
+   "capacity_mah": 8000,
+   "mass_kg": 0.409,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-green-v2-8000mah-4s-amprius-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Green V2 8000mAh 6S Amprius Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 8000,
+   "mass_kg": 0.617,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-green-v2-8000mah-6s-amprius-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Red V3 3000mAh 6S Molicel Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 3000,
+   "mass_kg": 0.282,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-red-v3-3000mah-6s-molicel-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Red V4 10000mAh 6S2P Amprius Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 10000,
+   "mass_kg": 0.86,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-red-v4-10000mah-6s2p-amprius-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Red V4 15000mAh 6S Amprius Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 15000,
+   "mass_kg": 1.4,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-red-v4-15000mah-6s-amprius-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Red V4 20000mAh 6S Amprius Li-ion Battery - XT90",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 20000,
+   "mass_kg": 1.8,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-red-v4-20000mah-6s-amprius-li-ion-battery-xt90",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Upgrade Energy Red V4 5000mAh 6S Amprius Li-ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 5000,
+   "mass_kg": 0.426,
+   "source": "https://www.racedayquads.com/products/upgrade-energy-red-v4-5000mah-6s-amprius-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "WREKD Co. Quad Gas 1380mAh 6S",
@@ -4390,6 +6496,36 @@
     0.0315
    ],
    "source": "https://www.racedayquads.com/products/iflight-defender-25-4s-550mah-battery"
+  },
+  {
+   "name": "iFlight FULLSEND 6S 3300mAh 95C 22.2v 6S1P LiPO Battery - XT60",
+   "chemistry": "lipo",
+   "cells": 6,
+   "capacity_mah": 3300,
+   "mass_kg": 0.442,
+   "c_rating": 95.0,
+   "source": "https://www.pyrodrone.com/products/iflight-fullsend-6s-3300mah-95c-22-2v-6s1p-lipo-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "iFlight FULLSEND LR 6S 8000mAh 22.2v 6S2P Li-Ion Battery - XT60",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 8000,
+   "mass_kg": 0.84,
+   "c_rating": 17.5,
+   "source": "https://www.pyrodrone.com/products/iflight-fullsend-6s-8000mah-22-2v-6s2p-li-ion-battery-xt60",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "iFlight Fullsend 6S1P 4000mAh Li-ion (21700)",
+   "chemistry": "liion",
+   "cells": 6,
+   "capacity_mah": 4000,
+   "mass_kg": 0.43,
+   "c_rating": 17.5,
+   "source": "https://shop.iflight.com/Fullsend-6S-4000mAh-Li-Ion-Battery-EVE-Pro2242",
+   "library": "OpenCopterCalc"
   }
  ]
 }

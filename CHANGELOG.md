@@ -8,7 +8,7 @@
 - Log analysis: `ardumorph analyze`, the **Log** tab and the MCP tool tell why a VTOL transition failed: the airspeed that it reached against `AIRSPEED_MIN`, a low `AIRSPEED_CRUISE`, or no airspeed sensor.
 - Report: the low top speed warning of a QuadPlane or a tiltrotor tells when the transition to forward flight can fail, because the top speed is below `AIRSPEED_MIN`.
 - Battery: `battery.chemistry` (LiPo, LiHV, Li-ion, semi-solid, LiFePO4) sets the voltages, the resistance and the capacity estimates. `battery.c_rating` gives a warning when the current is too high.
-- Part catalogs: propellers and batteries from [FPV-DB](https://fpv-db.com) (CC BY 4.0) in the app.
+- Part catalogs: 534 propellers and 546 batteries from [FPV-DB](https://fpv-db.com) (CC BY 4.0) and [OpenCopterCalc](https://github.com/TotallyNotAHackerTrustMeIAmADolphin/opencoptercalc) (MIT) in the app. They include 72 propellers of 16 in or more and 127 packs of 10 Ah or more.
 - Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.
 - Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
 - Level speed (fix): the report includes the drag of the rotors and of the leaned body. Before, the speed at 30 deg of lean was up to 1.6 times too high (`quad5`: 20 m/s, before 33 m/s).

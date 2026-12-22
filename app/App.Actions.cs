@@ -112,7 +112,8 @@ public partial class MainView
     {
         outputDrawer.IsVisible = true;
         result.Text = $"{part}: {(string?)m["name"]}. Values from {(string?)m["source"]}, "
-            + "through FPV-DB (fpv-db.com, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/), changed to the units of ArduMorph.";
+            + (m["library"] != null ? "through OpenCopterCalc (github.com/TotallyNotAHackerTrustMeIAmADolphin/opencoptercalc, MIT)"
+                : "through FPV-DB (fpv-db.com, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)") + ", changed to the units of ArduMorph.";
     }
 
     // The catalogs of one motor override. A pick fills the fields of the row; the values without a field go to Extra. An edit

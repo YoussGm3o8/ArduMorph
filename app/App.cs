@@ -150,7 +150,7 @@ public partial class MainView : UserControl
     CancellationTokenSource stopping = new();
     CancellationTokenSource? checkCts;
 
-    // the catalogs (ardumorph/data/motors.json; props.json and batteries.json from FPV-DB): read from the tuner when a box first gets the focus
+    // the catalogs (ardumorph/data/motors.json; props.json and batteries.json from FPV-DB and OpenCopterCalc): read from the tuner when a box first gets the focus
     readonly PartBox motorCatalog = new("Motor"), propCatalog = new("Propeller"), batteryCatalog = new("Battery");
     readonly Dictionary<string, JsonArray> parts = [];
     readonly ComboBox preset = new() { ItemsSource = PresetNames, SelectedIndex = 0, PlaceholderText = "Custom (edited)", Width = 196, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
@@ -797,9 +797,9 @@ public partial class MainView : UserControl
         motorCatalog.Fill = () => Safe(() => LoadPart(motorCatalog, "motors"));
         motorCatalog.Picked += i => ApplyMotor(parts["motors"][i]!.AsObject());
         WirePart(propCatalog, "props", "prop", ["diameter_in", "pitch_in", "blades", "mass_kg"], ["thrust_max_n", "torque_scale"],
-            "Fills diameter, pitch, blades and mass. Data from FPV-DB (fpv-db.com), CC BY 4.0.");
+            "Fills diameter, pitch, blades and mass. Data from FPV-DB (fpv-db.com, CC BY 4.0) and OpenCopterCalc (MIT).");
         WirePart(batteryCatalog, "batteries", "battery", ["chemistry", "cells", "capacity_mah", "c_rating", "mass_kg", "size_m"], ["cell_v_max", "cell_v_min", "resistance_mohm"],
-            "Fills chemistry, cells, capacity, rating, mass and size. Data from FPV-DB (fpv-db.com), CC BY 4.0. A LiPo C rating from a shop is often a burst rate.");
+            "Fills chemistry, cells, capacity, rating, mass and size. Data from FPV-DB (fpv-db.com, CC BY 4.0) and OpenCopterCalc (MIT). A LiPo C rating from a shop is often a burst rate.");
         foreach (var (box, part) in new[] { (motorCatalog, "motor"), (propCatalog, "propeller"), (batteryCatalog, "battery") })
             TellMisses(box, part);
         firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();

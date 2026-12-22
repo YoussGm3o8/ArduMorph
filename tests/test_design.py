@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from ardumorph import aero, app, design, export
-from ardumorph.physics import analyze, at_site, hover_minutes, pack_ends, warnings
+from ardumorph.physics import SPIN_MAX, analyze, at_site, hover_minutes, pack_ends, warnings
 from ardumorph.spec import SpecError, parse_spec
 
 
@@ -107,7 +107,9 @@ def full(option):
 
 
 @pytest.mark.parametrize("asked", [{"twr": 1.5, "hover_min": 30}, {"hover_min": 20, "payload_kg": 0.5}, {"goal": "time", "takeoff_kg": 2.0, "chemistry": "liion"},
-                                   {"hover_min": 12, "avionics_w": 300, "payload_kg": 1.0}, {"hover_min": 15, "altitude_m": 2500, "temperature_c": 30}])
+                                   {"hover_min": 12, "avionics_w": 300, "payload_kg": 1.0}, {"hover_min": 15, "altitude_m": 2500, "temperature_c": 30},
+                                   {"twr": 8, "hover_min": 2},
+                                   {"hover_min": 8, "payload_kg": 10, "prop_in": 20}, {"hover_min": 20, "payload_kg": 1, "chemistry": "liion"}])
 def test_each_option_flies_to_the_end_of_the_pack(asked):
     """Before, the first option for 30 min at a thrust to weight of 1.5 had 0.78 at the empty pack: it could not hover there, and its own report said so."""
     options = design.design(asked)["options"]
@@ -115,10 +117,12 @@ def test_each_option_flies_to_the_end_of_the_pack(asked):
     for o in options:
         v, ends = full(o)
         s, mah = v.spec, o["spec"]["battery"]["capacity_mah"]
-        assert ends.lean_empty >= 30.0
+        assert ends.lean_empty >= 30.0 and o["spec"]["prop"]["diameter_in"] <= asked.get("prop_in", 60)
         assert not [w for w in warnings(v) if "battery" in w or "ESC" in w]
         assert hover_minutes(v, v.max) / design.HOVER_MARGIN == pytest.approx(o["hover_min"]) and o["hover_min"] >= 0.975 * asked.get("hover_min", 0)
         assert ends.full_current <= 1.03 * design.PACKS[s.battery_chemistry] * mah / 1000 and ends.full_current <= 1.03 * design.AMPS_PER_CELL * s.cells
+        power = SPIN_MAX * s.cells * s.cell_v_max * ends.motor_current_max
+        assert power <= 1.03 * s.motor_mass * design._load_limit(s.motor_mass)  # the motor does not overheat
         assert s.esc_current >= 1.1 * ends.motor_current_max or s.esc_current == math.ceil(1.1 * ends.motor_current_max)
         assert o["spec"]["battery"]["c_rating"] * mah / 1000 >= ends.full_current
         assert s.battery_chemistry == asked.get("chemistry", s.battery_chemistry)

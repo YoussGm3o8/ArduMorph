@@ -1,9 +1,217 @@
 {
- "source": "FPV-DB, https://fpv-db.com, https://github.com/fpvdb/fpv-db-data",
- "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+ "source": "FPV-DB, https://fpv-db.com, https://github.com/fpvdb/fpv-db-data; OpenCopterCalc, https://github.com/TotallyNotAHackerTrustMeIAmADolphin/opencoptercalc",
+ "license": "FPV-DB: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/; OpenCopterCalc: MIT, LICENSE-OpenCopterCalc.txt",
  "changes": "filtered to the fields of ArduMorph, units in kg and m, implausible propeller masses and entries that the spec refuses left out",
  "revision": "6505182bba2e3ed8eb307f0c3902c0bf3043f0e8",
+ "open_revision": "98d4c22cbb869e8613e581dccb4dbbd2dae8df11",
  "items": [
+  {
+   "name": "APC 10x4.5MR",
+   "diameter_in": 10,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.015,
+   "source": "https://www.apcprop.com/product/10x4-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 10x4.5MR(ST)",
+   "diameter_in": 10,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0162,
+   "source": "https://www.apcprop.com/product/10x4-5mrst/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 10x4.5MRP",
+   "diameter_in": 10,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.015,
+   "source": "https://www.apcprop.com/product/10x4-5mrp/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 10x4.7SF",
+   "diameter_in": 10,
+   "pitch_in": 4.7,
+   "blades": 2,
+   "mass_kg": 0.0119,
+   "source": "https://www.apcprop.com/product/10x4-7sf/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 10x5.5MR",
+   "diameter_in": 10,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.015,
+   "source": "https://www.apcprop.com/product/10x5-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 10x5E",
+   "diameter_in": 10,
+   "pitch_in": 5,
+   "blades": 2,
+   "mass_kg": 0.0201,
+   "source": "https://www.apcprop.com/product/10x5e/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 11x4.5MR",
+   "diameter_in": 11,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.017,
+   "source": "https://www.apcprop.com/product/11x4-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 11x4.5MR(ST)",
+   "diameter_in": 11,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0201,
+   "source": "https://www.apcprop.com/product/11x4-5mrst/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 11x4.5MRP",
+   "diameter_in": 11,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.017,
+   "source": "https://www.apcprop.com/product/11x4-5mrp/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 11x4.7SF",
+   "diameter_in": 11,
+   "pitch_in": 4.7,
+   "blades": 2,
+   "mass_kg": 0.015,
+   "source": "https://www.apcprop.com/product/11x4-7sf/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 12x3.8SF",
+   "diameter_in": 12,
+   "pitch_in": 3.8,
+   "blades": 2,
+   "mass_kg": 0.0179,
+   "source": "https://www.apcprop.com/product/12x3-8sf/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 12x4.5MR",
+   "diameter_in": 12,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0221,
+   "source": "https://www.apcprop.com/product/12x4-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 12x4.5MR(ST)",
+   "diameter_in": 12,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0241,
+   "source": "https://www.apcprop.com/product/12x4-5mrst/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 12x4.5MRP",
+   "diameter_in": 12,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0221,
+   "source": "https://www.apcprop.com/product/12x4-5mrp/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 13x4.5MR",
+   "diameter_in": 13,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0241,
+   "source": "https://www.apcprop.com/product/13x4-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 13x4.5MRP",
+   "diameter_in": 13,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0241,
+   "source": "https://www.apcprop.com/product/13x4-5mrp/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 14x5.5MR",
+   "diameter_in": 14,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.0301,
+   "source": "https://www.apcprop.com/product/14x5-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 14x5.5MRP",
+   "diameter_in": 14,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.0301,
+   "source": "https://www.apcprop.com/product/14x5-5mrp/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 15x10E",
+   "diameter_in": 15,
+   "pitch_in": 10,
+   "blades": 2,
+   "mass_kg": 0.0451,
+   "source": "https://www.apcprop.com/product/15x10e/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 15x5.5MR",
+   "diameter_in": 15,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.036,
+   "source": "https://www.apcprop.com/product/15x5-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 16x10E",
+   "diameter_in": 16,
+   "pitch_in": 10,
+   "blades": 2,
+   "mass_kg": 0.0519,
+   "source": "https://www.apcprop.com/product/16x10e/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 16x12E",
+   "diameter_in": 16,
+   "pitch_in": 12,
+   "blades": 2,
+   "mass_kg": 0.0519,
+   "source": "https://www.apcprop.com/product/16x12e/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 16x5.5MR",
+   "diameter_in": 16,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.0439,
+   "source": "https://www.apcprop.com/product/16x5-5mr/",
+   "library": "OpenCopterCalc"
+  },
   {
    "name": "APC 7x4 SF-B4 2-Blade",
    "diameter_in": 7.0,
@@ -11,6 +219,87 @@
    "blades": 2,
    "mass_kg": 0.0051,
    "source": "https://www.racedayquads.com/products/apc-7x4-sf-b4-2-blade-propellers-set-of-4"
+  },
+  {
+   "name": "APC 7x4E",
+   "diameter_in": 7,
+   "pitch_in": 4,
+   "blades": 2,
+   "mass_kg": 0.0079,
+   "source": "https://www.apcprop.com/product/7x4e/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 7x4SF",
+   "diameter_in": 7,
+   "pitch_in": 4,
+   "blades": 2,
+   "mass_kg": 0.0051,
+   "source": "https://www.apcprop.com/product/7x4sf/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 7x5E",
+   "diameter_in": 7,
+   "pitch_in": 5,
+   "blades": 2,
+   "mass_kg": 0.0079,
+   "source": "https://www.apcprop.com/product/7x5e/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 8x4.5MR",
+   "diameter_in": 8,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0091,
+   "source": "https://www.apcprop.com/product/8x4-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 8x4.5MRP",
+   "diameter_in": 8,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0091,
+   "source": "https://www.apcprop.com/product/8x4-5mrp/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 9x4.5MR",
+   "diameter_in": 9,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0111,
+   "source": "https://www.apcprop.com/product/9x4-5mr/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 9x4.5MR(ST)",
+   "diameter_in": 9,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0139,
+   "source": "https://www.apcprop.com/product/9x4-5mrst/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 9x4.5MRP",
+   "diameter_in": 9,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0111,
+   "source": "https://www.apcprop.com/product/9x4-5mrp/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "APC 9x4.7SF",
+   "diameter_in": 9,
+   "pitch_in": 4.7,
+   "blades": 2,
+   "mass_kg": 0.0091,
+   "source": "https://www.apcprop.com/product/9x4-7sf/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Axisflying BB39 4926 Tri-Blade 5\" Prop - Choose Version",
@@ -21,12 +310,211 @@
    "source": "https://www.racedayquads.com/products/draft-axis-flying-bb39-propeller-choose-your-color"
   },
   {
+   "name": "Axisflying Manta5 SE stock prop 5.1x3.7x3 (unbranded)",
+   "diameter_in": 5.1,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "source": "https://www.drone-fpv-racer.com/en/manta-5-se-dji-o3-hd-6s-bnfdji-gps-by-axisflying-13218.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Azure Power 5148 SFP",
+   "diameter_in": 5.1,
+   "pitch_in": 4.8,
+   "blades": 3,
+   "mass_kg": 0.0048,
+   "source": "https://www.myfpvstore.com/drone-propellers/azure-power-5148-series-3-blade-5-1-props-pick-your-color/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DALPROP Fold F7",
+   "diameter_in": 7,
+   "pitch_in": 5.1,
+   "blades": 3,
+   "source": "https://www.defiancerc.com/products/dalprop-fold-f7-7-diy-folding-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI 9450",
+   "diameter_in": 9.4,
+   "pitch_in": 5,
+   "blades": 2,
+   "source": "https://www.myfpvstore.com/?p=87467",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Air 3 low-noise propeller",
+   "diameter_in": 8.7,
+   "pitch_in": 4.7,
+   "blades": 2,
+   "mass_kg": 0.0064,
+   "source": "https://store.dji.com/product/dji-air-3-low-noise-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI FPV propeller (5328S)",
+   "diameter_in": 5.3,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0052,
+   "source": "https://store.dji.com/product/dji-fpv-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Flip propeller",
+   "diameter_in": 4,
+   "pitch_in": 2.2,
+   "blades": 2,
+   "source": "https://store.dji.com/product/dji-flip-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Inspire 2 1550T",
+   "diameter_in": 15,
+   "pitch_in": 5,
+   "blades": 2,
+   "mass_kg": 0.024,
+   "source": "https://core-electronics.com.au/dji-inspire-2-quick-release-propellers.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Matrice 4 series propeller",
+   "diameter_in": 10.8,
+   "pitch_in": 5.7,
+   "blades": 2,
+   "mass_kg": 0.0108,
+   "source": "https://store.dji.com/hk-en/product/dji-matrice-4-series-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Mavic 3 low-noise propeller",
+   "diameter_in": 9.4,
+   "pitch_in": 5.3,
+   "blades": 2,
+   "mass_kg": 0.0085,
+   "source": "https://store.dji.com/product/dji-mavic-3-low-noise-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Mavic 4 Pro propeller",
+   "diameter_in": 10.5,
+   "pitch_in": 5.8,
+   "blades": 2,
+   "mass_kg": 0.0118,
+   "source": "https://store.dji.com/product/dji-mavic-4-pro-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Mini 2 propeller",
+   "diameter_in": 4.7,
+   "pitch_in": 2.6,
+   "blades": 2,
+   "source": "https://store.dji.com/product/mini-2-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Mini 4 Pro / Mini 3 Pro propeller",
+   "diameter_in": 6,
+   "pitch_in": 3,
+   "blades": 2,
+   "source": "https://store.dji.com/product/dji-mini-3-pro-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "DJI Phantom 4 Pro 9455S low-noise",
+   "diameter_in": 9.4,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.0117,
+   "source": "https://lindinger.at/en/DRONES-HELICOPTERS/POWER-SYSTEMS/Propellers/DJI-PHANTOM-4-PER-V2.0-9455S-LOW-NOISE-QUICK-RELEASE-PROPELLER-PAIR-PART137/9756139",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Dalprop Cyclone T5249C",
+   "diameter_in": 5.2,
+   "pitch_in": 4.9,
+   "blades": 3,
+   "source": "https://www.rotorama.com/vrtule/dalprop-t5249c",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Dalprop Nepal N1 5143.5",
+   "diameter_in": 5.1,
+   "pitch_in": 4.35,
+   "blades": 3,
+   "mass_kg": 0.0037,
+   "source": "https://www.rotorama.com/product/dalprop-nepal-n1-freestyle-sweepback",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "EMAX Avia 5030 tri-blade (ultralight)",
+   "diameter_in": 5,
+   "pitch_in": 3,
+   "blades": 3,
+   "source": "https://newbeedrone.com/a/p/products/emax-avia-5030-ultralight-5-3-blade-propeller-set-red",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "EMAX Scimitar 3.5x2.8x3 Tri-Blade 3.5\" Prop (1.5mm)",
    "diameter_in": 3.5,
    "pitch_in": 2.8,
    "blades": 3,
    "mass_kg": 0.0019,
    "source": "https://www.racedayquads.com/products/emax-scimitar-3-5x2-8x3-tri-blade-3-prop-4-pack-1-5mm"
+  },
+  {
+   "name": "Ethix P3 Peanut Butter & Jelly",
+   "diameter_in": 5.1,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.myfpvstore.com/drone-propellers/5-inch-propellers/hqprop-ethix-p3-peanut-butter-jelly-propeller-set-of-4/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ethix P3.5 RAD Berry",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.myfpvstore.com/drone-propellers/5-inch-propellers/hqprop-ethix-p3-5-rad-berry-5-1-propellers-set-of-4/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ethix P4 Candy Cane",
+   "diameter_in": 5.1,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.myfpvstore.com/drone-propellers/5-inch-propellers/hqprop-ethix-p4-candy-cane-propellers-set-of-4/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ethix S3 Watermelon",
+   "diameter_in": 5,
+   "pitch_in": 3.1,
+   "blades": 3,
+   "mass_kg": 0.0036,
+   "source": "https://www.lumenier.com/products/ethix-s3-watermelon-propellers",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ethix S4 Lemon Lime",
+   "diameter_in": 5,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0037,
+   "source": "https://kiwiquads.co.nz/product/ethix-s4-lemon-lime-propellers-set-of-4",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Ethix S5 Light Grey",
+   "diameter_in": 5,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.0037,
+   "source": "https://www.myfpvstore.com/drone-propellers/5-inch-propellers/hqprop-ethix-s5-light-grey-props-set-of-4/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Flywoo 1611 3-Blade - 1.5mm",
@@ -76,12 +564,111 @@
    "source": "https://www.racedayquads.com/products/dal-cyclone-t5146-5-tri-blade-5-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Foxeer Donut 5145",
+   "diameter_in": 5.1,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0043,
+   "source": "https://www.myfpvstore.com/drone-propellers/foxeer-donut-5145-toroidal-props-pick-your-color/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 10.1x5.5-3 Cinelifter",
+   "diameter_in": 10.1,
+   "pitch_in": 5.5,
+   "blades": 3,
+   "mass_kg": 0.032,
+   "source": "https://www.gemfanhobby.com/101x55-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1045-3",
+   "diameter_in": 10,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0178,
+   "source": "https://www.gemfanhobby.com/1045-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1050-3 Cinelifter",
+   "diameter_in": 10,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.0168,
+   "source": "https://www.gemfanhobby.com/1050-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1050W-3 Cinelifter",
+   "diameter_in": 10,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.025,
+   "source": "https://www.gemfanhobby.com/1050w-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 1051F Folding 3-Blade w/ Aluminum Hub",
    "diameter_in": 10.0,
    "pitch_in": 5.1,
    "blades": 3,
    "mass_kg": 0.0176,
    "source": "https://www.racedayquads.com/products/gemfan-1051f-folding-3-blade-propeller-w-aluminum-hub-black"
+  },
+  {
+   "name": "Gemfan 1051F-2 Folding",
+   "diameter_in": 10,
+   "pitch_in": 5.1,
+   "blades": 2,
+   "mass_kg": 0.0115,
+   "source": "https://www.gemfanhobby.com/1051f-folding-2-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1051F-3 Folding",
+   "diameter_in": 10,
+   "pitch_in": 5.1,
+   "blades": 3,
+   "mass_kg": 0.0176,
+   "source": "https://www.gemfanhobby.com/1051f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1070-3 Cinelifter",
+   "diameter_in": 10,
+   "pitch_in": 7,
+   "blades": 3,
+   "mass_kg": 0.0233,
+   "source": "https://www.gemfanhobby.com/1070-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1080-3 Cinelifter",
+   "diameter_in": 10,
+   "pitch_in": 8,
+   "blades": 3,
+   "mass_kg": 0.017,
+   "source": "https://www.gemfanhobby.com/1080-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1145-3",
+   "diameter_in": 11,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.028,
+   "source": "https://www.gemfanhobby.com/1145-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1159F-3 Folding",
+   "diameter_in": 11,
+   "pitch_in": 5.9,
+   "blades": 3,
+   "mass_kg": 0.0337,
+   "source": "https://www.gemfanhobby.com/1159f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 1170 Reinforced Glass Fiber Nylon Tri-Blade 11\" Prop",
@@ -92,12 +679,164 @@
    "source": "https://www.racedayquads.com/products/gemfan-1170-3-glass-fiber-nylon-black"
   },
   {
+   "name": "Gemfan 1170-3 Cinelifter",
+   "diameter_in": 11,
+   "pitch_in": 7,
+   "blades": 3,
+   "mass_kg": 0.0277,
+   "source": "https://www.gemfanhobby.com/gemfan-1170-3-new-cinelifter-prop.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1207 3-Blade 31mm (1.0mm Welle)",
+   "diameter_in": 1.22,
+   "pitch_in": 0.7,
+   "blades": 3,
+   "mass_kg": 0.00015,
+   "source": "https://betafpv.com/products/gemfan-1207-3-blade-propellers-1-0mm-shaft",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1207-2 31mm",
+   "diameter_in": 1.22,
+   "pitch_in": 0.7,
+   "blades": 2,
+   "mass_kg": 0.0001,
+   "source": "https://www.gemfanhobby.com/31mm-1207-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1207-3 31mm",
+   "diameter_in": 1.22,
+   "pitch_in": 0.7,
+   "blades": 3,
+   "mass_kg": 0.00015,
+   "source": "https://www.gemfanhobby.com/31mm-1207-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1208-3 31mm",
+   "diameter_in": 1.22,
+   "pitch_in": 0.8,
+   "blades": 3,
+   "mass_kg": 0.00021,
+   "source": "https://www.gemfanhobby.com/1208-31mm-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1209-4 31mm",
+   "diameter_in": 1.22,
+   "pitch_in": 0.9,
+   "blades": 4,
+   "mass_kg": 0.00021,
+   "source": "https://www.gemfanhobby.com/1209-31mm-pc-4-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1210-2 31mm",
+   "diameter_in": 1.2,
+   "pitch_in": 1,
+   "blades": 2,
+   "mass_kg": 0.00019,
+   "source": "https://www.gemfanhobby.com/1210-31mm-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1211-4 31mm",
+   "diameter_in": 1.22,
+   "pitch_in": 1.1,
+   "blades": 4,
+   "mass_kg": 0.00021,
+   "source": "https://www.gemfanhobby.com/31mm-1211-pc-4-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 123D 3D 31mm",
+   "diameter_in": 1.22,
+   "pitch_in": 1.1,
+   "blades": 3,
+   "mass_kg": 0.0002,
+   "source": "https://www.gemfanhobby.com/123d-3d-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1265F-3 Folding",
+   "diameter_in": 12,
+   "pitch_in": 6.5,
+   "blades": 3,
+   "mass_kg": 0.0391,
+   "source": "https://www.gemfanhobby.com/1265f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1270-3",
+   "diameter_in": 12,
+   "pitch_in": 7,
+   "blades": 3,
+   "mass_kg": 0.0334,
+   "source": "https://www.gemfanhobby.com/gemfan-1270-3-glass-fiber-nylon-prop.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 1307F Folding 3-Blade w/ Aluminum Hub",
    "diameter_in": 13.0,
    "pitch_in": 7.0,
    "blades": 3,
    "mass_kg": 0.0433,
    "source": "https://www.racedayquads.com/products/gemfan-1307f-folding-3-blade-propeller-w-aluminum-hub-black"
+  },
+  {
+   "name": "Gemfan 1307F-3 Folding",
+   "diameter_in": 13,
+   "pitch_in": 7,
+   "blades": 3,
+   "mass_kg": 0.0433,
+   "source": "https://www.gemfanhobby.com/1307f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1308-3",
+   "diameter_in": 13.01,
+   "pitch_in": 8,
+   "blades": 3,
+   "mass_kg": 0.039,
+   "source": "https://www.gemfanhobby.com/gemfan1308-3-glass-fiber-nylon-prop.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1309-3",
+   "diameter_in": 13,
+   "pitch_in": 9,
+   "blades": 3,
+   "source": "https://www.gemfanhobby.com/gemfan1309-3-glass-fiber-nylon-prop.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1310-3 Carbon Nylon",
+   "diameter_in": 13,
+   "pitch_in": 10,
+   "blades": 3,
+   "mass_kg": 0.043,
+   "source": "https://www.gemfanhobby.com/gemfan-1310-glass-fiber-nylon-prop.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1310-3 GFN",
+   "diameter_in": 13,
+   "pitch_in": 10,
+   "blades": 3,
+   "mass_kg": 0.041,
+   "source": "https://www.gemfanhobby.com/gemfan-1310-glass-fiber-nylon-prop.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1312-3",
+   "diameter_in": 13,
+   "pitch_in": 12,
+   "blades": 3,
+   "mass_kg": 0.0443,
+   "source": "https://www.gemfanhobby.com/1312-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 13x12x3 Glass Fiber Nylon 3-Blade",
@@ -108,12 +847,138 @@
    "source": "https://www.racedayquads.com/products/gemfan-13x12x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
   },
   {
+   "name": "Gemfan 1407F-3 Folding",
+   "diameter_in": 14,
+   "pitch_in": 7,
+   "blades": 3,
+   "mass_kg": 0.0494,
+   "source": "https://www.gemfanhobby.com/1407f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1409-2 35mm",
+   "diameter_in": 1.38,
+   "pitch_in": 0.9,
+   "blades": 2,
+   "mass_kg": 0.0001,
+   "source": "https://www.gemfanhobby.com/35mm-1409-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1409-3 35mm",
+   "diameter_in": 1.38,
+   "pitch_in": 0.9,
+   "blades": 3,
+   "mass_kg": 0.0002,
+   "source": "https://www.gemfanhobby.com/35mm-1409-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1410-3 Cinelifter",
+   "diameter_in": 14,
+   "pitch_in": 10,
+   "blades": 3,
+   "mass_kg": 0.0529,
+   "source": "https://www.gemfanhobby.com/1410-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1507-3",
+   "diameter_in": 15,
+   "pitch_in": 7,
+   "blades": 3,
+   "mass_kg": 0.068,
+   "source": "https://www.gemfanhobby.com/1507-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1510-3",
+   "diameter_in": 15,
+   "pitch_in": 10,
+   "blades": 3,
+   "mass_kg": 0.07,
+   "source": "https://www.gemfanhobby.com/1510-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1510F-3 Folding",
+   "diameter_in": 15,
+   "pitch_in": 10,
+   "blades": 3,
+   "mass_kg": 0.059,
+   "source": "https://www.gemfanhobby.com/1510f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 15x10x3 Glass Fiber Nylon 3-Blade",
    "diameter_in": 15.0,
    "pitch_in": 10.0,
    "blades": 3,
    "mass_kg": 0.07,
    "source": "https://www.racedayquads.com/products/gemfan-15x10x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "Gemfan 1608-3 40mm",
+   "diameter_in": 1.57,
+   "pitch_in": 0.8,
+   "blades": 3,
+   "mass_kg": 0.00042,
+   "source": "https://www.gemfanhobby.com/40mm-1608-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1609-4 40mm",
+   "diameter_in": 1.57,
+   "pitch_in": 0.8,
+   "blades": 4,
+   "mass_kg": 0.0005,
+   "source": "https://www.gemfanhobby.com/40mm-1609-pc-4-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1610 40mm",
+   "diameter_in": 1.6,
+   "pitch_in": 1,
+   "blades": 2,
+   "mass_kg": 0.00025,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-40mm-1610-pc-2-blade-1-5mm-prop-clear-blue/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1611-3 40mm",
+   "diameter_in": 1.57,
+   "pitch_in": 1.1,
+   "blades": 3,
+   "mass_kg": 0.00034,
+   "source": "https://www.gemfanhobby.com/40mm-1611-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1613-4 40mm",
+   "diameter_in": 1.57,
+   "pitch_in": 1.3,
+   "blades": 4,
+   "mass_kg": 0.00044,
+   "source": "https://www.gemfanhobby.com/40mm-1613-pc-4-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1614-2 40mm",
+   "diameter_in": 1.57,
+   "pitch_in": 1.4,
+   "blades": 2,
+   "mass_kg": 0.00015,
+   "source": "https://www.gemfanhobby.com/40mm-1614-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1614-3 40mm",
+   "diameter_in": 1.57,
+   "pitch_in": 1.4,
+   "blades": 3,
+   "mass_kg": 0.00024,
+   "source": "https://www.gemfanhobby.com/40mm-1614-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 16X8X3 Glass Fiber Nylon 3-Blade",
@@ -124,12 +989,39 @@
    "source": "https://www.racedayquads.com/products/gemfan-16x8x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
   },
   {
+   "name": "Gemfan 16x8x3",
+   "diameter_in": 16,
+   "pitch_in": 8,
+   "blades": 3,
+   "mass_kg": 0.0849,
+   "source": "https://www.gemfanhobby.com/16x8x3-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 17X8X3 Glass Fiber Nylon 3-Blade",
    "diameter_in": 17.0,
    "pitch_in": 8.0,
    "blades": 3,
    "mass_kg": 0.1005,
    "source": "https://www.racedayquads.com/products/gemfan-17x8x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
+  },
+  {
+   "name": "Gemfan 17x8x3",
+   "diameter_in": 17,
+   "pitch_in": 8,
+   "blades": 3,
+   "mass_kg": 0.1005,
+   "source": "https://www.gemfanhobby.com/gemfan-17x8x3.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 1816-3 45mm",
+   "diameter_in": 1.77,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.0005,
+   "source": "https://www.gemfanhobby.com/1816-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 18X10X3 Glass Fiber Nylon 3-Blade",
@@ -140,12 +1032,57 @@
    "source": "https://www.racedayquads.com/products/gemfan-18x10x3-glass-fiber-nylon-3-blade-propeller-set-of-2"
   },
   {
+   "name": "Gemfan 18x10x3",
+   "diameter_in": 18,
+   "pitch_in": 10,
+   "blades": 3,
+   "mass_kg": 0.1193,
+   "source": "https://www.gemfanhobby.com/gemfan-18x10x3.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2014-3",
+   "diameter_in": 2,
+   "pitch_in": 1.4,
+   "blades": 3,
+   "mass_kg": 0.0007,
+   "source": "https://www.gemfanhobby.com/2214-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2019-3",
+   "diameter_in": 2,
+   "pitch_in": 1.9,
+   "blades": 3,
+   "mass_kg": 0.0007,
+   "source": "https://www.gemfanhobby.com/2019-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2215-3",
+   "diameter_in": 2.2,
+   "pitch_in": 1.5,
+   "blades": 3,
+   "mass_kg": 0.001,
+   "source": "https://www.gemfanhobby.com/2215-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 2216 3-Blade - 1.5mm",
    "diameter_in": 2.2,
    "pitch_in": 1.6,
    "blades": 3,
    "mass_kg": 0.0007,
    "source": "https://www.racedayquads.com/products/gemfan-2216-3-blade-propeller-set-of-8-1-5mm"
+  },
+  {
+   "name": "Gemfan 2216-3",
+   "diameter_in": 2.2,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.0007,
+   "source": "https://www.gemfanhobby.com/2216-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 2216S PC 3-Blade",
@@ -156,12 +1093,147 @@
    "source": "https://www.racedayquads.com/products/gemfan-2216s-pc-3-blade-propeller"
   },
   {
+   "name": "Gemfan 2216S-3",
+   "diameter_in": 2.2,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.0008,
+   "source": "https://www.gemfanhobby.com/2216s-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2218 3-blade",
+   "diameter_in": 2.2,
+   "pitch_in": 1.8,
+   "blades": 3,
+   "mass_kg": 0.00058,
+   "source": "https://www.rotorama.com/product/gemfan-2218",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2412-3 61mm",
+   "diameter_in": 2.4,
+   "pitch_in": 1.2,
+   "blades": 3,
+   "mass_kg": 0.00063,
+   "source": "https://www.gemfanhobby.com/2412-61mm-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2512 Toothpick",
+   "diameter_in": 2.5,
+   "pitch_in": 1.2,
+   "blades": 3,
+   "mass_kg": 0.0008,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-2512-3-blade-2-5-toothpick-props-pick-your-color/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2517-3",
+   "diameter_in": 2.5,
+   "pitch_in": 1.7,
+   "blades": 3,
+   "mass_kg": 0.0013,
+   "source": "https://www.gemfanhobby.com/2517-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2609-3",
+   "diameter_in": 2.56,
+   "pitch_in": 0.9,
+   "blades": 3,
+   "mass_kg": 0.00056,
+   "source": "https://www.gemfanhobby.com/2609-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2610-2",
+   "diameter_in": 2.56,
+   "pitch_in": 1,
+   "blades": 2,
+   "mass_kg": 0.0005,
+   "source": "https://www.gemfanhobby.com/2610-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2820-3 Drone Soccer",
+   "diameter_in": 2.8,
+   "pitch_in": 2,
+   "blades": 3,
+   "mass_kg": 0.0014,
+   "source": "https://www.gemfanhobby.com/2820-drone-soccer-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2826-3 Drone Soccer",
+   "diameter_in": 2.8,
+   "pitch_in": 2.4,
+   "blades": 3,
+   "mass_kg": 0.00168,
+   "source": "https://www.gemfanhobby.com/2826-drone-soccer-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2925-5 Ducted",
+   "diameter_in": 2.9,
+   "pitch_in": 2.5,
+   "blades": 5,
+   "mass_kg": 0.0042,
+   "source": "https://www.gemfanhobby.com/2925-gemfan-ducted-pc-5-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 2928-3",
+   "diameter_in": 2.9,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0017,
+   "source": "https://www.gemfanhobby.com/2928-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 3024-3 Drone Soccer",
+   "diameter_in": 3,
+   "pitch_in": 2.4,
+   "blades": 3,
+   "mass_kg": 0.0018,
+   "source": "https://www.gemfanhobby.com/3024-drone-soccer-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 3029-3 Drone Soccer",
+   "diameter_in": 3,
+   "pitch_in": 2.9,
+   "blades": 3,
+   "mass_kg": 0.0017,
+   "source": "https://www.gemfanhobby.com/3029-drone-soccer-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 303D 3D",
+   "diameter_in": 3,
+   "pitch_in": 1.9,
+   "blades": 3,
+   "mass_kg": 0.0015,
+   "source": "https://www.gemfanhobby.com/303d-3d-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 3525 Hurricane 3-Blade - 1.5mm",
    "diameter_in": 3.5,
    "pitch_in": 2.5,
    "blades": 3,
    "mass_kg": 0.00183,
    "source": "https://www.racedayquads.com/products/gemfan-3525-hurricane-3-blade-propeller-set-of-4-1-5mm"
+  },
+  {
+   "name": "Gemfan 353D 3D",
+   "diameter_in": 3.5,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.0024,
+   "source": "https://www.gemfanhobby.com/353d-3d-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 353D 3D 3-Blade",
@@ -180,6 +1252,32 @@
    "source": "https://www.racedayquads.com/products/gemfan-35mms-3-blade-propeller-set-of-8-1-5mm-clear-black"
   },
   {
+   "name": "Gemfan 35mmS-2",
+   "diameter_in": 1.38,
+   "pitch_in": 0.96,
+   "blades": 2,
+   "mass_kg": 0.00017,
+   "source": "https://www.gemfanhobby.com/35mms-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 35mmS-3",
+   "diameter_in": 1.38,
+   "pitch_in": 0.96,
+   "blades": 3,
+   "mass_kg": 0.00022,
+   "source": "https://www.gemfanhobby.com/35mms-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 4022F (DJI Flip)",
+   "diameter_in": 4,
+   "pitch_in": 2.2,
+   "blades": 2,
+   "source": "https://www.gemfanhobby.com/4022f-propellers-for-dji-flip-drone.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 4022F 2-Blade - DJI Flip Drone",
    "diameter_in": 4.0,
    "pitch_in": 2.2,
@@ -195,12 +1293,39 @@
    "source": "https://www.racedayquads.com/products/gemfan-40mm-1608-3-blade-propeller-set-of-8-1-2mm-clear-blue"
   },
   {
+   "name": "Gemfan 45mm-2",
+   "diameter_in": 1.77,
+   "pitch_in": 1.5,
+   "blades": 2,
+   "mass_kg": 0.00033,
+   "source": "https://www.gemfanhobby.com/45mm-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 45mm-3",
+   "diameter_in": 1.77,
+   "pitch_in": 1.5,
+   "blades": 3,
+   "mass_kg": 0.00043,
+   "source": "https://www.gemfanhobby.com/45mm-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 4935 Sbang 3-Blade",
    "diameter_in": 4.9,
    "pitch_in": 3.5,
    "blades": 3,
    "mass_kg": 0.00345,
    "source": "https://www.racedayquads.com/products/gemfan-4935-sbang-3-blade-propeller"
+  },
+  {
+   "name": "Gemfan 493D 3D",
+   "diameter_in": 4.9,
+   "pitch_in": 3.2,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.gemfanhobby.com/493d-3d-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 493D 3D 3-Blade",
@@ -219,12 +1344,92 @@
    "source": "https://www.racedayquads.com/products/gemfan-5129-2-minjae-3-blade-propeller"
   },
   {
+   "name": "Gemfan 5136 3-blade",
+   "diameter_in": 5.1,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "source": "https://geprc.com/product/geprc-mark5-o4-pro-wide-x-fpv-drone/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 513D 3D",
+   "diameter_in": 5.08,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.gemfanhobby.com/513d-3d-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 5146-3",
+   "diameter_in": 5.1,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.gemfanhobby.com/gemfan-5146-tri-blade-racing-prop-crash-tough-upgrade-fast-yet-stable.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 5524-2",
+   "diameter_in": 5.5,
+   "pitch_in": 2.4,
+   "blades": 2,
+   "mass_kg": 0.0029,
+   "source": "https://www.gemfanhobby.com/5524-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 6033-3",
+   "diameter_in": 6.02,
+   "pitch_in": 3.3,
+   "blades": 3,
+   "mass_kg": 0.0068,
+   "source": "https://www.gemfanhobby.com/6033-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 7035 Reinforced Carbon Or Glass Nylon Tri-Blade 7\" Prop - Choose Version",
    "diameter_in": 7.0,
    "pitch_in": 3.5,
    "blades": 3,
    "mass_kg": 0.0069,
    "source": "https://www.racedayquads.com/products/gemfan-7035-reinforced-carbon-or-glass-nylon-tri-blade-7-prop-4-pack-choose-version"
+  },
+  {
+   "name": "Gemfan 7036F-2 Folding",
+   "diameter_in": 7,
+   "pitch_in": 3.6,
+   "blades": 2,
+   "mass_kg": 0.0055,
+   "source": "https://www.gemfanhobby.com/7036f-folding-2-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 7036F-3 Folding",
+   "diameter_in": 7,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0082,
+   "source": "https://www.gemfanhobby.com/7036f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 7037",
+   "diameter_in": 7,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0085,
+   "source": "https://www.readymaderc.com/products/details/86844-gemfan-7037-3-blade-propeller-set-of-4-black-pc",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 7041-3",
+   "diameter_in": 7,
+   "pitch_in": 4.1,
+   "blades": 3,
+   "mass_kg": 0.0101,
+   "source": "https://www.gemfanhobby.com/7041-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan 7140 3-Blade",
@@ -235,12 +1440,146 @@
    "source": "https://www.racedayquads.com/products/gemfan-7140-3-blade-propeller-set-of-4-black"
   },
   {
+   "name": "Gemfan 7140-3",
+   "diameter_in": 7.1,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.0098,
+   "source": "https://www.gemfanhobby.com/7140-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 7535-3 Cinelifter GFN",
+   "diameter_in": 7.5,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.011,
+   "source": "https://www.gemfanhobby.com/7535-cinelifter-macro-quad-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 7535-3 Cinelifter PC",
+   "diameter_in": 7.5,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0085,
+   "source": "https://www.gemfanhobby.com/7535-cinelifter-macro-quad-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 75mm-2",
+   "diameter_in": 2.95,
+   "pitch_in": 0.9,
+   "blades": 2,
+   "mass_kg": 0.00048,
+   "source": "https://www.gemfanhobby.com/75mm-pc.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 8040-3 Cinelifter/Macro",
+   "diameter_in": 8,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.01051,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-8040-3-8-props-for-cinelifter-macro-quad/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 8041F-2 Folding",
+   "diameter_in": 8,
+   "pitch_in": 4.1,
+   "blades": 2,
+   "mass_kg": 0.00779,
+   "source": "https://www.gemfanhobby.com/8041f-folding-2-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 8041F-3 Folding",
+   "diameter_in": 8,
+   "pitch_in": 4.1,
+   "blades": 3,
+   "mass_kg": 0.0116,
+   "source": "https://www.gemfanhobby.com/8041f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 8046-3 Cinelifter",
+   "diameter_in": 8,
+   "pitch_in": 4.6,
+   "blades": 3,
+   "mass_kg": 0.0135,
+   "source": "https://www.gemfanhobby.com/8046-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 8060-3 Cinelifter",
+   "diameter_in": 8,
+   "pitch_in": 6,
+   "blades": 3,
+   "mass_kg": 0.0128,
+   "source": "https://www.gemfanhobby.com/8060-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 8145-3",
+   "diameter_in": 8.1,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0165,
+   "source": "https://www.gemfanhobby.com/8145-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 9045-3 Cinelifter",
+   "diameter_in": 9,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.0167,
+   "source": "https://www.gemfanhobby.com/gemfan-9045-3-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 9046-3",
+   "diameter_in": 9,
+   "pitch_in": 4.6,
+   "blades": 3,
+   "source": "https://www.gemfanhobby.com/9046-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan 9046F Folding 3-Blade w/ Aluminum Hub",
    "diameter_in": 9.0,
    "pitch_in": 4.6,
    "blades": 3,
    "mass_kg": 0.0145,
    "source": "https://www.racedayquads.com/products/gemfan-9046f-folding-3-blade-propeller-w-aluminum-hub-black"
+  },
+  {
+   "name": "Gemfan 9046F-2 Folding",
+   "diameter_in": 9,
+   "pitch_in": 4.6,
+   "blades": 2,
+   "mass_kg": 0.0096,
+   "source": "https://www.gemfanhobby.com/9046f-folding-2-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 9046F-3 Folding",
+   "diameter_in": 9,
+   "pitch_in": 4.6,
+   "blades": 3,
+   "mass_kg": 0.0145,
+   "source": "https://www.gemfanhobby.com/9046f-folding-3-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan 9150-3 Cinelifter",
+   "diameter_in": 9.1,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.0234,
+   "source": "https://www.gemfanhobby.com/9150-cinelifter-glass-fiber-nylon-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Cinelifter 7035 7x3.5x3 Tri-Blade 7\" Prop - Choose Your",
@@ -259,12 +1598,75 @@
    "source": "https://www.racedayquads.com/products/gemfan-cinelifter-8040-tri-blade-8-1-prop-2-pack-black"
   },
   {
+   "name": "Gemfan D2-3 Ducted",
+   "diameter_in": 2,
+   "pitch_in": 2,
+   "blades": 3,
+   "mass_kg": 0.00079,
+   "source": "https://www.gemfanhobby.com/d2-ducted-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D2.2-3 Ducted",
+   "diameter_in": 2.2,
+   "pitch_in": 1.5,
+   "blades": 3,
+   "mass_kg": 0.00093,
+   "source": "https://www.gemfanhobby.com/d22-ducted-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan D2.5 Ducted 3-Blade - 1.5mm",
    "diameter_in": 2.5,
    "pitch_in": 2.4,
    "blades": 3,
    "mass_kg": 0.0012,
    "source": "https://www.racedayquads.com/products/gemfan-d2-5-ducted-3-blade-propeller-set-of-8-1-5mm"
+  },
+  {
+   "name": "Gemfan D2.5-3 Ducted",
+   "diameter_in": 2.5,
+   "pitch_in": 2.4,
+   "blades": 3,
+   "mass_kg": 0.0012,
+   "source": "https://www.gemfanhobby.com/d25-ducted-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D2.8-3 Ducted",
+   "diameter_in": 2.8,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.00159,
+   "source": "https://www.gemfanhobby.com/d28-ducted-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D3-3 Ducted",
+   "diameter_in": 3,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.0019,
+   "source": "https://www.gemfanhobby.com/d3-ducted-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D3.5-3 Ducted",
+   "diameter_in": 3.5,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.00284,
+   "source": "https://www.gemfanhobby.com/d35-ducted-pc-3-blade-15mm.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D4-5 Ducted",
+   "diameter_in": 4,
+   "pitch_in": 3.8,
+   "blades": 5,
+   "mass_kg": 0.0055,
+   "source": "https://www.gemfanhobby.com/d4-5-ducted-pc-5-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan D4-5 Penta-Blade 4\" Prop - Macho",
@@ -275,12 +1677,39 @@
    "source": "https://www.racedayquads.com/products/gemfan-d4-5-penta-blade-4-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan D51 2020 Cinewhoop",
+   "diameter_in": 2,
+   "pitch_in": 2,
+   "blades": 4,
+   "mass_kg": 0.00091,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-2-d51-2020-4-blade-cinewhoop-props-pick-your-color/",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan D51-5 1.5mm T-Mount Penta-Blade 2\" Prop - Choose Your",
    "diameter_in": 2.0,
    "pitch_in": 1.9,
    "blades": 5,
    "mass_kg": 0.001,
    "source": "https://www.racedayquads.com/products/gemfan-d51-5-1-5mm-t-mount-penta-blade-4-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan D51-5 Ducted",
+   "diameter_in": 2.01,
+   "pitch_in": 1.9,
+   "blades": 5,
+   "mass_kg": 0.001,
+   "source": "https://www.gemfanhobby.com/d51-2020-ducted-pc-5-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D63-5 Ducted",
+   "diameter_in": 2.5,
+   "pitch_in": 1.65,
+   "blades": 5,
+   "mass_kg": 0.00176,
+   "source": "https://www.gemfanhobby.com/d63-ducted-pc-5-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan D76 Ducted Durable 5-Blade 3\" Prop (5mm & 1.5mm Mounting) - Choose Your",
@@ -291,12 +1720,66 @@
    "source": "https://www.racedayquads.com/products/gemfan-d76-ducted-durable-5-blade-76mm-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan D90-3 Ducted",
+   "diameter_in": 3.54,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.0023,
+   "source": "https://www.gemfanhobby.com/d90-ducted-pc-3-blade-m5.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D90-5 Ducted",
+   "diameter_in": 3.54,
+   "pitch_in": 2.4,
+   "blades": 5,
+   "mass_kg": 0.00352,
+   "source": "https://www.gemfanhobby.com/d90-ducted-pc-5-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D90S-3 Ducted",
+   "diameter_in": 3.54,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.0023,
+   "source": "https://www.gemfanhobby.com/d90s-ducted-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan D90S-5 Ducted",
+   "diameter_in": 3.54,
+   "pitch_in": 3.3,
+   "blades": 5,
+   "mass_kg": 0.0036,
+   "source": "https://www.gemfanhobby.com/d90s-ducted-pc-5-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan DYH 2828-3 Drone Soccer",
+   "diameter_in": 2.8,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0017,
+   "source": "https://www.gemfanhobby.com/dyh2828-drone-soccer-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan DYH 3026 3-Blade",
    "diameter_in": 3.0,
    "pitch_in": 2.6,
    "blades": 3,
    "mass_kg": 0.0018,
    "source": "https://www.racedayquads.com/products/gemfan-dyh-3026-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "Gemfan DYH 3026-3",
+   "diameter_in": 3,
+   "pitch_in": 2.6,
+   "blades": 3,
+   "mass_kg": 0.0018,
+   "source": "https://www.gemfanhobby.com/dyh3026-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Durable 5536 Tri-Blade 5.5\" Prop - Choose Your",
@@ -307,12 +1790,102 @@
    "source": "https://www.racedayquads.com/products/gemfan-durable-5536-tri-blade-5-5-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan F1608-2 Folding",
+   "diameter_in": 16,
+   "pitch_in": 8,
+   "blades": 2,
+   "mass_kg": 0.04303,
+   "source": "https://www.gemfanhobby.com/1608f-folding-2-blade-glass-fiber-nylon.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan F1608-3 Folding",
+   "diameter_in": 16,
+   "pitch_in": 8,
+   "blades": 3,
+   "mass_kg": 0.0625,
+   "source": "https://www.gemfanhobby.com/1608f-folding-3-blade-glass-fiber-nylon-unassembled.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan F3015-2 Floppy Proppy",
+   "diameter_in": 2.99,
+   "pitch_in": 1.5,
+   "blades": 2,
+   "mass_kg": 0.0009,
+   "source": "https://www.gemfanhobby.com/f3015-floppy-proppy-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan F3015-3 Floppy Proppy",
+   "diameter_in": 3.01,
+   "pitch_in": 1.5,
+   "blades": 3,
+   "mass_kg": 0.0014,
+   "source": "https://www.gemfanhobby.com/f3015-floppy-proppy-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan F4019-2 Floppy Proppy",
+   "diameter_in": 4,
+   "pitch_in": 1.9,
+   "blades": 2,
+   "mass_kg": 0.00142,
+   "source": "https://www.gemfanhobby.com/f4019-floppy-proppy-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan F4019-3 Floppy Proppy",
+   "diameter_in": 4,
+   "pitch_in": 1.9,
+   "blades": 3,
+   "mass_kg": 0.00211,
+   "source": "https://www.gemfanhobby.com/f4019-floppy-proppy-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan F6030-2 Floppy Proppy",
+   "diameter_in": 5.99,
+   "pitch_in": 3,
+   "blades": 2,
+   "mass_kg": 0.0039,
+   "source": "https://www.gemfanhobby.com/f6030-floppy-proppy-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Flash 5144",
+   "diameter_in": 5.09,
+   "pitch_in": 4.4,
+   "blades": 3,
+   "mass_kg": 0.00468,
+   "source": "https://www.gemfanhobby.com/5144-flash-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Flash 5149",
+   "diameter_in": 5.1,
+   "pitch_in": 4.9,
+   "blades": 3,
+   "mass_kg": 0.00465,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-flash-5149-propeller-clear-red-set-of-4/",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Flash 5149 Tri-Blade 5\" Prop - Choose Your",
    "diameter_in": 5.1,
    "pitch_in": 4.9,
    "blades": 3,
    "mass_kg": 0.0045,
    "source": "https://www.racedayquads.com/products/gemfan-5149-5-tri-blade-propeller-choose-your-color"
+  },
+  {
+   "name": "Gemfan Flash 6042",
+   "diameter_in": 6,
+   "pitch_in": 4.2,
+   "blades": 3,
+   "mass_kg": 0.00645,
+   "source": "https://www.myfpvstore.com/drone-propellers/6-inch-propellers/gemfan-flash-6042-durable-3-blade-propeller-red-set-of-4/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Flash 6042 Bi-Blade 6\" Prop - Choose Your",
@@ -331,12 +1904,39 @@
    "source": "https://www.racedayquads.com/products/gemfan-6042-flash-6-tri-blade-prop-choose-your-color"
   },
   {
+   "name": "Gemfan Flash 7040",
+   "diameter_in": 7,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.0079,
+   "source": "https://racer.lt/datasheet/7040-flash-pc-3-blade-2434",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Flash 7040 Tri-Blade 7\" Prop - Choose Your",
    "diameter_in": 7.0,
    "pitch_in": 4.0,
    "blades": 3,
    "mass_kg": 0.0079,
    "source": "https://www.racedayquads.com/products/gemfan-flash-7040-tri-blade-7-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Flash 7042-2",
+   "diameter_in": 7,
+   "pitch_in": 4.2,
+   "blades": 2,
+   "mass_kg": 0.00552,
+   "source": "https://www.gemfanhobby.com/7042-flash-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Floppy Proppy 6030",
+   "diameter_in": 6,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.006,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-floppy-proppy-6030-3-blade-6-folding-props-pick-your-color/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Freestyle 5226 Durable Tri-Blade 5.2\" Prop - Choose Your",
@@ -347,12 +1947,48 @@
    "source": "https://www.racedayquads.com/products/gemfan-freestyle-5226-durable-tri-blade-5-2-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan Freestyle 5226-3",
+   "diameter_in": 5.2,
+   "pitch_in": 2.6,
+   "blades": 3,
+   "mass_kg": 0.004,
+   "source": "https://www.gemfanhobby.com/freestyle5226-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Freestyle 6030 Tri-Blade 6\" Prop - Choose Your",
    "diameter_in": 6.0,
    "pitch_in": 3.0,
    "blades": 3,
    "mass_kg": 0.00445,
    "source": "https://www.racedayquads.com/products/gemfan-freestyle-6030-tri-blade-6-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Freestyle 6030-3",
+   "diameter_in": 6.02,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.00444,
+   "source": "https://www.gemfanhobby.com/freestyle-6030-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Freestyle 6032-3",
+   "diameter_in": 6,
+   "pitch_in": 3.2,
+   "blades": 3,
+   "mass_kg": 0.0058,
+   "source": "https://www.gemfanhobby.com/freestyle6032-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Freestyle3S",
+   "diameter_in": 5.08,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.gemfanhobby.com/freestyle3s-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Freestyle4 5.1\" 3-Blade - Mango",
@@ -363,12 +1999,39 @@
    "source": "https://www.racedayquads.com/products/gemfan-freestyle4-5-1-3-blade-propeller-set-of-4-mango-yellow"
   },
   {
+   "name": "Gemfan Freestyle4S",
+   "diameter_in": 5.08,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0036,
+   "source": "https://www.gemfanhobby.com/freestyle4s-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Fury 5128.0",
+   "diameter_in": 5.11,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0043,
+   "source": "https://www.gemfanhobby.com/51280-fury-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Fury 5128.0 Tri-Blade 5\" Prop - Choose your",
    "diameter_in": 5.1,
    "pitch_in": 2.8,
    "blades": 3,
    "mass_kg": 0.0043,
    "source": "https://www.racedayquads.com/products/gemfan-fury-5128-0-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Fury 5131.0",
+   "diameter_in": 5.08,
+   "pitch_in": 3.1,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.gemfanhobby.com/51310-fury-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Fury 5131.0 Tri-Blade 5\" Prop",
@@ -379,12 +2042,66 @@
    "source": "https://www.racedayquads.com/products/gemfan-fury-5131-0-tri-blade-clear-gray"
   },
   {
+   "name": "Gemfan Hulkie 5055S",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.00519,
+   "source": "https://www.gemfanhobby.com/5055s-hulkie-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 2008-2",
+   "diameter_in": 2.02,
+   "pitch_in": 0.8,
+   "blades": 2,
+   "mass_kg": 0.0003,
+   "source": "https://www.gemfanhobby.com/2008-hurricane-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 2009-3",
+   "diameter_in": 2.02,
+   "pitch_in": 0.9,
+   "blades": 3,
+   "mass_kg": 0.0004,
+   "source": "https://www.gemfanhobby.com/2009-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 2015-2",
+   "diameter_in": 2,
+   "pitch_in": 1.5,
+   "blades": 2,
+   "mass_kg": 0.0005,
+   "source": "https://www.gemfanhobby.com/2015-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 2023S",
+   "diameter_in": 2,
+   "pitch_in": 2,
+   "blades": 3,
+   "mass_kg": 0.0007,
+   "source": "https://www.gemfanhobby.com/2023s-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 2512 Tri-Blade 2.5\" Prop - Choose Your",
    "diameter_in": 2.5,
    "pitch_in": 1.2,
    "blades": 3,
    "mass_kg": 0.0008,
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-2512-tri-blade-2-5-prop-8-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 2520-3",
+   "diameter_in": 2.52,
+   "pitch_in": 2,
+   "blades": 3,
+   "mass_kg": 0.001,
+   "source": "https://www.gemfanhobby.com/2520-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Hurricane 3016 Durable Tri-Blade 3\" Prop (1.5mm) - Choose Your",
@@ -403,6 +2120,15 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-3016-durable-tri-blade-3-prop-4-pack-2mm-choose-your-color"
   },
   {
+   "name": "Gemfan Hurricane 3016-3",
+   "diameter_in": 3.01,
+   "pitch_in": 1.6,
+   "blades": 3,
+   "mass_kg": 0.00118,
+   "source": "https://www.gemfanhobby.com/3016-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 3018 Durable Bi-Blade 3\" Prop (1.5mm) - Choose Your",
    "diameter_in": 3.0,
    "pitch_in": 1.8,
@@ -419,12 +2145,30 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-3018-durable-bi-blade-3-prop-8-pack-2mm-choose-your-color"
   },
   {
+   "name": "Gemfan Hurricane 3018-2",
+   "diameter_in": 3.01,
+   "pitch_in": 1.4,
+   "blades": 2,
+   "mass_kg": 0.00083,
+   "source": "https://www.gemfanhobby.com/3018-hurricane-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 3020 Durable Tri-Blade Prop - Choose Your",
    "diameter_in": 3.0,
    "pitch_in": 2.0,
    "blades": 3,
    "mass_kg": 0.0013,
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-3020-durable-tri-blade-3-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 3020-3",
+   "diameter_in": 3.01,
+   "pitch_in": 2,
+   "blades": 3,
+   "mass_kg": 0.0013,
+   "source": "https://www.gemfanhobby.com/3020-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Hurricane 3520 Durable 3-Blade - 1.5mm",
@@ -443,12 +2187,48 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-3520-durable-tri-blade-3-5-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan Hurricane 3520-3",
+   "diameter_in": 3.52,
+   "pitch_in": 2,
+   "blades": 3,
+   "mass_kg": 0.0018,
+   "source": "https://www.gemfanhobby.com/3520-hurricane-pc-3-blade-t-mount.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 3525-3",
+   "diameter_in": 3.52,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.0018,
+   "source": "https://www.gemfanhobby.com/3525-hurricane-pc-3-blade-t-mount.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 3630 3-Blade -1.5mm",
    "diameter_in": 3.6,
    "pitch_in": 3.0,
    "blades": 3,
    "mass_kg": 0.0023,
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-3630-3-blade-propeller-set-of-4-1-5mm"
+  },
+  {
+   "name": "Gemfan Hurricane 3630-3 M5",
+   "diameter_in": 3.6,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.0023,
+   "source": "https://www.gemfanhobby.com/3630-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 3630-3 T-mount",
+   "diameter_in": 3.6,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.00175,
+   "source": "https://www.gemfanhobby.com/3630-hurricane-pc-3-blade-t-mount.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Hurricane 4023 Durable 3-Blade - 1.5mm",
@@ -459,12 +2239,30 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-4023-durable-3-blade-propeller-set-of-4-1-5mm"
   },
   {
+   "name": "Gemfan Hurricane 4023-3",
+   "diameter_in": 4.02,
+   "pitch_in": 2.3,
+   "blades": 3,
+   "mass_kg": 0.0021,
+   "source": "https://www.gemfanhobby.com/4023-hurricane-pc-3-blade-t-mount.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 4024 Durable Bi-Blade 4\" Prop - Choose Your",
    "diameter_in": 4.0,
    "pitch_in": 2.4,
    "blades": 2,
    "mass_kg": 0.00161,
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-4024-durable-bi-blade-4-prop-8-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 4525-3",
+   "diameter_in": 4.52,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00222,
+   "source": "https://www.gemfanhobby.com/4525-hurricane-pc-3-blade-t-mount.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Hurricane 4937 Tri-Blade 5\" Prop - Choose",
@@ -475,12 +2273,93 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-4937-tri-blade-5-prop-4-pack-choose-color"
   },
   {
+   "name": "Gemfan Hurricane 4937-3",
+   "diameter_in": 4.9,
+   "pitch_in": 3.4,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.gemfanhobby.com/hurricane-4937-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 5127",
+   "diameter_in": 5.1,
+   "pitch_in": 2.7,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.gemfanhobby.com/5127-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 51366 MCK ReV3",
+   "diameter_in": 5.11,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.gemfanhobby.com/mck-51366-rev3-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 51377 MAX",
+   "diameter_in": 5.11,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.0045,
+   "source": "https://www.gemfanhobby.com/hurricane-51377-max-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 51433",
+   "diameter_in": 5.1,
+   "pitch_in": 4.33,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.readymaderc.com/products/details/87097-gemfan-hurricane-3-blade-51433-yellow-4pcs",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 51433 Durable Tri-Blade 5\" Prop - Choose Your",
    "diameter_in": 5.1,
    "pitch_in": 3.5,
    "blades": 3,
    "mass_kg": 0.0038,
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-51433-durable-tri-blade-5-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 51466",
+   "diameter_in": 5.1,
+   "pitch_in": 4.66,
+   "blades": 3,
+   "mass_kg": 0.00413,
+   "source": "https://myfpvstore.com/6wap",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 51466 V2 (MCK)",
+   "diameter_in": 5.19,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.gemfanhobby.com/hurricane-51466-v2-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 51477",
+   "diameter_in": 5.09,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.00412,
+   "source": "https://www.gemfanhobby.com/51477-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 51499",
+   "diameter_in": 5.07,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.00496,
+   "source": "https://www.gemfanhobby.com/51499-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Hurricane 5236 Durable Tri-Blade 5.2\" Prop - Choose Your",
@@ -491,6 +2370,33 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-5236-durable-tri-blade-5-2-prop-choose-your-color"
   },
   {
+   "name": "Gemfan Hurricane 5236-3",
+   "diameter_in": 5.28,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0039,
+   "source": "https://www.gemfanhobby.com/5236-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 5536-3",
+   "diameter_in": 5.5,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0049,
+   "source": "https://www.gemfanhobby.com/5536-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 6038-4",
+   "diameter_in": 6,
+   "pitch_in": 3.8,
+   "blades": 4,
+   "mass_kg": 0.0082,
+   "source": "https://www.gemfanhobby.com/6038-hurricane-pc-4-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 6038-4 Quad-Blade 6\" Prop - Choose Your",
    "diameter_in": 6.0,
    "pitch_in": 3.8,
@@ -499,12 +2405,48 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-6038-4-quad-blade-6-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan Hurricane 6045-3",
+   "diameter_in": 6,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.007,
+   "source": "https://www.gemfanhobby.com/6045-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 7035-3",
+   "diameter_in": 7.03,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0065,
+   "source": "https://www.gemfanhobby.com/7035-hurricane-pc-reinforced-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Hurricane 7043-3",
+   "diameter_in": 7.04,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0103,
+   "source": "https://www.gemfanhobby.com/7043-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Hurricane 7050 Durable Tri-Blade 7″ Prop – Choose Your",
    "diameter_in": 7.0,
    "pitch_in": 5.0,
    "blades": 3,
    "mass_kg": 0.0089,
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-7050-durable-tri-blade-7-prop-4-pack-choose-your-color"
+  },
+  {
+   "name": "Gemfan Hurricane 7050-3",
+   "diameter_in": 7.02,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.0089,
+   "source": "https://www.gemfanhobby.com/7050-hurricane-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Hurricane LR 6026-2 Bi-Blade 6\" Prop (5mm) - Choose Your",
@@ -531,6 +2473,50 @@
    "source": "https://www.racedayquads.com/products/gemfan-hurricane-x-51455-durabe-quad-blade-5-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan Hurricane X 51455-4",
+   "diameter_in": 5.11,
+   "pitch_in": 3.86,
+   "blades": 4,
+   "mass_kg": 0.0053,
+   "source": "https://www.gemfanhobby.com/hurricane-x-51455-props-pc-4-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan LR 4024-2",
+   "diameter_in": 4.03,
+   "pitch_in": 2.4,
+   "blades": 2,
+   "mass_kg": 0.0016,
+   "source": "https://www.gemfanhobby.com/lr-4024-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan LR 6026-2",
+   "diameter_in": 6.02,
+   "pitch_in": 2.6,
+   "blades": 2,
+   "mass_kg": 0.00304,
+   "source": "https://www.gemfanhobby.com/lr-6026-pc-2-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan LR 7035-2",
+   "diameter_in": 7.03,
+   "pitch_in": 3.5,
+   "blades": 2,
+   "mass_kg": 0.0065,
+   "source": "https://www.gemfanhobby.com/lr-7035-pc-2-blade-m5.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Long Range 5126",
+   "diameter_in": 5.1,
+   "pitch_in": 2.6,
+   "blades": 2,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-long-range-5126-2-blade-propellers-set-of-4-2mm-pick-your-color/",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Long Range 5126-2 Durable Bi-Blade 5\" Prop 1.5mm T-Mount - Choose Your",
    "diameter_in": 5.1,
    "pitch_in": 2.7,
@@ -547,12 +2533,39 @@
    "source": "https://www.racedayquads.com/products/gemfan-mck-rev3-51366-durable-tri-blade-5-prop-4-pack-choose-your-color"
   },
   {
+   "name": "Gemfan MinJae 5129.2",
+   "diameter_in": 5.13,
+   "pitch_in": 2.92,
+   "blades": 3,
+   "mass_kg": 0.00412,
+   "source": "https://www.gemfanhobby.com/51292-minjae-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Proxy 5127.5",
+   "diameter_in": 5.08,
+   "pitch_in": 2.75,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.gemfanhobby.com/51275-proxy-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Proxy 5127.5 3-Blade",
    "diameter_in": 5.1,
    "pitch_in": 2.75,
    "blades": 3,
    "mass_kg": 0.0042,
    "source": "https://www.racedayquads.com/products/gemfan-proxy-5127-5-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "Gemfan SL 5125-3",
+   "diameter_in": 5.09,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00278,
+   "source": "https://www.gemfanhobby.com/sl-5125-pc-3-blade.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "Gemfan Sbang 4934 Tri-Blade 5\" Prop - Choose Version",
@@ -563,6 +2576,33 @@
    "source": "https://www.racedayquads.com/products/gemfan-sbang-4943-tri-blade-5-prop-4-pack-choose-version"
   },
   {
+   "name": "Gemfan Sbang 4934-3",
+   "diameter_in": 4.9,
+   "pitch_in": 3.4,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.gemfanhobby.com/sbang-4934-pc-3-blade-props.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Sbang2 4935-3",
+   "diameter_in": 4.9,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.00345,
+   "source": "https://www.gemfanhobby.com/4935-sbang-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan Thomas 5127.9",
+   "diameter_in": 5.11,
+   "pitch_in": 2.79,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.gemfanhobby.com/51279-thomas-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan Vannystyle 5136 Tri-Blade 5\" Prop - Choose",
    "diameter_in": 5.15,
    "pitch_in": 3.6,
@@ -571,12 +2611,84 @@
    "source": "https://www.racedayquads.com/products/gemfan-vannystyle-5136-tri-blade-5-prop-4-pack-choose-color"
   },
   {
+   "name": "Gemfan WinDancer 3028",
+   "diameter_in": 3,
+   "pitch_in": 2.8,
+   "blades": 3,
+   "mass_kg": 0.00149,
+   "source": "https://www.myfpvstore.com/ton0",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan WinDancer 4032-3",
+   "diameter_in": 4,
+   "pitch_in": 3.2,
+   "blades": 3,
+   "mass_kg": 0.00312,
+   "source": "https://www.gemfanhobby.com/4032-windancer-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan WinDancer 5042",
+   "diameter_in": 5,
+   "pitch_in": 3.4,
+   "blades": 3,
+   "mass_kg": 0.0041,
+   "source": "https://www.gemfanhobby.com/windancer-5042-tri-blade-pc.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Gemfan WinDancer 5043",
+   "diameter_in": 5,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0041,
+   "source": "https://www.myfpvstore.com/drone-propellers/gemfan-windancer-5042-durable-3-blade-clear-blue-set-of-4/",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "Gemfan WinDancer 5043S POPO Compatible Tri-Blade 5\" Prop - Skitzo Galaxy Limited",
    "diameter_in": 5.0,
    "pitch_in": 4.3,
    "blades": 3,
    "mass_kg": 0.0041,
    "source": "https://www.racedayquads.com/products/gemfan-windancer-5043s-popo-compatible-tri-blade-5-prop-4-pack-skitzo-galaxy-limited-edition"
+  },
+  {
+   "name": "Gemfan Yuki 5129",
+   "diameter_in": 5.11,
+   "pitch_in": 2.9,
+   "blades": 3,
+   "mass_kg": 0.0045,
+   "source": "https://www.gemfanhobby.com/5129-yuki-pc-3-blade.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 10x4.5 Multi-Rotor",
+   "diameter_in": 10,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0115,
+   "source": "https://www.readymaderc.com/products/details/86960-hqprop-10x4-5-ccw-propeller-multi-rotor-2-blade",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 12x4.5",
+   "diameter_in": 12,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.01746,
+   "source": "https://readymaderc.com/products/details/85965-hq-prop-12x4-5-cw",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 13x6.5x3",
+   "diameter_in": 13,
+   "pitch_in": 6.5,
+   "blades": 3,
+   "mass_kg": 0.0488,
+   "source": "https://www.getfpv.com/hqprop-13x6-5x3-3-blade-propeller-set-of-2-black.html",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp 13x6.5x3 3-Blade",
@@ -619,12 +2731,91 @@
    "source": "https://www.racedayquads.com/products/hqprop-40mm-ultralight-3-blade-propeller-set-of-4-1mm-gray"
   },
   {
+   "name": "HQProp 5.2x3.2x3",
+   "diameter_in": 5.2,
+   "pitch_in": 3.2,
+   "blades": 3,
+   "mass_kg": 0.0035,
+   "source": "https://www.myfpvstore.com/drone-propellers/hqprop-5-2x3-2x3-grey-2cw2ccw-poly-carbonate/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 5135V2 (R35V2)",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://www.myfpvstore.com/drone-propellers/5-inch-propellers/hqprop-5135v2-r35v2-2cw2ccw-poly-carbonate/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 5137 (R37)",
+   "diameter_in": 5.1,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0041,
+   "source": "https://www.myfpvstore.com/drone-propellers/hqprop-5137-r37-2cw2ccw-poly-carbonate/",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "HQProp 5x4.3x3 V1S",
    "diameter_in": 5,
    "pitch_in": 4.3,
    "blades": 3,
    "mass_kg": 0.00381,
    "source": "https://www.hqprop.com/hq-durable-prop-5x43x3v1s-2cw2ccw-poly-carbonate-p0048.html"
+  },
+  {
+   "name": "HQProp 5x4.3x3 V2S",
+   "diameter_in": 5,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.readymaderc.com/products/details/hq-freestyle-prop-5x4.3x3-v2s-pc-gray",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 6x3x3 V1S",
+   "diameter_in": 6,
+   "pitch_in": 3,
+   "blades": 3,
+   "source": "https://www.readymaderc.com/products/details/hq-durable-prop-6x3x3v1s-black-2cw2ccw-pc",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 6x4.3 2-blade",
+   "diameter_in": 6,
+   "pitch_in": 4.3,
+   "blades": 2,
+   "mass_kg": 0.0047,
+   "source": "https://www.readymaderc.com/products/details/87326-hqprop-6x4-3-2cw-2ccw-poly-carbonate-light-grey",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 7.5x3.7x3",
+   "diameter_in": 7.5,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "source": "https://oscarliang.com/geprc-moz7-v2/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 7x3.5x3 V1S",
+   "diameter_in": 7,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0088,
+   "source": "https://www.readymaderc.com/products/details/86977-hqprop-7x3-5x3-v1s-2cw-2ccw-polycarbonate-red",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 7x4.5 2-blade",
+   "diameter_in": 7,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0066,
+   "source": "https://www.readymaderc.com/products/details/86957-hqprop-7x4-5-2-blade-propeller-set-of-4-light-grey",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp 8x3.7x3 3-Blade",
@@ -643,12 +2834,73 @@
    "source": "https://www.racedayquads.com/products/hqprop-8x4x3-3-blade-propeller-set-of-4"
   },
   {
+   "name": "HQProp 8x5x2 Light Grey (DP8X5GR-PC)",
+   "diameter_in": 8,
+   "pitch_in": 5,
+   "blades": 2,
+   "mass_kg": 0.01,
+   "source": "https://rotorvillage.ca/hq-prop-8x5-light-grey-bi-blade-8-2cw-2ccw",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp 9x4x3",
+   "diameter_in": 9,
+   "pitch_in": 4,
+   "blades": 3,
+   "source": "https://shop.iflight.com/Chimera9-ECO-6S-Pro2068",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp Cine7 7x4x3",
+   "diameter_in": 7,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.0103,
+   "source": "https://www.readymaderc.com/products/details/86999-hqprop-cine7-7x4x3-2cw-2ccw-black-glass-fiber-reinforced-nylon",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp Cine8 8x4.5x3",
+   "diameter_in": 8,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "mass_kg": 0.013,
+   "source": "https://speedyfpv.com/products/hqprop-cine8-8x4-5x3-black-glass-fiber-reinforced-nylon-2xcw-2xccw",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "HQProp Cine8 8x4.5x3 3-Blade",
    "diameter_in": 8.0,
    "pitch_in": 4.5,
    "blades": 3,
    "mass_kg": 0.013,
    "source": "https://www.racedayquads.com/products/hqprop-cine8-8x4-5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp D6x4.5x3 Cinewhoop",
+   "diameter_in": 6,
+   "pitch_in": 4.5,
+   "blades": 3,
+   "source": "https://www.myfpvstore.com/drone-propellers/hqprop-d6x4-5x3-grey-for-cinewhoop-2cw2ccw-poly-carbonate/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp DP 5.1x3.6x3 POPO",
+   "diameter_in": 5.1,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_kg": 0.0047,
+   "source": "https://www.myfpvstore.com/drone-propellers/hqprop-dp-5-1x3-6x3-propeller-gray-full-set-of-4-popo/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp DP 6x3.5x3 POPO",
+   "diameter_in": 6,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0064,
+   "source": "https://www.myfpvstore.com/drone-propellers/hqprop-dp-6x3-5x3-pc-grey-full-set-of-4-popo/",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp DP 6x3x3 V1S",
@@ -659,6 +2911,23 @@
    "source": "https://www.racedayquads.com/products/hqprop-dp-6x3x3-v1s-propeller-set-of-4-light-blue"
   },
   {
+   "name": "HQProp DP 6x4x3 V1S",
+   "diameter_in": 6,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.0057,
+   "source": "https://www.myfpvstore.com/drone-propellers/hq-props-dp-6x4x3v1sb-6-props-black-set-of-4/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp DP 7x4x3",
+   "diameter_in": 7,
+   "pitch_in": 4,
+   "blades": 3,
+   "source": "https://www.readymaderc.com/products/details/hq-prop-7X4X3-light-grey-pc-propeller",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "HQProp Duct T63MMX6 Hexa-Blade 2.5\" Cinewhoop Prop",
    "diameter_in": 2.5,
    "pitch_in": 1.5,
@@ -667,12 +2936,55 @@
    "source": "https://www.racedayquads.com/products/hqprop-durable-t63mmx6-hexa-blade-63mm-cinewhoop-prop-4-pack-light-gray"
   },
   {
+   "name": "HQProp Duct-T63MMX4",
+   "diameter_in": 2.48,
+   "pitch_in": 1.5,
+   "blades": 4,
+   "mass_kg": 0.00128,
+   "source": "https://www.rotorama.com/product/hqprop-dt63mmx4",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp Duct-T90MMX3",
+   "diameter_in": 3.54,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_kg": 0.00235,
+   "source": "https://www.getfpv.com/hqprop-duct-t90mmx3-polycarbonate-cinewhoop-propeller-set-of-4-gray.html",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp Durable 5.1x5.1x3",
+   "diameter_in": 5.1,
+   "pitch_in": 5.1,
+   "blades": 3,
+   "source": "https://www.readymaderc.com/products/details/hq-durable-prop-5-1x5-1x3-light-blue-2cw2ccw-pc",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "HQProp Ethix P2 Pickle 5.1\" 3-Blade",
    "diameter_in": 5.1,
    "pitch_in": 2.9,
    "blades": 3,
    "mass_kg": 0.0038,
    "source": "https://www.racedayquads.com/products/hqprop-ethix-p2-pickle-5-1-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp Ethix P3B 5.1x3x2",
+   "diameter_in": 5.1,
+   "pitch_in": 3,
+   "blades": 2,
+   "source": "https://tuah.wrekd.com/products/hq-prop-ethix-p3b-5-1x3x2-bi-blade-5-prop-4-pack-peanut-butter-jelly",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp FlowerPig R29.5 5.1x2.95x3",
+   "diameter_in": 5.1,
+   "pitch_in": 2.95,
+   "blades": 3,
+   "mass_kg": 0.0047,
+   "source": "https://www.readymaderc.com/products/details/86942-hqprop-flowerpig-r29-5-2cw-2ccw-pc-5-1x2-95x3-gray",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp FlowerPig R29V3 3-Blade",
@@ -1259,6 +3571,24 @@
    "source": "https://www.racedayquads.com/products/hq-prop-v2s-t2-5x2x3-durable-tri-blade-2-5-prop-4-pack-grey"
   },
   {
+   "name": "HQProp HeadsUp R38 5.1x3.8x3",
+   "diameter_in": 5.1,
+   "pitch_in": 3.8,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.readymaderc.com/products/details/86979-hq-prop-headsupfpv-r38-5-1x3-8x3-propeller-gray",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp HeadsUp T3x1.8x3",
+   "diameter_in": 3,
+   "pitch_in": 1.8,
+   "blades": 3,
+   "mass_kg": 0.00121,
+   "source": "https://www.readymaderc.com/products/details/86940-hq-prop-headsup-tiny-prop-t3x1-8x3-2cw-2ccw-poly-carbonate-2mm",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "HQProp Juicy J33 4.9\" 3-Blade",
    "diameter_in": 4.9,
    "pitch_in": 3.3,
@@ -1267,12 +3597,39 @@
    "source": "https://www.racedayquads.com/products/hqprop-juicy-j33-4-9-3-blade-propeller-set-of-4"
   },
   {
+   "name": "HQProp Juicy J40 5.1x4x3",
+   "diameter_in": 5.1,
+   "pitch_in": 4,
+   "blades": 3,
+   "mass_kg": 0.0034,
+   "source": "https://www.getfpv.com/hqprop-juicy-j40-5-1x4x3-propeller-set-of-4.html",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "HQProp Juicy Prop J35 3-Blade",
    "diameter_in": 4.9,
    "pitch_in": 3.5,
    "blades": 3,
    "mass_kg": 0.0036,
    "source": "https://www.racedayquads.com/products/hqprop-juicy-prop-j35-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp Juicy Prop J37",
+   "diameter_in": 4.9,
+   "pitch_in": 3.7,
+   "blades": 3,
+   "mass_kg": 0.0034,
+   "source": "https://www.myfpvstore.com/drone-propellers/hq-juicy-prop-j37-2cw2ccw-poly-carbonate/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp LR10x5x3",
+   "diameter_in": 10,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.008,
+   "source": "https://www.readymaderc.com/products/details/86456-hqprop-lr10x5x3-2ccw-2cw-black-glass-fiber-reinforced-nylon",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp LR10x5x3 3-Blade",
@@ -1289,6 +3646,14 @@
    "blades": 3,
    "mass_kg": 0.0193,
    "source": "https://www.racedayquads.com/products/hqprop-lr10x6x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp LR8x4.2x3",
+   "diameter_in": 8,
+   "pitch_in": 4.2,
+   "blades": 3,
+   "source": "https://www.readymaderc.com/products/details/87000-hqprop-lr8x4-2x3-2cw-2ccw-black-glass-fiber-reinforced-nylon",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp MacroQuad 10x4.5x3 3-Blade",
@@ -1313,6 +3678,15 @@
    "blades": 3,
    "mass_kg": 0.027,
    "source": "https://www.racedayquads.com/products/hqprop-macroquad-10x5-5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp MacroQuad 10x5x3",
+   "diameter_in": 10,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.0233,
+   "source": "https://www.readymaderc.com/products/details/86878-hq-macroquad-prop-10x5x3-2ccw-2cw-black-glass-fiber-reinforced-nylon",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp MacroQuad 10x5x3 3-Blade",
@@ -1387,12 +3761,66 @@
    "source": "https://www.racedayquads.com/products/hqprop-macroquad-9x4-5x3-3-blade-propeller-set-of-2"
   },
   {
+   "name": "HQProp MacroQuad 9x5x3",
+   "diameter_in": 9,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.0174,
+   "source": "https://www.rotorama.com/vrtule/hqprop-macroquad-9x5x3",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "HQProp MacroQuad 9x5x3 3-Blade",
    "diameter_in": 9.0,
    "pitch_in": 5.0,
    "blades": 3,
    "mass_kg": 0.0174,
    "source": "https://www.racedayquads.com/products/hqprop-macroquad-9x5x3-3-blade-propeller-set-of-4"
+  },
+  {
+   "name": "HQProp T3.5x2.5x3 (1.5mm T-mount)",
+   "diameter_in": 3.5,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00155,
+   "source": "https://www.readymaderc.com/products/details/86941-hq-prop-3-5-prop-t3-5x2-5x3-3-1-5mm-t-mount-2cw-2ccw-polycarbonate-grey",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp T3.5x3.5x3",
+   "diameter_in": 3.5,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.00212,
+   "source": "https://www.readymaderc.com/products/details/87214-hq-prop-3-5-prop-t3-5x3-5x3-3-5-1-5mm-t-mount-2cw-2ccw-polycarbonate-gray",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp T3x2.5x3",
+   "diameter_in": 3,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00135,
+   "source": "https://www.readymaderc.com/products/details/hq-prop-t3x2.5x3-pc-grey",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp T5.1x2.5x3",
+   "diameter_in": 5.1,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00297,
+   "source": "https://www.readymaderc.com/products/details/hq-prop-t51x25x3-gray-pc",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "HQProp T6x2.5x3",
+   "diameter_in": 6,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "mass_kg": 0.00413,
+   "source": "https://www.readymaderc.com/products/details/84713-hqprop-t6x2-5x3-light-grey-2cw-2ccw-pc",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "HQProp X-Class 13X9X3 V2 Glass Fiber Nylon",
@@ -1408,6 +3836,294 @@
    "pitch_in": 1.0,
    "blades": 2,
    "source": "https://www.racedayquads.com/products/happymodel-gemfan-1610-bi-blade-40mm-micro-whoop-prop-4-pack-grey"
+  },
+  {
+   "name": "Hobbywing HF 18x6.0 folding",
+   "diameter_in": 18,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.039,
+   "source": "https://www.hobbywing.com/en/products/hf18",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFC 48x17.5 folding",
+   "diameter_in": 48,
+   "pitch_in": 17.5,
+   "blades": 2,
+   "mass_kg": 0.416,
+   "source": "https://www.hobbywing.com/en/products/mfc-48x175",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFC 57x20 folding",
+   "diameter_in": 57,
+   "pitch_in": 20,
+   "blades": 2,
+   "mass_kg": 0.805,
+   "source": "https://www.hobbywing.com/en/products/hf57",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFC 63x24 folding",
+   "diameter_in": 63,
+   "pitch_in": 24,
+   "blades": 2,
+   "mass_kg": 0.956,
+   "source": "https://www.hobbywing.com/en/products/h15md",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFC 73x23 folding",
+   "diameter_in": 73,
+   "pitch_in": 23,
+   "blades": 2,
+   "mass_kg": 1.8398,
+   "source": "https://www.hobbywing.com/en/products/h15-plus",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 22x7.0 folding",
+   "diameter_in": 22,
+   "pitch_in": 7,
+   "blades": 2,
+   "mass_kg": 0.066,
+   "source": "https://www.hobbywing.com/en/products/hf2270",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 24x8.0 folding",
+   "diameter_in": 24,
+   "pitch_in": 8,
+   "blades": 2,
+   "mass_kg": 0.107,
+   "source": "https://www.hobbywing.com/en/products/mfp-24x80",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 30x11 folding",
+   "diameter_in": 30,
+   "pitch_in": 11,
+   "blades": 2,
+   "mass_kg": 0.188,
+   "source": "https://www.hobbywing.com/en/products/mfp-30x11",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 30x11S folding",
+   "diameter_in": 30,
+   "pitch_in": 11,
+   "blades": 2,
+   "mass_kg": 0.193,
+   "source": "https://www.hobbywing.com/en/products/mfp-30x11s",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 34x11 folding",
+   "diameter_in": 34,
+   "pitch_in": 11,
+   "blades": 2,
+   "mass_kg": 0.278,
+   "source": "https://www.hobbywing.com/en/products/mfp-34x11",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 36x11 folding",
+   "diameter_in": 36,
+   "pitch_in": 11,
+   "blades": 2,
+   "mass_kg": 0.287,
+   "source": "https://www.hobbywing.com/en/products/mfp-36x11",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 36x19.0 folding",
+   "diameter_in": 36,
+   "pitch_in": 19,
+   "blades": 2,
+   "mass_kg": 0.253,
+   "source": "https://www.hobbywing.com/en/products/mfp-36x190",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 43x14 folding",
+   "diameter_in": 43,
+   "pitch_in": 14,
+   "blades": 2,
+   "mass_kg": 0.427,
+   "source": "https://www.hobbywing.com/en/products/mfp-43x14",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 56x20 folding",
+   "diameter_in": 56,
+   "pitch_in": 20,
+   "blades": 2,
+   "mass_kg": 0.811,
+   "source": "https://www.hobbywing.com/en/products/mfp-56x20",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MFP 63x24 folding",
+   "diameter_in": 63,
+   "pitch_in": 24,
+   "blades": 2,
+   "mass_kg": 1.19,
+   "source": "https://www.hobbywing.com/en/products/mfp-63x24",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 16x5.4",
+   "diameter_in": 16,
+   "pitch_in": 5.4,
+   "blades": 2,
+   "mass_kg": 0.025,
+   "source": "https://www.hobbywing.com/en/products/mp16",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 17x5.8",
+   "diameter_in": 17,
+   "pitch_in": 5.8,
+   "blades": 2,
+   "mass_kg": 0.032,
+   "source": "https://www.hobbywing.com/en/products/mp17",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 18x6.1",
+   "diameter_in": 18,
+   "pitch_in": 6.1,
+   "blades": 2,
+   "mass_kg": 0.035,
+   "source": "https://www.hobbywing.com/en/products/mp18x61",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 19x5.7",
+   "diameter_in": 19,
+   "pitch_in": 5.7,
+   "blades": 2,
+   "mass_kg": 0.041,
+   "source": "https://www.hobbywing.com/en/products/mp19",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 20x6.0",
+   "diameter_in": 20,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.046,
+   "source": "https://www.hobbywing.com/en/products/mp20",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 21x6.3",
+   "diameter_in": 21,
+   "pitch_in": 6.3,
+   "blades": 2,
+   "mass_kg": 0.047,
+   "source": "https://www.hobbywing.com/en/products/mp21",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 26x8.5",
+   "diameter_in": 26,
+   "pitch_in": 8.5,
+   "blades": 2,
+   "mass_kg": 0.073,
+   "source": "https://www.hobbywing.com/en/products/gp26",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 28x9.2",
+   "diameter_in": 28,
+   "pitch_in": 9.2,
+   "blades": 2,
+   "mass_kg": 0.085,
+   "source": "https://www.hobbywing.com/en/products/gp28",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 32x10.5",
+   "diameter_in": 32,
+   "pitch_in": 10.5,
+   "blades": 2,
+   "mass_kg": 0.125,
+   "source": "https://www.hobbywing.com/en/products/gp32",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 34x11.2",
+   "diameter_in": 34,
+   "pitch_in": 11.2,
+   "blades": 2,
+   "mass_kg": 0.137,
+   "source": "https://www.hobbywing.com/en/products/gp34",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 40x13.1",
+   "diameter_in": 40,
+   "pitch_in": 13.1,
+   "blades": 2,
+   "mass_kg": 0.224,
+   "source": "https://www.hobbywing.com/en/products/gp40",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 54x20",
+   "diameter_in": 54,
+   "pitch_in": 20,
+   "blades": 2,
+   "mass_kg": 0.42,
+   "source": "https://www.hobbywing.com/en/products/mp54",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 57x20",
+   "diameter_in": 57,
+   "pitch_in": 20,
+   "blades": 2,
+   "mass_kg": 0.48,
+   "source": "https://www.hobbywing.com/en/products/mp57",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 64x23",
+   "diameter_in": 64,
+   "pitch_in": 23,
+   "blades": 2,
+   "mass_kg": 1.034,
+   "source": "https://www.hobbywing.com/en/products/h15md",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Hobbywing MSC 73x21",
+   "diameter_in": 73,
+   "pitch_in": 21,
+   "blades": 2,
+   "mass_kg": 1.315,
+   "source": "https://www.hobbywing.com/en/products/h15-plus",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Holybro 10x4.5 (S500/X500)",
+   "diameter_in": 10,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.012,
+   "source": "https://www.readymaderc.com/products/details/87244-holybro-1045-propeller-set-2cw-2ccw-x500-s500-spare-parts",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Master Airscrew MR 10x4.5 CCW",
+   "diameter_in": 10,
+   "pitch_in": 4.5,
+   "blades": 2,
+   "mass_kg": 0.0128,
+   "source": "https://www.readymaderc.com/products/details/86608-master-airscrew-mr-series-10x4-5-propeller-ccw-black",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "T-Motor C10.5x5x3 Cinematic Macro Prop",
@@ -1458,12 +4174,373 @@
    "source": "https://www.racedayquads.com/products/t-motor-pacer-p49436-tri-blade-5-prop-4-pack-choose-color"
   },
   {
+   "name": "T-Motor T5143",
+   "diameter_in": 5.1,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0038,
+   "source": "https://www.rotorama.com/product/t-motor-t5143-propeller-clear",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "T-Motor T5143S",
+   "diameter_in": 5.1,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.0041,
+   "source": "https://www.racedayquads.com/products/t-motor-t5143s-tri-blade-5-prop-4-pack-gray",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "T-Motor T5146 POPO Compatible Tri-Blade 5\" Prop - Choose Your",
    "diameter_in": 5.0,
    "pitch_in": 4.6,
    "blades": 3,
    "mass_kg": 0.005,
    "source": "https://www.racedayquads.com/products/t-motor-t5146-popo-compatible-tri-blade-5-prop-4-pack-clear-red"
+  },
+  {
+   "name": "T-Motor T5147",
+   "diameter_in": 5.1,
+   "pitch_in": 4.7,
+   "blades": 3,
+   "mass_kg": 0.0044,
+   "source": "https://www.rotorama.com/product/t-motor-t5147",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "T-Motor T5150",
+   "diameter_in": 5.1,
+   "pitch_in": 5,
+   "blades": 3,
+   "mass_kg": 0.0052,
+   "source": "https://www.rotorama.com/product/t-motor-t5150-10ks",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "T-Motor T6143",
+   "diameter_in": 6.1,
+   "pitch_in": 4.3,
+   "blades": 3,
+   "mass_kg": 0.006,
+   "source": "https://www.myfpvstore.com/drone-propellers/t-motor-t6143-propeller-clear-blue-set-of-4/",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Tarot 1555 folding",
+   "diameter_in": 15,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "source": "https://www.readymaderc.com/products/details/85496-tarot-1555-high-efficiency-folding-propeller-set-with-bracket-cw-ccw",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 15x6",
+   "diameter_in": 15,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.041,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-n-m-15x6-1560-rc-quadcopter-propellers-prop-beech-wood-cw-ccw-t-motor",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 16x6",
+   "diameter_in": 16,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.075,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-n-m-16x6-rc-quadcopter-propellers-prop-beech-wood-cw-ccw-t-motor",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 17x6",
+   "diameter_in": 17,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.085,
+   "source": "https://shop.xoarintl.com/products/pjp-n-m-17x6-matte-black-beechwood-multi-rotor-propellers-15mm-for-titan-t4008-t5008",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 18x6",
+   "diameter_in": 18,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.095,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-n-m-18x6-rc-quadcopter-propellers-prop-beech-wood-cw-ccw",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 18x8",
+   "diameter_in": 18,
+   "pitch_in": 8,
+   "blades": 2,
+   "mass_kg": 0.095,
+   "source": "https://shop.xoarintl.com/products/pjp-n-m-18x8-rc-quadcopter-propellers-prop-beech-wood-cw-ccw-1",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 20x6",
+   "diameter_in": 20,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.099,
+   "source": "https://shop.xoarintl.com/products/pjp-n-m-20x6-matte-black-beechwood-15mm-for-titan-t5012-t5015",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 20x8",
+   "diameter_in": 20,
+   "pitch_in": 8,
+   "blades": 2,
+   "mass_kg": 0.113,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-n-m-20x8-c-quadcopter-propellers-prop-beech-wood-cw-ccw",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 21x10",
+   "diameter_in": 21,
+   "pitch_in": 10,
+   "blades": 2,
+   "mass_kg": 0.113,
+   "source": "https://shop.xoarintl.com/products/pjp-n-m-21x10-matte-black-beechwood",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-N-M 22x6",
+   "diameter_in": 22,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.115,
+   "source": "https://shop.xoarintl.com/products/pjp-n-m-22x6-matte-black-beechwood",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 15x5",
+   "diameter_in": 15,
+   "pitch_in": 5,
+   "blades": 2,
+   "mass_kg": 0.021,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-15-inch-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 15x5.5",
+   "diameter_in": 15,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.021,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-15-inch-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 16x6",
+   "diameter_in": 16,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.023,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-16x6-1660-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 17x6",
+   "diameter_in": 17,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.029,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-17x6-1760-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 18x6.5",
+   "diameter_in": 18,
+   "pitch_in": 6.5,
+   "blades": 2,
+   "mass_kg": 0.031,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-18x6-5-1865-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 19x6",
+   "diameter_in": 19,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.036,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-19x6-1960-multicopter-carbon-fiber-propeller-prop-cw-ccw",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 20x6",
+   "diameter_in": 20,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.043,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-20x6-2060-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 22x8",
+   "diameter_in": 22,
+   "pitch_in": 8,
+   "blades": 2,
+   "mass_kg": 0.047,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-22x8-carbon-fiber-precision-pair",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 24x9",
+   "diameter_in": 24,
+   "pitch_in": 9,
+   "blades": 2,
+   "mass_kg": 0.078,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-24x9-2490-precision-pair-carbon-fiber-propellers-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 26x9.2",
+   "diameter_in": 26,
+   "pitch_in": 9.2,
+   "blades": 2,
+   "mass_kg": 0.063,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-26x9-2-26x9-2-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 28x8",
+   "diameter_in": 28,
+   "pitch_in": 8,
+   "blades": 2,
+   "mass_kg": 0.09,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-28x8-2880-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 29x9.5",
+   "diameter_in": 29,
+   "pitch_in": 9.5,
+   "blades": 2,
+   "mass_kg": 0.11,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l29x9-5-carbon-fiber-multirotor-propellers-precision-pair",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 30x10",
+   "diameter_in": 30,
+   "pitch_in": 10,
+   "blades": 2,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-30x10-3010-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 32x12",
+   "diameter_in": 32,
+   "pitch_in": 12,
+   "blades": 2,
+   "mass_kg": 0.2,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-32x12-3212-precision-pair-carbon-fiber-propellers-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 34x14",
+   "diameter_in": 34,
+   "pitch_in": 14,
+   "blades": 2,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-34x14-3414-precision-pair-carbon-fiber-propellers-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 36x12",
+   "diameter_in": 36,
+   "pitch_in": 12,
+   "blades": 2,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-36x12-3612-precision-pair-carbon-fiber-propellers-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 36x16",
+   "diameter_in": 36,
+   "pitch_in": 16,
+   "blades": 2,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-36x12-3612-precision-pair-carbon-fiber-propellers-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 38x10",
+   "diameter_in": 38,
+   "pitch_in": 10,
+   "blades": 2,
+   "source": "https://shop.xoarintl.com/products/xoar-pjp-t-l-38x10-3810-precision-pair-carbon-fiber-propellers-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-L 40x10",
+   "diameter_in": 40,
+   "pitch_in": 10,
+   "blades": 2,
+   "mass_kg": 0.38,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-propellers-pjp-t-l-40x10-4010-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-LF 15x5 folding",
+   "diameter_in": 15,
+   "pitch_in": 5,
+   "blades": 2,
+   "source": "https://shop.xoarintl.com/products/xoar-carbon-fiber-folding-propellers-1550-15x5-for-multicopters",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-LF 18x6.5 folding",
+   "diameter_in": 18,
+   "pitch_in": 6.5,
+   "blades": 2,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-carbon-fiber-folding-propellers-pjp-t-lf-1865-18x6-5-for-multicopters",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-LU 15x5",
+   "diameter_in": 15,
+   "pitch_in": 5,
+   "blades": 2,
+   "mass_kg": 0.025,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-ultralight-carbon-fiber-propellers-pjp-t-lu-15x5-1550-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-LU 15x5.5",
+   "diameter_in": 15,
+   "pitch_in": 5.5,
+   "blades": 2,
+   "mass_kg": 0.022,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-ultralight-carbon-fiber-propellers-pjp-t-lu-15x5-5-1555-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-LU 16x6",
+   "diameter_in": 16,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.027,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-ultralight-carbon-fiber-propellers-pjp-t-lu-16x6-1660-for-multicopter",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-LU 17x6",
+   "diameter_in": 17,
+   "pitch_in": 6,
+   "blades": 2,
+   "mass_kg": 0.027,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-ultralight-carbon-fiber-propeller-1760",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "Xoar PJP-T-LU 18x6.5",
+   "diameter_in": 18,
+   "pitch_in": 6.5,
+   "blades": 2,
+   "mass_kg": 0.032,
+   "source": "https://shop.xoarintl.com/products/xoar-precision-pair-ultralight-carbon-fiber-propellers-pjp-t-lu-18x6-5-1865-for-multicopter",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "iFlight Defender 25 2525-3 2.5\" Prop",
@@ -1474,12 +4551,38 @@
    "source": "https://www.racedayquads.com/products/iflight-defender-25-2525-3-2-5-prop-4-pack"
   },
   {
+   "name": "iFlight Nazgul Cine 2525",
+   "diameter_in": 2.5,
+   "pitch_in": 2.5,
+   "blades": 3,
+   "source": "https://shop.iflight.com/nazgul-cine-2525-tri-blade-prop-cw-ccw-3sets-pro1367",
+   "library": "OpenCopterCalc"
+  },
+  {
+   "name": "iFlight Nazgul F5 (5140)",
+   "diameter_in": 5.1,
+   "pitch_in": 3.5,
+   "blades": 3,
+   "mass_kg": 0.0039,
+   "source": "https://shop.iflight.com/nazgul-5140-tri-blades-cw-ccw-propellers-3sets-6-pairs-pro964",
+   "library": "OpenCopterCalc"
+  },
+  {
    "name": "iFlight Nazgul F5 Tri-Blade 5\" Prop - Choose",
    "diameter_in": 5.0,
    "pitch_in": 3.5,
    "blades": 3,
    "mass_kg": 0.0039,
    "source": "https://www.racedayquads.com/products/iflight-nazgul-f5-tri-blade-5-prop-4-pack-choose-color"
+  },
+  {
+   "name": "iFlight Nazgul R5 V2",
+   "diameter_in": 5.1,
+   "pitch_in": 3.8,
+   "blades": 3,
+   "mass_kg": 0.0042,
+   "source": "https://shop.iflight.com/Nazgul-R5-V2-Tri-blades-CW-CCW-Propellers-3sets-6pairs-Pro1798",
+   "library": "OpenCopterCalc"
   },
   {
    "name": "weBLEEDfpv HQ Ultralight Whoop Prop 31MM",

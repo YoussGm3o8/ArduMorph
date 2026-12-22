@@ -250,7 +250,7 @@ def motors() -> list[dict]:
 
 
 def parts(kind: str) -> list[dict]:
-    """The propeller or battery catalog (data/props.json, data/batteries.json, from FPV-DB, CC BY 4.0). Sorted by name."""
+    """The propeller or battery catalog (data/props.json, data/batteries.json, from FPV-DB, CC BY 4.0, and OpenCopterCalc, MIT). Sorted by name."""
     from pathlib import Path
 
     if kind not in ("props", "batteries"):
