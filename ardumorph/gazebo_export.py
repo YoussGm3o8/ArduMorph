@@ -493,7 +493,7 @@ def _add_heli_elements(
         '<link name="rotor_main">'
         f"{_pose(p_hub)}"
         f"{_inertial_xml(m_main, np.zeros(3), i_main)}"
-        f'{look.heli_rotor(meshes, "rotor_main", h.rotor_diameter, h.blades, h.blade_chord, vis_z_off)}'
+        f'{look.heli_rotor(meshes, "rotor_main", h.rotor_diameter, h.blades, -1, h.blade_chord, vis_z_off)}'
         "</link>"
     )
     joints_xml.append(
@@ -561,7 +561,7 @@ def _add_heli_elements(
         '<link name="rotor_tail">'
         f"{_pose(p_tail, rpy_tail)}"
         f"{_inertial_xml(m_tail, np.zeros(3), i_tail)}"
-        f'{look.heli_rotor(meshes, "rotor_tail", tail_diam, 2, 0.12 * tail_diam, 0.0)}'
+        f'{look.heli_rotor(meshes, "rotor_tail", tail_diam, 2, 1, 0.12 * tail_diam, 0.0)}'
         "</link>"
     )
     joints_xml.append(
@@ -1399,14 +1399,17 @@ def _match_shape(spec: Spec, shape) -> SimpleNamespace:
     move = np.zeros(3)
     if spec.wings:  # the origin of the specification is near the wing, not in the middle of the propellers
         move = np.mean([_flu(r.position) for r in spec.rotors], 0) - np.mean([r.position for r in shape.rotors], 0)
+    problem = "import the STEP file into the specification first, with the same front direction"
+    if len(shape.rotors) != len(spec.rotors):
+        raise ValueError(f"the specification has {len(spec.rotors)} motors and the STEP file has {len(shape.rotors)} propellers: {problem}")
     left = [SimpleNamespace(position=r.position + move, points=r.points + move, nacelle=n) for r, n in zip(shape.rotors, shape.nacelles)]
     rotors = []
     for i, rotor in enumerate(spec.rotors):
         at = _flu(rotor.position)
-        near = min(left, key=lambda r: np.linalg.norm(r.position - at), default=None)
-        if len(shape.rotors) != len(spec.rotors) or near is None or np.linalg.norm((near.position - at)[:2]) > 0.1 * max(np.linalg.norm(at[:2]), 0.05):
-            raise ValueError(f"the motor positions of the specification and of the STEP file are different (motor {i + 1}): import the STEP file into the "
-                             "specification first, with the same front direction")
+        near = min(left, key=lambda r: np.linalg.norm(r.position - at))
+        if np.linalg.norm((near.position - at)[:2]) > 0.1 * max(np.linalg.norm(at[:2]), 0.05):
+            raise ValueError(f"the motor positions of the specification and of the STEP file are different (motor {i + 1}): {problem}")
+        near.position[2] = at[2]  # the link has the height of the specification; the points keep that of the STEP file
         rotors.append(near)
         left = [r for r in left if r is not near]
     colours, *nacelles = [[(c, points + move) for c, points in cad.by_colour(parts)] for parts in (shape.body, *(r.nacelle for r in rotors))]

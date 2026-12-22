@@ -764,6 +764,35 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task AStepImportKeepsAnEditAndTheFileOfTheVehicle()
+    {
+        var root = RepoRoot();
+        var prevTuner = App.Tuner;
+        MainView? view = null;
+        var spec = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"));
+        var (edit, files) = (false, new List<string>());
+        App.Tuner = (name, args, _, _, _) =>
+        {
+            if (name is not ("step" or "gazebo")) return Task.FromResult("""{"result":null,"error":"stub"}""");
+            files.Add($"{name} {(string?)JsonNode.Parse(args)![name == "step" ? 1 : 2]}");
+            if (edit) view!.SetFieldForTest("mass.min_kg", "1.7");  // the user edits while the file is read
+            if (args.Contains("bad.step")) return Task.FromResult("""{"result":null,"error":"no part has a propeller in its name"}""");
+            return Task.FromResult($$"""{"result":{{(name == "gazebo" ? "\"written\"" : $$"""{"spec":{{spec.ToJsonString()}},"front_deg":90,"text":"read"}""")}},"error":null}""");
+        };
+        view = new MainView(autoCheck: false);
+        using var _ = Stopping(view, prevTuner);
+        Assert.True(view.Load(spec.DeepClone().AsObject()));
+        await view.ReadStep("good.step", null);
+        await view.ReadStep("bad.step", null);  // the vehicle on the screen is still that of good.step
+        await view.WriteGazebo("folder");
+        Assert.Equal(["step good.step", "step bad.step", "gazebo good.step"], files);
+
+        edit = true;
+        await view.ReadStep("good.step", null);
+        Assert.Equal(1.7, AsDouble(view.Read().Spec!["mass"]!["min_kg"]), 6);
+    }
+
+    [AvaloniaFact]
     public void AHelicopterCalibrationGivesTheFinalTuneAndAnEditClearsIt()
     {
         // calibrate.py writes the inertia only for a helicopter (no motor.tau_s). Before, the app kept "First-flight tune".
