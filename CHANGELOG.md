@@ -4,6 +4,7 @@
 
 - Example `tandem`: it is now a biplane tailsitter with a wing between each pair of motors. It passes the large-disturbance check. Before, it had two 45 deg wings one behind the other and did not pass.
 - Gazebo export (fix): no part floats. Each wing, motor, battery, camera and skid joins the body through a boom, an arm or a tube. An arm does not go through its propeller, and a tailsitter stands on the trailing edges of its wings. The nose of a tailsitter with upright wings points up.
+- Input check: a weight that is far more than the thrust gets the hint "Is the weight in kilograms?".
 - Test flight (fix): the fast point of an upright wing is flown at the largest lean of QHOVER. Before, the flight missed this point and did not measure its margins.
 - Oscillation guard (new design): it reads the gyro without its slow part, so a flip, a turn or a stick reversal does not trip it. A second count finds an oscillation with a low slew rate. The gain cuts are 0.80, 0.65, then 0.7 times for each trip, and stay until the disarm. A severe oscillation goes directly to 0.65. One hard stick reversal is not a severe oscillation: this path needs three sign changes of the body rate. The `AMRG` log message has each cut and its reason. `bench/guard.py` flies the guard in SITL.
 - Test flight (`ardumorph sitl`): larger and longer chirps (60 s) at 30 m, so that a gust hides fewer axes. It also gives the attitude error of a steady hover.

@@ -460,7 +460,8 @@ def _solve_hover_throttle(mass: float, up: np.ndarray, factors: np.ndarray, prop
     lift = lambda x: float(up @ _thrust_vec(prop, props, x * factors[:, 3]))
     max_lift = lift(1.0)
     if max_lift <= mass * G:
-        raise SpecError(f"the vehicle cannot lift {mass:.2f} kg: maximum thrust is {max_lift / G:.2f} kg")
+        raise SpecError(f"the vehicle cannot lift {mass:.2f} kg: maximum thrust is {max_lift / G:.2f} kg"
+                        + (". Is the weight in kilograms?" if mass * G > 30 * max_lift else ""))
     lo, hi = 0.0, 1.0
     for _ in range(50):
         mid = 0.5 * (lo + hi)

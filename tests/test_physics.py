@@ -489,3 +489,13 @@ def test_the_standard_atmosphere_of_the_site():
         ratio(altitude_m=9000)
     with pytest.raises(SpecError, match="rotors"):
         parse_spec({**example("heli500"), "site": {"altitude_m": 1000}})
+
+
+def test_a_weight_in_grams_gets_a_hint_about_the_unit():
+    d = example("quad10")
+    d["mass"].update(min_kg=1100, max_kg=2100)
+    with pytest.raises(SpecError, match=r"cannot lift 1100.00 kg.*Is the weight in kilograms\?"):
+        analyze(parse_spec(d))
+    d["mass"].update(min_kg=5.0, max_kg=6.0)
+    with pytest.raises(SpecError, match=r"cannot lift 5.00 kg: maximum thrust is [0-9.]+ kg$"):
+        analyze(parse_spec(d))
