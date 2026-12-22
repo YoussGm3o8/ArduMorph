@@ -264,6 +264,23 @@ def design(requirements: dict) -> dict:
     return design(requirements)
 
 
+def step(d: dict, path: str, front_deg: float | None = None, propellers: str | None = None) -> dict:
+    """The specification with the geometry of a STEP file: cad.py."""
+    from . import cad
+
+    g = cad.read(path, front_deg, propellers)
+    return {"spec": cad.apply(d, g), "front_deg": round(g.front_deg, 1) % 360, "text": cad.text(g)}
+
+
+def gazebo(d: dict, folder: str, step_file: str | None = None, front_deg: float | None = None, propellers: str | None = None) -> str:
+    """Write the Gazebo model, with the shape of the STEP file if there is one: gazebo_export.py."""
+    from . import cad, gazebo_export
+
+    vehicle = spec.parse_spec(d)
+    out = gazebo_export.export(vehicle, folder, shape=cad.read(step_file, front_deg, propellers) if step_file else None)
+    return f"The Gazebo model of {vehicle.name} is in {out['readme'].parent}. README.txt tells how to start it."
+
+
 def ports() -> list[str]:
     """The serial ports of this computer (flight controllers on USB), or [] without pyserial."""
     try:
@@ -294,7 +311,7 @@ def upload(files: dict, device: str, dry_run: bool = False) -> dict:
 
 
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": analyze_log, "train": train, "read": tomllib.loads, "write": spec.to_toml,
-             "ports": ports, "upload": upload, "motors": motors, "parts": parts, "design": design}
+             "ports": ports, "upload": upload, "motors": motors, "parts": parts, "design": design, "step": step, "gazebo": gazebo}
 
 
 def call(name: str, arguments: str, progress=None) -> str:

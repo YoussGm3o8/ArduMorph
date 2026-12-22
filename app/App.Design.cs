@@ -188,6 +188,7 @@ public partial class MainView
     void UseDesign(JsonNode option)
     {
         if (!Load(option["spec"]!.DeepClone().AsObject())) return;
+        ForgetStep();
         loading = true; preset.SelectedIndex = -1; loading = false;
         tabs.SelectedItem = airframeTab;
         outputDrawer.IsVisible = true;

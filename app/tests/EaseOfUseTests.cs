@@ -142,6 +142,13 @@ public class EaseOfUseTests
 
     // The real Python worker; only the flight controller is not real.
     // finished: each answered check, with the specification that it had. A test waits for the check of its last edit.
+    static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!Directory.Exists(Path.Combine(dir!.FullName, "examples"))) dir = dir.Parent;
+        return dir.FullName;
+    }
+
     static Tuner RealWorker(List<string>? sent = null, List<string>? finished = null) => async (name, arguments, log, progress, stop) =>
     {
         if (name == "ports") return """{"result":["COM3"]}""";
@@ -243,6 +250,43 @@ public class EaseOfUseTests
             Assert.True(me.Sees("You asked 1 kg"));
         }
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
+    /// <summary>A CAD file of the vehicle: its motor positions and propellers come into the fields, and its shape into Gazebo.</summary>
+    [AvaloniaFact(Timeout = 180_000)]
+    public async Task FromAStepFileToAGazeboModel()
+    {
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
+        var (window, view, me) = Start();
+        var folder = Directory.CreateTempSubdirectory("ardumorph").FullName;
+        try
+        {
+            await me.Until(() => me.Sees("Hover throttle") && !me.Sees("—"), 60, "live figures");
+            me.Find<Button>("Import STEP file…");
+            var read = view.ReadStep(Path.Combine(RepoRoot(), "tests", "data", "quad.step"), null);
+            await me.Until(() => read.IsCompleted, 90, "STEP file");
+            if (me.Sees("extra cad")) return;  // this Python has no CAD library
+            Assert.True(me.Sees("4 propellers of 10 in"));
+            Assert.Equal("500", me.Find<TextBox>("Size (motor-to-motor)").Text);
+            Assert.Equal("10", me.Find<TextBox>("Propeller diameter").Text);
+            await me.Until(() => finished.ToArray().Any(c => c.StartsWith("check ") && c.Contains("\"body_drag_area_m2\":0.0")), 20, "check with the drag area of the STEP file");
+            Shot(window, "step");
+            Assert.Empty(Audit(window, me));
+            finished.Clear();
+            await me.Click(me.Find<Button>("Turn the nose 90°"));
+            await me.Until(() => finished.ToArray().Any(c => c.StartsWith("step ") && c.Contains(",210")), 60, "turned nose");
+            await Pilot.Settle();
+            var write = view.WriteGazebo(folder);
+            await me.Until(() => write.IsCompleted, 60, "Gazebo model");
+            Assert.True(me.Sees("README.txt tells how to start it"));
+            Assert.NotEmpty(Directory.GetFiles(folder, "body_0.stl", SearchOption.AllDirectories));
+
+            me.All<ComboBox>().First(b => Pilot.Name(b) == "Example").SelectedIndex = 1;  // another vehicle: not the shape of the STEP file
+            await Pilot.Settle();
+            Assert.False(me.Sees("4 propellers of 10 in") || me.Sees("Turn the nose"));
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); Directory.Delete(folder, true); }
     }
 
     /// <summary>A frame with a different motor and propeller on one arm: the same catalogs, and no value of the old part stays.</summary>

@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
-from . import aero, export as param_export, fixedwing, physics
+from . import aero, export as param_export, fixedwing, look, physics
 from .frames import motor_channels
 from .spec import Spec
 
@@ -109,22 +110,8 @@ def _inertial_xml(mass: float, cg: np.ndarray, inertia: np.ndarray) -> str:
     )
 
 
-def _visual_xml(name: str, geometry: str, pos=(0.0, 0.0, 0.0), rpy=(0.0, 0.0, 0.0), colour="0.3 0.3 0.3") -> str:
-    return (
-        f'<visual name="{name}">'
-        f"{_pose(pos, rpy)}"
-        f"<geometry>{geometry}</geometry>"
-        f"<material><ambient>{colour} 1</ambient><diffuse>{colour} 1</diffuse></material>"
-        "</visual>"
-    )
-
-
 def _box_geom(size) -> str:
     return f"<box><size>{_fmt_vec(size)}</size></box>"
-
-
-def _cyl_geom(radius: float, length: float) -> str:
-    return f"<cylinder><radius>{radius:.6g}</radius><length>{length:.6g}</length></cylinder>"
 
 
 _motor_servo_function = param_export._motor_servo_function
@@ -422,6 +409,7 @@ def _add_heli_elements(
     plugins_xml: list[str],
     controls_xml: list[str],
     base_visuals: list[str],
+    meshes: look.Meshes,
     params: dict,
 ) -> None:
     """Add H1 swashplate main rotor (cyclic gimbal + collective LiftDrag) and tail rotor for spec.heli."""
@@ -445,7 +433,7 @@ def _add_heli_elements(
     p_hub = cg_flu + np.array([0.0, 0.0, h_eff])
     vis_z_off = -(h_eff - h.rotor_height)
     base_visuals.append(
-        _visual_xml("mast", _cyl_geom(0.015, h.rotor_height), cg_flu + np.array([0.0, 0.0, 0.5 * h.rotor_height]), colour="0.4 0.4 0.4")
+        meshes.visual("mast", look.tube(cg_flu, cg_flu + np.array([0.0, 0.0, h.rotor_height]), 0.012 * h.rotor_diameter), "metal")
     )
 
     # Keep gimbal/rotor link masses small so m * h_eff^2 << base_link inertia.
@@ -505,7 +493,7 @@ def _add_heli_elements(
         '<link name="rotor_main">'
         f"{_pose(p_hub)}"
         f"{_inertial_xml(m_main, np.zeros(3), i_main)}"
-        f'{_visual_xml("rotor_main_disc", _cyl_geom(r_tip, 0.008), (0.0, 0.0, vis_z_off), colour="0.9 0.2 0.2")}'
+        f'{look.heli_rotor(meshes, "rotor_main", h.rotor_diameter, h.blades, h.blade_chord, vis_z_off)}'
         "</link>"
     )
     joints_xml.append(
@@ -547,7 +535,7 @@ def _add_heli_elements(
     t_tail_max = h.tail_thrust_max or (3.0 * q_main / tail_arm)
     p_tail = cg_flu + np.array([-tail_arm, 0.0, 0.5 * h.rotor_height])
     base_visuals.append(
-        _visual_xml("tail_boom", _box_geom((tail_arm, 0.025, 0.025)), cg_flu + np.array([-0.5 * tail_arm, 0.0, 0.5 * h.rotor_height]), colour="0.3 0.3 0.3")
+        meshes.visual("tail_boom", look.tube(cg_flu, p_tail - np.array([0.0, 0.01 * h.rotor_diameter, 0.0]), 0.025), "carbon")
     )
     rot_tail = _rot_z_to(np.array([0.0, 1.0, 0.0]))
     rpy_tail = _rot_to_rpy(rot_tail)
@@ -573,7 +561,7 @@ def _add_heli_elements(
         '<link name="rotor_tail">'
         f"{_pose(p_tail, rpy_tail)}"
         f"{_inertial_xml(m_tail, np.zeros(3), i_tail)}"
-        f'{_visual_xml("rotor_tail_disc", _cyl_geom(r_tail, 0.005), colour="0.2 0.3 0.9")}'
+        f'{look.heli_rotor(meshes, "rotor_tail", tail_diam, 2, 0.12 * tail_diam, 0.0)}'
         "</link>"
     )
     joints_xml.append(
@@ -675,7 +663,7 @@ def _add_vane_elements(
         _servo(params, ch, 33 + ch)
 
 
-def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[str, dict, float]:
+def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: look.Meshes, shape=None) -> tuple[str, dict, float]:
     """Build model.sdf text, setup parameter dict, and ground-clearance spawn height (m)."""
     spec = vehicle.spec
     kind = _vehicle_kind(spec)
@@ -689,20 +677,11 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     joints_xml: list[str] = []
     plugins_xml: list[str] = []
     controls_xml: list[str] = []
-    base_visuals: list[str] = [
-        _visual_xml("body", _box_geom(spec.body_size), colour="0.3 0.3 0.3"),
-        _visual_xml("battery", _box_geom(spec.battery_size), _flu(spec.battery_position), colour="0.1 0.1 0.1"),
-        _visual_xml(
-            "front",
-            _box_geom((0.2 * spec.body_size[0], 0.5 * spec.body_size[1], 1.2 * spec.body_size[2])),
-            (0.5 * spec.body_size[0], 0.0, 0.0),
-            colour="1 0.8 0",
-        ),
-    ]
+    base_visuals: list[str] = []
     if payload > 0:
-        base_visuals.append(
-            _visual_xml("payload", _box_geom(spec.payload_size), _flu(spec.payload_position), colour="0.2 0.7 0.3")
-        )
+        if shape is None:
+            base_visuals += look.mount(meshes, spec.body_size, spec.payload_size, _flu(spec.payload_position))
+        base_visuals.append(meshes.visual("payload", look.block(spec.payload_size) + _flu(spec.payload_position), "cargo"))
 
     # Setup parameters (no rate/angle gains).
     params: dict[str, int | float] = {
@@ -714,7 +693,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     if kind == "heli":
         _add_heli_elements(
             spec, total_mass, cg_flu, inertia_total_flu,
-            child_inertials, links_xml, joints_xml, plugins_xml, controls_xml, base_visuals, params,
+            child_inertials, links_xml, joints_xml, plugins_xml, controls_xml, base_visuals, meshes, params,
         )
 
     # --- Rotors ---
@@ -743,7 +722,6 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
                 raise ValueError("VTOL needs more than 16 ArduPilot servo channels")
             tilt_channels["all"] = (next_ch, 41)  # MotorTilt
 
-    arm_radius = 0.04 * spec.prop_diameter
     nac_mass = min(_NACELLE_MASS, 0.02 * total_mass)
     tri_yaw_idx = (spec.yaw_servo.motor_index if spec.yaw_servo else 2) if is_tri_tail_servo else -1
 
@@ -754,12 +732,6 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         axis_flu = _flu(rotor.axis)
         rot_r = _rot_z_to(axis_flu)
         rpy_r = _rot_to_rpy(rot_r)
-
-        # Arm visual from origin to rotor hub.
-        arm_len = float(np.linalg.norm(p_flu))
-        if arm_len > 1e-4:
-            arm_rpy = (0.0, math.atan2(math.hypot(p_flu[0], p_flu[1]), p_flu[2]), math.atan2(p_flu[1], p_flu[0]))
-            base_visuals.append(_visual_xml(f"arm_{i}", _cyl_geom(arm_radius, arm_len), p_flu / 2.0, arm_rpy))
 
         # Rotor link inertia (izz = rotor_inertia about spin axis; 0.51 factor guarantees strict triangle inequality after float formatting).
         m_r = min(rotor.prop_mass or spec.prop_mass, 0.05 * total_mass)
@@ -877,12 +849,20 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
 
         rotor_link = f"rotor_{i}"
         rotor_joint = f"rotor_{i}_joint"
-        colour = "0.9 0.2 0.2" if rotor.spin > 0 else "0.2 0.3 0.9"
+        if shape is not None:
+            rotor_visual = meshes.visual(rotor_link, (shape.rotors[i].points - shape.rotors[i].position) @ rot_r, "carbon")
+        else:
+            stator = rotor.stator_diameter or spec.stator_diameter
+            # the lower motor of a coaxial pair is over its propeller
+            above = any(np.linalg.norm((q := _flu(r.position))[:2] - p_flu[:2]) < 0.25 * diam_i and q[2] > p_flu[2] for r in spec.rotors)
+            rotor_visual, foot_z = look.rotor(meshes, rotor_link, diam_i, rotor.prop_pitch or spec.prop_pitch, rotor.prop_blades or spec.prop_blades, rotor.spin, stator, above)
+            foot = p_flu + axis_flu * foot_z
+            base_visuals.append(meshes.visual(f"arm_{i}", look.arm(foot, [_flu(w.position) for w in spec.wings], spec.body_size, 0.05 * diam_i), "carbon"))
         links_xml.append(
             f'<link name="{rotor_link}">'
             f"{_pose(p_flu, rpy_r)}"
             f"{_inertial_xml(m_r, np.zeros(3), i_local)}"
-            f'{_visual_xml(f"rotor_{i}_disc", _cyl_geom(0.5 * diam_i, 0.005), colour=colour)}'
+            f"{rotor_visual}"
             "</link>"
         )
         joints_xml.append(
@@ -923,11 +903,13 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         j_c = prop_c.rotor_inertia
         i_c_local = np.diag([0.51 * j_c, 0.51 * j_c, j_c])
         child_inertials.append((m_c, p_cruise, rot_c @ i_c_local @ rot_c.T))
+        # the look: the motor is at the leading edge of a wing that comes ahead of the nose
+        edge = max([0.5 * spec.body_size[0]] + [w.position[0] + 0.25 * w.area / w.span for w in spec.wings if abs(w.position[1]) < 1e-3]) - 0.01
         links_xml.append(
             '<link name="prop_cruise">'
             f"{_pose(p_cruise, rpy_c)}"
             f"{_inertial_xml(m_c, np.zeros(3), i_c_local)}"
-            f'{_visual_xml("prop_cruise_disc", _cyl_geom(0.5 * diam_c, 0.005), colour="0.9 0.2 0.2")}'
+            f'{look.rotor(meshes, "prop_cruise", diam_c, spec.prop_pitch, spec.prop_blades, 1, spec.stator_diameter, foot=edge - p_cruise[0])[0]}'
             "</link>"
         )
         joints_xml.append(
@@ -953,11 +935,10 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
         chord = wing.area / wing.span
         aspect = wing.span**2 / wing.area
         cp_base = _flu(wing.position)
-        # Visual box for the wing.
-        w_rpy = (wing.dihedral, -wing.incidence, 0.0)
-        base_visuals.append(
-            _visual_xml(f"wing_{wi}", _box_geom((chord, wing.span, max(0.01, 0.02 * chord))), cp_base, w_rpy, colour="0.85 0.85 0.9")
-        )
+        forward = np.array([math.cos(wing.incidence), 0.0, math.sin(wing.incidence)])
+        for part, start, end, colour in (("wing", -0.5, 0.5, "white"), ("tip_right", 0.44, 0.501, "orange"), ("tip_left", -0.501, -0.44, "orange")):
+            line = np.array([_flu(p) for p in aero.span_points(wing, np.linspace(end, start, 21))])
+            base_visuals.append(meshes.visual(f"{part}_{wi}", look.wing(line, forward, chord * (1.0 if part == "wing" else 1.01)), colour))
         wing_surfs = surf_by_wing.get(wi, [])
         # a centered wing with dihedral is two half-wings that lean in, as in aero._wing_geom; a fin or an offset panel is one plate
         mirrored = abs(float(wing.position[1])) < 1e-3 and 0.0 < abs(wing.dihedral) < math.radians(85.0)
@@ -1067,6 +1048,19 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
     else:
         lowest_z = min(lowest_z, -0.05 - 0.5 * float(spec.body_size[2]))
 
+    if shape is not None:  # the meshes of the STEP file; its landing gear touches the ground
+        base_visuals += [meshes.visual(f"body_{n}", points, colour) for n, (colour, points) in enumerate(shape.colours)]
+        lowest_z = shape.lowest
+    else:
+        if spec.wings or spec.heli:  # the battery is in the smooth body
+            tail = min((float(w.position[0]) for w in spec.wings), default=None)
+            base_visuals += look.fuselage(meshes, spec.body_size, spec.battery_size, _flu(spec.battery_position), tail)
+        else:
+            base_visuals += look.battery(meshes, spec.battery_size, _flu(spec.battery_position))
+            base_visuals += look.copter_body(meshes, spec, _flu(spec.battery_position))
+        if kind in ("multirotor", "heli", "quadplane", "tiltrotor"):
+            base_visuals += look.landing_gear(meshes, spec.body_size, lowest_z)
+
     if kind == "plane":
         # 3-point landing gear with nose-up static pitch so planes and flying wings track straight and lift off cleanly.
         # Flying wings (elevons, no tail) use taildragger geometry (+8 deg static pitch, main gear ahead of CG) so
@@ -1107,6 +1101,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float) -> tuple[s
             f'<collision name="{cname}">{_pose(cpos)}{wheel_geom}{csurf}</collision>'
             for cname, cpos, csurf in gear_pts
         )
+        base_visuals += look.wheels(meshes, [cpos for _, cpos, _ in gear_pts], r_wheel, spec.body_size)
     else:
         coll_h = max(0.05, -lowest_z + 0.5 * float(spec.body_size[2]))
         coll_z = lowest_z + 0.5 * coll_h
@@ -1394,8 +1389,25 @@ def _readme(spec: Spec, kind: str, payload: float) -> str:
     )
 
 
-def export(spec: Spec, out_dir: str | Path, payload: float = 0.0) -> dict[str, Path]:
-    """Write a self-contained Gazebo Harmonic model, world, setup .param, and README.txt."""
+def _match_shape(spec: Spec, shape) -> SimpleNamespace:
+    """The propeller of the STEP file for each motor of the specification, and the body by colour."""
+    from . import cad
+
+    left, rotors = list(shape.rotors), []
+    for i, rotor in enumerate(spec.rotors):
+        at = _flu(rotor.position)
+        near = min(left, key=lambda r: np.linalg.norm(r.position - at), default=None)
+        if len(shape.rotors) != len(spec.rotors) or near is None or np.linalg.norm((near.position - at)[:2]) > 0.1 * max(np.linalg.norm(at[:2]), 0.05):
+            raise ValueError(f"the motor positions of the specification and of the STEP file are different (motor {i + 1}): import the STEP file into the "
+                             "specification first, with the same front direction")
+        rotors.append(near)
+        left = [r for r in left if r is not near]
+    return SimpleNamespace(rotors=rotors, colours=cad.body_by_colour(shape), lowest=shape.lowest)
+
+
+def export(spec: Spec, out_dir: str | Path, payload: float = 0.0, shape=None) -> dict[str, Path]:
+    """Write a self-contained Gazebo Harmonic model, world, setup .param, and README.txt. shape: cad.read of a STEP file of the vehicle.
+    It gives the look and the ground contact only: the physics in flight are those of the specification."""
     if payload < 0:
         raise ValueError(f"payload must be >= 0, got {payload}")
     # the Gazebo LiftDrag system sees the link speed, not the rotor downwash: a vane in hover gives no force. The heli
@@ -1406,7 +1418,12 @@ def export(spec: Spec, out_dir: str | Path, payload: float = 0.0) -> dict[str, P
         raise ValueError("the Gazebo export has one rotor head: a tandem helicopter does not fly in Gazebo")
     kind = _vehicle_kind(spec)
     vehicle = physics.analyze(spec)
-    model_sdf, params, spawn_z = _build_model_and_params(vehicle, payload)
+    if shape is not None:
+        if kind != "multirotor":
+            raise ValueError("a STEP shape is for a multirotor without wings")
+        shape = _match_shape(spec, shape)
+    meshes = look.Meshes(spec.name)
+    model_sdf, params, spawn_z = _build_model_and_params(vehicle, payload, meshes, shape)
 
     out = Path(out_dir)
     model_dir = out / spec.name
@@ -1419,6 +1436,7 @@ def export(spec: Spec, out_dir: str | Path, payload: float = 0.0) -> dict[str, P
         "param": out / f"{spec.name}.param",
         "readme": out / "README.txt",
     }
+    meshes.write(model_dir)
     paths["model"].write_text(model_sdf, encoding="utf-8")
     paths["config"].write_text(_model_config(spec.name), encoding="utf-8")
     paths["world"].write_text(_world_sdf(spec.name, spawn_z), encoding="utf-8")

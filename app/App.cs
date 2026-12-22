@@ -506,9 +506,12 @@ public partial class MainView : UserControl
         uploadButton.Click += async (_, _) => await Safe(() => uploadNow!());
         result.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) (uploadButton.IsVisible, resultScroll.Offset) = (false, default); };  // the button belongs to the comparison text
 
-        var airframe = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { stats, canvasCell, hudBar } };
+        var airframe = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), Children = { stats, canvasCell, hudBar } };
         Grid.SetRow(canvasCell, 1);
         Grid.SetRow(hudBar, 2);
+        var files = BuildStep();
+        Grid.SetRow(files, 3);
+        airframe.Children.Add(files);
         airframeTab.Content = airframe;
         var tuneScroll = new ScrollViewer { Content = tunePanel };
         WatchTuneWidth(tuneScroll);
@@ -591,6 +594,7 @@ public partial class MainView : UserControl
         bar.Foreground = UiTheme.Ink(darkMode);
         modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
         modelOnlyText.Foreground = UiTheme.WarnFg(darkMode);
+        ColourStep();
         factsBanner.Background = factsIsError ? UiTheme.ErrBg(darkMode) : UiTheme.WarnBg(darkMode);
         facts.Foreground = factsIsError ? UiTheme.ErrFg(darkMode) : UiTheme.WarnFg(darkMode);
 
@@ -723,6 +727,7 @@ public partial class MainView : UserControl
         {
             if (loading || preset.SelectedIndex < 0) return;
             Load(JsonNode.Parse(Presets[preset.SelectedIndex].Json)!.AsObject());
+            ForgetStep();
         };
         frame.SelectionChanged += (_, _) =>
         {
@@ -732,6 +737,7 @@ public partial class MainView : UserControl
             if (!loading && StarterIndex(cls) is var starter && starter >= 0)
             {
                 Load(JsonNode.Parse(Presets[starter].Json)!.AsObject());
+                ForgetStep();
                 loading = true;
                 preset.SelectedIndex = starter;
                 loading = false;

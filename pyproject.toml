@@ -18,6 +18,7 @@ dependencies = ["numpy>=1.26"]
 [project.optional-dependencies]
 sitl = ["pymavlink>=2.4.40"]  # SITL & Gazebo verification (`ardumorph.sitl`, `ardumorph.gazebo`)
 upload = ["pymavlink>=2.4.40", "pyserial>=3.5"]  # `ardumorph upload` and the app upload: MAVLink over USB, radio or network
+cad = ["cascadio>=0.1.1"]  # `ardumorph step` and the STEP shape in Gazebo
 mcp = ["mcp>=2.0"]  # `ardumorph mcp`: the server for AI agents
 torch = ["torch>=2.2"]  # `ardumorph train`
 

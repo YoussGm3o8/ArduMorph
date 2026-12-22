@@ -466,7 +466,7 @@ public partial class MainView
         await using var stream = await picked[0].OpenReadAsync();
         var (d, error) = await Call("read", [JsonValue.Create(await new StreamReader(stream).ReadToEndAsync())]);
         if (d == null) ShowBanner(error, isError: true);
-        else Load(d.DeepClone().AsObject());
+        else if (Load(d.DeepClone().AsObject())) ForgetStep();
     }
 
     async Task Save()

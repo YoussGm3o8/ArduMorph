@@ -1,4 +1,4 @@
-"""Command line: ardumorph predict | upload | calibrate | train | analyze | design | sitl | view | gazebo-export | mcp."""
+"""Command line: ardumorph predict | upload | calibrate | train | analyze | design | sitl | view | gazebo-export | step | mcp."""
 
 import argparse
 import sys
@@ -150,8 +150,36 @@ def _gazebo_export(args):
     from .spec import load_spec
 
     spec = load_spec(args.spec)
-    written = gazebo_export.export(spec, args.out_dir, payload=args.payload)
+    shape = None
+    if args.step:
+        from . import cad
+        shape = cad.read(args.step, args.front_deg, args.propellers)
+    written = gazebo_export.export(spec, args.out_dir, payload=args.payload, shape=shape)
     print("Wrote " + ", ".join(str(p) for p in written.values()))
+
+
+def _step(args):
+    import tomllib
+
+    from . import cad, spec
+
+    g = cad.read(args.step, args.front_deg, args.propellers)
+    print(cad.text(g))
+    print(f"front: {g.front_deg:.1f} deg. When the nose is not there, give another --front-deg")
+    for m in g.motors:
+        print(f"motor at {m['position_m']} m, spin {m['spin']}" + (f", axis {m['axis']}" if "axis" in m else ""))
+    if args.out:
+        if not args.spec:
+            raise ValueError("-o needs --spec: the specification that has the weight, the motor and the battery")
+        out = cad.apply(tomllib.loads(Path(args.spec).read_text(encoding="utf-8")), g)
+        spec.parse_spec(out)
+        Path(args.out).write_text(spec.to_toml(out), encoding="utf-8")
+        print(f"Wrote {args.out}")
+
+
+def _add_step(p):
+    p.add_argument("--front-deg", type=float, metavar="DEG", help="direction of the nose from the CAD X axis, counterclockwise from above; default: a direction that fits the frame")
+    p.add_argument("--propellers", metavar="NAME", help="a part of the names of the propellers in the CAD file, or the numbers of the parts: 3,8,12,15")
 
 
 def _mcp(args):
@@ -232,7 +260,16 @@ def main(argv=None):
     p.add_argument("spec", help="airframe specification (TOML)")
     p.add_argument("out_dir", help="output directory")
     p.add_argument("--payload", type=float, default=0.0, help="payload mass in kg (default: 0)")
+    p.add_argument("--step", metavar="FILE", help="STEP file of the vehicle: Gazebo shows its shape")
+    _add_step(p)
     p.set_defaults(run=_gazebo_export)
+
+    p = sub.add_parser("step", help="read the motor positions, the propellers and the drag area from a STEP file of a multirotor")
+    p.add_argument("step", metavar="FILE", help="STEP file (.step, .stp) of the whole vehicle")
+    p.add_argument("--spec", help="specification with the weight, the motor and the battery")
+    p.add_argument("-o", "--out", help="write the specification with the geometry of the STEP file")
+    _add_step(p)
+    p.set_defaults(run=_step)
 
     p = sub.add_parser("mcp", help="serve ArduMorph to an AI agent (Model Context Protocol over stdin and stdout)")
     p.set_defaults(run=_mcp)

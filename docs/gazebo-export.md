@@ -33,10 +33,38 @@ The command writes these files:
 | File | Content |
 |---|---|
 | `<name>/model.sdf` | Gazebo Harmonic model with matched mass, inertia, rotors, wings, surfaces, and tilt joints. |
+| `<name>/meshes`, `<name>/materials` | The look of the model: carbon frame, motors, propellers, battery and wings. |
 | `<name>/model.config` | Gazebo model metadata. |
 | `<name>_world.sdf` | Runway world with the model and sun light. |
 | `<name>.param` | Frame, motor, servo, and battery setup parameters. Contains no rate or angle gains. |
 | `README.txt` | Exact commands to run Gazebo and SITL. |
+
+In the desktop app, click **Export to Gazebo…** in the **Airframe** tab. This model has no payload.
+
+The look has no effect on the physics. The colour at each propeller tip and motor gives the spin direction: red is counterclockwise, blue is clockwise. Orange marks the nose.
+
+## Use the shape of your vehicle
+
+A STEP file of the whole multirotor can replace the standard look. It needs the extra `cad` (`uv sync --extra cad`).
+
+1. Put the geometry of the STEP file into the specification:
+
+    ```sh
+    ardumorph step drone.step --spec examples/quad10.toml -o drone.toml
+    ```
+
+2. Set the weight, the motor, the propeller pitch and the battery in `drone.toml`.
+3. Export the model with the same STEP file. If you used `--front-deg` or `--propellers` in step 1, use the same values here:
+
+    ```sh
+    ardumorph gazebo-export drone.toml out/drone --step drone.step
+    ```
+
+In the desktop app, click **Import STEP file…**, then **Export to Gazebo…**. **Turn the nose 90°** corrects the front.
+
+The STEP file gives the look and the height above the ground. The mass, the inertia and the thrust come from the specification. The contact with the ground is a box, not the exact shape.
+
+The import does not support wings, helicopters or tilted cruise positions.
 
 ## Fly the exported model
 
