@@ -64,6 +64,25 @@ python bench/golden.py --same before.json after.json
 
 The comparison also prints the speed ratio.
 
+## Comparison with eCalc
+
+`bench/ecalc.py` compares the hover time, the thrust to weight and the currents of four examples with eCalc. The terms of eCalc do not allow automated calculations or copies of its results. Thus you type the values yourself, and the results stay on your computer.
+
+1. Show the values to type:
+
+```
+python bench/ecalc.py sheet
+```
+
+2. Type them in [xcopterCalc](https://www.ecalc.ch/xcoptercalc.php), and write the results in `local/ecalc.toml`.
+3. Show the comparison:
+
+```
+python bench/ecalc.py compare
+```
+
+When the file exists, `tests/test_ecalc.py` fails for each figure that is more than 15 % off. This is the accuracy that eCalc gives for itself. Without the file, pytest skips this test.
+
 ## SITL tests
 
 These tests fly short flights in ArduCopter and ArduPlane SITL. The default run skips them. CI runs them on every pull request.
