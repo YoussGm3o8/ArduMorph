@@ -9,6 +9,7 @@ from conftest import example
 
 from ardumorph import logs, sim, tune, validate
 from ardumorph.physics import analyze
+from ardumorph.predict import predict
 from ardumorph.spec import parse_spec
 
 DT = tune.DT
@@ -109,3 +110,15 @@ def test_the_sitl_command_prints_the_attitude_error_of_a_multirotor(monkeypatch,
     monkeypatch.setattr(validate, "run", lambda *a: {"drop_climb_m": 0.31, "attitude_max": [0.5, 0.25, 1.0]})
     cli.main(["sitl", str(Path(__file__).parent.parent / "examples" / "quad10.toml")])
     assert "drop_climb_m: 0.310" in (out := capsys.readouterr().out) and "attitude_max: 0.500, 0.250, 1.000" in out
+
+
+def test_the_test_flight_does_not_ask_for_more_tilt_than_qhover_gives():
+    """The cruise tilt of the tandem is 84 deg, and QHOVER stops at 80 deg. Before, the flight waited for 84 deg, missed the
+    point and did not measure its margins."""
+    p = predict(parse_spec(example("tandem")), iters=20)
+    limit = p.values["ATC_ANGLE_MAX"]
+    fastest = p.speed[-1].trims[0]
+    assert math.degrees(-fastest.pitch) > limit == 80.0
+    assert math.degrees(validate._flown_tilt(p, fastest)) == pytest.approx(79.0)
+    slow = p.speed[1].trims[0]
+    assert validate._flown_tilt(p, slow) == -slow.pitch

@@ -261,6 +261,11 @@ def _wing_cases(prediction):
     return [("max", 1, vehicle.max, span, sorted({0, above})), ("min", 0, vehicle.min, 0.0, sorted({0, above, len(speed) - 1}))]
 
 
+def _flown_tilt(prediction, trim) -> float:
+    """The tilt (rad) at which wing_flight flies a schedule point. QHOVER stops at ATC_ANGLE_MAX, below the cruise tilt of an upright wing."""
+    return min(-trim.pitch, math.radians(prediction.values["ATC_ANGLE_MAX"] - 1.0))
+
+
 def _point_model(prediction, case, trim, gains):
     """Coupled plant at a trim with gains [3, 6]: the plants, the plant of each loop with the other loops closed, the loop gains on tune.Z."""
     plant = coupled.point_plants(prediction.vehicle, case, trim)
@@ -277,7 +282,8 @@ def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dic
     """Fly a vehicle with a wing in QHOVER with the adapter: hover and one airspeed with the payload, the payload drop in hover,
     then hover and two airspeeds without the payload. A SYSID mixer chirp on each axis at each point.
 
-    A schedule point is flown at its trim tilt: the pitch stick moves until the vehicle has this tilt.
+    A schedule point is flown at its trim tilt: the pitch stick moves until the vehicle has this tilt, or 1 deg less than the
+    largest tilt of QHOVER. The margins of the model are for the airspeed that the vehicle had.
     """
     vehicle, speed = prediction.vehicle, prediction.speed
     cases = _wing_cases(prediction)
@@ -299,7 +305,7 @@ def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dic
                 drop_payload(s, marks)
             for k in indexes:
                 trim = speed[k].trims[m]
-                target = -trim.pitch
+                target = _flown_tilt(prediction, trim)
                 state = {"stick": float(s.rc[1])}
 
                 def hold():
