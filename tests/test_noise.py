@@ -384,12 +384,31 @@ def test_the_rpm_of_the_esc_telemetry_shows_which_lines_are_the_motors(tmp_path,
 
 
 @pytest.mark.parametrize("log", [dict(esc=2.0), dict(esc=1.0, other=0.5), dict(esc=1.0, other=1 / 3, blade=0.0), dict(esc=1.0, other=0.25, blade=0.0, rotors=(116.0, 118.0, 121.0, 123.0)),
-                                 dict(esc=1.0, blade=0.0, mode=(26.5, 20.0, 0.03)), dict(esc=2.0, tone=0.004, blade=40.0), dict(esc=2.0, tone=0.002, blade=80.0)])
+                                 dict(esc=1.0, blade=0.0, mode=(26.5, 20.0, 0.03)), dict(esc=2.0, tone=0.004, blade=40.0)])
 def test_lines_at_a_part_of_the_rpm_can_be_the_motors(tmp_path, log):
     """The RPM is at the blade-pass lines when the pole number is half of the true one, or a third with 3 blades: the log looks as the one with
-    a loose part. In the last two logs, the lines at the motor speed are weaker than each limit for a peak."""
+    a loose part."""
     result = noise.analyse(hover_log(tmp_path / "a.bin", params=OFF, **log))
     assert result["changes"] == [] and result["wrong"] == "" and "number of motor poles" in result["unsure"] and "loose part" in result["unsure"]
+
+
+@pytest.mark.parametrize("ratio", [1 / 2, 1 / 3, 1 / 4])
+def test_a_line_under_the_noise_at_a_part_of_the_rpm(tmp_path, ratio):
+    """No spectrum has a peak there: only the mean over the motors, each scaled with its own speed, shows the line."""
+    flight = noise.load(hover_log(tmp_path / "a.bin", rotors=(116.0, 118.0, 121.0, 123.0), esc=1.0, other=ratio, size=0.005, blade=0.0, params=OFF))
+    found = noise.lines(flight)
+    assert len(found["low"]) == 1 and found["low"][0] == pytest.approx(119.5 * ratio, rel=0.01) and "number of motor poles" in noise._unsure(flight, found)
+
+
+def test_a_weak_mode_at_a_part_of_the_rpm_can_be_the_motors(tmp_path, monkeypatch):
+    """The check of the lines under the noise is off here: the limit for a mode is lower than the one for a line."""
+    monkeypatch.setattr(noise, "WEAK_DB", 99.0)
+    assert "number of motor poles" in noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, blade=0.0, mode=(26.5, 2.5, 0.03), params=OFF))["unsure"]
+
+
+def test_the_slope_of_a_mode_near_half_the_rpm_is_no_line(tmp_path):
+    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, mode=(45.0, 22.0, 0.03), params=OFF))
+    assert result["unsure"] == "" and result["mode"] == pytest.approx(45.0, rel=0.03) and result["changes"]
 
 
 @pytest.mark.parametrize("ratio", [2.48, 1.4])
@@ -408,8 +427,11 @@ def test_a_peak_at_a_part_of_the_motor_speed_is_not_a_mode(tmp_path, ratio):
 
 
 def test_a_peak_at_the_logged_rpm_is_not_a_mode(tmp_path):
-    result = noise.analyse(hover_log(tmp_path / "a.bin", mode=(44.0, 16.0, 0.03), esc=44.0 / 79.5))
-    assert result["mode"] is None and result["changes"] == []
+    """It can be a line of the motors, and the higher lines those of a part."""
+    rotors, params = (66.0, 72.0, 88.0, 95.0), {"INS_HNTCH_BW": 60}
+    for esc, mode in ((None, 42.0), (42.0 / 72.0, None)):
+        result = noise.analyse(hover_log(tmp_path / "a.bin", rotors=rotors, mode=(42.0, 16.0, 0.03), esc=esc, params=params))
+        assert near(result["motors"], rotors) and result["mode"] == (mode and pytest.approx(mode, rel=0.03)) and result["changes"] == []
 
 
 @pytest.mark.parametrize("size", [1.0, 2.0])
@@ -506,6 +528,12 @@ def test_bad_esc_telemetry_gives_no_notch_that_follows_it(tmp_path, kind, mode):
     result = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, blade=0.0, rpm_of=_broken(kind), spikes=60 * (kind == "spikes"), params=params))
     assert near(result["motors"], (76.0, 78.0, 81.0, 83.0)) and result["unsure"] == ""
     assert {name: x for name, _, x in result["changes"]}["INS_HNTCH_MODE"] == mode
+
+
+def test_weak_lines_give_no_correction(tmp_path):
+    """Lines of 15 dB can be blade-pass lines, with the lines of the motors 20 dB lower."""
+    result = noise.analyse(hover_log(tmp_path / "a.bin", esc=1.0, tone=0.01, blade=0.0, params=OFF))
+    assert near(result["motors"], (76.0, 78.0, 81.0, 83.0)) and result["changes"] == [] and "less than 20 dB" in result["unsure"]
 
 
 def test_frozen_esc_telemetry_gives_no_correction(tmp_path):

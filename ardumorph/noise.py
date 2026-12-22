@@ -629,7 +629,7 @@ def _unsure(flight, found) -> str:
         return f"the lines at the RPM of the ESC telemetry are less than {CLEAR_DB:.0f} dB over the noise: weaker lines of the motors can be under it"
     order = _fold(np.outer(range(1, 9), hz), flight.hz)
     odd = found["low"] + [p["hz"] for p in found["moving"] if p["hz"] > 1.03 * hz.max() and np.abs(order - p["hz"]).min() > max(0.03 * p["hz"], 2.5 * flight.f[1])]
-    return f"the RPM of the ESC telemetry agrees with the lines at {hz.mean():.0f} Hz, but those at {', '.join(f'{x:.0f}' for x in sorted(odd))} Hz can be the motors too. " \
+    return f"the RPM of the ESC telemetry agrees with the lines at {hz.mean():.0f} Hz, but those at {', '.join(map(str, sorted({round(x) for x in odd})))} Hz can be the motors too. " \
            "Check the number of motor poles (count the magnets of a motor) and look for a loose part" if odd else ""
 
 
