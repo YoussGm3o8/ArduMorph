@@ -295,3 +295,50 @@ def test_the_summary_keeps_the_good_axes_when_one_axis_has_a_problem(tmp_path, m
     assert s["dmod"] == {"roll": 1.0, "pitch": 0.4} and s["guard"] == s["surfaces"] == []
     assert "2 chirps on roll" in s["axes"][0]["problem"]
     assert [a["axis"] for a in s["axes"] if "tracking" in a and "problem" not in a] == ["pitch", "yaw"]
+
+
+def transition_log(path, end="Transition failed, exceeded time limit", cruise=12.0, sensor=0, reached=13.2):
+    """A Plane log with one transition from 20 s to 30 s: the airspeed goes up to reached, and to 25 m/s after the end."""
+    def pack(num, name, cols, codes, rows):
+        rs = struct.Struct("<" + codes)
+        fmt = codes.replace("64s", "Z").replace("16s", "N")  # the dataflash codes of the text fields
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), fmt.encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    us = [int(1e5 * k) for k in range(1, 401)]
+    speed = [0.0 if u < 20e6 else min(reached, 2.0 * (u - 20e6) / 1e6) if u <= 30e6 else 25.0 for u in us]
+    names = {"AIRSPEED_MIN": 15.0, "AIRSPEED_CRUISE": cruise, "ARSPD_TYPE": float(sensor), "Q_ENABLE": 1.0}
+    path.write_bytes(
+        pack(50, "PARM", ["TimeUS", "Name", "Value"], "Q16sf", [(1, k.encode(), v) for k, v in names.items()])
+        + pack(51, "MSG", ["TimeUS", "Message"], "Q64s", [(20_000_000, b"Transition started airspeed 1.0"), (30_000_000, end.encode())])
+        + pack(52, "CTUN", ["TimeUS", "As"], "Qf", list(zip(us, speed)))
+        + pack(53, "GPS", ["TimeUS", "Spd"], "Qf", [(u, 1.2 * v) for u, v in zip(us, speed)]))
+    return path
+
+
+def test_analyze_tells_why_a_transition_failed(tmp_path, capsys):
+    """A tiltrotor that stopped at 13.2 m/s with AIRSPEED_MIN = 15: the firmware landed it after Q_TRANS_FAIL seconds.
+    Before, the analysis said nothing about it. This log has no rate controller data: the transition alone is of use."""
+    from ardumorph import cli
+
+    p = transition_log(tmp_path / "failed.bin")
+    found, = logs.summary(p)["transitions"]
+    assert found["t"] == pytest.approx(20.0) and found["seconds"] == pytest.approx(10.0)
+    assert found["airspeed"] == pytest.approx(13.2, abs=0.01) and found["ground_speed"] == pytest.approx(15.84, abs=0.01)
+    with pytest.raises(SystemExit, match="no RATE"):  # after the transition, the command tells that the rate data is missing
+        cli.main(["analyze", str(p)])
+    out = capsys.readouterr().out
+    assert "transition at 20.0 s: failed after 10.0 s. The airspeed reached 13.2 m/s. The transition ends only above AIRSPEED_MIN (15 m/s)." in out
+    assert "AIRSPEED_CRUISE (12 m/s) is not above AIRSPEED_MIN." in out
+    assert "no airspeed sensor" in out and "15.8 m/s" in out
+
+
+def test_a_transition_message_names_only_the_true_causes(tmp_path):
+    """With an airspeed sensor and AIRSPEED_CRUISE above AIRSPEED_MIN, only the low airspeed is left."""
+    found, = logs.summary(transition_log(tmp_path / "sensor.bin", cruise=18.0, sensor=1))["transitions"]
+    assert "sensor" not in found["why"] and "AIRSPEED_CRUISE" not in found["why"] and "13.2 m/s" in found["why"]
+
+
+def test_a_good_transition_gives_no_message(tmp_path, monkeypatch):
+    p = transition_log(tmp_path / "good.bin", end="Transition airspeed reached 15.1", reached=15.1)
+    assert logs._transitions(p) == []

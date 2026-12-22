@@ -102,6 +102,8 @@ def _analyze(args):
         print("guard: " + "; ".join(f"{e['axis']} cut to {e['factor']:.2f} at {e['t']:.1f} s ({e['why']})" for e in s["guard"]))
     if s["dmod"]:
         print("slew limiter: lowest Dmod " + ", ".join(f"{axis} {x:.2f}" for axis, x in s["dmod"].items()))
+    for e in s["transitions"]:
+        print(f"transition at {e['t']:.1f} s: failed after {e['seconds']:.1f} s. {e['why']}")
     def margins(a):
         if "problem" in a:
             raise ValueError(a["problem"])

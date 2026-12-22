@@ -58,6 +58,13 @@ public partial class MainView
         foreach (var e in guard)
             logPanel.Children.Add(Text($"{Title(e!["axis"])}: gains cut to {(double)e["factor"]!:0%} at {F((double)e["t"]!, "0.0")} s, {Why((string)e["why"]!)}", UiTheme.WarnFg(darkMode)));
 
+        if (r["transitions"] is JsonArray { Count: > 0 } failed)
+        {
+            Section("Failed transitions", "The firmware stopped these transitions to forward flight after Q_TRANS_FAIL seconds.", logPanel);
+            foreach (var e in failed)
+                logPanel.Children.Add(Text($"At {F((double)e!["t"]!, "0.0")} s, after {F((double)e["seconds"]!, "0.0")} s: {(string)e["why"]!}", UiTheme.WarnFg(darkMode)));
+        }
+
         var axes = r["axes"]!.AsArray();
         var chirps = r["surfaces"]!.AsArray().Select(a => (Name: Title(a!["axis"]) + " surfaces", Row: a!)).Concat(axes.Select(a => (Name: Title(a!["axis"]), Row: a!))).ToArray();
         Section("Stability margins", $"Measured with a SYSID chirp. The limits are {MinPhase:0}° of phase margin and {MinGain:0} dB of gain margin.", logPanel);

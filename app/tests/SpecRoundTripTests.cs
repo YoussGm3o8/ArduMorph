@@ -636,6 +636,9 @@ public class SpecRoundTripTests
         Assert.Contains("41.2°", view.LogTextsForTest);
         view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{"roll":0.31},"surfaces":[{"axis":"roll","pm":50,"gm":9}],"axes":[]}""")!, "plane.bin");
         Assert.Contains("0.31", view.LogTextsForTest);  // a Plane log with chirps on the surfaces only: no tracking rows
+        Assert.DoesNotContain("Failed transitions", view.LogTextsForTest);
+        view.ShowLogForTest(JsonNode.Parse("""{"guard":[],"dmod":{},"transitions":[{"t":20,"seconds":10,"airspeed":13.2,"ground_speed":15.8,"why":"The airspeed reached 13.2 m/s."}],"surfaces":[],"axes":[]}""")!, "vtol.bin");
+        Assert.Contains("At 20.0 s, after 10.0 s: The airspeed reached 13.2 m/s.", view.LogTextsForTest);
         view.ShowLogForTest(null, "bad.bin", "The log has no RATE messages");
         Assert.Contains("The log has no RATE messages", view.LogTextsForTest);
         Assert.DoesNotContain("41.2°", view.LogTextsForTest);

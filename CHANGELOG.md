@@ -5,6 +5,8 @@
 - Oscillation guard (new design): it reads the gyro without its slow part, so a flip, a turn or a stick reversal does not trip it. A second count finds an oscillation with a low slew rate. The gain cuts are 0.80, 0.65, then 0.7 times for each trip, and stay until the disarm. A severe oscillation goes directly to 0.65. One hard stick reversal is not a severe oscillation: this path needs three sign changes of the body rate. The `AMRG` log message has each cut and its reason. `bench/guard.py` flies the guard in SITL.
 - Slew limit: `predict` sets `ATC_RAT_x_SMAX` (`Q_A_RAT_x_SMAX`) from the tuned loop. Before, ArduCopter had no limit and a QuadPlane had the default 50.
 - Log analysis: `ardumorph analyze` shows the guard cuts and the lowest `Dmod` of each axis. A chirp is measured only from its start to its logged end.
+- Log analysis: `ardumorph analyze`, the **Log** tab and the MCP tool tell why a VTOL transition failed: the airspeed that it reached against `AIRSPEED_MIN`, a low `AIRSPEED_CRUISE`, or no airspeed sensor.
+- Report: the low top speed warning of a QuadPlane or a tiltrotor tells when the transition to forward flight can fail, because the top speed is below `AIRSPEED_MIN`.
 - Battery: `battery.chemistry` (LiPo, LiHV, Li-ion, semi-solid, LiFePO4) sets the voltages, the resistance and the capacity estimates. `battery.c_rating` gives a warning when the current is too high.
 - Part catalogs: propellers and batteries from [FPV-DB](https://fpv-db.com) (CC BY 4.0) in the app.
 - Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.

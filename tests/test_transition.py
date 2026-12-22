@@ -185,3 +185,15 @@ def test_tilt_rates_are_whole_numbers(name):
     values = predict.predict(spec.load_spec(Path(__file__).parent.parent / f"examples/{name}.toml"), iters=20).values
     for key in ("Q_TILT_RATE_UP", "Q_TILT_RATE_DN"):
         assert values[key] == int(values[key]), f"{key} = {values[key]}"
+
+
+def test_a_top_speed_below_airspeed_min_warns_that_the_transition_can_fail():
+    """A real tiltrotor with a propeller of low pitch stopped at 12.8 m/s with AIRSPEED_MIN = 15, and the firmware landed it.
+    The firmware ends AIRSPEED_WAIT only above AIRSPEED_MIN."""
+    d = example("tricopter_tiltrotor")
+    v = physics.analyze(spec.parse_spec(d))
+    assert not any("transition to forward flight can fail" in w for w in physics.warnings(v))
+    d["prop"]["pitch_in"] = 2.5
+    v = physics.analyze(spec.parse_spec(d))
+    low, = [w for w in physics.warnings(v) if w.startswith("Low top speed")]
+    assert "the transition to forward flight can fail" in low and "AIRSPEED_MIN" in low

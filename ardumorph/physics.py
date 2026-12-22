@@ -941,10 +941,16 @@ def warnings(vehicle: Vehicle) -> list[str]:
                        f"than 1.2 times the stall speed at maximum mass ({v_stall:.1f} m/s). Set a higher aero.cruise_ms or give the wing more area.")
         v_level = aero.max_level_speed(vehicle)
         if v_level is not None and v_level <= spec.cruise * 1.02:
+            from . import fixedwing
+
+            v_min = fixedwing._airspeed_bounds(vehicle)[0]
+            # a QuadPlane or a tiltrotor ends the transition above AIRSPEED_MIN only (a tailsitter ends it on the pitch angle)
+            stuck = spec.vtol is not None and spec.vtol.kind != "tailsitter" and v_level < v_min
             out.append(
                 f"Low top speed: the model max level speed is {v_level:.1f} m/s at maximum mass, "
                 f"below the {spec.cruise:.1f} m/s cruise airspeed. The model keeps the static rotor speed, so the true top speed is higher, "
                 "but the propeller pitch can be too low for the cruise airspeed. Check the propeller pitch, the drag and the cruise airspeed."
+                + (f" It is also below AIRSPEED_MIN ({v_min:.1f} m/s): the transition to forward flight can fail." if stuck else "")
             )
     max_coup = 0.0
     for payload in (0.0, spec.mass_max - spec.mass_min):

@@ -242,17 +242,48 @@ def settle_time(data: AxisData, event: float, before=3.0, after=6.0) -> float:
     return math.inf if last > after - 0.1 else last  # still outside the band at the end of the window
 
 
+def _transitions(path) -> list[dict]:
+    """The transitions to forward flight that the firmware stopped (Q_TRANS_FAIL), each {"t", "seconds", "airspeed", "ground_speed", "why"}.
+    airspeed and ground_speed: the highest in the transition (m/s), None when the log does not have them."""
+    found = read(path, ("MSG", "CTUN", "GPS"))
+    if "MSG" not in found:
+        return []
+    out, start = [], None
+    for t, text in zip(found["MSG"]["t"], found["MSG"]["Message"]):
+        if text.startswith("Transition started"):
+            start = t
+        elif text.startswith("Transition failed") and start is not None:
+            def top(name, field):
+                x = found.get(name, {})
+                here = x[field][(x["t"] >= start) & (x["t"] <= t)] if field in x else ()
+                return float(np.max(here)) if len(here) else None
+
+            airspeed, ground, p, why = top("CTUN", "As"), top("GPS", "Spd"), read_params(path), []
+            v_min, v_cruise = p.get("AIRSPEED_MIN"), p.get("AIRSPEED_CRUISE")
+            if airspeed is not None and v_min is not None:
+                why.append(f"The airspeed reached {airspeed:.1f} m/s. The transition ends only above AIRSPEED_MIN ({v_min:g} m/s).")
+            if v_min is not None and v_cruise is not None and v_cruise <= v_min:
+                why.append(f"AIRSPEED_CRUISE ({v_cruise:g} m/s) is not above AIRSPEED_MIN.")
+            if p.get("ARSPD_TYPE") == 0:
+                why.append("The vehicle has no airspeed sensor, so the airspeed is an estimate."
+                           + (f" The GPS speed reached {ground:.1f} m/s." if ground is not None else ""))
+            why.append("Before you lower AIRSPEED_MIN, compare it with the stall speed.")
+            out.append({"t": float(start), "seconds": float(t - start), "airspeed": airspeed, "ground_speed": ground, "why": " ".join(why)})
+            start = None
+    return out
+
+
 def summary(path) -> dict:
     """What a flight log shows about the tune, for `ardumorph analyze` and the Log tab of the app.
 
     guard: the cuts of the oscillation guard (Lua), each {"axis", "factor", "t", "why"}. dmod: {axis: lowest Dmod}: below 1, the
-    slew rate went above ATC_RAT_x_SMAX. surfaces: the chirps on the control surfaces of a Plane, {"axis", "pm", "gm"}.
+    slew rate went above ATC_RAT_x_SMAX. transitions: the failed ones (_transitions). surfaces: the chirps on the control surfaces of a Plane, {"axis", "pm", "gm"}.
     axes: {"axis", "tracking"} and "pm", "gm" with a chirp on the mixer. An axis with no rate controller has no "tracking".
     An axis with "problem" has data that cannot be used."""
     vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
     found = read(path, ["SIDS", "SIDD", "AMRG", "PIDR", "PIDP", "PIDY", *vtol])
     settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
-    out = {"guard": [], "dmod": {}, "surfaces": [], "axes": []}
+    out = {"guard": [], "dmod": {}, "transitions": _transitions(path), "surfaces": [], "axes": []}
     if "AMRG" in found:
         g, names = found["AMRG"], dict(zip(("RLL", "PIT", "YAW"), AXES))
         out["guard"] = [{"axis": names.get(a, a), "factor": float(f), "t": float(t), "why": w}
@@ -304,6 +335,6 @@ def summary(path) -> dict:
             row |= chirp(np.flatnonzero(number == 10 + index), axis, axis, axis_data)  # mixer axes are 10, 11, 12
         except ValueError as error:
             row["problem"] = str(error)
-    if not (out["guard"] or out["dmod"] or out["surfaces"]) and all("problem" in row for row in out["axes"]):
+    if not (out["guard"] or out["dmod"] or out["transitions"] or out["surfaces"]) and all("problem" in row for row in out["axes"]):
         raise ValueError(out["axes"][0]["problem"])  # nothing in the log is of use
     return out
