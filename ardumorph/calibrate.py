@@ -3,7 +3,7 @@
 The pilot hovers without payload and moves the roll, pitch and yaw sticks quickly from side to side.
 The log gives the hover throttle and the response of the body rate to the mixer command on each axis.
 These become the calibration fields of the specification: prop.thrust_max_n, prop.torque_scale, motor.tau_s and mass.inertia_kgm2.
-The gyro noise of the same log gives mass.bending_hz, when it shows the bending mode of the frame (noise.py).
+The gyro noise of the same log can show the bending mode of the frame (noise.py). The user confirms it: the result does not contain it.
 """
 
 import copy
@@ -42,7 +42,7 @@ class Measured:
     tau: float  # measured thrust time constant over the model value
     warnings: tuple[str, ...] = ()
     battery_ohm: float | None = None  # internal resistance of the pack from BAT.Volt against BAT.Curr; None when the log does not show it
-    bending_hz: float | None = None  # bending mode of the frame; None when the log does not show it
+    bending_hz: float | None = None  # peak that can be the bending mode of the frame, for the user to confirm; None when the log does not show one
 
 
 _PROP_OVERRIDE_KEYS = frozenset({
@@ -325,8 +325,6 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                 mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
     if m.battery_ohm is not None and spec.battery_resistance is None and spec.heli is None:  # a resistance that the user gave stays: the CLI reports both
         out["battery"]["resistance_mohm"] = float(f"{1e3 * m.battery_ohm:.3g}")
-    if m.bending_hz is not None:
-        out["mass"]["bending_hz"] = m.bending_hz
     case = analyze(parse_spec(out)).min
     target_ka = response * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]

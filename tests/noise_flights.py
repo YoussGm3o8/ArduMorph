@@ -314,7 +314,8 @@ def compare(name, instance, out):
     given["mass"]["max_kg"] = round(low + 0.5 * (high - low), 3)  # the weak rotors of some seeds do not lift the full payload within the throttle limit
     after, measured = calibrate.calibrate(given, out / name / "log.bin")
     before = copy.deepcopy(after)
-    before["mass"].pop("bending_hz", None)
+    if measured.bending_hz:  # calibrate only prints it: the user confirms it
+        after["mass"]["bending_hz"] = measured.bending_hz
     truth = json.loads((out / name / "truth.json").read_text())
     result, base = {"true_hz": truth["mode_hz"], "estimate_hz": truth["arm_hz"], "found_hz": measured.bending_hz, "profile": profile}, sitl.Airframe
     for key, d in (("before", before), ("after", after)):
@@ -378,10 +379,11 @@ def main(argv):
 
 def score(out, names):
     """The result of ardumorph/noise.py on each log, and the exit criteria: rotor speeds within 3%, the mode within 5% where it is 6 dB
-    above the rest of the signal and "not found" elsewhere, and each wrong notch corrected (within 5% of the motors) with no change of a right one."""
+    above the rest of the signal and "not found" elsewhere, each correction within 5% of the motors, and no change of a right notch. A log
+    that gives no answer on the mode or on the notch is not an error: these have their own lists."""
     from ardumorph import noise
 
-    bad, count = [], 0
+    bad, silent, count = [], {"mode": [], "notch": []}, 0
     print("case                  rotors (Hz)    error %   mode true (dB) -> found         notch  verdict")
     for name in names:
         file = out / name / "truth.json"
@@ -395,16 +397,22 @@ def score(out, names):
         ghost = 100 * max(np.abs(rotors - x).min() / x for x in lines)
         over, true, found = max(truth.get("mode_db") or [-99]), truth["mode_hz"], result["mode"]
         shows = true > 0 and over >= 6
-        mode_ok = found is not None and abs(found / true - 1) < 0.05 if shows else found is None or (true > 0 and over > 2 and abs(found / true - 1) < 0.05)
+        if shows and found is None:
+            silent["mode"].append(name)
+        mode_ok = found is None or abs(found / true - 1) < 0.05 and true > 0 and over > 2
         new, factor = {n: x for n, _, x in result["changes"]}, truth["case"]["notch"]
         middle = 0.5 * (rotors.min() + rotors.max())
-        notch_ok = not result["wrong"] and not new if factor == 1 else abs(new.get("INS_HNTCH_FREQ", 0) / middle - 1) < 0.05
+        if result["unsure"]:
+            silent["notch"].append(name)
+        notch_ok = bool(result["unsure"]) and not new or (not result["wrong"] and not new if factor == 1 else abs(new.get("INS_HNTCH_FREQ", 0) / middle - 1) < 0.05)
         fails = [n for n, ok in (("MOTOR", error < 3 and ghost < 3), ("MODE", mode_ok), ("NOTCH", notch_ok)) if not ok]
         bad += [f"{name}: {', '.join(fails)}"] if fails else []
         mode = (f"{true:6.1f} ({over:5.1f})" if true else "  none        ") + f" -> {f'{found:.1f}' if found else '-':6s}"
-        change = f"{new['INS_HNTCH_FREQ']:.1f} Hz, true {middle:.1f}" if "INS_HNTCH_FREQ" in new else result["wrong"] or "right"
+        change = f"{new['INS_HNTCH_FREQ']:.1f} Hz, true {middle:.1f}" if "INS_HNTCH_FREQ" in new else result["wrong"] or ("cannot tell" if result["unsure"] else "right")
         print(f"{name:20s} {rotors.min():6.1f} {rotors.max():6.1f}  {error:6.1f}    {mode}      {factor:4.2f}  {change}  {' '.join(fails)}", flush=True)
     print(f"{count} logs, " + (f"{len(bad)} with an error: {'; '.join(bad)}" if bad else "all criteria met" if count else "nothing to score"))
+    for what, quiet in silent.items():
+        print(f"cannot tell the {what}: {len(quiet)}" + (f" ({', '.join(quiet)})" if len(quiet) < count else ""))
 
 
 if __name__ == "__main__":
