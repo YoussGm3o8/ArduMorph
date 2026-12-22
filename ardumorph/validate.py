@@ -78,14 +78,14 @@ def chirp_band(fc: float):
 
 
 def chirp_magnitude(values: dict, case, axis: int) -> float:
-    """SID_MAGNITUDE of a mixer chirp: 15 to 30 % of the hover authority, and a lean angle below about 17 deg at low frequency.
+    """SID_MAGNITUDE of a mixer chirp: 30 % of the hover authority, and a lean angle below about 17 deg at low frequency.
 
-    30 % is for a hover throttle of 1/3 or less. Near full thrust the chirp lowers the lift: with 20 %, hexa15 at maximum mass
-    sank 6 m in the yaw chirp. A constant mixer offset m gives a lean angle of about m / (rate P * angle P) rad before the
-    integrator acts.
+    On yaw, 15 % is the limit above half throttle: near full thrust a yaw chirp lowers the lift. With 30 %, hexa15 at maximum
+    mass came to the ground from 10 m. With 15 % on roll, a known loop of hexa15 read up to 3.9 deg off (tests/test_validate.py).
+    A constant mixer offset m gives a lean angle of about m / (rate P * angle P) rad before the integrator acts.
     """
     name = export.AXES[axis]
-    share = min(0.3, 0.15 * max(1.0, (1 - case.hover) / case.hover))
+    share = 0.3 if axis < 2 else min(0.3, 0.15 * max(1.0, (1 - case.hover) / case.hover))
     return min(share * float(case.sat[axis]), 0.3 * values[f"ATC_RAT_{name}_P"] * values[f"ATC_ANG_{name}_P"])
 
 
