@@ -492,7 +492,7 @@ public partial class MainView
         var (last, _) = await Call("undo", []);
         var set = undoes != null || last != null && string.CompareOrdinal((string)last["when"]!, start) >= 0;
         if (problem == "Stopped.") result.Text += set ? "\nThe vehicle can have new parameters with the old ardumorph.lua: do not fly it." : " Nothing was set.";
-        if (set && last?["folder"] is JsonValue) result.Text += "\nOpen the arrow menu of Export tune… and click Undo the last upload" + (undoes == null ? ". Then upload again." : " again.");
+        if (set && last?["folder"] is JsonValue) result.Text += $"\n{(undoes == null ? "Upload again, or open" : "Open")} the arrow menu of Export tune… and click Undo the last upload{(undoes == null ? "" : " again")}.";
     }
 
     static string DoneText(JsonNode r, string device, string? undoes)

@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Undo an upload: each upload writes a folder `undo_<date>_<time>` with the old values of the changed parameters and the old `ardumorph.lua`. Upload this folder to go back. In the app, click **Undo the last upload** in the arrow menu of **Export tune…**. The app finds the last upload to the connected vehicle. After a failed upload, ArduMorph accepts only its undo.
+- Undo an upload: each upload writes a folder `undo_<date>_<time>` with the old values of the changed parameters and the old `ardumorph.lua`. Upload this folder to go back. In the app, click **Undo the last upload** in the arrow menu of **Export tune…**. The app finds the last upload to the connected vehicle. After a failed upload and a second try, the undo goes back to the values before the first try.
 - Upload: the vehicle ends with the script of the tune, or with no ArduMorph script. A tune without a script removes the `ardumorph.lua` of an older tune. Before, the old script stayed and set its own gains.
 - Upload: an error tells which parameters and which script the vehicle has. The upload stops before the first change when it cannot save the old script.
-- Upload (fix): the comparison finds a difference of 1 in a large number, for example `LOG_BITMASK`. The backup and the comparison show the saved gains, not the gains that the script set.
+- Upload (fix): the comparison finds a difference of 1 in a large number, for example `LOG_BITMASK`. The backup and the comparison show the saved gains, not the gains that the script set. When the script is off (`AMRF_ENABLE` = 0), the comparison shows the gains in RAM and gives a warning.
 - Example `tandem`: it is now a biplane tailsitter with a wing between each pair of motors. It passes the large-disturbance check. Before, it had two 45 deg wings one behind the other and did not pass.
 - Gazebo export (fix): no part floats. Each wing, motor, battery, camera and skid joins the body through a boom, an arm or a tube. An arm does not go through its propeller, and a tailsitter stands on the trailing edges of its wings. The nose of a tailsitter with upright wings points up.
 - Log of a normal hover (new): ArduMorph tells for each axis if the gains that flew are good, too high or too low. A chirp is not necessary. The Log tab, `ardumorph calibrate` and the MCP tool `analyze_log` show it. In 12 SITL flights, 35 of 36 measured phase margins were in the given range.

@@ -1046,7 +1046,7 @@ public class SpecRoundTripTests
             undo = """{"result":{"when":"2999-12-22 08:38:01","folder":"C:/undo_2"}}""";
             await view.InvokeUploadForTest("COM3", new JsonObject());
             Assert.Contains("do not fly it", view.ResultTextForTest);
-            Assert.Contains("click Undo the last upload. Then upload again.", view.ResultTextForTest);
+            Assert.Contains("Upload again, or open the arrow menu of Export tune… and click Undo the last upload.", view.ResultTextForTest);
         }
         finally
         {

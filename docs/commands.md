@@ -29,15 +29,15 @@ ardumorph upload OUT_DIR DEVICE [--baud 115200] [--dry-run]
 - The vehicle must be disarmed. The command sets each parameter and reads it back, reboots for new parameters, writes the script with MAVFTP and reboots.
 - Before the first set, the command writes all parameters of the vehicle to `OUT_DIR/backup_<date>_<time>.param` (Mission Planner format). The desktop app writes it to `~/ArduMorph/backups`.
 - The command also writes the folder `undo_<date>_<time>` next to the backup. It contains the old values of the changed parameters, the old `ardumorph.lua` of the vehicle and the ID of the board. If the command cannot save the old script, it stops and sets nothing.
-- The old values are the saved values, not the gains that the old script set in flight. If the old script is off (`AMRF_ENABLE` = 0), the command first reboots the vehicle to read them.
+- The old values are the saved values, not the gains that the old script set in flight. If the old script is off (`AMRF_ENABLE` = 0), the command first reboots the vehicle to read them. `--dry-run` does not reboot: it gives a warning.
 - If the vehicle does not send its full parameter list, there is no undo. If it also has an old `ardumorph.lua`, the command stops and sets nothing.
-- **To undo an upload**, upload its undo folder: `ardumorph upload OUT_DIR/undo_<date>_<time> DEVICE`. This upload also writes an undo folder, so you can reverse it. The command warns you when the undo folder is from another vehicle, or when the ID of the board is not known. In SITL, the ID comes from the computer and the instance number.
+- **To undo an upload**, upload its undo folder: `ardumorph upload OUT_DIR/undo_<date>_<time> DEVICE`. This upload also writes an undo folder next to the first one, so you can reverse it. The command warns you when the undo folder can be from another vehicle, or when the ID of the board is not known. In SITL, the ID comes from the computer and the instance number.
 - The undo folder has only parameters that the vehicle had before the upload. A parameter that came with the tune (for example `INS_HNTCH_FREQ`) keeps its value, but the firmware does not use it while its function is off.
 - The vehicle ends with the script of `OUT_DIR`, or with no ArduMorph script. If `OUT_DIR` has no `ardumorph.lua`, the command removes the old `ardumorph.lua` from the vehicle. It does not change other files on the SD card.
 - The command prints each change as `NAME: old -> new`. It warns when `BATT_MONITOR` is 0 and the tune sets `MOT_BAT_VOLT_MAX`: the voltage compensation does not work without a battery monitor.
 - If the upload fails, the error message tells what the vehicle has now: new parameters, the old script or the new script. It also gives the undo command and the path of the backup.
-- After a failed upload, first undo it. Then upload the tune again. The command does not accept another upload to this vehicle before the undo. To upload without the undo, delete the undo folder of the failed upload.
-- The command looks for a failed upload only in the folder of its backups: `OUT_DIR`, or `~/ArduMorph/backups` in the app.
+- After a failed upload or undo, start it again. The second try uses the same undo folder, so the undo goes back to the values before the first try.
+- For this, the command must know the ID of the board. It looks for the failed upload only in the folder of its backups: `OUT_DIR`, or `~/ArduMorph/backups` in the app.
 - `--dry-run`: Write the backup and print the changes. Tell if an upload writes or removes `ardumorph.lua`. Set nothing, write no script, do not reboot.
 
 ## `calibrate`
