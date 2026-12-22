@@ -409,6 +409,12 @@ local function update_guard(flying)
                     ogs.level[axis] = ogs.level[axis] * (1 - DT / OSC_TC) + ogs.power[axis] * DT / OSC_TC
                 end
             end
+            -- After a takeoff into wind there is no quiet flight. Motion slower than AC.DIFF is a gust: the level learns the controller noise,
+            -- up to AMRF_OSC, so the limit goes to 3 x AMRF_OSC at most. A slew rate of 2 x AMRF_OSC or more is no noise: it teaches nothing.
+            if osc_flying >= OSC_WARMUP and calm and not quiet and value < 2 * OSC:get() and ogs.diff[axis] < AC.DIFF * ogs.raw[axis] then
+                local seen = math.min(value, OSC:get())
+                osc_level[axis] = math.max(base, base + DT / OSC_TC * (seen - base), osc_level[axis] and 0 or seen)
+            end
             -- a flip or a spin: the steady part of the body rate is most of it
             local steady = math.abs(ogs.turn[axis]) > AC.TURN and ogs.raw[axis] < 0.25 * ogs.turn[axis] ^ 2
             -- the fast trip needs this axis to oscillate: a flip or one stick reversal changes the sign of the AC rate two times at most, an

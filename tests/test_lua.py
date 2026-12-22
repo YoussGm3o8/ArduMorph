@@ -467,6 +467,29 @@ def test_lua_guard_does_not_cut_when_a_gust_moves_the_vehicle():
     assert out["gains"] == pytest.approx(3.0) and out["n"] == 0
 
 
+@pytest.mark.parametrize("slew, cut", [(5.5, False), (25.0, True)])
+def test_lua_guard_learns_the_slew_level_after_a_takeoff_into_wind(slew, cut):
+    """No calm moment after the takeoff: the level of the slew rate stayed 0, and controller noise just above AMRF_OSC cut the gains
+    (6 of 100 first flights in SITL). The level learns AMRF_OSC at most in such air: a real oscillation still trips."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    scenario = """
+    state.armed = true
+    state.flying = true
+    state.throttle = 0.35
+    state.gyro_len = 0
+    state.srate = {5.5, 0.2, 0.2}
+    for i = 1, 25 * 20 do
+        if i == 250 then state.srate = {%.1f, 0.2, 0.2} end
+        state.gyro_dc = 0.3 * math.sin(2 * math.pi * 2.0 * i / 25)
+        update()
+    end
+    print(string.format('{"gr":%%.3f}', state.logs[#state.logs].vals[3]))
+    """ % slew
+    out = _run_lua(p.script, scenario, init=init)
+    assert (out["gr"] < 1.0) == cut
+
+
 def test_lua_guard_does_not_take_a_large_slow_oscillation_for_a_turn():
     """A yaw limit cycle of 1.2 Hz and +-170 deg/s has a 1 Hz low-pass of 110 deg/s: it is no turn, and the guard must cut."""
     p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
