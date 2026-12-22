@@ -34,6 +34,7 @@ MOTOR_FUNCTIONS = (*range(33, 41), *range(82, 86))  # SERVOn_FUNCTION of motor 1
 SERVOS = {7: (39,), 8: (33, 34, 35, 36), 9: (33, 34, 35, 36)}  # FRAME_CLASS: motor functions that are a servo (tail of a Tricopter, flaps)
 SPEED_CURVE = 0.8  # motor speed over the throttle of its ESC, as a power: within 1.3% on the reference set, from 0.19 to 0.94
 SPEED_CURVES = (0.8, 0.6, 0.7, 0.9, 1.0, 1.1)  # the comb tries each: a real ESC and propeller can have another one
+SLOW_MODE = 25.0  # Hz: below this the slope of the control loop is under the mode, and the 1.2 Hz steps of the 1 s windows give up to 5% of error
 SHORT = "the log has no steady hover of 15 s in the air"
 MOTOR_LAG = 0.06  # s, thrust lag for the crossover: within about 30% of the calibrated model on the SITL reference set
 RAW = "raw gyro"
@@ -314,7 +315,7 @@ class Flight:
     air: np.ndarray  # [W] the vehicle is in the air. The others: the takeoff and the landing, and ground contact
     telemetry: tuple | None = None  # ESC telemetry of all motors: (new values each second, share of invalid samples)
     rate: "Flight | None" = None  # the RATE spectra of a log with gyro batches: these have a window each 4 s, too few for _loss
-    slow: tuple | None = None  # (f, PSD before the filters [F]) from windows of 4 s of the hover: the width of a mode
+    slow: tuple | None = None  # (f, PSD before the filters [F]) from windows of 4 s of the hover: the width of a mode, and the frequency of a low one
 
     @property
     def good(self):
@@ -708,7 +709,7 @@ def lines(flight) -> dict:
     def thin(p):
         """p is a line that the motors do not change: a fan, a power supply. The windows of 1 s do not show this below 100 Hz."""
         at, power = flight.slow
-        near = np.abs(at / p["hz"] - 1) < 0.06
+        near = np.abs(at - p["hz"]) < max(0.06 * p["hz"], 8 * at[1])
         top = at[near][np.argmax(power[near])]
         return power[np.abs(at - top) < 2.5 * at[1]].sum() > THIN * power[near].sum()
 
@@ -718,6 +719,11 @@ def lines(flight) -> dict:
     first = np.cumsum(steady) <= steady.sum() / 2
     if best and not (repeats(best, steady & first) and repeats(best, steady & ~first)):
         best, why = None, f"a peak at {best['hz']:.0f} Hz is not in both halves of the hover"
+    if best and flight.slow and best["hz"] < SLOW_MODE:
+        at, power = flight.slow
+        near = np.abs(at / best["hz"] - 1) < 0.1
+        near &= power > 0.5 * power[near].max()
+        best |= {"hz": float(power[near] @ at[near] / power[near].sum())}
     return {"motors": motors, "mode": best, "why": "" if best else why or "no peak that stays when the motors change speed", "doubt": "", "peaks": every, "comb": comb}
 
 

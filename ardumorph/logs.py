@@ -146,7 +146,7 @@ def read_params(path) -> dict[str, float]:
     return {name.strip(): value for name, value in zip(table["Name"].tolist(), table["Value"].tolist()) if name.strip()}
 
 
-AIRBORNE = 3.0  # m over the ground. The propeller wash moves the barometer by up to 1.7 m in ground tests of a real vehicle, and below
+AIRBORNE = 3.0  # m over the ground. The propeller wash moved the barometer by up to 1.8 m in three ground tests of a real vehicle: a larger error looks like a flight. Below
 # this height the ground changes the thrust
 ON_GROUND = "the vehicle did not leave the ground"
 
