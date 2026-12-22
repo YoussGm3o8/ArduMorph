@@ -183,6 +183,7 @@ class Spec:
     battery_chemistry: str = "lipo"  # a key of CHEMISTRIES: the defaults of the cell voltages and the estimates
     battery_c_rating: float | None = None  # continuous discharge rate (C); None: no current check
     avionics_power: float = 0.0  # W from the battery for the electronics and the payload
+    avionics_energy: float | None = None  # Wh of a separate battery for the avionics; None: they run from the flight battery
     esc_current: float | None = None  # A, continuous rating of one ESC; None: no current check
     airspeed_min: float | None = None
     airspeed_max: float | None = None
@@ -260,7 +261,7 @@ KEYS = {
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah",
-                "chemistry", "c_rating", "avionics_w"},
+                "chemistry", "c_rating", "avionics_w", "avionics_wh"},
     "motor": {"kv", "resistance_ohm", "no_load_current_a", "mass_kg", "stator_diameter_mm", "stator_height_mm", "tau_s"},
     "prop": {"diameter_in", "pitch_in", "blades", "mass_kg", "thrust_max_n", "torque_scale"},
     "esc": {"telemetry", "current_a"},
@@ -989,6 +990,7 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         battery_chemistry=chemistry,
         battery_c_rating=None if "c_rating" not in batt else _positive(_num(batt, "c_rating", "battery"), "battery.c_rating"),
         avionics_power=_between(_num(batt, "avionics_w", "battery", default=0.0), "battery.avionics_w", 0.0, 5000.0),
+        avionics_energy=_optional(batt, "avionics_wh", "battery"),
         esc_current=_optional(d.get("esc", {}), "current_a", "esc"),
         battery_mass=_positive(_num(batt, "mass_kg", "battery"), "battery.mass_kg"),
         battery_resistance=None if "resistance_mohm" not in batt else _positive(_num(batt, "resistance_mohm", "battery"), "battery.resistance_mohm") * 1e-3,

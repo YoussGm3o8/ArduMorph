@@ -10,7 +10,7 @@
 - Swept wings (fix): the mass of the wing follows the sweep, so the CG and the inertia change. The Gazebo export puts each wing piece at its swept position.
 - Report (fix): the lean limit of the full pack includes the sag of the battery (`quad5` at minimum mass: 79 deg, before 85 deg).
 - Level speed (fix): the report includes the drag of the rotors and of the leaned body. Before, the speed at 30 deg of lean was up to 1.6 times too high (`quad5`: 20 m/s, before 33 m/s).
-- New command `ardumorph mcp`: an MCP server with eight tools, so that an AI agent can check, tune, calibrate, analyze and upload. An upload needs a confirmation.
+- New command `ardumorph mcp`: an MCP server with nine tools, so that an AI agent can check, tune, calibrate, analyze and upload. An upload needs a confirmation.
 - `ardumorph predict` removes the `ardumorph.lua` of an older tune from the output folder when the new tune has no script.
 - App: **Upload to flight controller** first shows each parameter that changes, with its old and new value. It sets nothing until you confirm.
 - App: the motor, propeller and battery catalogs have a search: type words of the name in any order. A pick of one part keeps the names of the other parts.
@@ -20,6 +20,8 @@
 - Motor catalog (fix): all 285 motors are now in the list, before 173. The data sheets of the other 112 do not give the stator size (98 MAD Components: M, V PRO and XC series; also T-Motor, iFlight and BrotherHobby). The size comes from another page of the maker or a shop, from the model name, from a motor with the same case, or from an estimate. The notes of each motor say which. The app warns for each 400 V motor.
 - New section `[site]` and two fields in the app: the altitude and the air temperature. The thrust to weight, the hover time, the currents, the lean limit and the level speed are for the air at the site. A warning gives the loop gain that the firmware correction leaves.
 - New fields `battery.avionics_w` (power of the electronics and the payload: a shorter hover time) and `esc.current_a` (a warning when a motor takes more than one ESC can carry), also in the app.
+- New: a design from requirements. Give the hover time, the payload, the speed or other limits, and leave the rest blank. The **Design** tab, `ardumorph design` and the MCP tool `design_airframe` find the best motor, propeller, ESC, battery and frame in numbers.
+- New field `battery.avionics_wh`: a separate battery for the avionics. The hover time then does not include the avionics power, and a warning tells you when this battery is empty before the flight battery.
 - App (fix): the checkbox of the fast rate loop showed `FSTRATEENABLE`, not `FSTRATE_ENABLE`. The grey text in empty fields is easier to read. Four controls without a name have one for screen readers.
 - App: the new **Log** tab shows the results of `ardumorph analyze` for a flight log: guard cuts, stability margins, rate errors and the lowest `Dmod`.
 - App: the **Airframe** tab shows the hover time, the currents, the lean limit, the motor heat and the speeds before a tune.

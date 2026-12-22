@@ -1,5 +1,18 @@
 # User guide
 
+## Find a design from requirements
+
+Use this step when you do not have a vehicle yet. In the app, open the **Design** tab:
+
+1. Type only the requirements that you have, for example the hover time and the payload. Leave the other fields blank.
+2. Select the goal: the lightest vehicle, the longest flight or the smallest frame.
+3. Click **Find the best design**. The table shows up to four designs in numbers: motor, propeller, ESC, battery and frame.
+4. Click **Use** below an option. The app puts its values in the vehicle fields.
+5. Choose products that are near these numbers. Then replace the estimates with the values of your parts.
+
+When no design meets all the requirements, the tab shows the changes that make a design possible.
+On the command line, use [`ardumorph design`](commands.md#design).
+
 ## 1. Write the specification
 
 Start from an example in `examples/` or create a new `.toml` file. See [Specification](spec.md) for all sections.

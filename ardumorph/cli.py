@@ -1,4 +1,4 @@
-"""Command line: ardumorph predict | upload | calibrate | train | analyze | sitl | view | gazebo-export | mcp."""
+"""Command line: ardumorph predict | upload | calibrate | train | analyze | design | sitl | view | gazebo-export | mcp."""
 
 import argparse
 import sys
@@ -69,6 +69,29 @@ def _train(args):
     path = args.model if args.model.endswith(".npz") else args.model + ".npz"  # np.savez_compressed adds it
     np.savez_compressed(path, **model)
     print(f"Wrote {path}: {model['vehicles']} vehicles, {len(data['ok']) - model['vehicles']} dropped (margin limits not met)")
+
+
+def _design(args):
+    from . import design, spec
+
+    r = design.design({k: v for k, v in vars(args).items() if k in (*design.LIMITS, "goal", "chemistry", "avionics_separate") and v is not None})
+    for line in r["assumed"]:
+        print(f"assumed: {line}")
+    if not r["options"]:
+        change = "; ".join(f"{b['key']} {b['best']:g} (you asked {b['asked']:g})" for b in r["blocked"])
+        raise ValueError("no design meets all the requirements. " + (f"One of these changes is enough: {change}" if change else "Lower two or more of them"))
+    for i, o in enumerate(r["options"], 1):
+        s = o["spec"]
+        m, p, b = s["motor"], s["prop"], s["battery"]
+        print(f"option {i}: {o['rotors']} motors {m['stator_diameter_mm']:g}x{m['stator_height_mm']:g} mm {m['kv']:g} KV (about {1000 * m['mass_kg']:.0f} g), propeller "
+              f"{p['diameter_in']:g}x{p['pitch_in']:g} in {p['blades']} blades, ESC {s['esc']['current_a']:g} A, battery {b['cells']}S {b['capacity_mah']:g} mAh {b['chemistry']} "
+              f"{b['c_rating']}C (about {b['mass_kg']:.2f} kg), frame {1000 * o['size_m']:.0f} mm\n  takeoff {o['takeoff_kg']:.2f} kg, hover {o['hover_min']:.0f} min, "
+              f"top speed {o['speed_ms']:.0f} m/s, thrust to weight {o['twr']:.1f}" + (f", avionics battery {b['avionics_wh']:g} Wh" if "avionics_wh" in b else ""))
+    if args.out:
+        if not 1 <= args.option <= len(r["options"]):
+            raise ValueError(f"--option must be from 1 to {len(r['options'])}")
+        Path(args.out).write_text(spec.to_toml(r["options"][args.option - 1]["spec"]), encoding="utf-8")
+        print(f"Wrote option {args.option} to {args.out}. Put in the values of the parts that you buy.")
 
 
 def _analyze(args):
@@ -178,6 +201,18 @@ def main(argv=None):
     p = sub.add_parser("analyze", help="tracking metrics and SYSID margins from a dataflash log")
     p.add_argument("log")
     p.set_defaults(run=_analyze)
+
+    from .design import GOALS, LIMITS, PACKS
+    p = sub.add_parser("design", help="find the best vehicle, in numbers, for the requirements that you give")
+    for name, (low, high) in LIMITS.items():
+        whole = name in ("cells", "rotors")
+        p.add_argument("--" + name.replace("_", "-"), type=int if whole else float, metavar="N" if whole else "X", help=f"{low:g} to {high:g}")
+    p.add_argument("--goal", choices=tuple(GOALS), default="light", help="light: the lightest vehicle; time: the longest flight; small: the smallest frame")
+    p.add_argument("--chemistry", choices=tuple(PACKS), help="battery type; default: the better one")
+    p.add_argument("--avionics-separate", action="store_true", help="a second battery gives the avionics power")
+    p.add_argument("-o", "--out", help="write the specification of one option (.toml)")
+    p.add_argument("--option", type=int, default=1, help="the option that -o writes")
+    p.set_defaults(run=_design)
 
     p = sub.add_parser("sitl", help="fly the standard test flight in ArduCopter or ArduPlane SITL and print the measurements")
     p.add_argument("spec")

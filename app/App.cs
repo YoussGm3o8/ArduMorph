@@ -57,6 +57,7 @@ public partial class MainView : UserControl
         ("more", "Battery capacity", "mAh", "battery.capacity_mah", 1, 1, NumericKind.UnsignedFloat, "Pack capacity from the label (mAh). Blank estimates it from the battery mass and chemistry."),
         ("more", "Battery continuous rating", "C", "battery.c_rating", 1, 1, NumericKind.UnsignedFloat, "Continuous discharge rate from the data sheet (C). The check warns when the hover current is above rating × capacity."),
         ("more", "Avionics and payload power", "W", "battery.avionics_w", 1, 1, NumericKind.UnsignedFloat, "Power that the flight battery gives to the flight controller, radios, computer and payload (W). It shortens the hover time. Blank is 0."),
+        ("more", "Separate avionics battery", "Wh", "battery.avionics_wh", 1, 1, NumericKind.UnsignedFloat, "Energy of a second battery that gives the avionics power (Wh: volts × mAh / 1000). The avionics then do not shorten the hover time. Its weight is a part of the takeoff weight. Blank: no second battery."),
         ("more", "ESC continuous rating", "A", "esc.current_a", 1, 1, NumericKind.UnsignedFloat, "Continuous current of one ESC from its data sheet (A). The check warns when a motor takes more at full throttle."),
         ("more", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1, NumericKind.UnsignedFloat, "Static thrust of one motor+prop at 100% throttle and full battery (g). From thrust-stand data or flight log calibration."),
         ("more", "Propeller torque scale", "×", "prop.torque_scale", 1, 1, NumericKind.UnsignedFloat, "Measured over modelled propeller torque, from flight log calibration; blank is 1."),
@@ -514,7 +515,9 @@ public partial class MainView : UserControl
         tuneTab.Content = tuneScroll;
         logTab.Content = new ScrollViewer { Content = logPanel };
         RenderLog();
-        tabs.ItemsSource = new[] { airframeTab, tuneTab, logTab };
+        BuildDesign();
+        tabs.ItemsSource = new[] { designTab, airframeTab, tuneTab, logTab };
+        tabs.SelectedItem = airframeTab;
         Grid.SetRow(modelOnlyBanner, 0);
         Grid.SetRow(factsBanner, 1);
         Grid.SetRow(tabs, 2);
@@ -598,7 +601,7 @@ public partial class MainView : UserControl
             else if (c is Border sub && sub.Classes.Contains("subpanel")) { sub.Background = subBg; sub.BorderBrush = hair; }
             else if (c is TextBlock t && t.Classes.Contains("muted")) t.Foreground = muted;
             if (c is Avalonia.Controls.Primitives.HeaderedContentControl h && h.Header is Control header) Walk(header);
-            if (c is TabControl tc) foreach (var item in tc.Items) if (item is Control tab) Walk(tab);  // the Airframe, Tune and Log tabs
+            if (c is TabControl tc) foreach (var item in tc.Items) if (item is Control tab) Walk(tab);  // the tabs
             if (c is Panel p) foreach (var ch in p.Children) Walk(ch);
             else if (c is ContentControl cc && cc.Content is Control inner) Walk(inner);
             else if (c is Decorator dec && dec.Child is Control child) Walk(child);
@@ -607,6 +610,7 @@ public partial class MainView : UserControl
         Redraw();
         if (renderTune != null) renderTune(); else ClearTune();
         RenderLog();
+        RenderDesign();
     }
 
     // The [vtol] type: "" for a plane (no VTOL), null without a wing or for a motor-only tailsitter (no control surfaces).

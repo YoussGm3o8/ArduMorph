@@ -37,10 +37,10 @@ def test_the_tools_tell_a_client_which_of_them_change_something():
         async with Client(mcp_server.server()) as client:
             return (await client.list_tools()).tools
     tools = {t.name: t for t in asyncio.run(run())}
-    assert set(tools) == {"spec_guide", "find_parts", "check_airframe", "tune_airframe", "calibrate_airframe", "analyze_log", "preview_upload", "upload_tune"}
+    assert set(tools) == {"spec_guide", "find_parts", "design_airframe", "check_airframe", "tune_airframe", "calibrate_airframe", "analyze_log", "preview_upload", "upload_tune"}
     assert all(t.description and all("description" in p for p in t.input_schema["properties"].values()) for t in tools.values())
     assert {n for n, t in tools.items() if t.annotations.destructive_hint} == {"tune_airframe", "calibrate_airframe", "upload_tune"}  # they replace files
-    assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {"spec_guide", "find_parts", "check_airframe", "analyze_log"}
+    assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {"spec_guide", "find_parts", "design_airframe", "check_airframe", "analyze_log"}
 
 
 def test_the_guide_has_the_format_and_the_examples():
@@ -49,6 +49,14 @@ def test_the_guide_has_the_format_and_the_examples():
     assert one("spec_guide", example="quad10") == (EXAMPLES / "quad10.toml").read_text(encoding="utf-8")
     error, text = use(("spec_guide", {"example": "../pyproject"}))[0]
     assert error and "quad10" in text
+
+
+def test_requirements_give_a_specification_that_the_check_accepts():
+    r = one("design_airframe", requirements={"hover_min": 15, "payload_kg": 0.3, "rotors": 4, "cells": 6})
+    from ardumorph.spec import to_toml
+    assert one("check_airframe", spec=to_toml(r["options"][0]["spec"]))["thrust_to_weight"][1] > 1.9
+    error, text = use(("design_airframe", {"requirements": {"rotors": 5}}))[0]
+    assert error and "4, 6 or 8" in text
 
 
 def test_parts_are_found_by_words_and_limited():

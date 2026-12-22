@@ -427,7 +427,7 @@ public partial class MainView
     }
 
     static readonly string[] CalibrationPreservingPaths =
-        ["payload", "mass.payload_position_m", "battery.capacity_mah", "battery.c_rating", "battery.avionics_w", "esc.current_a", "site.altitude_m", "site.temperature_c", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
+        ["payload", "mass.payload_position_m", "battery.capacity_mah", "battery.c_rating", "battery.avionics_w", "battery.avionics_wh", "esc.current_a", "site.altitude_m", "site.temperature_c", "controller.loop_hz", "controller.gyro_rate_hz", "mass.inertia_kgm2", "prop.thrust_max_n", "motor.tau_s", "prop.torque_scale"];
 
     void OnFieldChanged(string path, TextBox source)
     {

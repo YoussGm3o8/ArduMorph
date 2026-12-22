@@ -131,6 +131,15 @@ The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is
 - **Battery and largest motor current at full throttle (full pack).** The ESC must carry the motor current.
 - **Heat in the hottest motor in hover:** `I^2 * R_drive + I_0 * (V_motor - I * R_drive)` (W). `R_drive` includes the ESC and the wiring. The no-load loss uses the back-EMF, not the terminal voltage.
 
+**Design from requirements.** `ardumorph design` tries each combination of rotor count, stator size, KV, propeller, cell count and capacity. It uses the propulsion model above in closed form, and then checks the best designs with the full model.
+
+- **Motors that exist:** a motor in the search has a catalog motor within 30 % of its mass, 20 % of its stator diameter and 20 % of its KV, with a rating for the cell count.
+- **Motor load:** the full-throttle power is at most 8 W per g of motor, and up to 26 W per g for motors below 0.25 kg. This is the upper edge of published static tests.
+- **Battery:** the full-throttle current is at most 30 C (LiPo) or 5 C (Li-ion), and at most 30 A for each cell in series.
+- **Frame mass (estimate):** `1.3 * size^1.5 * sqrt(rotors / 4)` kg, and at least 12 % of the takeoff weight. **Electronics (estimate):** 0.06 kg and 5 % of the takeoff weight. For the Holybro X650 kit, these give 1.13 kg. The kit has approximately 1.25 kg.
+- **Hover time:** the model must give 1.2 times the time that you ask. The model gives 36 min for the X650 kit with a 10 Ah pack, and Holybro publishes 30 min.
+- **Top speed:** steady level flight with a lean of at most 55 deg. Above 30 deg, increase `ATC_ANGLE_MAX`.
+
 **Air density.** `[site]` gives the density ratio `s` from the standard atmosphere and the temperature. `k_t` and `k_q` are proportional to `s`.
 ArduPilot divides the thrust demand by its measured ratio (limits 0.5 and 1.25), so the tune uses `s = 1`. The correction is not exact: at the same duty, the rotor turns faster in thin air, and the thrust falls less than `s`.
 The rest of the loop gain is `ka(s) / (s * ka(1))`. For `quad10` it is +0.6 dB at 1500 m and +1.7 dB at 3000 m and 25 deg C.

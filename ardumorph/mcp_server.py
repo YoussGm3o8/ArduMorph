@@ -23,6 +23,7 @@ from .spec import KEYS
 
 INSTRUCTIONS = """ArduMorph computes the ArduPilot 4.7 tune (PID gains, filters, Lua script) of a multirotor, helicopter, plane or VTOL from its physical data.
 Order: spec_guide -> write the specification (find_parts fills motor, propeller and battery data) -> check_airframe -> tune_airframe -> preview_upload -> upload_tune.
+No vehicle yet: design_airframe finds one, in numbers, for the requirements of the user.
 After a 30 s hover: calibrate_airframe with the .bin log, then tune_airframe with first_flight=false. analyze_log measures the result.
 Measured values are better than estimates: ask the user for the weight, the motor and the propeller. Do not guess them.
 Before upload_tune, show the user the changes, the script and the warnings of preview_upload and get a clear yes. The propellers must be off."""
@@ -113,6 +114,18 @@ def find_parts(
     return _short({"matches": len(found), "parts": [
         {"name": p["name"], table: {k: v for k, v in p.items() if k in KEYS[table]}}
         | ({"rated_cells": [p.get("cells_min"), p.get("cells_max")]} if "cells_max" in p else {}) for p in found[:limit]]})
+
+
+@_tool(READ)
+def design_airframe(
+    requirements: Annotated[dict, Field(description="All optional: hover_min, speed_ms, twr (at least); takeoff_kg, size_m, prop_in (at most); payload_kg, "
+                                        "cells, rotors (4, 6, 8), chemistry (lipo, liion), avionics_w, avionics_separate (bool), altitude_m, temperature_c, "
+                                        "goal (light, time, small). Give only what the user asked for")],
+) -> dict:
+    """Find the best multirotors for a set of requirements: motor, propeller, battery, ESC and frame in numbers, not products. It takes some
+    seconds. "spec" is a specification for check_airframe. "blocked": no design exists, and one of these changes is enough. The user
+    chooses the products: put their values in the specification."""
+    return _short(app.design(requirements))
 
 
 @_tool(READ)

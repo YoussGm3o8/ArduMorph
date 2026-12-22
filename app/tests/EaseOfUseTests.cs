@@ -211,6 +211,40 @@ public class EaseOfUseTests
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
 
+    /// <summary>From two requirements to a vehicle in the fields, and a set that is not possible.</summary>
+    [AvaloniaFact(Timeout = 180_000)]
+    public async Task FromRequirementsToAVehicle()
+    {
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
+        var (window, view, me) = Start();
+        try
+        {
+            await me.Click(me.Find<TabItem>("Design"));
+            await me.Fill("Hover time, at least (min)", "20");
+            await me.Fill("Payload (kg)", "0.5");
+            await me.Click(me.Find<Button>("Find the best design"));
+            Note($"requirements to designs: {await me.Until(() => me.Sees("Option 1"), 60, "design"):0.0} s");
+            Shot(window, "design");
+            finished.Clear();
+            await me.Click(me.Find<Button>("Use option 1"));
+            await me.Until(() => finished.ToArray().Any(c => c.StartsWith("check ") && c.Contains("\"name\":\"design\"")), 20, "check of the design");
+            await Pilot.Settle();
+            Assert.True(me.Sees("Hover throttle") && !me.Sees("—"));
+            Assert.Equal(0.5, double.Parse(me.Find<TextBox>("Max payload (kg)").Text!, System.Globalization.CultureInfo.InvariantCulture), 3);
+
+            await me.Click(me.Find<TabItem>("Design"));
+            await me.Fill("Hover time, at least (min)", "30");
+            await me.Fill("Takeoff weight, at most (kg)", "1");
+            Assert.False(me.Sees("Option 1"));  // the old answer is not for these requirements
+            await me.Click(me.Find<Button>("Find the best design"));
+            await me.Until(() => me.Sees("One of these changes is enough"), 90, "answer");
+            Shot(window, "design impossible");
+            Assert.True(me.Sees("You asked 1 kg"));
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
     /// <summary>A frame with a different motor and propeller on one arm: the same catalogs, and no value of the old part stays.</summary>
     [AvaloniaFact(Timeout = 120_000)]
     public async Task AMotorOverrideTakesItsPartsFromTheCatalog()
@@ -408,6 +442,13 @@ public class EaseOfUseTests
                 foreach (var p in await NotOnTheTabKey(window, me)) problems.Add($"{name}: {p}");
             }
             await Screen("Airframe");
+            await me.Click(me.Find<TabItem>("Design"));
+            await me.Fill("Hover time, at least (min)", "20");
+            await me.Click(me.Find<CheckBox>("Separate avionics battery"));
+            await me.Click(me.Find<Button>("Find the best design"));
+            await me.Until(() => me.Sees("Option 1"), 60, "design");
+            await Screen("Design");
+            await me.Click(me.Find<TabItem>("Airframe"));
             foreach (var add in new[] { "+ Override motor", "+ Add wing", "+ Add surface" })
             {
                 if (add == "+ Add wing") await me.Click(me.Find<CheckBox>("Enable wings"));

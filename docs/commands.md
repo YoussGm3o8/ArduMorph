@@ -48,6 +48,25 @@ If the log has `BAT` messages, `calibrate` also fits the pack resistance: `BAT.V
 
 Supports all rotorcraft, VTOLs, tailsitters, and helicopters. The tandem helicopter (class 11) calibration is not checked in SITL, so the app does not offer it. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
 
+## `design`
+
+Find the best multirotor for the requirements that you give. All the options are optional:
+
+```sh
+ardumorph design --hover-min 20 --payload-kg 0.5 --speed-ms 15 -o new.toml
+```
+
+- `--hover-min`, `--speed-ms`, `--twr`: The smallest hover time (min), top speed (m/s) and thrust to weight, with the full payload.
+- `--takeoff-kg`, `--size-m`, `--prop-in`: The largest takeoff weight with payload (kg), frame diagonal (m) and propeller (in).
+- `--payload-kg`: The payload (kg).
+- `--cells`, `--rotors`, `--chemistry`: The exact cell count, rotor count (4, 6 or 8) and battery type (`lipo` or `liion`).
+- `--avionics-w`: The power of the electronics and the payload (W). With `--avionics-separate`, a second battery gives this power.
+- `--altitude-m`, `--temperature-c`: The air at the flying site.
+- `--goal`: `light` (default), `time` or `small`. `time` needs a limit for the weight, the frame or the propeller.
+- `-o`, `--out`: Write the specification of one option. `--option N` selects it (default: 1).
+
+The result is in numbers. Choose products near them, and put their values in the specification. Refer to [Method](method.md) for the model.
+
 ## `analyze`
 
 Print step tracking metrics and SYSID frequency-domain margins from a `.bin` flight log:
@@ -132,6 +151,7 @@ For a client with a JSON configuration:
 |---|---|---|
 | `spec_guide` | The specification format, or one example | Nothing |
 | `find_parts` | Motors, propellers or batteries from the catalog | Nothing |
+| `design_airframe` | The best multirotors, in numbers, for a set of requirements | Nothing |
 | `check_airframe` | Hover throttle, thrust to weight, hover time, currents and warnings | Nothing |
 | `tune_airframe` | The safety checks and the gains | Writes `ardumorph.param`, `ardumorph.lua` and `report.md` |
 | `calibrate_airframe` | The measured values against the expected values | Writes a new specification |

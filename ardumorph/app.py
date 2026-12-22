@@ -258,6 +258,12 @@ def parts(kind: str) -> list[dict]:
     return json.loads((Path(__file__).parent / "data" / f"{kind}.json").read_text(encoding="utf-8"))["items"]
 
 
+def design(requirements: dict) -> dict:
+    from .design import design
+
+    return design(requirements)
+
+
 def ports() -> list[str]:
     """The serial ports of this computer (flight controllers on USB), or [] without pyserial."""
     try:
@@ -288,7 +294,7 @@ def upload(files: dict, device: str, dry_run: bool = False) -> dict:
 
 
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": analyze_log, "train": train, "read": tomllib.loads, "write": spec.to_toml,
-             "ports": ports, "upload": upload, "motors": motors, "parts": parts}
+             "ports": ports, "upload": upload, "motors": motors, "parts": parts, "design": design}
 
 
 def call(name: str, arguments: str, progress=None) -> str:

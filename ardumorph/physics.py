@@ -513,7 +513,7 @@ def pack_ends(vehicle: Vehicle, case: MassCase) -> PackEnd:
         omega = np.array([float(pr.omega(d)) for pr, d in zip(props, duty)])
         motor = np.array([max((d * pr.volts - w / pr.kv) / pr.resistance, 0.0) for pr, d, w in zip(props, duty, omega)])
         lift = float(up @ np.array([pr.k_t * w * w for pr, w in zip(props, omega)]))
-        return lift, float(duty @ motor) + spec.avionics_power / volts, duty, motor
+        return lift, float(duty @ motor) + (0.0 if spec.avionics_energy else spec.avionics_power / volts), duty, motor
 
     def loaded(v_open, demand):
         """Bus voltage under the load of a thrust demand: v = v_open - R * I(v)."""
@@ -870,6 +870,11 @@ def warnings(vehicle: Vehicle) -> list[str]:
         if high:  # 1 dB: what the tuner keeps above its gain margin limit
             out.append(f"Air density at {spec.site}: after the density correction of the firmware, the loop gain is above that of the tune, and the gain margin is "
                        f"smaller by as much: {', '.join(high)}. For flights at this site, multiply the P, I and D rate gains of the axis by the number in parentheses.")
+        if spec.avionics_energy and spec.avionics_power and spec.rotors and spec.heli is None:
+            own, flight = 60 * USABLE * spec.avionics_energy / spec.avionics_power, hover_minutes(vehicle, vehicle.min)
+            if own < flight:
+                out.append(f"The avionics battery is empty after {own:.0f} min, before the flight battery ({flight:.0f} min of hover). The flight controller "
+                           "loses its power in flight. Use a larger avionics battery.")
         if spec.esc_current is not None and spec.rotors and spec.heli is None:
             largest = pack_ends(vehicle, vehicle.max).motor_current_max
             if largest > spec.esc_current:
