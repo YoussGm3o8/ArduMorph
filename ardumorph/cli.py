@@ -133,7 +133,7 @@ def _sitl(args):
     for t in out.pop("transitions", []):  # vehicle with a wing
         print(f"transition to {t['to']}: altitude loss {t['loss_m']:.2f} m, gain {t['gain_m']:.2f} m, end speed {t['speed_end_ms']:.1f} m/s, {'; '.join(t['messages'])}")
     for name, value in out.items():
-        print(f"{name}: {value:.3f}")
+        print(f"{name}: {', '.join(f'{x:.3f}' for x in (value if isinstance(value, list) else [value]))}")
 
 
 def _view(args):

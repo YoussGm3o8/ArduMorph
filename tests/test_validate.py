@@ -1,6 +1,7 @@
 """The test flight measures a known loop correctly: the chirp design and the estimator together, in gyro noise and a gust."""
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -99,3 +100,12 @@ def test_the_attitude_error_wraps_the_yaw(monkeypatch):
     att = {"t": t, "DesRoll": 0 * t + 1.0, "Roll": 0 * t, "DesPitch": 0 * t, "Pitch": 0 * t, "DesYaw": 0 * t + 359.0, "Yaw": 0 * t + 1.0}
     monkeypatch.setattr(logs, "read", lambda log, names: {"ATT": att})
     assert validate.attitude_error("log", (2.0, 8.0)) == pytest.approx([1.0, 0.0, 2.0])
+
+
+def test_the_sitl_command_prints_the_attitude_error_of_a_multirotor(monkeypatch, capsys):
+    """Before, the list of roll, pitch and yaw stopped the command with a TypeError after the flight."""
+    from ardumorph import cli
+
+    monkeypatch.setattr(validate, "run", lambda *a: {"drop_climb_m": 0.31, "attitude_max": [0.5, 0.25, 1.0]})
+    cli.main(["sitl", str(Path(__file__).parent.parent / "examples" / "quad10.toml")])
+    assert "drop_climb_m: 0.310" in (out := capsys.readouterr().out) and "attitude_max: 0.500, 0.250, 1.000" in out
