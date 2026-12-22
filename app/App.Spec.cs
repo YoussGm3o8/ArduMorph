@@ -45,6 +45,32 @@ public partial class MainView
              "battery": {"cells": 4}, "aero": {"cruise_ms": 18},
              "wings": [{"span_m": 1.2, "area_m2": 0.24, "incidence_deg": 45, "mass_kg": 0.25, "position_m": [-0.03, 0, -0.03]}]}
             """),
+        ("QuadPlane", """
+            {"name": "quadplane", "frame": {"class": 1, "type": 1, "size_m": 0.72}, "vtol": {"type": "quadplane", "assist_speed_ms": 11.0, "cruise_motor_thrust_n": 25.0}, "mass": {"min_kg": 2.6,
+            "max_kg": 3.2}, "motor": {"kv": 750, "stator_diameter_mm": 28, "stator_height_mm": 10}, "prop": {"diameter_in": 11, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 4}, "aero":
+            {"cruise_ms": 19.0, "airspeed_min_ms": 13.0, "airspeed_max_ms": 28.0, "cd0": 0.032}, "wings": [{"span_m": 2.0, "area_m2": 0.48, "incidence_deg": 2.5, "position_m": [-0.02, 0.0, -0.02],
+            "mass_kg": 0.55}, {"span_m": 0.6, "area_m2": 0.09, "incidence_deg": 0.0, "position_m": [-0.72, 0.0, 0.0], "mass_kg": 0.09}, {"span_m": 0.28, "area_m2": 0.045, "incidence_deg": 0.0,
+            "dihedral_deg": 90.0, "position_m": [-0.74, 0.0, -0.1], "mass_kg": 0.06}], "surfaces": [{"type": "aileron", "wing": 0, "span_fraction": [0.45, 0.9], "chord_fraction": 0.25, "max_deg": 20.0,
+            "tau_s": 0.04}, {"type": "elevator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04}, {"type": "rudder", "wing": 2, "span_fraction": [0.0,
+            0.95], "chord_fraction": 0.35, "max_deg": 25.0, "tau_s": 0.04}]}
+            """),
+        ("Tiltrotor", """
+            {"name": "tiltrotor", "frame": {"class": 1, "type": 1, "size_m": 0.72}, "vtol": {"type": "tiltrotor", "tilt_mask": 5, "tilt_type": 2, "tilt_max_deg": 45, "tilt_rate_dps": 60,
+            "assist_speed_ms": 11.0}, "mass": {"min_kg": 2.5, "max_kg": 3.1}, "motor": {"kv": 750, "stator_diameter_mm": 28, "stator_height_mm": 10}, "prop": {"diameter_in": 11, "pitch_in": 8.0,
+            "blades": 2}, "battery": {"cells": 4}, "aero": {"cruise_ms": 16.0, "airspeed_min_ms": 13.0, "cd0": 0.03}, "wings": [{"span_m": 1.9, "area_m2": 0.44, "incidence_deg": 2.0, "position_m":
+            [-0.03, 0.0, -0.02], "mass_kg": 0.5}, {"span_m": 0.36, "area_m2": 0.055, "incidence_deg": 0.0, "dihedral_deg": 35.0, "position_m": [-0.68, 0.14, -0.08], "mass_kg": 0.05}, {"span_m": 0.36,
+            "area_m2": 0.055, "incidence_deg": 0.0, "dihedral_deg": -35.0, "position_m": [-0.68, -0.14, -0.08], "mass_kg": 0.05}], "surfaces": [{"type": "aileron", "wing": 0, "span_fraction": [0.45,
+            0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}, {"type": "ruddervator", "wing": 1, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04},
+            {"type": "ruddervator", "wing": 2, "span_fraction": [0.0, 0.95], "chord_fraction": 0.35, "max_deg": 22.0, "tau_s": 0.04}]}
+            """),
+        ("Biplane tailsitter", """
+            {"name": "tandem", "frame": {"class": 1, "type": 1}, "mass": {"min_kg": 1.6, "max_kg": 1.9, "arm_kg": 0.02, "body_size_m": [0.09, 0.09, 0.2], "payload_position_m": [0.0, 0.0, 0.03],
+            "payload_size_m": [0.07, 0.07, 0.08]}, "battery": {"cells": 4, "mass_kg": 0.47, "position_m": [0.0, 0.0, 0.05], "size_m": [0.045, 0.035, 0.14]}, "motor": {"kv": 1100, "resistance_ohm":
+            0.117, "no_load_current_a": 0.5, "mass_kg": 0.075, "stator_diameter_mm": 22}, "prop": {"diameter_in": 9, "pitch_in": 7, "blades": 2, "mass_kg": 0.012}, "esc": {"telemetry": false}, "aero":
+            {"cruise_ms": 16}, "wings": [{"span_m": 0.6, "area_m2": 0.168, "incidence_deg": 90, "position_m": [0.25, 0.0, -0.005], "mass_kg": 0.13}, {"span_m": 0.6, "area_m2": 0.168, "incidence_deg":
+            90, "position_m": [-0.25, 0.0, -0.005], "mass_kg": 0.13}], "motors": [{"position_m": [0.25, 0.3, -0.105], "spin": "ccw"}, {"position_m": [-0.25, -0.3, -0.105], "spin": "ccw"}, {"position_m":
+            [0.25, -0.3, -0.105], "spin": "cw"}, {"position_m": [-0.25, 0.3, -0.105], "spin": "cw"}]}
+            """),
         ("Helicopter 500 (Example)", """
             {"name": "heli500", "frame": {"class": 6, "type": 0}, "mass": {"min_kg": 2.2, "max_kg": 2.8}, "heli": {"rotor_diameter_m": 0.97, "blades": 2, "blade_chord_m": 0.042, "blade_mass_kg": 0.065, "head_rpm": 2200, "cyclic_max_deg": 9, "collective_max_deg": 12, "servo_tau_s": 0.03, "rotor_height_m": 0.14, "tail_arm_m": 0.62}}
             """),
