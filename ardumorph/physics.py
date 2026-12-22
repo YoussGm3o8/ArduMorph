@@ -214,9 +214,12 @@ def mass_properties(spec: Spec, payload: float):
         rotor_mass = spec.heli.blades * spec.heli.blade_mass * (2 if spec.heli.dual_separation else 1)
     body = spec.mass_min - rotor_mass - n * spec.arm_mass - spec.battery_mass - sum(w.mass for w in spec.wings)
     if body <= 0:
-        for name, mass in (("motor.mass_kg", spec.motor_mass), ("prop.mass_kg", spec.prop_mass), ("mass.arm_kg", spec.arm_mass), ("battery.mass_kg", spec.battery_mass),
+        source = {"motor.mass_kg": "motor.stator_diameter_mm and motor.stator_height_mm", "prop.mass_kg": "prop.diameter_in"}
+        rotors = [("motor.mass_kg", spec.motor_mass), ("prop.mass_kg", spec.prop_mass)] if n else []  # else the masses are not from the user
+        for name, mass in (*rotors, ("mass.arm_kg", spec.arm_mass), ("battery.mass_kg", spec.battery_mass),
                            *((f"wings[{i}].mass_kg", w.mass) for i, w in enumerate(spec.wings))):
             if mass >= spec.mass_min:
+                name = f"the estimate from {source[name]}" if name in spec.estimated and name in source else name
                 raise SpecError(f"{name} ({mass:.4g} kg) must be less than mass.min_kg ({spec.mass_min:.4g} kg)")
         raise SpecError(f"mass.min_kg is less than motors + props + arms + battery + wings by {-body:.3f} kg")
     # (mass, centre, inertia about own centre)

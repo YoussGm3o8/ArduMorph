@@ -592,6 +592,8 @@ public class EaseOfUseTests
             await me.Click(me.Find<Button>("+ Override motor"));
             await Wrong("Pitch (in)", "40", "", "Prop (in)", "Pitch (in)");  // the fields of the override, not of the main propeller
             await Wrong("KV", ".", "");
+            await Wrong("Motor #", "0", "1");
+            await Wrong("Cant (°)", "90", "");
 
             var examples = me.All<ComboBox>().First(b => Pilot.Name(b) == "Example");
             examples.SelectedIndex = examples.Items.IndexOf("Fixed-wing plane");
