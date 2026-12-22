@@ -377,46 +377,52 @@ public partial class MainView
                 ? "Warning: in the large-disturbance check the tune touches the ground. Do not fly it; read the report."
                 : $"Warning: the tune fails the large-disturbance check (attitude error {(double)dist["error"]!:0.0}° of {(double)dist["limit"]!:0.0}°, hard stop {(double)dist["dash"]!:0.0}° of {(double)dist["dash_limit"]!:0.0}°). Read the report before flight."
             : null;
-        var step3 = hasLua ? "3." : "2.";
-        var step4 = hasLua ? "4." : "3.";
+        // "#. ": a step. The numbers come at the end.
+        const string others = "#. Do the setup that ArduMorph does not do, in your ground station: ";
+        const string calibrations = "accelerometer, compass, radio and ESC calibration, battery monitor, flight modes and failsafes.";
+        var load = Desktop ? $"Click the arrow of Export tune, then Upload to flight controller. It loads ardumorph.param{(hasLua ? " and ardumorph.lua" : "")} and reboots. Without it, load"  : "Load";
+        var script = hasLua ? (Desktop ? "#. Confirm the message \"ArduMorph adapter loaded\". If you did not use the upload, first copy ardumorph.lua to APM/scripts on the SD card and reboot."
+            : "#. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\".") : null;
         string?[] lines = isHeli
             ? [
                 headline,
                 (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
-                "1. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7, then load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
-                hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"." : null,
-                $"{step3} With the blades off, check on the bench the swashplate directions for cyclic and collective, the pitch range, the tail rotor direction and the head-speed governor.",
+                $"{others}{calibrations}",
+                $"#. Remove the main and tail blades, or disconnect the motor. Flash ArduCopter-Heli 4.7. {load} ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params).",
+                script,
+                $"#. With the blades off, check on the bench the swashplate directions for cyclic and collective, the pitch range, the tail rotor direction and the head-speed governor.",
                 first && canCalibrate
-                    ? $"{step4} Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log."
-                    : $"{step4} Hover with care.",
+                    ? $"#. Hover for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log."
+                    : "#. Hover with care.",
             ]
             : [
                 headline,
                 (bool)r["maiden"]! ? "Warning: this airframe is outside the training range of the model. Do the first hover with care." : null,
                 disturbance,
-                "1. Remove propellers. Load ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
+                $"{others}{calibrations}",
+                $"#. Remove propellers. {load} ardumorph.param in Mission Planner (Config → Full Parameter List → Load from file → Write Params)."
                     + (wing && hasMultirotorMotors ? (isTiltrotor
                         ? " Reboot after Q_ENABLE = 1, load and write again, then reboot once more after Q_TILT_ENABLE = 1 and write a final time."
                         : " Reboot, then load and write once more after Q_ENABLE = 1.") : ""),
-                hasLua ? "2. Copy ardumorph.lua to APM/scripts on the SD card, reboot, and confirm \"ArduMorph adapter loaded\"."
-                    + ((bool)r["lua_mixer"]! ? " Required for custom mixing." : "") : null,
+                script + (hasLua && (bool)r["lua_mixer"]! ? " Required for custom mixing." : ""),
                 isPlane
-                    ? $"{step3} Check the control-surface directions and throws on the bench before the first flight."
-                    : $"{step3} Run Motor Test (Setup → Optional Hardware) and check each motor letter and spin direction.{benchExtra}",
+                    ? "#. Check the control-surface directions and throws on the bench before the first flight."
+                    : $"#. Run Motor Test (Setup → Optional Hardware) and check each motor letter and spin direction.{benchExtra}",
                 isPlane ? null :
-                    wing ? $"{step4} Hover first, then fly the first transition with height to spare." :
-                    first && canCalibrate ? $"{step4} " + (vanesOrTilt ? "Check the vane and tilt-servo directions on the bench. Then hover" : "Hover") + " for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
-                    vanesOrTilt ? $"{step4} Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
-                    $"{step4} Fly with care.",
+                    wing ? "#. Hover first, then fly the first transition with height to spare." :
+                    first && canCalibrate ? "#. " + (vanesOrTilt ? "Check the vane and tilt-servo directions on the bench. Then hover" : "Hover") + " for 30 s in AltHold without payload, at least 25 s in the air. Give 4 quick inputs on roll, pitch and yaw, then click Calibrate from log." :
+                    vanesOrTilt ? "#. Check the vane and tilt-servo directions on the bench before the first flight, then fly with care." :
+                    "#. Fly with care.",
             ];
-        var kept = lines.Where(s => s != null).Select(s => s!).ToArray();
-        lastSummary = string.Join("\n", kept);
+        var kept = lines.Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).ToArray();
+        var number = 0;
+        lastSummary = string.Join("\n", kept.Select(s => s.StartsWith("#. ") ? $"{++number}{s[1..]}" : s));
         lastReport = (string?)outFiles["report.md"];
         showingReport = false;
         result.Text = "";
         outputDrawer.IsVisible = false;
-        var steps = kept.Where(s => s.Length > 2 && char.IsDigit(s[0]) && s[1] == '.').ToArray();
-        ShowTune(r, d, headline, [.. kept.Skip(1).Except(steps)], [.. steps.Select(s => s[2..].TrimStart())], outFiles);
+        var steps = kept.Where(s => s.StartsWith("#. ")).ToArray();
+        ShowTune(r, d, headline, [.. kept.Skip(1).Except(steps)], [.. steps.Select(s => s[3..])], outFiles);
         Draw(Motors(r), (double)r["prop_m"]!, true, (bool)r["lua_mixer"]!);
     }
 
