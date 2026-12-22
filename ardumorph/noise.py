@@ -19,6 +19,7 @@ STAYS = 3.0  # dB. When the motors change speed, a motor line loses more than th
 # reference set (tests/noise_flights.py): modes -1.5 to 2.3 dB, motor lines 3.7 dB and more
 MODE_BAND = (10.0, 250.0)  # Hz: below is the motion of the vehicle, above no mode has an effect on the control loop
 MIN_WIDTH = 0.015  # half-power width of a mode over its frequency: 0.75% damping. A thinner line is not a part of the frame
+THIN = 0.9  # share of the power near a peak in 5 frequency steps of the 4 s windows: a line has 1.0, and the modes of the reference set 0.74 or less
 MAX_WIDTH = 0.25  # half-power width of a mode over its frequency. A wider peak is the control loop
 IDLE = 0.02  # throttle: below this the vehicle does not fly. A light racer hovers at 0.05
 MIN_WINDOWS = 12  # of the hover: 6 s. Fewer can be the time between two hovers with two payloads
@@ -571,7 +572,7 @@ def _doubt(flight, spectra, motors, comb) -> str:
     hz, centres = np.array([p["hz"] for p in motors]), [c for k in flight.notches for c in k["centres"][:1]]
     if flight.source == BATCHES and flight.f[1] > COARSE * hz.min():
         return f"a gyro batch is too short: its frequency step is {flight.f[1]:.1f} Hz"
-    if flight.source == RATE_ONLY and any(abs(c / hz.mean() - 1) < 0.1 for c in centres):
+    if flight.source == RATE_ONLY and "motor" in motors[0] and any(abs(c / hz.mean() - 1) < 0.1 for c in centres):
         return ""  # the lines are where the notch is
     speeds = np.repeat(flight.speed[:, None], len(hz), 1)  # [W, motors] over the hover
     if flight.telemetry is not None and "motor" in motors[0]:
@@ -586,10 +587,11 @@ def _doubt(flight, spectra, motors, comb) -> str:
         direct, *folded = (np.median([[height(w, _fold(true * k, flight.hz)) for true, k in zip(lines, speeds[w])] for w in changed])
                            for lines in (hz, flight.hz - hz, flight.hz + hz))
         if max(folded) > direct + 5:
-            return "the motors turn faster than half the log rate"
+            return "the motors can turn faster than half the log rate"
     if flight.source != RATE_ONLY:
         return ""
-    hidden = "motor" not in motors[0] or db(np.abs(gain(flight, hz)) ** 2).min() < HIDDEN_DB  # or lines that are not in agreement with the motor outputs
+    # lines that the motor outputs do not confirm: one can be right, with the lines of the other motors hidden
+    hidden = "motor" not in motors[0] or db(np.abs(gain(flight, hz)) ** 2).min() < HIDDEN_DB
     for centre in centres if comb is not None else ():
         hidden |= _teeth(flight, comb, np.log(centre / comb[0].mean()) + np.linspace(-0.08, 0.08, 65))[1].mean(1).max() > 6
     return "the filters hide a part of the noise" if hidden else "" if len(changed) else "the motor speed did not change"
@@ -663,8 +665,8 @@ def lines(flight) -> dict:
     motors = _rotors(flight, mean, comb) or _motors(every)
     if doubt := _doubt(flight, mean, motors, comb):
         return {"motors": [], "mode": None, "why": doubt, "doubt": doubt, "peaks": every}
-    if not motors or flight.source == RATE_ONLY and "motor" not in motors[0]:
-        return {"motors": motors, "mode": None, "why": "without a line of each motor, a motor line and a mode look the same", "doubt": "", "peaks": every, "comb": comb}
+    if not motors:
+        return {"motors": [], "mode": None, "why": "without a line of each motor, a motor line and a mode look the same", "doubt": "", "peaks": every, "comb": comb}
     found, why, lines = [], "", [k * m["hz"] for m in motors for k in (1, 2, 3)]
 
     def of_motor(p):
@@ -704,6 +706,16 @@ def lines(flight) -> dict:
             abs(float(_fold(flight.gyro_hz + sign * q["hz"], flight.hz)) - p["hz"]) < max(p["width"], 2.5 * f[1]) for sign in (1, -1))
         motor = lambda q: any(abs(q["hz"] - x) < max(0.03 * x, 2.5 * f[1]) for x in lines)  # is_copy has judged these
         found = [p for p in found if not any(copy_of(p, q) for q in logged if not motor(q))]
+
+    def thin(p):
+        """p is a line that the motors do not change: a fan, a power supply. The windows of 1 s do not show this below 100 Hz."""
+        at, power = flight.slow
+        near = np.abs(at / p["hz"] - 1) < 0.06
+        top = at[near][np.argmax(power[near])]
+        return power[np.abs(at - top) < 2.5 * at[1]].sum() > THIN * power[near].sum()
+
+    if flight.slow and (thick := [p for p in found if not thin(p)]) != found:
+        found, why = thick, "a thin line that stays when the motors change speed is not a part of the frame"
     best = max(found, key=lambda p: p["over"], default=None)
     first = np.cumsum(steady) <= steady.sum() / 2
     if best and not (repeats(best, steady & first) and repeats(best, steady & ~first)):
@@ -761,7 +773,7 @@ def _round(x):
 
 
 def _multiple(flight, found) -> int:
-    """k when lines are also at k times the motor lines, and these can be the motors: a loose part can turn at 1/k of the motor speed, and
+    """k when lines are also at k times the motor lines (or the log ends below them), and these can be the motors: a loose part can turn at 1/k of the motor speed, and
     its line looks like the motor line, with the true motor line as its blade-pass line. 1: no such lines, or the log shows what is true."""
     motors, comb = found["motors"], found["comb"]
     hz = np.array([p["hz"] for p in motors])
@@ -769,12 +781,13 @@ def _multiple(flight, found) -> int:
         return 1
     each = [p["motor"] for p in motors]
     height = lambda x: np.array([comb[1][i][np.abs(flight.f / at - 1) < 0.02].max(initial=-20.0) for i, at in zip(each, x)])
-    lines = [k for k in (2, 3, 4) if k * hz.max() < 0.48 * flight.hz and height(k * hz).min() > MIN_DB]
+    seen = lambda k: k * hz.max() < 0.48 * flight.hz
+    lines = [k for k in (2, 3, 4) if not seen(k) or height(k * hz).min() > MIN_DB]  # lines that can be there
     rpm = None if flight.telemetry is None else np.array([np.median(flight.commands[i][flight.steady]) for i in each])
     is_motor = lambda k: np.abs(rpm / (k * hz) - 1).max() < AGREES if rpm is not None else any(abs(c / (k * hz.mean()) - 1) < 0.1 for n in flight.notches for c in n["centres"][:1])
     if is_motor(1):
         return 1
-    return next((k for k in lines if is_motor(k) or height(k * hz).mean() > height(hz).mean() + TWICE_DB), 1)
+    return next((k for k in lines if is_motor(k) or seen(k) and height(k * hz).mean() > height(hz).mean() + TWICE_DB), 1)
 
 
 def _poles(flight, motors) -> tuple[str, dict]:
