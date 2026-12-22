@@ -1000,9 +1000,9 @@ public class SpecRoundTripTests
             Assert.Equal([true, false], dry);
             Assert.Contains("Uploaded 46 parameters", view.ResultTextForTest);
             Assert.Null(view.UploadButtonForTest);
-            await view.InvokeCompareForTest("COM9", files);  // a weak radio link: the upload stays possible, and it says what is missing
+            await view.InvokeCompareForTest("COM9", files);  // a weak radio link: an upload would stop at the same place
             Assert.Contains("No comparison with COM9", view.ResultTextForTest);
-            Assert.Equal("Upload without a comparison", view.UploadButtonForTest);
+            Assert.Null(view.UploadButtonForTest);
         }
         finally
         {
@@ -1030,10 +1030,6 @@ public class SpecRoundTripTests
             await view.InvokeUndoForTest("COM3");
             Assert.Equal(["undo"], calls);  // no comparison
             Assert.Contains("There is no upload to undo", view.ResultTextForTest);
-            Assert.Null(view.UploadButtonForTest);
-            undo = """{"result":{"when":"2026-12-22 08:38","folder":null}}""";
-            await view.InvokeUndoForTest("COM3");
-            Assert.Contains("The upload of 2026-12-22 08:38 has no undo", view.ResultTextForTest);
             Assert.Null(view.UploadButtonForTest);
             undo = """{"result":{"when":"2026-12-22 08:38","folder":"C:/undo_1"}}""";
             await view.InvokeUndoForTest("COM3");

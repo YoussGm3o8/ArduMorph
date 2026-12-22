@@ -1,6 +1,7 @@
 """ardumorph upload without a vehicle: a fake MAVLink link whose new parameters appear after a reboot."""
 
 import io
+import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -10,7 +11,7 @@ import pytest
 from ardumorph import upload
 
 LUA = "/APM/scripts/ardumorph.lua"
-REAL_ID = upload._vehicle_id
+REAL_ID, REAL_LIST = upload._vehicle_id, upload._param_values
 
 
 class FakeFtp:
@@ -79,6 +80,7 @@ class FakeLink:
 def _setup(monkeypatch, tmp_path, link, after_reboot=()):
     (tmp_path / "ardumorph.param").write_text("ATC_RAT_RLL_P,0.1  # c\nSCR_ENABLE,1\nINS_HNTCH_FREQ,80.5\n", encoding="utf-8")
     monkeypatch.setattr(upload, "_connect", lambda *_: link)
+    monkeypatch.setattr(upload, "_param_values", lambda m, *a: REAL_LIST(m, *a) if hasattr(m, "param_fetch_all") else {name: m.values.get(name, 0.0) for name in m.known})
 
     def reboot(m, *_):
         m.reboots += 1
@@ -206,14 +208,13 @@ def test_a_failed_upload_names_the_backup_and_a_dry_run_names_the_script(monkeyp
         upload.upload(tmp_path, "fake", log=lambda *_: None)
 
 
-def test_an_incomplete_list_means_no_backup_and_the_upload_goes_on(monkeypatch, tmp_path):
+def test_an_incomplete_list_stops_the_upload(monkeypatch, tmp_path):
     link = ListingLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
     link.param_fetch_all = lambda: setattr(link, "listing", [_msg(param_id="SCR_ENABLE", param_count=9, param_index=0, param_value=1.0)])
     _setup(monkeypatch, tmp_path, link)
-    lines = []
-    assert upload.upload(tmp_path, "fake", log=lines.append, backup_dir=tmp_path)["backup"] is None
-    assert not list(tmp_path.glob("backup_*.param"))
-    assert any("no backup" in line for line in lines)
+    with pytest.raises(RuntimeError, match="full parameter list"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None, backup_dir=tmp_path)
+    assert link.values == {} and not list(tmp_path.glob("backup_*.param"))
 
 
 @pytest.mark.parametrize("key", ["MOT_BAT_VOLT_MAX", "Q_M_BAT_VOLT_MAX"])
@@ -298,6 +299,7 @@ def test_the_frame_class_waits_for_the_tilt_type(monkeypatch, tmp_path):
         return m
 
     monkeypatch.setattr(upload, "_reboot", reboot)
+    monkeypatch.setattr(upload, "_param_values", lambda m: dict.fromkeys(m.known, 0.0))
     upload.upload(tmp_path, "fake", log=lambda *_: None)
     assert frame_class_at_reboot[0] is None and link.values == {"Q_FRAME_CLASS": 10.0, "Q_TILT_ENABLE": 1.0, "Q_TILT_TYPE": 3.0}
 
@@ -340,9 +342,6 @@ def test_the_upload_returns_its_warnings(monkeypatch, tmp_path):
     link.known.add("MOT_BAT_VOLT_MAX")
     result = upload.upload(tmp_path, "fake", log=lambda *_: None)
     assert result["backup"] and [w for w in result["warnings"] if "BATT_MONITOR" in w]
-    monkeypatch.setattr(upload, "_param_values", lambda _m: None)
-    result = upload.upload(tmp_path, "fake", log=lambda *_: None)
-    assert result["backup"] is None and any("no backup" in w for w in result["warnings"])
 
 
 def test_lost_parameters_are_asked_for_by_index(monkeypatch, tmp_path):
@@ -482,30 +481,16 @@ def test_a_board_without_an_sd_card_takes_a_tune_without_a_script(monkeypatch, t
     assert result["set"] == 3 and any(LUA in w for w in result["warnings"])
 
 
-def test_no_parameter_list_means_no_undo_and_the_app_offers_no_older_one(monkeypatch, tmp_path):
-    from ardumorph import app
-
-    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-    keep = tmp_path / "ArduMorph" / "backups"
-    link = ListingLink(OLD, current=OLD)
-    _setup(monkeypatch, tmp_path, link)
-    first = upload.upload(tmp_path, "fake", log=lambda *_: None, backup_dir=keep)["undo"]
-    assert app.undo("fake")["folder"] == first
-    blind = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
-    _setup(monkeypatch, tmp_path, blind)
-    for _ in range(2):  # such an upload has no undo, so it does not stop the next one
-        assert upload.upload(tmp_path, "fake", log=lambda *_: None, backup_dir=keep)["undo"] is None
-    last = app.undo("fake")
-    assert last["folder"] is None and last["when"] > first[-15:-11]
-
-
-def test_no_parameter_list_and_an_old_script_stop_the_upload(monkeypatch, tmp_path):
+@pytest.mark.parametrize("card", [{}, {LUA: b"-- old"}])
+def test_no_parameter_list_stops_the_upload(monkeypatch, tmp_path, card):
+    """Without the list there is no undo. Before, an upload without an old script continued: after a cut and a retry, the undo folder had a mix."""
     link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
-    link.card = {LUA: b"-- old"}
+    link.card = dict(card)
     _setup(monkeypatch, tmp_path, link)
+    monkeypatch.setattr(upload, "_param_values", lambda *_: None)
     with pytest.raises(RuntimeError, match="full parameter list.*[Nn]othing was set"):
         upload.upload(tmp_path, "fake", log=lambda *_: None)
-    assert link.values == {} and link.card == {LUA: b"-- old"}
+    assert link.values == {} and link.card == card and not list(tmp_path.glob("undo_*"))
 
 
 def _broken(*_):
@@ -645,6 +630,44 @@ def test_after_any_number_of_failed_tries_the_undo_goes_back_to_before_the_first
     assert {n: link.current[n] for n in start} == start and link.card == {LUA: b"-- old"}
 
 
+def test_a_newer_upload_to_an_unknown_vehicle_does_not_hide_the_failed_one(monkeypatch, tmp_path):
+    """Before, the retry then saved a mix, and its undo left values of two tunes with no warning."""
+    from ardumorph import app
+
+    link, run = _live(monkeypatch, tmp_path, A=1.0, B=2.0)
+    run({"A": 10, "B": 20}, breaks=1)
+    (failed,) = (tmp_path / "ArduMorph" / "backups").glob("undo_*")
+    other = failed.with_name("undo_29991231_235959")
+    other.mkdir()
+    (other / "undo.json").write_text(json.dumps(upload._undo_info(failed) | {"vehicle": "", "when": "2999-12-31 23:59:59", "finished": True}))
+    result = run({"A": 10, "B": 20})
+    assert result["undo"] == str(failed)
+    run(str(failed))
+    assert (link.current["A"], link.current["B"]) == (1.0, 2.0)
+    assert app.undo("fake")
+
+
+@pytest.mark.parametrize("wrote", [True, False])
+def test_an_undo_stops_when_the_script_of_the_last_upload_cannot_be_read(monkeypatch, tmp_path, wrote):
+    """The script of an upload that ended at the last reboot starts later: the undo must not leave it with the old gains. A board without
+    an SD card has no MAVFTP: the undo of a tune without a script works there."""
+    link, run = _live(monkeypatch, tmp_path, A=1.0)
+    link.card = {}
+    if not wrote:
+        link.ftp_fails = {"get": 1}
+    files = {"ardumorph.param": "A,10\n"} | ({"ardumorph.lua": "-- AMRF_"} if wrote else {})
+    monkeypatch.setattr(upload, "_script_runs", lambda _m: False)
+    from ardumorph import app
+    folder = app.upload(files, "fake")["undo"]
+    link.ftp_fails = {"get": 1}
+    if wrote:
+        with pytest.raises(ValueError, match="[Nn]othing was set"):
+            app.upload(folder, "fake")
+    else:
+        app.upload(folder, "fake")
+    assert link.current["A"] == (10.0 if wrote else 1.0)
+
+
 def test_an_undo_that_breaks_off_is_offered_again(monkeypatch, tmp_path):
     """Before, "Undo the last upload" then put back the tune that the user wanted to undo."""
     from ardumorph import app
@@ -688,10 +711,14 @@ def test_a_vehicle_without_an_id_never_gets_the_values_of_another_one(monkeypatc
     before = (failed / "ardumorph.param").read_text(), upload._undo_info(failed)
     link.uid, link.current["A"] = "", 7.0  # another vehicle
     assert app.undo("fake") is None
+    for files in ({"ardumorph.param": "A,10\n"}, str(failed)):  # it can also be the first vehicle: the ID was lost
+        with pytest.raises(ValueError, match="ID of the vehicle did not arrive.*Nothing was set"):
+            app.upload(files, "fake")
+    assert link.current["A"] == 7.0
+    failed.rename(tmp_path / "elsewhere")  # what the message says for a vehicle without an ID
     result = run({"A": 10, "B": 20})
-    assert result["undo"] != str(failed) and any("not known" in w for w in result["warnings"])
-    assert app.undo("fake")["folder"] == result["undo"]
-    run(str(failed))  # on purpose
+    assert any("not known" in w for w in result["warnings"]) and app.undo("fake")["folder"] == result["undo"]
+    failed = tmp_path / "elsewhere"
     assert ((failed / "ardumorph.param").read_text(), upload._undo_info(failed)) == before and not before[1]["finished"]
 
 

@@ -340,7 +340,7 @@ def upload(files: dict | str, device: str, dry_run: bool = False) -> dict:
 
 def undo(device: str | None = None) -> dict | None:
     """The last upload to the vehicle at device (None: to any vehicle): {"when": its time, "folder": its undo folder}. The upload of this folder
-    is the undo. "folder" is None after an upload that had no parameter list."""
+    is the undo."""
     from pathlib import Path
 
     from . import upload as uploader
@@ -353,7 +353,7 @@ def undo(device: str | None = None) -> dict | None:
     path, info = folders[-1]
     if not info["finished"] and info["undoes"] and (again := uploader._undo_info(info["undoes"])):  # an undo that broke off: the same undo again
         path, info = Path(info["undoes"]), again
-    return {"when": info["when"], "folder": str(path) if (path / "ardumorph.param").is_file() else None}
+    return {"when": info["when"], "folder": str(path)}
 
 
 FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": analyze_log, "train": train, "read": tomllib.loads, "write": spec.to_toml,

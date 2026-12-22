@@ -191,11 +191,11 @@ def _write(path, text):
 
 def _undo_info(folder, warn=lambda _text: None) -> dict | None:
     """undo.json of an undo folder, or None: {"vehicle": ID of the board or "", "when": time of the last try, "finished": the upload is complete,
-    "absent": names that the firmware did not have, "undoes": the undo folder that this upload loads, or None}."""
+    "absent": names that the firmware did not have, "undoes": the undo folder that this upload loads, or None, "script": the upload writes one}."""
     path = Path(folder) / "undo.json"
     try:
         info = json.loads(path.read_text(encoding="utf-8"))
-        return {key: info[key] for key in ("vehicle", "when", "finished", "absent", "undoes")}
+        return {key: info[key] for key in ("vehicle", "when", "finished", "absent", "undoes", "script")}
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError):
@@ -209,10 +209,10 @@ def undo_folders(folder, vehicle=None, warn=lambda _text: None) -> list:
     return sorted(((path, info) for path, info in found if info and (vehicle is None or info["vehicle"] in ("", vehicle))), key=lambda x: (x[1]["when"], x[0]))
 
 
-def _save_undo(current, values, script, folder, vehicle, undoes, failed, kept) -> tuple:
+def _save_undo(current, values, script, writes, folder, vehicle, undoes, failed, kept) -> tuple:
     """Write folder/undo_<time>/: ardumorph.param with the old values of the parameters that the upload changes, the old ardumorph.lua when
-    there is one, and undo.json. An upload of this folder is the undo. Without a parameter list (None) only undo.json: there is no undo.
-    failed: [(path, undo.json)] of an upload that did not finish, with the old values kept. This upload continues it: they stay, and only names
+    there is one, and undo.json. An upload of this folder is the undo.
+    writes: this upload has a script. failed: [(path, undo.json)] of an upload that did not finish, with the old values kept. This upload continues it: they stay, and only names
     that are not there come in. Returns (path, undo.json)."""
     now = time.localtime()
     if failed:
@@ -226,11 +226,10 @@ def _save_undo(current, values, script, folder, vehicle, undoes, failed, kept) -
         info = {"vehicle": vehicle, "absent": []}
         if script is not None:
             (path / "ardumorph.lua").write_bytes(script)
-    if current is not None:
-        added = {name: old for name, old, _ in _changes(current, values) if name not in kept and name not in info["absent"]}
-        info["absent"] += [name for name, old in added.items() if old is None]
-        _write(path / "ardumorph.param", "".join(f"{name},{old:.9g}\n" for name, old in (kept | added).items() if old is not None))
-    info |= {"when": time.strftime("%Y-%m-%d %H:%M:%S", now), "finished": current is None, "undoes": undoes}
+    added = {name: old for name, old, _ in _changes(current, values) if name not in kept and name not in info["absent"]}
+    info["absent"] += [name for name, old in added.items() if old is None]
+    _write(path / "ardumorph.param", "".join(f"{name},{old:.9g}\n" for name, old in (kept | added).items() if old is not None))
+    info |= {"when": time.strftime("%Y-%m-%d %H:%M:%S", now), "finished": False, "undoes": undoes, "script": writes or info.get("script", False)}
     _write(path / "undo.json", json.dumps(info))
     return path, info
 
@@ -340,39 +339,39 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
         if info and not (vehicle and info["vehicle"] == vehicle):
             warnings.append("this undo folder can be from another vehicle: check its values")
         # the last upload when it did not finish, but never one that can be to another vehicle
-        failed = [x for x in undo_folders(folder, vehicle, warnings.append)[-1:] if vehicle and x[1]["vehicle"] == vehicle and not x[1]["finished"]]
+        earlier = [x for x in undo_folders(folder, None, warnings.append) if x[1]["vehicle"] and x[1]["vehicle"] == (vehicle or x[1]["vehicle"])]
+        failed = [x for x in earlier[-1:] if not x[1]["finished"]] if vehicle else []
+        open_ones = [str(x[0]) for x in earlier if not x[1]["finished"]]
+        if open_ones and not vehicle:  # it can be this vehicle: a new undo folder would then save a mix of two tunes
+            raise RuntimeError(f"the ID of the vehicle did not arrive, and an earlier upload did not finish: try again, or use USB. If that upload was "
+                               f"to another vehicle and this one has no ID, move {' and '.join(open_ones)} to another place")
         kept = read_param_file(failed[0][0] / "ardumorph.param") if failed else {}
-        current = _param_values(m) if hasattr(m, "param_fetch_all") else None
-        if current is None and dry_run:
-            raise RuntimeError("the vehicle did not send its full parameter list: try again, or use USB")
+        current = _param_values(m)
+        if current is None:
+            raise RuntimeError("the vehicle did not send its full parameter list, so an undo is not possible: try again, or use USB")
         old, old_script = None, None
         try:
             old, old_script = _old_script(m)
         except RuntimeError as error:
-            if current is None or "AMRF_ENABLE" in current or script is not None:
+            if "AMRF_ENABLE" in current or script is not None or any(x[1]["script"] for x in earlier[-1:]):  # the script of the last upload can start at the next boot
                 raise RuntimeError(f"{error}: try again, or use USB") from error
             warnings.append(f"{error}. If the SD card has this file, remove it")  # no script runs: a board without an SD card or MAVFTP
-        if current is None:
-            if old or failed:
-                raise RuntimeError("the vehicle did not send its full parameter list, so an undo is not possible: try again, or use USB")
-            warnings.append("no backup and no undo: the vehicle did not send its full parameter list")
-        else:
-            if "AMRF_ENABLE" in current:  # the list shows the gains in RAM. The names in kept have no old value on the vehicle: a try before this one set them
-                if old and current["AMRF_ENABLE"] >= 1:
-                    saved = _saved_gains(old_script.decode("utf-8", "replace"))
-                    current |= {name: value for name, value in saved.items() if name in current and name not in kept}
-                elif dry_run:
-                    warnings.append("ardumorph.lua is off (AMRF_ENABLE) or gone: the old gains in this list can be from RAM. The upload first reboots to read the saved ones")
-                else:
-                    log("reboot: RAM can have the gains of a script that is off, and the undo needs the saved gains")
-                    m = _reboot(m, device, baud)
-                    current = _list_after_reboot(m, current.keys())
-            if info:  # also the values that a failed upload in between changed
-                values = {name: value for name, value in kept.items() if name in current} | values
-            backup, changes = _backup(current, folder, log), _changes(current, values)
-            warnings += _battery_warning(current, values)
-            for name, was, new in changes:
-                log(f"{name}: {new:g}" if was is None else f"{name}: {was:g} -> {new:g}")
+        if "AMRF_ENABLE" in current:  # the list shows the gains in RAM. The names in kept have no old value on the vehicle: a try before this one set them
+            if old and current["AMRF_ENABLE"] >= 1:
+                saved = _saved_gains(old_script.decode("utf-8", "replace"))
+                current |= {name: value for name, value in saved.items() if name in current and name not in kept}
+            elif dry_run:
+                warnings.append("ardumorph.lua is off (AMRF_ENABLE) or gone: the old gains in this list can be from RAM. The upload first reboots to read the saved ones")
+            else:
+                log("reboot: RAM can have the gains of a script that is off, and the undo needs the saved gains")
+                m = _reboot(m, device, baud)
+                current = _list_after_reboot(m, current.keys())
+        if info:  # also the values that a failed upload in between changed
+            values = {name: value for name, value in kept.items() if name in current} | values
+        backup, changes = _backup(current, folder, log), _changes(current, values)
+        warnings += _battery_warning(current, values)
+        for name, was, new in changes:
+            log(f"{name}: {new:g}" if was is None else f"{name}: {was:g} -> {new:g}")
         removed = old if script is None else None
         for text in warnings:
             log(f"warning: {text}")
@@ -386,10 +385,9 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                     "warnings": warnings, "changes": changes}
         if m.motors_armed():  # before the undo folder: the newest one is for the last upload that set something
             raise RuntimeError("the vehicle is armed: disarm it and upload again")
-        path, last = _save_undo(current, values, old_script, folder, vehicle, str(out.resolve()) if info else None, failed, kept)
-        undo = str(path) if current is not None else None
-        if undo:
-            log(f'to undo this upload: ardumorph upload "{undo}" {device}')
+        path, last = _save_undo(current, values, old_script, script is not None, folder, vehicle, str(out.resolve()) if info else None, failed, kept)
+        undo = str(path)
+        log(f'to undo this upload: ardumorph upload "{undo}" {device}')
         has = f" with {'the old' if old else 'no'} ardumorph.lua" if old or script is not None else ""
         state = f"The vehicle can have new parameters{has}: do not fly it"
         missing, wrong = list(values), {}
@@ -428,7 +426,7 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
             warnings.append(f"{path / 'undo.json'} was not written ({error}): the next upload will take this one as not finished")
             log(f"warning: {warnings[-1]}")
         m = _reboot(m, device, baud)  # the script and the reboot-only parameters start
-        starts = script is not None and b"AMRF_" in script and values.get("SCR_ENABLE", (current or {}).get("SCR_ENABLE")) != 0
+        starts = script is not None and b"AMRF_" in script and values.get("SCR_ENABLE", current.get("SCR_ENABLE")) != 0
         if starts and not _script_runs(m):
             warnings.append("ardumorph.lua did not start, so do not fly this tune. Read the messages of the vehicle in the ground station, "
                             "for example \"Insufficent memory loading\"")

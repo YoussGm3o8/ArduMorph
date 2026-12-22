@@ -446,8 +446,7 @@ public partial class MainView
         result.Text = $"Reading the ID of the vehicle on {device}…";
         var (last, error) = await Long("undo", [JsonValue.Create(device)], steps: false);
         if (last?["folder"] is JsonValue folder) await CompareWith(device, folder, (string)last["when"]!);
-        else result.Text = error ?? (last == null ? "There is no upload to undo: the folder ArduMorph/backups in your home folder has no undo folder of this vehicle."
-            : $"The upload of {(string)last["when"]!} has no undo: the vehicle did not send its parameters.");
+        else result.Text = error ?? "There is no upload to undo: the folder ArduMorph/backups in your home folder has no undo folder of this vehicle.";
     }
 
     // Show what the upload changes. Nothing is set before a click on the button below the list.
@@ -460,8 +459,8 @@ public partial class MainView
         outputDrawer.IsVisible = true;
         result.Text = r == null ? $"No comparison with {device}: {problem}" : ChangesText(r, device, undoes);
         uploadNow = () => UploadTo(device, files, undoes);
-        uploadButton.Content = (undoes == null ? "Upload" : "Undo") + (r == null ? " without a comparison" : undoes == null ? $" to {device}" : $" the upload on {device}");
-        uploadButton.IsVisible = true;  // last: a new text in the drawer hides it
+        uploadButton.Content = undoes == null ? $"Upload to {device}" : $"Undo the upload on {device}";
+        uploadButton.IsVisible = r != null;  // last: a new text in the drawer hides it
     }
 
     static string Plural(int n) => $"{n} parameter{(n == 1 ? "" : "s")}";
