@@ -594,6 +594,18 @@ def test_yaw_torque_error_calibrates_torque_scale_not_izz(tmp_path):
     assert not outside.any()
 
 
+def test_a_payload_that_the_measured_thrust_does_not_lift_becomes_smaller(monkeypatch):
+    """Before, the whole calibration was lost: "the vehicle cannot lift". The hover itself was good."""
+    d = example("quad10")
+    d["mass"]["max_kg"] = 2.9
+    v = analyze(parse_spec(d))
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v.min.hover * 1.2, ka=np.ones(3), tau=1.0))
+    out, m = calibrate.calibrate(d, "unused.bin")
+    assert 1.5 < out["mass"]["max_kg"] < 2.9 and d["mass"]["max_kg"] == 2.9
+    assert analyze(parse_spec(out)).max.hover > 0.6  # the largest one, not a small one
+    assert "2.9 kg" in m.warnings[-1] and "largest payload" in m.warnings[-1]
+
+
 def test_calibration_rejects_torque_scale_outside_limit(monkeypatch):
     d = example("quad10")
     v0 = analyze(parse_spec(d))

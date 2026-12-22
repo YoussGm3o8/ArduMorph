@@ -292,7 +292,7 @@ def write_files(out_dir, texts: dict) -> list[str]:
     return [str(out / name) for name in texts]
 
 
-def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float) -> list[str]:
+def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float, first_flight: bool) -> list[str]:
     spec = vehicle.spec
     lines = [f"# ArduMorph report: {spec.name}", ""]
     bandwidth = f"The loop bandwidth is lower: rate P and angle P x {factor:.2f}, rate I x {factor**2:.2f}."
@@ -303,9 +303,12 @@ def _report_banner(vehicle: Vehicle, maiden: bool, factor: float, takeoff: float
     elif factor < 1:
         if spec.wings and spec.vtol is None and not spec.surfaces:  # motor-only tailsitter: the factor scales the hover gains only
             bandwidth = f"The hover loop bandwidth is lower: rate P and angle P x {factor:.2f}, rate I x {factor**2:.2f}. The airspeed gains are full."
-        calibrate = ("Use the log of the first hover to make the full tune (`ardumorph calibrate`)." if spec.rotors or spec.heli is not None
-                     else "Hover log calibration is not available for this frame.")
-        lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth, calibrate, ""]
+        if not first_flight:
+            lines += ["**Reduced bandwidth.** The full tune is just outside a margin limit, usually between two payloads. This tune meets all the limits.", bandwidth, ""]
+        else:
+            calibrate = ("Use the log of the first hover to make the full tune (`ardumorph calibrate`)." if spec.rotors or spec.heli is not None
+                         else "Hover log calibration is not available for this frame.")
+            lines += ["**First-flight tune.** It keeps more margin when the specification has errors.", bandwidth, calibrate, ""]
     for text in warnings(at_site(vehicle)):
         lines += [f"**Check:** {text}", ""]
     if spec.controller.fast_rate:
@@ -577,9 +580,9 @@ def _report_margins(spec, checks: dict, speed) -> list[str]:
     return lines + [lua_note, ""]
 
 
-def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None, hover_limit=None, factor=1.0, takeoff=1.0) -> str:
+def report(vehicle: Vehicle, tuned: dict, checks: dict, maiden: bool, start, result, speed=None, hover_limit=None, factor=1.0, takeoff=1.0, first_flight=False) -> str:
     """Markdown summary of one prediction."""
-    lines = _report_banner(vehicle, maiden, factor, takeoff)
+    lines = _report_banner(vehicle, maiden, factor, takeoff, first_flight)
     lines += _report_model(vehicle)
     lines += _report_gains(vehicle.spec, tuned)
     lines += _report_forward_flight(vehicle, speed, hover_limit)

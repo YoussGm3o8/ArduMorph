@@ -15,6 +15,7 @@ from .spec import Spec, TuneError
 # A plain cut of P, I and D lowers the phase margin; this scaling does not.
 MAIDEN_FACTOR = 0.70
 FIRST_FLIGHT_FACTORS = (MAIDEN_FACTOR, 0.85, 1.0)  # a first flight uses the first factor that meets the margin limits
+FULL_FACTORS = (1.0, 0.95, 0.9, 0.85, MAIDEN_FACTOR)  # a full tune that misses a margin limit gets the highest of these factors that meets it
 GENTLE = {"angle_p": 0.6, "accel": 0.5, "input_tc": 2.0}  # feel dial at the gentle end, as factors on the tuned values
 SPEED_POINTS = 6  # gain schedule of a vehicle with a wing, hover to cruise: 4 airspeeds without a stall, up to 6 with one (one more on each side of the stall)
 # WING_LADDER: the floors on the roll and pitch rate P at airspeed, as factors on the start rate P of tune.initial_guess, that
@@ -137,7 +138,7 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     lo, _ = tune.bounds(plant.yaw, tune._yaw_d(plant))
     # a sport tune needs a calibrated specification: the surrogate range does not make it a maiden tune
     sport = tune.PM_LIMIT < tune.PROFILES["standard"][0]
-    for factor in FIRST_FLIGHT_FACTORS if ((maiden and not sport) or first_flight) else (1.0,):
+    for factor in FIRST_FLIGHT_FACTORS if ((maiden and not sport) or first_flight) else FULL_FACTORS:
         scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
         params = np.maximum(result.params * scale, lo)
         checks, failed = _checks(vehicle, plant, params, pair, q=q, mid_plant=mid_plant, mid_q=mid_q)
@@ -160,7 +161,7 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
     script_low, script_high = (low, high) if takeoff == 1 else (export.scheduled(vehicle, case_min, script_params[:3]), export.scheduled(vehicle, case_max, script_params[3:]))
     script = lua.render(vehicle, script_low, script_high, GENTLE, takeoff=takeoff)
     tuned = {"min": params[:3], "max": params[3:]}
-    report = export.report(vehicle, tuned, checks, maiden, start, result, factor=factor, takeoff=takeoff)
+    report = export.report(vehicle, tuned, checks, maiden, start, result, factor=factor, takeoff=takeoff, first_flight=first_flight)
     return Prediction(vehicle, tuned, checks, maiden, values, low, high, script, report, factor=factor, takeoff=takeoff)
 
 
@@ -251,7 +252,7 @@ def _wing_checks(vehicle: Vehicle, trims: dict, index: list, stall, cases: dict,
     axes, n = ("roll", "pitch", "yaw"), len(index)
     speed_name = lambda v: "hover" if v == 0 else f"{v:.1f} m/s"
     lo, _ = tune.bounds(coupling.plant.yaw)
-    for factor in FIRST_FLIGHT_FACTORS if first_flight else (1.0,):
+    for factor in FIRST_FLIGHT_FACTORS if first_flight else FULL_FACTORS:
         # The first flights are hovers (then calibrate). At airspeed the full gains stay: a lower rate P there brings back the
         # updraft limit cycle of the large-disturbance check (SITL wing45, 4 m/s updraft in QHOVER: 3.0 deg RMS error at 0.43 Hz
         # with all points at 0.7, 1.5 deg with the hover point only).
@@ -445,7 +446,7 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]], hover_limit=hover_limit)
     tuned = {"min": grid[0, 0], "max": grid[1, 0]}
     prediction = Prediction(vehicle, tuned, checks, False, values, low, high, script,
-                            export.report(vehicle, tuned, checks, False, start, result, speed, hover_limit, factor=factor),
+                            export.report(vehicle, tuned, checks, False, start, result, speed, hover_limit, factor=factor, first_flight=first_flight),
                             speed, index.index(stall[1]) if stall else None, hover_limit, factor=factor)
     prediction.rate_p_floor = floor
     if error:
@@ -500,7 +501,7 @@ def _predict_heli(spec: Spec, vehicle: Vehicle, iters: int, first_flight: bool, 
     shared, checks_f = back_off(result.params, plist)
     if shared is None:
         raise TuneError(f"{spec.name}: no shared helicopter gain set meets the margin limits at every mass. Margins: {_margin_table(checks_f)}")
-    for factor in FIRST_FLIGHT_FACTORS if first_flight else (1.0,):
+    for factor in FIRST_FLIGHT_FACTORS if first_flight else FULL_FACTORS:
         scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
         params = np.maximum(shared * scale, lo)
         plants_f = plist if (factor >= 1.0 or base.ff is None) else with_q([(label, p.replace(ff=p.ff * factor)) for label, p, _ in plist])
@@ -515,6 +516,6 @@ def _predict_heli(spec: Spec, vehicle: Vehicle, iters: int, first_flight: bool, 
     values = export.fixed(vehicle) | low
     script = lua.render(vehicle, low, low, GENTLE)
     tuned = {"min": params, "max": params}
-    report = export.report(vehicle, tuned, checks, False, start, result, factor=factor)
+    report = export.report(vehicle, tuned, checks, False, start, result, factor=factor, first_flight=first_flight)
     return Prediction(vehicle, tuned, checks, False, values, low, low, script, report, factor=factor)
 

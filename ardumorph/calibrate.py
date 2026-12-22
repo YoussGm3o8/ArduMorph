@@ -8,13 +8,13 @@ The gyro noise of the same log can show the bending mode of the frame (noise.py)
 
 import copy
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from . import logs, noise, sim, tune
 from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, site_loop_gain
-from .spec import Spec, parse_spec
+from .spec import Spec, SpecError, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
 FALLBACK_MIN_HZ = 1.0  # Hz: lower floor when falling back to RATE.RDes/PDes (avoids ALT_HOLD angle-loop gust feedback)
@@ -279,6 +279,26 @@ def measure(vehicle: Vehicle, log) -> Measured:
     return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode)
 
 
+def _fit_payload(d: dict) -> str | None:
+    """When the measured thrust does not lift mass.max_kg of d, set it to 0.97 of the largest value that works, and tell so."""
+    def problem(kg):
+        try:
+            analyze(parse_spec(d | {"mass": d["mass"] | {"max_kg": kg}}))
+        except SpecError as error:
+            return str(error)
+
+    given, low = d["mass"].get("max_kg", d["mass"]["min_kg"]), d["mass"]["min_kg"]
+    if "mass.max_kg" not in (problem(given) or ""):
+        return None
+    high = given
+    while high - low > 0.002 * given:
+        mid = 0.5 * (low + high)
+        low, high = (low, mid) if problem(mid) else (mid, high)
+    d["mass"]["max_kg"] = max(math.floor(0.97 * low * 100) / 100, d["mass"]["min_kg"])  # the torque that comes later moves the limit a little
+    return (f"the measured thrust is too low for the maximum weight of {given:g} kg. The new specification has {d['mass']['max_kg']:g} kg: "
+            f"the largest payload is {d['mass']['max_kg'] - d['mass']['min_kg']:.2f} kg")
+
+
 def calibrate(d: dict, log) -> tuple[dict, Measured]:
     """The specification dictionary d with the calibration fields from a log, and the measured values."""
     vehicle = analyze(parse_spec(d))
@@ -327,6 +347,8 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                 mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
     if m.battery_ohm is not None and spec.battery_resistance is None and spec.heli is None:  # a resistance that the user gave stays: the CLI reports both
         out["battery"]["resistance_mohm"] = float(f"{1e3 * m.battery_ohm:.3g}")
+    if limit := _fit_payload(out):
+        m = replace(m, warnings=(*m.warnings, limit))
     case = analyze(parse_spec(out)).min
     target_ka = response * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]

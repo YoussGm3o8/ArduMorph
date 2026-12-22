@@ -242,6 +242,18 @@ def test_the_report_gives_the_sport_gain_margin_limit_exactly():
     assert "Limits: phase margin 35 deg, gain margin 4.5 dB." in lines
 
 
+def test_a_full_tune_just_outside_a_limit_gets_less_bandwidth_and_not_an_error():
+    """The calibrated specification of a good simulated hover of quad10. Before, `predict` stopped: 44.3 of 45 deg on roll at middle mass,
+    so the documented way from the first hover to the final tune ended in an error."""
+    d = example("quad10")
+    d["mass"]["inertia_kgm2"] = [0.01079, 0.01182, 0.02229]
+    d["motor"]["tau_s"] = 0.1301
+    d["prop"] |= {"thrust_max_n": 15.76, "torque_scale": 0.8888}
+    p = predict(parse_spec(d))
+    assert 0.85 <= p.factor < 1.0 and inside_limits(p.checks)
+    assert "**Reduced bandwidth.**" in p.report and "First-flight tune" not in p.report
+
+
 def test_a_sport_tune_is_not_scaled_down_as_a_maiden(monkeypatch, prediction):
     """Sport needs a calibrated specification, so the surrogate range does not matter. Before, a calibrated vehicle outside
     the surrogate range got the 0.7 maiden factor under --profile sport: a slow tune that the user asked to be fast."""

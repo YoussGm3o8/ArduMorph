@@ -76,16 +76,16 @@ def test_a_vehicle_with_a_wing_gets_arduplane_names(tmp_path):
     script = (tmp_path / "ardumorph.lua").read_text()
     assert "Q_A_RAT_RLL_P = " in script and 'input_tc = "Q_A_INPUT_TC"' in script and "ATC_" not in script.split("local UPDATE_HZ")[0]
     assert f"view = {v.spec.incidence:.6g}" in script
-    banner = "\n".join(export._report_banner(v, False, 1.0, 1.0))
+    banner = "\n".join(export._report_banner(v, False, 1.0, 1.0, False))
     assert "Q_TRIM_PITCH = -45" in banner and "[-10, 10]" in banner
-    first = "\n".join(export._report_banner(v, False, 0.7, 1.0))
+    first = "\n".join(export._report_banner(v, False, 0.7, 1.0, True))
     assert "hover loop bandwidth" in first and "`ardumorph calibrate`" in first
 
 
 def test_the_first_flight_report_offers_calibration_only_where_it_works():
-    plane = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "plane.toml")), False, 0.7, 1.0))
-    heli = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "heli500.toml")), False, 0.7, 1.0))
-    quad = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "quad10.toml")), False, 0.7, 1.0))
+    plane = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "plane.toml")), False, 0.7, 1.0, True))
+    heli = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "heli500.toml")), False, 0.7, 1.0, True))
+    quad = "\n".join(export._report_banner(analyze(load_spec(EXAMPLES / "quad10.toml")), False, 0.7, 1.0, True))
     assert "not available for this frame" in plane and "ardumorph calibrate" not in plane
     assert "`ardumorph calibrate`" in heli
     assert "`ardumorph calibrate`" in quad and "hover loop" not in quad
