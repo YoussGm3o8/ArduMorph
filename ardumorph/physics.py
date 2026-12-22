@@ -908,6 +908,14 @@ def warnings(vehicle: Vehicle) -> list[str]:
             if largest > spec.esc_current:
                 out.append(f"The ESC cannot carry the motor current: {largest:.0f} A at full throttle and a full pack, above the continuous "
                            f"{spec.esc_current:.0f} A of one ESC. Use an ESC with a higher rating, a smaller propeller or a lower KV.")
+        if spec.rotors and spec.heli is None:
+            minutes = hover_minutes(vehicle, vehicle.max)
+            if minutes < 2:
+                out.append(f"Very short flight: {minutes:.1f} min of hover at maximum mass. Check the battery (mass {1000 * spec.battery_mass:.0f} g, "
+                           f"{1000 * battery_capacity(spec):.0f} mAh) and the weight.")
+            if spec.stator_diameter and not 0.03 <= spec.stator_diameter / spec.prop_diameter <= 0.6:
+                out.append(f"The stator diameter of {1000 * spec.stator_diameter:g} mm does not fit a propeller of {spec.prop_diameter / 0.0254:g} in. "
+                           "Check motor.stator_diameter_mm: a 2212 motor has 22 mm.")
         if vehicle.max.twr < 1.6:
             out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
         if vehicle.min.twr > 18:

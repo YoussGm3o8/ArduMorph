@@ -25,7 +25,10 @@ def _predict(args):
 def _upload(args):
     from . import upload
 
-    upload.upload(args.out_dir, args.device, args.baud, dry_run=args.dry_run)
+    try:
+        upload.upload(args.out_dir, args.device, args.baud, dry_run=args.dry_run)
+    except ModuleNotFoundError as error:
+        raise ValueError(f"the upload needs pymavlink and pyserial ({error}): run uv sync --extra upload") from error
 
 
 def _calibrate(args):
@@ -101,7 +104,7 @@ def _design(args):
         m, p, b = s["motor"], s["prop"], s["battery"]
         print(f"option {i}: {o['rotors']} motors {m['stator_diameter_mm']:g}x{m['stator_height_mm']:g} mm {m['kv']:g} KV (about {1000 * m['mass_kg']:.0f} g), propeller "
               f"{p['diameter_in']:g}x{p['pitch_in']:g} in {p['blades']} blades, ESC {s['esc']['current_a']:g} A, battery {b['cells']}S {b['capacity_mah']:g} mAh {b['chemistry']} "
-              f"{b['c_rating']}C (about {b['mass_kg']:.2f} kg), frame {1000 * o['size_m']:.0f} mm\n  takeoff {o['takeoff_kg']:.2f} kg, hover {o['hover_min']:.0f} min, "
+              f"{b['c_rating']}C (about {b['mass_kg']:.2f} kg), frame {1000 * o['size_m']:.0f} mm\n  takeoff {o['takeoff_kg']:.2f} kg, hover {o['hover_min']:.0f} min (with a reserve of 20 %), "
               f"top speed {o['speed_ms']:.0f} m/s, thrust to weight {o['twr']:.1f}" + (f", avionics battery {b['avionics_wh']:g} Wh" if "avionics_wh" in b else ""))
     if args.out:
         if not 1 <= args.option <= len(r["options"]):

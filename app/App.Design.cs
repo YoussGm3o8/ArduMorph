@@ -150,7 +150,7 @@ public partial class MainView
             ("Avionics battery", o => Get(o["spec"]!.AsObject(), "battery.avionics_wh") == null ? "" : $"{V(o, "battery.avionics_wh", "0.#")} Wh"),
             ("Frame size", o => $"{V(o, "frame.size_m", "0", 1000)} mm"),
             ("Takeoff weight", o => $"{F((double)o["takeoff_kg"]!, "0.00")} kg"),
-            ("Hover time", o => $"{F((double)o["hover_min"]!, "0")} min"),
+            ("Hover, 20 % reserve", o => $"{F((double)o["hover_min"]!, "0")} min"),
             ("Top speed", o => $"{F((double)o["speed_ms"]!, "0")} m/s"),
             ("Thrust to weight", o => F((double)o["twr"]!, "0.0")),
         ];

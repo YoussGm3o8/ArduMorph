@@ -310,6 +310,9 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     air = at_site(vehicle)
     response = m.ka / (air.min.ka / vehicle.min.ka * density_correction(vehicle.spec))
 
+    if m.misfit is not None and m.misfit[2] > MISFIT and np.all(m.misfit[:2] <= MISFIT):
+        response = np.array([*response[:2], 1.0])  # no value from an axis that the wind or a small stick movement hides
+        m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear, so the yaw values stay as they were"))
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
     yaw_torque = _yaw_from_motor_torque(vehicle)

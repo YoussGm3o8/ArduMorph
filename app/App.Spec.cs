@@ -17,7 +17,7 @@ public partial class MainView
     static readonly (string Name, string Json)[] Presets =
     [
         ("Quad 10\" (Example)", """
-            {"name": "quad10", "frame": {"class": 1, "type": 1, "size_m": 0.5}, "mass": {"min_kg": 1.1, "max_kg": 2.1},
+            {"name": "quad10_2216", "frame": {"class": 1, "type": 1, "size_m": 0.5}, "mass": {"min_kg": 1.1, "max_kg": 2.1},
              "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 4}}
             """),
         ("Hexa 15\" Heavy", """

@@ -485,6 +485,8 @@ This scaling moves the full loop down in frequency and keeps its shape.
 A cut of rate P, I and D by the same factor decreases the phase margin. Thus ArduMorph does not use this cut.
 The report shows when the maiden factor is active.
 
+A full tune can be just outside a margin limit, most often at middle mass with a large payload range. Then `predict` tries the factors 0.95, 0.90, 0.85 and 0.70 and keeps the first that meets all the limits. The report shows **Reduced bandwidth**. If no factor meets the limits, `predict` stops with an error.
+
 ### The `predict` sequence
 
 1. Layer 1 makes the model of the two mass cases.

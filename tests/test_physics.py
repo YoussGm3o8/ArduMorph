@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from conftest import example
 
+from ardumorph import physics
 from ardumorph.physics import G, analyze, effectiveness, mass_properties
 from ardumorph.spec import SpecError, load_spec, parse_spec
 
@@ -489,6 +490,30 @@ def test_the_standard_atmosphere_of_the_site():
         ratio(altitude_m=9000)
     with pytest.raises(SpecError, match="rotors"):
         parse_spec({**example("heli500"), "site": {"altitude_m": 1000}})
+
+
+@pytest.mark.parametrize("arm", [[177, 177, 0], [17.7, 17.7, 0], [6.97, 6.97, 0]])
+def test_arms_in_millimetres_or_inches_get_a_question_about_the_unit(arm):
+    """Before: a list of 18 margins and the advice to take a smaller payload."""
+    d = example("quad10")
+    for m, (x, y) in zip(d["motors"], ((1, 1), (-1, -1), (1, -1), (-1, 1))):
+        m["position_m"] = [x * arm[0], y * arm[1], 0]
+    with pytest.raises(SpecError, match=r"motors\[0\].position_m.*Is the value in metres\?"):
+        parse_spec(d)
+    d["frame"]["size_m"] = 500
+    del d["motors"]
+    with pytest.raises(SpecError, match="frame.size_m.*Is the value in metres"):
+        parse_spec(d)
+
+
+def test_a_tiny_battery_and_a_tiny_stator_get_a_warning():
+    v = analyze(parse_spec(example("quad10")))
+    assert not [w for w in physics.warnings(v) if "short flight" in w or "stator" in w]
+    d = example("quad10")
+    d["battery"]["mass_kg"] = 0.047  # 470 g
+    d["motor"]["stator_diameter_mm"] = 2.2  # 22 mm
+    text = " ".join(physics.warnings(analyze(parse_spec(d))))
+    assert "Very short flight" in text and "47 g" in text and "2.2 mm does not fit a propeller of 10 in" in text
 
 
 def test_a_weight_in_grams_gets_a_hint_about_the_unit():
