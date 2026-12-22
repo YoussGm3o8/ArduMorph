@@ -1,4 +1,4 @@
-# Tandem: the 10-inch quad of wing45.toml with two wings, a front and a rear wing, between the motor rows and at or below the rotor plane.
+# Tandem: the quad of wing45.toml with 11 inch propellers and two wings, a front and a rear wing, between the motor rows and at or below the rotor plane.
 # Both wings are at 45 deg to the rotor plane. The rear wing is in the downwash of the front wing in forward flight.
 # The wings are 0.25 m apart along the chord. At 0.36 m, the rear motors are almost idle just above the stall.
 # The neutral point is 10 % of the chord behind the rear-most CG. Motors only: no control surfaces. Firmware: ArduPlane QuadPlane tailsitter.
@@ -30,7 +30,7 @@ mass_kg = 0.075
 stator_diameter_mm = 22
 
 [prop]
-diameter_in = 10
+diameter_in = 11  # with 10 inch, the pitch margins through the stall are too low
 pitch_in = 5.5
 blades = 2
 mass_kg = 0.012

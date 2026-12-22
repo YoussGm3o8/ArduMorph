@@ -863,6 +863,15 @@ def test_the_heli_tail_rotor_has_one_maximum_thrust_at_both_masses():
     assert v.min.ka[2] * v.min.inertia[2] == pytest.approx(v.max.ka[2] * v.max.inertia[2], rel=1e-9)
 
 
+@pytest.mark.parametrize("x, measured", [(0.5, 0.143), (0.6, 0.127), (0.8, 0.095), (1.0, 0.062), (1.1, 0.045)])
+def test_the_thrust_in_axial_flow_agrees_with_wind_tunnel_tests(x, measured):
+    """C_T / (pitch / diameter) at the advance ratio x * pitch / diameter: medians of 76 propellers of 8 inch and more in the UIUC
+    Propeller Data Site, volumes 1 to 3. Before, zero thrust was at 1.1: a third too little thrust at 0.8."""
+    from ardumorph import aero
+
+    assert physics.CT_COEF * (1 - x / aero.ZERO_THRUST_ADVANCE) == pytest.approx(measured, abs=0.016)
+
+
 def test_the_level_speed_uses_the_full_thrust_of_the_model():
     """With no lean limit the speed is thrust-limited: 0.8 of the model full thrust (case.twr * weight), less the axial
     inflow loss. Before, the full thrust was weight / hover throttle: 44 % high on quad5 (spin_min gives thrust at zero)."""
