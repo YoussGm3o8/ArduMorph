@@ -353,7 +353,7 @@ def summary(path) -> dict:
     from . import noise
 
     vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
-    found = read(path, ["SIDS", "SIDD", "AMRG", "RATE", "PIDR", "PIDP", "PIDY", *vtol, *noise.TYPES])
+    found = read(path, ["SIDS", "SIDD", "AMRG", "RATE", "PIDR", "PIDP", "PIDY", *vtol, *noise.TYPES, "MSG", "GPS"])  # all types here: one pass
     settings, samples = found.get("SIDS"), found.get("SIDD")  # the chirp settings and the chirp samples that the firmware logs
     out = {"guard": [], "dmod": {}, "transitions": _transitions(path), "surfaces": [], "axes": [], "noise": noise.analyse(path)}
     if "AMRG" in found:

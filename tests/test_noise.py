@@ -33,13 +33,13 @@ def message(number, name, codes, columns: dict) -> bytes:
 
 def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone=0.15, blade=0.7, params=(), kind="raw", seconds=40.0, climb=True, sticks=True, throttle=0.3,
               plane=False, keep=None, gyro_hz=HZ, clock=None, extra=None, other=0.0, servo=False, curve=0.8,
-              height=10.0, esc=None, spikes=0, late=False, profile=None, rpm_of=None, fixed=None, mode_from=0.0):
+              height=10.0, esc=None, spikes=0, late=False, profile=None, rpm_of=None, fixed=None, mode_from=0.0, edge=None):
     """A hover with a climb, stick doublets and a landing. mode: (Hz, dB over the white noise, damping). kind: the gyro data of the
     log ("raw": before and after, "post", "batch", "rate", "none"). keep: which raw samples the log has. clock: their time stamps.
     height: of the hover over the ground; None: no barometer. esc: ESC telemetry with this many times the true RPM. spikes: invalid samples of it.
     late: the control loop reads the newest gyro sample, which has two different ages in turn (1 kHz gyro, 400 Hz loop).
     profile: (s, throttle over the hover, m over the ground) in place of the climb and the landing. rpm_of: changes the RPM [motors, rows] (100 rows each second).
-    fixed: Hz of a thin line that the motors do not change. mode_from: the mode starts at this time (s).
+    fixed: Hz of a thin line that the motors do not change. mode_from: the mode starts at this time (s). edge: Hz of a two-pole filter that takes noise away.
     curve: the motor speed is the throttle of its ESC to this power. servo: a tail servo on the output of motor 7, as on a Tricopter. other: speed of a part that turns with the motors (a belt, a bearing cage), over the motor speed."""
     params = PARAMS | dict(params) | ({"FRAME_CLASS": 7, f"SERVO{len(rotors) + 1}_FUNCTION": 39} if servo else {})
     gyro_hz = 1200.0 if kind in ("rate", "none") else gyro_hz  # RATE is each third sample: 400 Hz
@@ -72,6 +72,8 @@ def hover_log(path, rotors=(76.0, 78.0, 81.0, 83.0), mode=None, white=0.01, tone
     if mode:
         w = 2 * np.pi * mode[0]
         gyro += shaped(white * 10 ** (mode[1] / 20) * 2 * mode[2] * w * s / (s**2 + 2 * mode[2] * w * s + w * w)) * (t >= mode_from)
+    if edge:
+        gyro += shaped(5 * white / (1 + (f / edge) ** 4) ** 0.5)
     if fixed:
         gyro += running * tone / 4 * np.sin(2 * np.pi * fixed * t)
     notch = noise.notch_response(f, gyro_hz, params["INS_HNTCH_FREQ"] * math.sqrt(throttle / params["INS_HNTCH_REF"]) if params["INS_HNTCH_REF"] else params["INS_HNTCH_FREQ"],
@@ -231,6 +233,17 @@ def test_a_thin_line_that_stays_is_not_a_mode(tmp_path, kind, hz):
     params = {"INS_RAW_LOG_OPT": 9 * (kind == "raw"), "INS_LOG_BAT_MASK": int(kind == "batch"), "INS_LOG_BAT_OPT": 4}
     result = noise.analyse(hover_log(tmp_path / "a.bin", fixed=hz, kind=kind, params=params))
     assert result["mode"] is None and near(result["motors"], (76.0, 78.0, 81.0, 83.0))
+
+
+@pytest.mark.parametrize("hz", [40.0, 55.0, 120.0])
+def test_the_edge_of_a_filter_is_not_a_mode(tmp_path, hz):
+    assert noise.analyse(hover_log(tmp_path / "a.bin", edge=hz))["mode"] is None
+
+
+def test_the_copies_of_the_slow_motion_in_sitl_are_not_a_mode(tmp_path):
+    """SITL flight last_quad5_rigid: its gyro steps of 1/1200 s, sampled at 1 kHz, give a peak at 200 Hz."""
+    log = lambda rate: hover_log(tmp_path / f"{rate}.bin", mode=(200.0, 14.0, 0.02), params={"SIM_RATE_HZ": rate})
+    assert noise.analyse(log(1000))["mode"] == pytest.approx(200.0, rel=0.03) and noise.analyse(log(1200))["mode"] is None
 
 
 def test_a_peak_in_one_half_of_the_hover_is_not_a_mode(tmp_path):
@@ -470,8 +483,7 @@ def test_without_a_change_of_the_motor_speed_the_mode_is_unknown(tmp_path):
 
 
 def test_a_low_mode_has_the_right_frequency(tmp_path):
-    """The windows of 1 s have steps of 1.2 Hz, and the control loop makes a slope under the mode: windows of 4 s give the frequency. The
-    batches of 1 s do not have them, so they give no mode below 20 Hz."""
+    """The control loop makes a slope under the mode. The batches of 1 s do not show the width of a line, so they give no mode below 20 Hz."""
     for hz in (13.0, 15.5):
         assert noise.analyse(hover_log(tmp_path / f"{hz}.bin", mode=(hz, 16.0, 0.03)))["mode"] == pytest.approx(hz, rel=0.03)
     params = {"INS_RAW_LOG_OPT": 0, "INS_LOG_BAT_MASK": 1, "INS_LOG_BAT_OPT": 4}

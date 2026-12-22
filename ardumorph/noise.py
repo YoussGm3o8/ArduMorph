@@ -14,7 +14,6 @@ from . import logs
 MIN_DB = 4.0  # height of a motor line over the noise near it
 MODE_DB = 3.0  # height of a mode in the mean of the 3 axes over the noise near it; on one axis 2 dB more. In the reference
 # logs with 100 windows or more, false peaks of the mean are below 2 dB and those of one axis below 4.4 dB
-EDGE_DB = 1.5  # a mode is this high over the higher one of its two sides: an edge of a filter is not
 STAYS = 3.0  # dB. When the motors change speed, a motor line loses more than this at its place, and a mode loses less. SITL
 # reference set (tests/noise_flights.py): modes -1.5 to 2.3 dB, motor lines 3.7 dB and more
 MODE_BAND = (10.0, 250.0)  # Hz: below is the motion of the vehicle, above no mode has an effect on the control loop
@@ -35,7 +34,6 @@ MOTOR_FUNCTIONS = (*range(33, 41), *range(82, 86))  # SERVOn_FUNCTION of motor 1
 SERVOS = {7: (39,), 8: (33, 34, 35, 36), 9: (33, 34, 35, 36)}  # FRAME_CLASS: motor functions that are a servo (tail of a Tricopter, flaps)
 SPEED_CURVE = 0.8  # motor speed over the throttle of its ESC, as a power: within 1.3% on the reference set, from 0.19 to 0.94
 SPEED_CURVES = (0.8, 0.6, 0.7, 0.9, 1.0, 1.1)  # the comb tries each: a real ESC and propeller can have another one
-SLOW_MODE = 25.0  # Hz: below this the steps of the 1 s windows are more than 5% of the frequency
 SHORT = "the log has no steady hover of 15 s in the air"
 MOTOR_LAG = 0.06  # s, thrust lag for the crossover: within about 30% of the calibrated model on the SITL reference set
 RAW = "raw gyro"
@@ -316,7 +314,7 @@ class Flight:
     air: np.ndarray  # [W] the vehicle is in the air. The others: the takeoff and the landing, and ground contact
     telemetry: tuple | None = None  # ESC telemetry of all motors: (new values each second, share of invalid samples)
     rate: "Flight | None" = None  # the RATE spectra of a log with gyro batches: these have a window each 4 s, too few for _loss
-    slow: tuple | None = None  # (f, PSD before the filters [F]) from windows of 4 s of the hover, for the frequency of a mode
+    slow: tuple | None = None  # (f, PSD before the filters [F]) from windows of 4 s of the hover: the width of a mode
 
     @property
     def good(self):
@@ -646,7 +644,7 @@ def lines(flight) -> dict:
 
         def floor(level):
             low, high = _sides(f, level, lines)
-            return np.fmax(np.where(np.isnan(low + high), np.fmax(low, high), 0.5 * (low + high)), np.fmax(low, high) - need + EDGE_DB)
+            return np.where(np.isnan(low + high), np.fmax(low, high), 0.5 * (low + high))
 
         return peaks(axis, floor, need)
 
@@ -720,11 +718,6 @@ def lines(flight) -> dict:
     first = np.cumsum(steady) <= steady.sum() / 2
     if best and not (repeats(best, steady & first) and repeats(best, steady & ~first)):
         best, why = None, f"a peak at {best['hz']:.0f} Hz is not in both halves of the hover"
-    if best and flight.slow and best["hz"] < SLOW_MODE:
-        at, power = flight.slow
-        near = np.abs(at / best["hz"] - 1) < 0.1
-        near &= power > 0.5 * power[near].max()
-        best |= {"hz": float(power[near] @ at[near] / power[near].sum())}
     return {"motors": motors, "mode": best, "why": "" if best else why or "no peak that stays when the motors change speed", "doubt": "", "peaks": every, "comb": comb}
 
 
