@@ -60,7 +60,7 @@ public partial class MainView
 
         if (r["transitions"] is JsonArray { Count: > 0 } failed)
         {
-            Section("Failed transitions", "The firmware stopped these transitions to forward flight after Q_TRANS_FAIL seconds.", logPanel);
+            Section("Failed transitions", "These transitions to forward flight did not end in Q_TRANS_FAIL seconds.", logPanel);
             foreach (var e in failed)
                 logPanel.Children.Add(Text($"At {F((double)e!["t"]!, "0.0")} s, after {F((double)e["seconds"]!, "0.0")} s: {(string)e["why"]!}", UiTheme.WarnFg(darkMode)));
         }

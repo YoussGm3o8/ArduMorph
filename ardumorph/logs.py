@@ -312,14 +312,14 @@ def settle_time(data: AxisData, event: float, before=3.0, after=6.0) -> float:
 
 
 def _transitions(path) -> list[dict]:
-    """The transitions to forward flight that the firmware stopped (Q_TRANS_FAIL), each {"t", "seconds", "airspeed", "ground_speed", "why"}.
+    """The transitions to forward flight that did not end in Q_TRANS_FAIL seconds, each {"t", "seconds", "airspeed", "ground_speed", "why"}.
     airspeed and ground_speed: the highest in the transition (m/s), None when the log does not have them."""
     found = read(path, ("MSG", "CTUN", "GPS"))
     if "MSG" not in found:
         return []
     out, start = [], None
     for t, text in zip(found["MSG"]["t"], found["MSG"]["Message"]):
-        if text.startswith("Transition started"):
+        if text.startswith(("Transition started", "Transition airspeed wait")):  # with Q assist active, and without it
             start = t
         elif text.startswith("Transition failed") and start is not None:
             def top(name, field):
@@ -329,14 +329,19 @@ def _transitions(path) -> list[dict]:
 
             airspeed, ground, p, why = top("CTUN", "As"), top("GPS", "Spd"), read_params(path), []
             v_min, v_cruise = p.get("AIRSPEED_MIN"), p.get("AIRSPEED_CRUISE")
-            if airspeed is not None and v_min is not None:
+            slow = airspeed is None or v_min is None or airspeed <= v_min
+            if not slow:
+                why.append(f"The airspeed reached {airspeed:.1f} m/s, above AIRSPEED_MIN ({v_min:g} m/s). The transition does not end while the VTOL motors "
+                           "assist: examine Q_ASSIST_SPEED, Q_ASSIST_ANGLE and Q_ASSIST_ALT.")
+            elif airspeed is not None and v_min is not None:
                 why.append(f"The airspeed reached {airspeed:.1f} m/s. The transition ends only above AIRSPEED_MIN ({v_min:g} m/s).")
             if v_min is not None and v_cruise is not None and v_cruise <= v_min:
                 why.append(f"AIRSPEED_CRUISE ({v_cruise:g} m/s) is not above AIRSPEED_MIN.")
             if p.get("ARSPD_TYPE") == 0:
                 why.append("The vehicle has no airspeed sensor, so the airspeed is an estimate."
                            + (f" The GPS speed reached {ground:.1f} m/s." if ground is not None else ""))
-            why.append("Before you lower AIRSPEED_MIN, compare it with the stall speed.")
+            if slow:
+                why.append("Before you lower AIRSPEED_MIN, compare it with the stall speed.")
             out.append({"t": float(start), "seconds": float(t - start), "airspeed": airspeed, "ground_speed": ground, "why": " ".join(why)})
             start = None
     return out

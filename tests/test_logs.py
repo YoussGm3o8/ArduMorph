@@ -297,8 +297,8 @@ def test_the_summary_keeps_the_good_axes_when_one_axis_has_a_problem(tmp_path, m
     assert [a["axis"] for a in s["axes"] if "tracking" in a and "problem" not in a] == ["pitch", "yaw"]
 
 
-def transition_log(path, end="Transition failed, exceeded time limit", cruise=12.0, sensor=0, reached=13.2):
-    """A Plane log with one transition from 20 s to 30 s: the airspeed goes up to reached, and to 25 m/s after the end."""
+def transition_log(path, end="Transition failed, exceeded time limit", cruise=12.0, sensor=0, reached=13.2, start="Transition started airspeed 1.0"):
+    """A Plane log with one transition from 20 s to 30 s: the airspeed goes up to reached. It is 25 m/s after the end, and in a flight before."""
     def pack(num, name, cols, codes, rows):
         rs = struct.Struct("<" + codes)
         fmt = codes.replace("64s", "Z").replace("16s", "N")  # the dataflash codes of the text fields
@@ -306,11 +306,11 @@ def transition_log(path, end="Transition failed, exceeded time limit", cruise=12
         return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
 
     us = [int(1e5 * k) for k in range(1, 401)]
-    speed = [0.0 if u < 20e6 else min(reached, 2.0 * (u - 20e6) / 1e6) if u <= 30e6 else 25.0 for u in us]
+    speed = [25.0 if u < 10e6 else 0.0 if u < 20e6 else min(reached, 2.0 * (u - 20e6) / 1e6) if u <= 30e6 else 25.0 for u in us]
     names = {"AIRSPEED_MIN": 15.0, "AIRSPEED_CRUISE": cruise, "ARSPD_TYPE": float(sensor), "Q_ENABLE": 1.0}
     path.write_bytes(
         pack(50, "PARM", ["TimeUS", "Name", "Value"], "Q16sf", [(1, k.encode(), v) for k, v in names.items()])
-        + pack(51, "MSG", ["TimeUS", "Message"], "Q64s", [(20_000_000, b"Transition started airspeed 1.0"), (30_000_000, end.encode())])
+        + pack(51, "MSG", ["TimeUS", "Message"], "Q64s", [(20_000_000, start.encode()), (30_000_000, end.encode())])
         + pack(52, "CTUN", ["TimeUS", "As"], "Qf", list(zip(us, speed)))
         + pack(53, "GPS", ["TimeUS", "Spd"], "Qf", [(u, 1.2 * v) for u, v in zip(us, speed)]))
     return path
@@ -337,6 +337,21 @@ def test_a_transition_message_names_only_the_true_causes(tmp_path):
     """With an airspeed sensor and AIRSPEED_CRUISE above AIRSPEED_MIN, only the low airspeed is left."""
     found, = logs.summary(transition_log(tmp_path / "sensor.bin", cruise=18.0, sensor=1))["transitions"]
     assert "sensor" not in found["why"] and "AIRSPEED_CRUISE" not in found["why"] and "13.2 m/s" in found["why"]
+
+
+def test_a_transition_without_the_assistance_is_found(tmp_path):
+    """The firmware sends "Transition started" only when Q assist is active. With Q_ASSIST_SPEED = -1 it sends "Transition airspeed wait"
+    (SLT_Transition::update). Before, the analysis said nothing about such a failed transition."""
+    found, = logs.summary(transition_log(tmp_path / "wait.bin", start="Transition airspeed wait"))["transitions"]
+    assert found["t"] == pytest.approx(20.0) and "13.2 m/s" in found["why"]
+
+
+def test_a_transition_with_sufficient_airspeed_names_the_assistance(tmp_path):
+    """The firmware does not end a transition while the assistance is active, at any airspeed. Before, the text said that 17 m/s was too low
+    for AIRSPEED_MIN = 15."""
+    found, = logs.summary(transition_log(tmp_path / "assist.bin", cruise=18.0, sensor=1, reached=17.0))["transitions"]
+    assert "only above" not in found["why"] and "lower AIRSPEED_MIN" not in found["why"]
+    assert "17.0 m/s, above AIRSPEED_MIN (15 m/s)" in found["why"] and "Q_ASSIST_SPEED" in found["why"]
 
 
 def test_a_good_transition_gives_no_message(tmp_path, monkeypatch):
