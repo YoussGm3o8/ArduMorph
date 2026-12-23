@@ -607,7 +607,7 @@ class Airframe:
                     ra = (tq - kq * rw * rw) * inv_jr
                     ra_l[i] = ra
                     rw = rw + ra * dt
-                    rot_l[i] = rot_arr[i] = rw if rw > 0.0 else 0.0
+                    rot_l[i] = rot_arr[i] = 0.0 if rw < 0.0 else rw  # nan stays nan
 
             cg = self.cg
             cgx, cgy, cgz = cg.tolist() if isinstance(cg, np.ndarray) else cg

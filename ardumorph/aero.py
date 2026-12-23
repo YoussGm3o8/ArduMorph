@@ -400,7 +400,7 @@ def _wing_set(keys: tuple, foils: tuple) -> tuple:
         span, area, dihedral = k[0], k[1], k[3]
         cx, _, cz = chord.tolist()
         strips = tuple((*p, *n, *s) for p, n, s in zip(pos.tolist(), normal_s.tolist(), span_s.tolist()))
-        wings.append((cx, cz, 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect * aspect)), 1.0 / (math.pi * OSWALD * aspect),
+        wings.append((cx, cz, 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect * aspect)), 1.0 / (math.pi * aspect),
                       0.5 * RHO * area / STRIPS, area / span, zl, st, cm0, abs(math.cos(dihedral)), 2.0 / (math.pi * aspect) / STRIPS, strips))
         positions.append(k[5:8])
     behind = tuple(tuple((p[0] - q[0], p[1] - q[1], p[2] - q[2]) for q in positions) for p in positions)
@@ -415,7 +415,8 @@ def _spec_wing_set(spec) -> tuple:
 def _wing_eval(w, cgx: float, cgy: float, cgz: float, vbx: float, vby: float, vbz: float,
                ox: float, oy: float, oz: float, cd0: float, dw: float, delta_w):
     """Force, moment and wake of one wing from _wing_set in plain floats."""
-    cx, cz, base_slope, inv_poa, q_fac, mc, zl, st, cm0, _, wake_fac, strips = w
+    cx, cz, base_slope, inv_pa, q_fac, mc, zl, st, cm0, _, wake_fac, strips = w
+    inv_poa = inv_pa / OSWALD
     slope, plate90, plateau, cp_shift = SLOPE * base_slope, PLATE_90, PLATEAU, (SEPARATED_CP - 0.25) * mc
     blend, stall_neg, has_dw = BLEND, STALL, dw != 0.0
     _hypot, _atan2, _exp, _sin, _cos = math.hypot, math.atan2, math.exp, math.sin, math.cos
@@ -492,7 +493,7 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     """Force and moment about the CG from the wing, for the velocity of the CG through the air and the body rate.
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
     strip_delta: optional (d_cl, d_cm, d_cd) arrays of shape (STRIPS,) from control-surface deflections.
-    Also returns the downwash [...] of this wing on the wings behind it."""
+    Also returns the downwash [...] of this wing on the wings behind it, without the part of the control surfaces."""
     w = _wing_set((_geom_key(wing),), (_foil_key(wing),))[0][0]
     cg3 = cg.tolist() if isinstance(cg, np.ndarray) else (float(cg[0]), float(cg[1]), float(cg[2]))
     vb, om, dw = np.asarray(v_body, float), np.asarray(omega, float), np.asarray(downwash, float)
