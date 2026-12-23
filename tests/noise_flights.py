@@ -235,10 +235,10 @@ def plant(c, base):
             self._gust = self._gust - push
 
         def _flex_step(self, accel, dt):
-            super()._flex_step(accel + self.wash * self.on_mode, dt)
+            return super()._flex_step(accel + self.wash * self.on_mode, dt)
 
-        def _vibrate(self, dt):
-            super()._vibrate(dt)
+        def _vibrate(self, dt, *state):
+            super()._vibrate(dt, *state)
             blades = self.spec.prop_blades
             hz = self.rotor / (2 * math.pi)
             size = c["blade"] * (hz / self.vehicle.min.hover_hz) ** 2 * (hz * blades < sitl.SENSOR_HZ) * self.rough.vibration / math.sqrt(len(hz))
