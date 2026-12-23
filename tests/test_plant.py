@@ -84,3 +84,17 @@ def test_a_vehicle_that_touches_the_ground_with_a_lean_settles_on_its_landing_ge
     for _ in range(3000):
         air.step(np.full(16, 1000.0), 1e-3)
     assert lean() < 0.5 and air.pos[2] == 0.0
+
+
+@pytest.mark.parametrize("gust", [0.0, 0.05])
+def test_a_plane_on_the_runway_keeps_its_nose_down_in_gusts(gust):
+    """The CG is ahead of the main wheels, so the weight holds the nose down. Without it, the gusts turned the nose up step by step: in 2 of
+    3 SITL take-offs the plane stood on its tail at 4 m/s with full throttle."""
+    vehicle = physics.analyze(load_spec(ROOT / "examples" / "plane.toml"))
+    plant = sitl.Airframe(vehicle, 0.0, rough=sitl.Rough(seed=10220, gust=gust))
+    pwm = np.full(16, 1500.0)
+    pwm[plant.servo_functions[70]] = 1000.0  # idle, the elevator is neutral
+    for _ in range(8000):
+        plant.step(pwm, 1e-3)
+    w, x, y, z = plant.quat
+    assert abs(math.degrees(math.asin(2 * (w * y - z * x)))) < 1.0

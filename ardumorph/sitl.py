@@ -36,6 +36,7 @@ LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wi
 COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "FLIP": 14, "AUTOTUNE": 15, "SYSTEMID": 25}
 PLANE_MODES = {"MANUAL": 0, "FBWA": 5, "FBWB": 6, "CRUISE": 7, "AUTO": 10, "RTL": 11, "LOITER": 12, "TAKEOFF": 13, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
 IMU_HZ = 1000.0  # gyro sample rate of SITL
+WHEELS = 0.1  # mean chords, distance of the CG ahead of the main wheels of a plane: its weight holds the nose down on the runway
 GEAR_RATE = 2.0  # 1/s, rate at which the landing gear levels a vehicle that stands with a lean
 SENSOR_HZ = 400.0  # a vibration above this frequency would alias in the SITL gyro. A real gyro removes it.
 SYSID_SWITCH = 7  # index of RC8 in Sitl.rc; RC8_OPTION = 184 starts and stops a chirp in ArduPlane
@@ -614,7 +615,9 @@ class Airframe:
                     ground_accel[:2] -= 0.03 * physics.G * self.vel[:2] / speed_h
                 self.vel[:2] += ground_accel[:2] * dt
                 self.pos[:2] += self.vel[:2] * dt
-                pitch_acc = float((self.inertia_inv @ moment)[1])
+                main = max(self.spec.wings, key=lambda w: w.area)
+                nose_down = self.mass * accel_total[2] * WHEELS * main.area / main.span
+                pitch_acc = float((self.inertia_inv @ (moment - [0.0, nose_down, 0.0]))[1])
                 pitch_now = math.asin(max(-1.0, min(1.0, 2.0 * (self.quat[0] * self.quat[2] - self.quat[3] * self.quat[1]))))
                 if pitch_acc > 0.0 or pitch_now > 0.0:
                     self.omega = np.array([0.0, max(0.0 if pitch_now <= 0.0 else -2.0, min(2.0, self.omega[1] + pitch_acc * dt)), 0.0])
