@@ -4,7 +4,7 @@
     python bench/flights.py --set scorecard --plant calm,gust --method ardumorph,quicktune,autotune --seeds 0,1 --out runs/sc --jobs 4
     python bench/flights.py --table runs/smoke
 
-Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/results.md section 1), random100 (the 100 random
+Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/results.md section 1), frames (the other vehicle classes, for maiden), random100 (the 100 random
 multirotors of section 1, generator seed 12345). Plants: calm (gust 0), gust (default gust 0.05) and quiet (the same airframe
 errors with no gust, gyro noise or vibration: the chirps read the true margins of the gust and calm flights). Methods: ardumorph,
 quicktune, autotune, qt_at (QuickTune then AutoTune, as docs/results.md section 1). The firmware tuners start from the
@@ -30,7 +30,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("quad5", "quad10", "hexa15", "x8_coax", "deadcat7")  # the order sets the plant seeds: do not change it
-SETS = {"smoke": NAMES[:3], "scorecard": NAMES}
+SETS = {"smoke": NAMES[:3], "scorecard": NAMES,
+        # the other vehicle classes: for the method maiden only (the chirps of the other methods need a multirotor)
+        "frames": ("tricopter", "y6", "tquad", "single", "coax", "bicopter", "heli500", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem")}
 PLANTS = {"calm": {"gust": 0.0}, "gust": {}, "quiet": {"gust": 0.0, "noise": 0.0, "vibration": 0.0}}  # changes to sitl.Rough
 PM_LIMIT, GM_LIMIT = 45.0, 6.0  # deg, dB: the target of docs/results.md
 AXES = ("roll", "pitch", "yaw")
@@ -218,7 +220,7 @@ def table(out: Path, exclude=()):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", choices=("smoke", "scorecard", "random100"))
+    ap.add_argument("--set", choices=(*SETS, "random100"))
     ap.add_argument("--plant", default="calm", help="calm, gust, quiet, separated by commas")
     ap.add_argument("--method", default="ardumorph", help="ardumorph, first, maiden, calibrated, quicktune, autotune, qt_at, separated by commas")
     ap.add_argument("--seeds", default="0")

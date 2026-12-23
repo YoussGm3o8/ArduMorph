@@ -149,6 +149,8 @@ def fly(job: dict, instance: int, out: Path) -> dict:
             s.land()
             log = s.log_path()
         row |= measure(log, texts, start, crashed, end, warmup)
+        if "guard_min" not in row:  # no AMRF messages: this flight says nothing about the guard
+            row["error"] = "the script did not run to the end"
     except Exception as e:
         row["error"] = f"{type(e).__name__}: {e}"[:300]
     shutil.rmtree(run, ignore_errors=True)

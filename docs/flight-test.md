@@ -154,7 +154,7 @@ crossover (Hz) = rate P * authority / (2 * pi)
 
 ### Procedure
 
-1. Record the value of `AMRF_OSC`. The default is 5.
+1. Record the value of `AMRF_OSC`. The default is 5 (helicopters: 2).
 2. Set `AMRF_OSC` to 1000000. A chirp is an oscillation. Without this value, the oscillation guard decreases the gains during the measurement.
 3. Set the `SID` parameters for the first axis.
 4. Take off in STABILIZE and hover at 5 m or more.
