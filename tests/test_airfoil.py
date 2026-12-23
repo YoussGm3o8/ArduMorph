@@ -73,6 +73,9 @@ def test_the_check_reply_has_the_section_of_each_wing():
     wings = app.check(plane(airfoil="4412"))["wings"]
     assert [w["airfoil"] for w in wings] == ["NACA4412", None, None]
     assert wings[0]["zero_lift_deg"] < -3 and np.allclose(wings[0]["outline"], airfoil.outline("NACA4412"), atol=1e-4)
+    assert [w["own"] for w in wings] == [False] * 3
+    for polar in ({"zero_lift_deg": -3.0}, {"cl_max": 1.35}, {"cm0": -0.05}):
+        assert [w["own"] for w in app.check(plane(**polar))["wings"]] == [True, False, False], polar
 
 
 def test_a_wing_without_an_airfoil_does_not_change():

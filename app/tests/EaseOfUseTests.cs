@@ -784,6 +784,40 @@ public class EaseOfUseTests
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
 
+    /// <summary>The 3D view has the quarter chord of each tip where the tuner has it. The values are aero.span_points at -0.5 and 0.5.</summary>
+    [Theory]
+    [InlineData("a swept fin", new[] { -0.6, 0, -0.2 }, 0.5, 0.06, 0, 90, 30, new[] { -0.4557, 0, 0.05 }, new[] { -0.7443, 0, -0.45 })]
+    [InlineData("a fin given with its top down", new[] { -0.6, 0, -0.2 }, 0.5, 0.06, 0, -90, 30, new[] { -0.7443, 0, -0.45 }, new[] { -0.4557, 0, 0.05 })]
+    [InlineData("the right half of a V-tail", new[] { -0.6, 0.18, -0.15 }, 0.5, 0.06, 2, 40, 20, new[] { -0.5035, -0.0115, 0.0074 }, new[] { -0.6965, 0.3715, -0.3074 })]
+    [InlineData("the left half of a V-tail", new[] { -0.6, -0.18, -0.15 }, 0.5, 0.06, 2, -40, 20, new[] { -0.6965, -0.3715, -0.3074 }, new[] { -0.5035, 0.0115, 0.0074 })]
+    [InlineData("a swept wing with dihedral", new[] { 0.02, 0, -0.03 }, 1.2, 0.24, 3, 5, 25, new[] { -0.2621, -0.5977, -0.0676 }, new[] { -0.2621, 0.5977, -0.0676 })]
+    [InlineData("a swept wing", new[] { 0.02, 0, -0.03 }, 1.2, 0.24, 0, 0, 25, new[] { -0.2598, -0.6, -0.03 }, new[] { -0.2598, 0.6, -0.03 })]
+    public void TheWingOfThe3DViewIsWhereTheTunerHasIt(string what, double[] position, double span, double area, double incidence, double dihedral, double sweep, double[] left, double[] right)
+    {
+        var (at, sides) = MainView.Skin(new System.Text.Json.Nodes.JsonObject
+        {
+            ["span_m"] = span, ["area_m2"] = area, ["incidence_deg"] = incidence, ["dihedral_deg"] = dihedral, ["sweep_deg"] = sweep,
+            ["position_m"] = new System.Text.Json.Nodes.JsonArray(position[0], position[1], position[2]),
+        });
+        foreach (var (side, tip) in new[] { (-1.0, left), (1.0, right) })
+        {
+            var (x, y, z) = at(0.25, 0, side);
+            var off = Math.Sqrt(Math.Pow(x - tip[0], 2) + Math.Pow(y - tip[1], 2) + Math.Pow(z - tip[2], 2));
+            Assert.True(off < 2e-4, $"{what}, side {side}: {1000 * off:0} mm from the tuner");
+        }
+        Assert.Equal(Math.Abs(position[1]) < 1e-3 && Math.Abs(dihedral) < 85, sides.Length == 3);  // only two halves have a bend
+    }
+
+    /// <summary>A wing with the values of a polar is not called symmetrical, and a large Reynolds number has its separators.</summary>
+    [Fact]
+    public void TheSectionTextSaysWhereTheValuesComeFrom()
+    {
+        static string Text(string json) => MainView.SectionText(System.Text.Json.Nodes.JsonNode.Parse(json)!);
+        Assert.StartsWith("Your values: no lift at -3.0°, largest lift coefficient of the wing 1.21,", Text("""{"airfoil":null,"own":true,"zero_lift_deg":-3.0,"cl_max":1.21,"cm0":-0.05,"reynolds":250400}"""));
+        Assert.StartsWith("Symmetrical:", Text("""{"airfoil":null,"own":false,"zero_lift_deg":0.0,"cl_max":1.08,"cm0":0.0,"reynolds":250400}"""));
+        Assert.EndsWith("Reynolds number of 1,279,000.", Text("""{"airfoil":"NACA4412","own":false,"zero_lift_deg":-4.1,"cl_max":1.4,"cm0":-0.08,"reynolds":1279400}"""));
+    }
+
     /// <summary>Each vehicle of the example list has its figures, with no error.</summary>
     [AvaloniaFact(Timeout = 180_000)]
     public async Task EachExampleHasItsFigures()

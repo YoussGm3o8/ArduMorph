@@ -104,7 +104,8 @@ def _sections(s) -> list[dict]:
     """The section of each wing for the drawings (x aft from the leading edge, z up, for a chord of 1), and its values at cruise."""
     from . import aero, airfoil
 
-    return [{"airfoil": w.airfoil, "outline": airfoil.outline(w.airfoil).round(5).tolist(), "zero_lift_deg": math.degrees(w.zero_lift),
+    return [{"airfoil": w.airfoil, "own": w.airfoil is None and (w.zero_lift, w.cm0, w.stall) != (0.0, 0.0, aero.STALL),
+             "outline": airfoil.outline(w.airfoil).round(5).tolist(), "zero_lift_deg": math.degrees(w.zero_lift),
              "cl_max": aero.wing_cl_max(w), "cm0": w.cm0, "reynolds": s.cruise * w.area / w.span / airfoil.VISCOSITY} for w in s.wings]
 
 

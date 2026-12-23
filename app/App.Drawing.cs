@@ -194,6 +194,10 @@ public partial class MainView
         return new SolidColorBrush(Color.FromRgb(Mix(wing.R), Mix(wing.G), Mix(wing.B)));
     }
 
+    internal static string SectionText(JsonNode s) =>
+        $"{(s["airfoil"]?.ToString() is { } n ? n.Insert(4, " ") : (bool?)s["own"] == true ? "Your values" : "Symmetrical")}: no lift at {(double)s["zero_lift_deg"]!:0.0}°, largest lift coefficient of the wing {(double)s["cl_max"]!:0.00}, "
+        + $"moment {(double)s["cm0"]!:0.000}, at the cruise Reynolds number of {(1000 * Math.Round((double)s["reynolds"]! / 1000)).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}.";
+
     // The section and its values below the airfoil box of each wing.
     void DrawSections()
     {
@@ -207,9 +211,37 @@ public partial class MainView
             row.Section.Children.Add(new Line { StartPoint = new Point(4, SectionHeight / 2), EndPoint = new Point(4 + size, SectionHeight / 2), Stroke = UiTheme.Muted(darkMode), StrokeThickness = 0.8, StrokeDashArray = [4, 3] });
             row.Section.Children.Add(new Polygon { Points = [.. Outline(i).Select(p => new Point(4 + p.X * size, SectionHeight / 2 - p.Z * size))], Fill = UiTheme.Wing, Stroke = UiTheme.Wing, StrokeThickness = 1.2, Opacity = 0.85 });
             Avalonia.Automation.AutomationProperties.SetName(row.Section, $"Section of wing {i + 1}");
-            row.Values.Text = $"{(s["airfoil"]?.ToString() is { } n ? n.Insert(4, " ") : "Symmetrical")}: no lift at {(double)s["zero_lift_deg"]!:0.0}°, largest lift coefficient {(double)s["cl_max"]!:0.00}, "
-                + $"moment {(double)s["cm0"]!:0.000}, at the cruise Reynolds number of {(double)s["reynolds"]! / 1000:0},000.";
+            row.Values.Text = SectionText(s);
         }
+    }
+
+    // The skin of a wing as aero.span_points places it: the point at aft (0 leading edge, 1 trailing edge) and up in chords, side -1 to 1, and the sides where the skin bends.
+    internal static (Func<double, double, double, (double X, double Y, double Z)> At, double[] Sides) Skin(JsonObject w)
+    {
+        double N(string key) => AsDouble(w[key]) ?? 0;
+        double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6);
+        double a = N("incidence_deg") * Math.PI / 180, dih = N("dihedral_deg") * Math.PI / 180, sw = N("sweep_deg") * Math.PI / 180;
+        double[] c = w["position_m"] is JsonArray { Count: 3 } p ? [.. p.Select(x => AsDouble(x) ?? 0)] : [0, 0, 0];
+        var (ux, uz) = (Math.Cos(a), -Math.Sin(a));
+        var (nx0, nz0) = (-Math.Sin(a), -Math.Cos(a));
+        var (cd, sd) = (Math.Cos(dih), Math.Sin(dih));
+        var (wx, wy, wz) = (sd * nx0, cd, sd * nz0);
+        var fin = Math.Abs(dih) >= 85.0 * Math.PI / 180.0;
+        var halves = Math.Abs(c[1]) < 1e-3 && !fin;  // aero._centered: two mirrored halves, else one panel
+        var tip = (fin ? sd >= 0 : c[1] >= 0 == cd >= 0) ? 1 : -1;  // aero._tip_sign: the side of the tip of one panel. The sweep goes from its root to its tip
+        var symDih = halves && Math.Abs(dih) > 1e-4;
+        // position_m is the quarter chord
+        (double X, double Y, double Z) At(double aftX, double upZ, double side)
+        {
+            var along = (0.25 - aftX) * chord - (halves ? Math.Abs(side) : tip * side) * span / 2 * Math.Tan(sw);
+            var (rise, across) = symDih ? (Math.Abs(side) * span / 2 * sd, side * span / 2 * cd) : (0, side * span / 2 * wy);
+            var lean = symDih ? 0 : side * span / 2;  // one panel leans about the chord
+            // the thickness is at 90 deg to the chord and to the panel
+            var (tx, ty, tz) = symDih ? (cd * nx0, -Math.Sign(side) * sd, cd * nz0) : (cd * nx0, -sd, cd * nz0);
+            var t = upZ * chord;
+            return (c[0] + along * ux + rise * nx0 + lean * wx + t * tx, c[1] + across + t * ty, c[2] + along * uz + rise * nz0 + lean * wz + t * tz);
+        }
+        return (At, symDih || (halves && Math.Abs(sw) > 1e-4) ? [-1, 0, 1] : [-1, 1]);
     }
 
     void DrawWing()
@@ -228,29 +260,8 @@ public partial class MainView
         {
             foreach (var w in wings.OfType<JsonObject>())
             {
-                double N(string key) => AsDouble(w[key]) ?? 0;
-                double span = N("span_m"), chord = N("area_m2") / Math.Max(span, 1e-6);
-                double a = N("incidence_deg") * Math.PI / 180, dih = N("dihedral_deg") * Math.PI / 180, sw = N("sweep_deg") * Math.PI / 180;
-                double[] c = w["position_m"] is JsonArray { Count: 3 } p ? [.. p.Select(x => AsDouble(x) ?? 0)] : [0, 0, 0];
-                var (ux, uz) = (Math.Cos(a), -Math.Sin(a));
-                var (nx0, nz0) = (-Math.Sin(a), -Math.Cos(a));
-                var (cd, sd) = (Math.Cos(dih), Math.Sin(dih));
-                var (wx, wy, wz) = (sd * nx0, cd, sd * nz0);
-                var sweepTan = Math.Tan(sw);
-                var symDih = Math.Abs(c[1]) < 1e-3 && Math.Abs(dih) > 1e-4 && Math.Abs(dih) < 85.0 * Math.PI / 180.0;
-                // a point of the skin: aft (0 leading edge, 1 trailing edge) and up in chords, side -1 to 1. position_m is the quarter chord
-                (double X, double Y, double Z) Wing(double aftX, double upZ, double side)
-                {
-                    var along = (0.25 - aftX) * chord - Math.Abs(side) * span / 2 * sweepTan;
-                    var (rise, across) = symDih ? (Math.Abs(side) * span / 2 * sd, side * span / 2 * cd) : (0, side * span / 2 * wy);
-                    var lean = symDih ? 0 : side * span / 2;  // one panel leans about the chord
-                    // the thickness is at 90 deg to the chord and to the panel
-                    var (tx, ty, tz) = symDih ? (cd * nx0, -Math.Sign(side) * sd, cd * nz0) : (cd * nx0, -sd, cd * nz0);
-                    var t = upZ * chord;
-                    return (c[0] + along * ux + rise * nx0 + lean * wx + t * tx, c[1] + across + t * ty, c[2] + along * uz + rise * nz0 + lean * wz + t * tz);
-                }
+                var (Wing, sides) = Skin(w);
                 var ring = Outline(index++);
-                double[] sides = symDih || Math.Abs(sw) > 1e-4 ? [-1, 0, 1] : [-1, 1];
                 for (var s = 0; s + 1 < sides.Length; s++)
                     for (var i = 0; i + 1 < ring.Length; i++)
                     {
