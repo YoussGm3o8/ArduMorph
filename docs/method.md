@@ -142,6 +142,47 @@ The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is
 - **No design:** the search changes one requirement at a time, and gives the nearest value for which the full model accepts a design.
 - **Top speed:** steady level flight with a lean of at most 55 deg. Above 30 deg, increase `ATC_ANGLE_MAX`.
 
+**Design a plane from requirements.** `ardumorph design --plane` tries each combination of wing area, aspect ratio (6 to 12), motor, propeller and battery. A closed form of the cruise and climb model sorts the combinations. The full model then checks the best designs: `cruise.py` for the flight time, the range and the climb, and `aero.py` for the stall speed and the top speed.
+
+- **Shape:** the tail volumes (0.53 and 0.035), the tail arm (36 % of the span) and the control surfaces are those of `examples/plane.toml`. The static margin is 15 % of the chord. The payload is at the CG.
+- **Drag (estimate):** `cd0` is 0.02 on the wing and the tail. The drag area of the fuselage is `0.0022 * takeoff^(2/3)` m2. These two values are not a fit to flights.
+- **Airframe mass (estimate):** `2.8 * area^1.5 * sqrt(aspect / 8) + 0.07 * takeoff * max(1, takeoff / 7)` kg. The electronics are as for a multirotor.
+- **Limits:** the mean chord is at least 0.15 m, because a smaller wing has more drag than the model. The static thrust is at least 0.5 times the weight. The pack has at most 3 cells and one more for each kg, if you do not give the cell count. The motor load and the battery current have the limits of the multirotor search.
+- **Speeds:** `airspeed_min_ms` is 1.25 times the stall speed. `cruise_ms` is the speed of the best range, and at least 1 m/s more than the minimum.
+- **Reserve:** the flight time and the range of the model must be 1.2 times the values that you ask.
+- **Air at the site:** the altitude changes the flight time, the range and the climb. The specification of a plane has no `[site]`, so the figures after you load the design are for sea level.
+
+The airframe mass is a fit to seven published planes. The published weight less the battery, the motor, the propeller and the electronics gives the real mass. The motor masses and the batteries of the two small gliders are estimates.
+
+| Plane | Span | Wing area | Published weight | Airframe | Model error |
+|---|---|---|---|---|---|
+| [Multiplex EasyStar II](https://www.skyraccoon.com/aircraft/Multiplex_EasyStar-2_1130) | 1.37 m | 0.28 m2 | 0.70 kg | 0.43 kg | -1 % |
+| [HobbyKing Bixler 1.1](https://www.skyraccoon.com/aircraft/HobbyKing_Bixler-11_9306000385-0) | 1.40 m | 0.26 m2 | 0.65 kg | 0.38 kg | +6 % |
+| [Multiplex EasyGlider 4](https://gliders.uk.com/products/multiplex-kit-easy-glider-4) | 1.80 m | 0.40 m2 | 1.10 kg | 0.71 kg | +11 % |
+| [E-flite Apprentice STS](https://www.skyraccoon.com/aircraft/E-flite_Apprentice-STS_EFL3700) | 1.50 m | 0.33 m2 | 1.39 kg | 0.82 kg | -28 % |
+| [Skywalker 1900](https://druav.com/products/skywalker-1900-glider) | 1.90 m | 0.46 m2 | 1.05 kg (frame) | 1.05 kg | -1 % |
+| [E-flite Radian XL](https://www.horizonhobby.com/product/radian-xl-2.6m-bnf-basic/EFL5550.html) | 2.60 m | 0.61 m2 | 2.25 kg | 1.62 kg | +7 % |
+| [UAV Factory Penguin B](https://www.unmannedsystemstechnology.com/wp-content/uploads/2014/11/Penguin-B-Datasheet.pdf) | 3.30 m | 0.79 m2 | 10 kg (no fuel) | 6.9 kg | +5 % |
+
+Two planes that are not in this fit: the frame of the [Believer](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes/25820?page=2) has 1.47 kg (model: 1.42 kg), and that of the EVE-2000 has 1.69 kg (model: 1.41 kg). The Penguin BE has an empty weight of 14.9 kg, and the model gives approximately half of that. Do not trust the weight of a composite plane.
+
+The flight time of the model, against five planes that are not in a fit. The model has the real weight, wing and battery of the plane:
+
+| Plane | Published | Model, best speed | Error | With the reserve | Model at the published speed |
+|---|---|---|---|---|---|
+| [MakeFlyEasy Believer](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes/25820?page=2), 6S Li-ion, 33.5 Ah used | 282 min at 18 m/s | 255 min at 17 m/s | -10 % | -25 % | 226 min (-20 %) |
+| [Skywalker EVE-2000](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes), 6S 16 Ah | 120 min at 16 m/s | 148 min at 14 m/s | +23 % | +3 % | 120 min (0 %) |
+| [senseFly eBee Plus](https://www.scribd.com/document/372077596/EBee-Plus-Drone-User-Manual), 3S 4.9 Ah | 59 min | 100 min at 10 m/s | +70 % | +42 % | not published |
+| [Penguin BE](https://www.unmannedsystemstechnology.com/wp-content/uploads/2014/11/Penguin-BE-Datasheet.pdf), 640 Wh, 2.8 kg payload | 110 min at 22 m/s | 49 min at 24 m/s | -56 % | -63 % | 49 min (-55 %) |
+| [Volantex Ranger 2000](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0255559), 4S 5 Ah | 65 min at 15 m/s | 101 min at 11 m/s | +55 % | +29 % | 59 min (-9 %) |
+
+These errors are large. Use the flight time of a design to compare options, not as a promise:
+
+- The model flies at its best speed, near the stall. A real flight is faster, so the light planes have a shorter flight time.
+- The model has too much drag for a slender composite wing.
+- Some inputs are estimates, because they are not published: the takeoff weight of the Believer (6.1 kg), the EVE-2000 (4.6 kg) and the Ranger (1.9 kg), the wing area of the Ranger (0.36 m2), the motors and propellers of the eBee Plus and the Penguin BE, and the motor of the Ranger.
+- The Skywalker X8, the eBee X and the Parrot Disco are not in the table. We found no source with the wing area, the battery and the flight time of one setup.
+
 **Air density.** `[site]` gives the density ratio `s` from the standard atmosphere and the temperature. `k_t` and `k_q` are proportional to `s`.
 ArduPilot divides the thrust demand by its own ratio `f` (limits 0.5 and 1.25), so the tune uses `s = 1`. The correction is not exact, for two reasons. ArduPilot does not measure `s`: most H7 boards use the standard atmosphere at the altitude, and the other boards use the pressure and the ground temperature. ArduMorph takes the smaller of these two ratios as `f`. Also, at the same duty, the rotor turns faster in thin air, and the thrust falls less than `s`.
 The rest of the loop gain is `ka(s) / (f * ka(1))`. For `quad10` it is +0.6 dB at 1500 m, +1.1 dB at 3000 m and 25 deg C, and +1.3 dB at 1500 m and -35 deg C.

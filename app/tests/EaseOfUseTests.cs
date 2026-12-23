@@ -331,6 +331,52 @@ public class EaseOfUseTests
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
 
+    /// <summary>From two requirements to a plane in the fields, and a set that is not possible. Each kind of vehicle shows its own fields.</summary>
+    [AvaloniaFact(Timeout = 180_000)]
+    public async Task FromRequirementsToAPlane()
+    {
+        var (before, finished) = (App.Tuner, new List<string>());
+        App.Tuner = RealWorker(finished: finished);
+        var (window, view, me) = Start();
+        try
+        {
+            await me.Click(me.Find<TabItem>("Design"));
+            await me.Fill("Hover time, at least (min)", "20");  // it does not go to the search of a plane
+            me.Find<ComboBox>("Kind of vehicle").SelectedIndex = 1;
+            await Pilot.Settle();
+            var fields = me.All<TextBox>().Select(Pilot.Name).ToArray();
+            Assert.Contains("Stall speed, at most (m/s)", fields);
+            Assert.DoesNotContain("Hover time, at least (min)", fields);
+            Assert.DoesNotContain(me.All<ComboBox>(), b => Pilot.Name(b) == "Motors");
+            await me.Fill("Flight time, at least (min)", "45");
+            await me.Fill("Payload (kg)", "0.5");
+            await me.Click(me.Find<Button>("Find the best design"));
+            Note($"requirements to planes: {await me.Until(() => me.Sees("Option 1"), 60, "design"):0.0} s");
+            Shot(window, "design plane");
+            Assert.True(me.Sees("Wing span") && me.Sees("Climb rate") && !me.Sees("Frame size") && !me.Sees("Hover, 20 % reserve"));
+            finished.Clear();
+            await me.Click(me.Find<Button>("Use option 1"));
+            await me.Until(() => finished.ToArray().Any(c => c.StartsWith("check ") && c.Contains("\"name\":\"design\"")), 20, "check of the design");
+            Assert.Contains("\"kv\":", finished.ToArray().First(c => c.StartsWith("check ")));  // the hidden motor stays
+            await me.Until(() => me.Sees("Stall speed") && me.Sees("Range"), 20, "figures of the plane");
+            Assert.Equal(0.5, double.Parse(me.Find<TextBox>("Max payload (kg)").Text!, System.Globalization.CultureInfo.InvariantCulture), 3);
+            Shot(window, "design plane in the fields");
+            Assert.Empty(Audit(window, me));
+
+            await me.Click(me.Find<TabItem>("Design"));
+            await me.Fill("Flight time, at least (min)", "240");
+            await me.Fill("Takeoff weight, at most (kg)", "2");
+            Assert.False(me.Sees("Option 1"));
+            await me.Click(me.Find<Button>("Find the best design"));
+            await me.Until(() => me.Sees("One of these changes is enough"), 90, "answer");
+            Assert.True(me.Sees("Flight time: at most ") && me.Sees("instead of 240 min"));
+            me.Find<ComboBox>("Kind of vehicle").SelectedIndex = 0;
+            await Pilot.Settle();
+            Assert.False(me.Sees("instead of 240 min"));  // the answer is for a plane
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
     /// <summary>A CAD file of the vehicle: its motor positions and propellers come into the fields, and its shape into Gazebo.</summary>
     [AvaloniaFact(Timeout = 180_000)]
     public async Task FromAStepFileToAGazeboModel()
@@ -750,6 +796,11 @@ public class EaseOfUseTests
             await me.Click(me.Find<Button>("Find the best design"));
             await me.Until(() => me.Sees("Option 1"), 60, "design");
             await Screen("Design");
+            me.Find<ComboBox>("Kind of vehicle").SelectedIndex = 1;
+            await Pilot.Settle();
+            await me.Click(me.Find<Button>("Find the best design"));
+            await me.Until(() => me.Sees("Option 1"), 60, "design of a plane");
+            await Screen("Design plane");
             await me.Click(me.Find<TabItem>("Airframe"));
             foreach (var add in new[] { "+ Override motor", "+ Add wing", "+ Add surface" })
             {
