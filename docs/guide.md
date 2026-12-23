@@ -11,8 +11,7 @@ Use this step when you do not have a vehicle yet. In the app, open the **Design*
 5. Click **Use** below an option. The app puts its values in the vehicle fields.
 6. Choose products that are near these numbers. Then replace the estimates with the values of your parts.
 
-For a plane, the app has no fields for the motor, the propeller and the cell count. It keeps their values. Click **Save…** and change them in the file.
-The flight time of a plane is less exact than the hover time. Refer to [Method](method.md) for the errors against published planes.
+The flight time and the range of a plane are for the cruise speed in the table. The flight time of a plane is less exact than the hover time. Refer to [Method](method.md) for the errors against published planes.
 
 When no design meets all the requirements, the tab shows the changes that make a design possible. One of them is enough.
 On the command line, use [`ardumorph design`](commands.md#design).

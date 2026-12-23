@@ -14,8 +14,9 @@ from . import aero, cruise, design as multi, physics
 from .physics import RHO, USABLE, G
 from .spec import SpecError, _parse_site, parse_spec, prop_mass
 
-FLIGHT_MARGIN = 1.2  # the reserve of design.HOVER_MARGIN. docs/method.md has the model against 5 published planes: 0.4 to 1.7 times their flight time
+FLIGHT_MARGIN = 1.2  # the reserve of design.HOVER_MARGIN. docs/method.md has the model against 5 published planes: 0.45 to 1.5 times their flight time
 AIRFRAME = (2.8, 0.07, 7.0)  # airframe_mass: a fit to the published weights of 6 foam planes of 0.65 to 2.4 kg and of the Penguin B (21.5 kg)
+AIRFRAME_RANGE = (0.65, 7)  # kg, takeoff weight. Outside it, the estimate is weak
 CD0 = 0.02  # zero-lift drag of the wing and the tail, on their area. An estimate for a clean foam plane, not a fit
 BODY_DRAG = 0.0022  # m2 / kg^(2/3): the drag area of the fuselage. An estimate: 15 x 12 cm with Cd 0.25 for 3 kg
 TAIL_ARM = 0.36  # tail arm / span. The next four are those of examples/plane.toml
@@ -24,9 +25,12 @@ TAIL_ASPECT, FIN_ASPECT = 3.9, 1.7
 STATIC_MARGIN = 0.15  # of the chord, at the full payload
 WING_SHARE = (0.5, 0.09, 0.05)  # of the airframe mass: wing, horizontal tail, fin. The rest is the fuselage
 MIN_SPEED = 1.25  # AIRSPEED_MIN / stall speed: a turn with a bank of 45 deg stalls at 1.19
+CRUISE_SPEED = 1.4  # AIRSPEED_CRUISE / stall speed, at least
+TOP_SPEED = 0.95  # AIRSPEED_MAX / top speed of the model, at most
+MOTOR_LOAD = 0.5  # share of the load of a short static test: a climb takes 20 to 30 s at full throttle
 LAUNCH_THRUST = 0.5  # static thrust / weight, for a launch by hand
 CHORD_MIN = 0.15  # m: a smaller wing has more drag and less lift than the model. The published planes have 0.18 m or more
-SPEEDS = (1.0, 1.08, 1.18, 1.32, 1.5)  # speeds of the closed form / AIRSPEED_MIN
+SPEEDS = (1.0, 1.06, 1.13, 1.21, 1.3, 1.42, 1.6)  # speeds of the closed form / the lowest cruise speed
 CLIMB_SPEEDS = (1.15, 1.35, 1.6, 1.9, 2.3, 2.8, 3.5)  # the same for the climb, / stall speed
 AREAS = np.geomspace(0.12, 3.0, 17).round(3)  # m2
 ASPECTS = (6.0, 8.0, 10.0, 12.0)
@@ -34,10 +38,10 @@ CELLS = (2, 3, 4, 6, 8, 12)
 BLOCK = 40000  # rows in one step: small arrays stay in the cache of the processor
 GOALS = {"light": "takeoff_kg", "time": "flight_min", "small": "span_m"}
 # requirement: (smallest, largest) value. The names are those of the command line and of the MCP server
-LIMITS = {"flight_min": (1, 1500), "range_km": (1, 1500), "payload_kg": (0, 12), "stall_ms": (4, 30), "speed_ms": (5, 80), "climb_ms": (0.5, 30),
+LIMITS = {"flight_min": (1, 1500), "range_km": (1, 1500), "payload_kg": (0, 12), "stall_ms": (4, 30), "cruise_ms": (6, 60), "speed_ms": (5, 80), "climb_ms": (0.5, 30),
           "takeoff_kg": (0.2, 25), "span_m": (0.4, 6), "avionics_w": (0, 1000), "cells": (2, 12), "altitude_m": (-400, 6000), "temperature_c": (-50, 60)}
-AT_LEAST, AT_MOST, EXACT = ("flight_min", "range_km", "speed_ms", "climb_ms"), ("stall_ms", "takeoff_kg", "span_m"), ("cells", "chemistry")
-DEFAULTS = {"flight_min": (30.0, "Flight time: at least 30 min at the best speed, with the full payload."), "stall_ms": (12.0, "Stall speed: at most 12 m/s with the full payload."),
+AT_LEAST, AT_MOST = ("flight_min", "range_km", "speed_ms", "climb_ms"), ("stall_ms", "takeoff_kg", "span_m")
+DEFAULTS = {"flight_min": (30.0, "Flight time: at least 30 min at the cruise speed, with the full payload."), "stall_ms": (12.0, "Stall speed: at most 12 m/s with the full payload."),
             "climb_ms": (3.0, "Climb rate: at least 3 m/s with the full payload."), "avionics_w": (5.0, "Avionics power: 5 W.")}
 
 
@@ -88,13 +92,15 @@ def _parse(d: dict) -> tuple[dict, list]:
             q[k] = value
             assumed.append(text)
     q.setdefault("payload_kg", 0.0)
+    if "cruise_ms" not in q:
+        assumed.append(f"Cruise speed: that of the best range, and at least {CRUISE_SPEED} times the stall speed. The flight time and the range are for this speed.")
     if "cells" not in q:
         assumed.append("Cells in series: at most 3, and one more for each kg of takeoff weight.")
     assumed.append(f"Static thrust: at least {LAUNCH_THRUST} times the takeoff weight, for a launch by hand.")
     if "altitude_m" in q or "temperature_c" in q:
-        assumed.append("The flight time, the range and the climb are for the air at your site. The stall speed and the top speed are for sea level, as the airspeed sensor "
+        assumed.append("The flight time, the range and the climb are for the air at your site. The stall, cruise and top speeds are for sea level, as the airspeed sensor "
                        "shows them. The specification of a plane has no site: after you load it, all its figures are for sea level.")
-    assumed.append("All the weights are estimates. A composite plane above 7 kg can be much heavier. Put the values of the parts that you buy in the vehicle, and weigh it before the final tune.")
+    assumed.append("All the weights are estimates. Put the values of the parts that you buy in the vehicle, and weigh it before the final tune.")
     return q, assumed
 
 
@@ -105,7 +111,7 @@ def _drive(q: dict, air: float, cells, pair: dict, pack: dict) -> dict:
     kv, i0 = pair["kv"] * 2 * math.pi / 60, pair["no_load_current_a"]
     top = _full_throttle(volts, kv, physics.DRIVE_RESISTANCE * pair["resistance_ohm"], i0, k_q, pitch, 0.0)
     amps = i0 + kv * k_q * top**2
-    ok = ((volts * amps <= multi._load_limit(pair["mass_kg"]) * pair["mass_kg"])
+    ok = ((volts * amps <= MOTOR_LOAD * multi._load_limit(pair["mass_kg"]) * pair["mass_kg"])
           & (amps + q["avionics_w"] / volts <= np.minimum(pack["c_max"] * pack["ah"], multi.AMPS_PER_CELL * cells)))
     return {"ok": ok, "thrust": k_t * top**2, "amps": amps, "fixed": pair["mass_kg"] + pair["prop_kg"] + cells * pack["cell_kg"] + q["payload_kg"] + multi.electronics_mass(0.0)}
 
@@ -131,7 +137,7 @@ def _full_throttle(volts, kv, r, i0, k_q, pitch, v):
     return np.minimum((-b + np.sqrt(b * b + 4 * a * c)) / (2 * a), (-1 / kv + np.sqrt(1 / kv**2 + 4 * low * c)) / (2 * low))
 
 
-def _columns(rows: dict, air: float) -> dict:
+def _parts(rows: dict, air: float) -> dict:
     """The values of the parts of each row that the flight needs."""
     pair, pack, wing = ({k: x[rows[name]] for k, x in table.items() if x.dtype.kind == "f"} for name, table in zip(("pair", "pack", "wing"), _grid()))
     diameter, pitch = 0.0254 * pair["diameter_in"], 0.0254 * pair["pitch_in"]
@@ -154,18 +160,30 @@ def _spare(c: dict, air: float, v):
     return c["k_t"] * top**2 * np.maximum(1 - v * 2 * math.pi / (aero.ZERO_THRUST_ADVANCE * c["pitch"] * top), 0.0) - _drag(c, air, v)
 
 
-def _has_speed(rows: dict, air: float, v) -> np.ndarray:
+def _has_speed(rows: dict, v) -> np.ndarray:
     """True for each row that flies level at v m/s, with the air of sea level as aero.max_level_speed."""
-    return _spare(_columns(rows, 1.0), 1.0, v) >= 0
+    return _spare(_parts(rows, 1.0), 1.0, v) >= 0
+
+
+def _slowest(stall):
+    """m/s, the lowest cruise airspeed. The firmware has AIRSPEED_MIN in whole numbers, below AIRSPEED_CRUISE."""
+    return np.maximum(CRUISE_SPEED * stall, _lowest(stall))
+
+
+def _lowest(stall):
+    """m/s, the lowest cruise airspeed that the user can ask for."""
+    return np.ceil(np.ceil(10 * MIN_SPEED * stall - 1e-4) / 10) + 0.6
 
 
 def _fly(q: dict, rows: dict, air: float) -> dict:
-    """Flight time, range and climb of each row: cruise.cruise and cruise.climb_rate at a few speeds."""
-    c = _columns(rows, air)
-    volts, slow = 0.5 * (c["v_max"] + c["v_min"]), MIN_SPEED * rows["stall_ms"] / math.sqrt(air)
-    minutes, km = np.zeros(len(slow)), np.zeros(len(slow))
-    for x in SPEEDS:
-        v = x * slow
+    """Cruise airspeed, the flight time and the range at this speed, and the climb of each row: cruise.cruise and cruise.climb_rate at a few speeds."""
+    c = _parts(rows, air)
+    volts, slow = 0.5 * (c["v_max"] + c["v_min"]), _slowest(rows["stall_ms"])
+    given = rows["miss"] != "cruise_ms" if "cruise_ms" in q else np.zeros(len(slow), dtype=bool)  # a row that cannot fly the speed of the user flies its own
+    minutes, km, best = np.zeros(len(slow)), np.zeros(len(slow)), slow
+    for x in SPEEDS if not given.all() else (1.0,):
+        speed = np.where(given, q.get("cruise_ms", 0.0), x * slow)
+        v = speed / math.sqrt(air)
         thrust = _drag(c, air, v)
         half = math.pi * v / (aero.ZERO_THRUST_ADVANCE * c["pitch"])
         omega = half + np.sqrt(half**2 + thrust / c["k_t"])
@@ -173,23 +191,28 @@ def _fly(q: dict, rows: dict, air: float) -> dict:
         amps = torque * c["kv"] + c["i0"]
         needed = omega / c["kv"] + amps * c["r"]
         time = np.where(needed <= c["v_max"], 60 * USABLE * c["ah"] * volts / (needed * amps + q["avionics_w"]), 0.0)
-        minutes, km = np.maximum(minutes, time), np.maximum(km, 0.06 * time * v)
+        far = 0.06 * time * v
+        more = far > km
+        minutes, km, best = np.where(more, time, minutes), np.where(more, far, km), np.where(more, speed, best)
     # the climb of cruise.climb_rate has the static rotor speed at the duty limit of 1
     static = _full_throttle(c["v_max"], c["kv"], c["r"], c["i0"], c["k_q"], c["pitch"], 0.0)
     zero, climb = aero.ZERO_THRUST_ADVANCE * c["pitch"] * static / (2 * math.pi), np.zeros(len(slow))
     for x in CLIMB_SPEEDS:
         v = x * rows["stall_ms"] / math.sqrt(air)
         climb = np.maximum(climb, v * np.minimum((c["k_t"] * static**2 * np.maximum(1 - v / zero, 0.0) - _drag(c, air, v)) / c["weight"], 1.0))
-    return {"flight_min": minutes / FLIGHT_MARGIN, "range_km": km / FLIGHT_MARGIN, "climb_ms": climb}
-
-
-def _speed(q: dict, rows: dict, air: float) -> dict:
-    return {"fast": _has_speed(rows, air, q["speed_ms"]) if "speed_ms" in q else np.ones(len(rows["pair"]), dtype=bool)}
+    return {"cruise_ms": best, "flight_min": minutes / FLIGHT_MARGIN, "range_km": km / FLIGHT_MARGIN, "climb_ms": climb}
 
 
 def _misses(q: dict, rows: dict, flown: bool) -> dict:
-    """The requirements that need the flight (or only the top speed): name -> True for each row that misses it."""
-    return {k: rows[k] < q[k] for k in ("flight_min", "range_km", "climb_ms") if k in q} if flown else {"speed_ms": ~rows["fast"]}
+    """The requirements that need the flight, or only the top speed: name -> True for each row that misses it."""
+    if flown:
+        return {k: rows[k] < q[k] for k in ("flight_min", "range_km", "climb_ms") if k in q}
+    return {k: ~_has_speed(rows, _top(k, q[k])) for k in ("speed_ms", "cruise_ms") if k in q}
+
+
+def _top(k: str, x: float) -> float:
+    """m/s, the top speed that a cruise or top speed of x needs: AIRSPEED_MAX is a whole number, above the cruise and not below the speed that the user asks for."""
+    return (math.ceil(x) if k == "speed_ms" else x + 1) / TOP_SPEED
 
 
 def _candidates(q: dict, air: float, near: bool = False) -> dict[str, np.ndarray]:
@@ -203,6 +226,8 @@ def _candidates(q: dict, air: float, near: bool = False) -> dict[str, np.ndarray
             drive = {k: np.broadcast_to(x, drive["ok"].shape)[i, j] for k, x in drive.items()}
             f = _weigh(q, cells, {k: x[:, None] for k, x in drive.items()}, wing)
             misses = {k: f[k] > q[k] for k in ("stall_ms", "span_m") if k in q} | {"takeoff_kg": f["takeoff_kg"] > q.get("takeoff_kg", LIMITS["takeoff_kg"][1])}
+            if "cruise_ms" in q:
+                misses["cruise_ms"] = _lowest(f["stall_ms"]) > q["cruise_ms"]
             misses |= {"cells": np.array(cells != q.get("cells", cells)), "chemistry": (kind[j] != q.get("chemistry", kind[j]))[:, None]}
             count = sum((x.astype(np.int8) for x in misses.values()), np.zeros(f["ok"].shape, np.int8))
             at = np.nonzero(f["ok"] & (count <= near))
@@ -219,10 +244,11 @@ def _search(q: dict, air: float, rows: dict, near: bool = False) -> dict[str, np
     out = []
     for n in range(0, max(len(rows["pair"]), 1), BLOCK):
         some = {k: x[n:n + BLOCK] for k, x in rows.items()}
-        for figures in (_speed, _fly):  # the speed first: it is the smaller calculation, and the rest has fewer rows
-            some |= figures(q, some, air)
+        for flown in (False, True):  # the top speed first: it is the smaller calculation, and the rest has fewer rows
+            if flown:
+                some |= _fly(q, some, air)
             count, miss = (some["miss"] != "").astype(int), some["miss"].copy()
-            for k, x in _misses(q, some, figures is _fly).items():
+            for k, x in _misses(q, some, flown).items():
                 miss[x], count = k, count + x
             some = {k: x[count <= near] for k, x in (some | {"miss": miss}).items()}
         out.append(some)
@@ -246,7 +272,7 @@ def _option(q: dict, air: float, row: dict) -> dict | None:
     surface = lambda area, aspect, x, z, kg: {"span_m": round(math.sqrt(aspect * area), 3), "area_m2": area, "position_m": [round(x, 3), 0.0, round(z, 3)], "mass_kg": round(kg, 4)}
     fin_span = math.sqrt(FIN_ASPECT * wing["fin"])
     d = {"name": "design", "mass": {"min_kg": empty, "max_kg": round(empty + q["payload_kg"], 3)},
-         "aero": {"cruise_ms": 2 * slow, "airspeed_min_ms": slow, "cd0": CD0, "body_drag_area_m2": round(BODY_DRAG * takeoff ** (2 / 3), 5)},
+         "aero": {"cruise_ms": max(q.get("cruise_ms", 0.0), 2 * slow), "airspeed_min_ms": slow, "cd0": CD0, "body_drag_area_m2": round(BODY_DRAG * takeoff ** (2 / 3), 5)},
          "wings": [{"span_m": wing["span"], "area_m2": wing["area"], "incidence_deg": 2.0, "position_m": [0.0, 0.0, 0.0], "mass_kg": round(WING_SHARE[0] * frame, 4)},
                    {**surface(wing["tail"], TAIL_ASPECT, -wing["arm"], 0.0, WING_SHARE[1] * frame), "incidence_deg": 0.0},
                    {**surface(wing["fin"], FIN_ASPECT, -wing["arm"], -0.4 * fin_span, WING_SHARE[2] * frame), "incidence_deg": 0.0, "dihedral_deg": 90.0}],
@@ -270,16 +296,18 @@ def _option(q: dict, air: float, row: dict) -> dict | None:
         climb = cruise.climb_rate(vehicle, vehicle.max)
         if flight is None or not climb:
             return None
-        # AIRSPEED_CRUISE at the best range, between whole numbers for the other two (the firmware has integers there)
-        fast = math.floor(0.95 * top)
-        d["aero"]["cruise_ms"] = round(min(max(float(flight.speed[flight.range_index]) * math.sqrt(air), math.ceil(slow) + 1.0), fast - 1.0), 1)
-        d["aero"]["airspeed_max_ms"] = float(min(fast, max(math.ceil(1.5 * d["aero"]["cruise_ms"]), math.ceil(q.get("speed_ms", 0)))))
+        # AIRSPEED_CRUISE is the speed of the figures. AIRSPEED_MAX is a whole number
+        speed, fast = q.get("cruise_ms") or max(float(flight.speed[flight.range_index]) * math.sqrt(air), float(_slowest(row["stall_ms"]))), math.floor(TOP_SPEED * top)
+        speed = round(speed, 1) if speed != q.get("cruise_ms") else speed
+        if fast < max(speed + 1, q.get("speed_ms", 0.0)):
+            return None
+        d["aero"] |= {"cruise_ms": speed, "airspeed_max_ms": float(min(fast, max(math.ceil(1.5 * speed), math.ceil(q.get("speed_ms", 0.0)))))}
         vehicle = physics.analyze(parse_spec(d))
     except SpecError:
         return None
-    o = {"takeoff_kg": round(takeoff, 3), "flight_min": float(flight.minutes.max()) / FLIGHT_MARGIN, "range_km": float(flight.km.max()) / FLIGHT_MARGIN,
-         "stall_ms": aero.stall_speed(vehicle.spec, vehicle.max.mass), "speed_ms": top, "climb_ms": float(climb), "span_m": wing["span"], "area_m2": wing["area"],
-         "endurance_ms": float(flight.speed[flight.endurance_index]), "range_ms": float(flight.speed[flight.range_index])}
+    minutes, km = (float(np.interp(speed / math.sqrt(air), flight.speed, x)) / FLIGHT_MARGIN for x in (flight.minutes, flight.km))
+    o = {"takeoff_kg": round(takeoff, 3), "cruise_ms": speed, "flight_min": minutes, "range_km": km,
+         "stall_ms": aero.stall_speed(vehicle.spec, vehicle.max.mass), "speed_ms": top, "climb_ms": float(climb), "span_m": wing["span"], "area_m2": wing["area"]}
     if any(o[k] < 0.98 * q[k] for k in AT_LEAST if k in q) or physics.warnings(vehicle):
         return None
     masses = [("Motor", pair["mass_kg"]), ("Propeller", pair["prop_kg"]), ("Battery", cells * pack["cell_kg"]), ("Payload", q["payload_kg"]),
@@ -298,36 +326,23 @@ def _reload(q: dict, air: float, rows: dict) -> tuple[dict, np.ndarray]:
 def _with_payload(q: dict, air: float, rows: dict, payload: float) -> np.ndarray:
     """True for the rows that also meet the requirements with this payload."""
     rows, good = _reload(q | {"payload_kg": payload}, air, rows)
-    rows |= _speed(q, rows, air) | _fly(q, rows, air)
+    good &= _lowest(rows["stall_ms"]) <= q.get("cruise_ms", math.inf)
+    rows |= _fly(q, rows, air)
     for miss in (*(rows[k] > q[k] for k in AT_MOST if k in q), *_misses(q, rows, False).values(), *_misses(q, rows, True).values()):
         good = good & ~miss
     return good
 
 
 def _blocked(q: dict, air: float) -> list[dict]:
-    """The requirements that alone prevent a design, each with a value that gives one in the full model."""
-    near, found = _search(q, air, _candidates(q, air, near=True), near=True), []
-    for k in [k for k in (*AT_LEAST, *AT_MOST, "payload_kg", *EXACT) if q.get(k)]:
-        rows, value = {name: x[near["miss"] == k] for name, x in near.items()}, 0.0
-        if k == "payload_kg":
-            empty = q | {k: 0.0}
-            rows, value = multi._best(_search(empty, air, _candidates(empty, air)), lambda some, x: _with_payload(q, air, some, x), q[k])
-        elif k == "speed_ms":
-            rows, value = multi._best(rows, lambda some, x: _has_speed(some, air, x), q[k])
-        if not len(rows["pair"]):
-            continue
-        order = abs(rows["cells"] - q[k]) if k == "cells" else rows[k] * (1 if k in AT_MOST else -1) if k in rows else rows["takeoff_kg"]
-        for n in np.lexsort((rows["takeoff_kg"], order))[:8]:
-            row = {name: x[n].item() for name, x in rows.items()}
-            best = _grid()[1]["kind"][row["pack"]].item() if k == "chemistry" else row.get(k, value)
-            if k not in EXACT:
-                best = multi._round(max(best, 1e-3), k in AT_MOST)
-            if k == "payload_kg":  # the row has the weights without payload
-                row = {name: x.item() for name, x in _reload(q | {k: best}, air, {name: np.asarray(x) for name, x in row.items()})[0].items()}
-            if (k == "chemistry" or LIMITS[k][0] <= best <= LIMITS[k][1]) and _option(q | {k: best}, air, row):
-                found.append({"key": k, "asked": q[k], "best": best})
-                break
-    return found
+    empty = q | {"payload_kg": 0.0}
+    largest = {"payload_kg": lambda _: multi._best(_search(empty, air, _candidates(empty, air)), lambda some, x: _with_payload(q, air, some, x), q["payload_kg"]),
+               "speed_ms": lambda rows: multi._best(rows, lambda some, x: _has_speed(some, _top("speed_ms", x)), q["speed_ms"])}
+
+    def option(changed, row):  # with the weights of the payload, which can be the change
+        rows = _reload(changed, air, {name: np.asarray(x) for name, x in row.items()})[0]
+        return _option(changed, air, {name: x.item() for name, x in rows.items()})
+
+    return multi._changes(q, _search(q, air, _candidates(q, air, near=True), near=True), LIMITS, AT_MOST, largest, lambda row: _grid()[1]["kind"][row["pack"]].item(), option)
 
 
 def design(requirements: dict) -> dict:
@@ -350,4 +365,8 @@ def design(requirements: dict) -> dict:
                 order, rows = order[some["wing"][order] != row["wing"]], {k: x[rows["wing"] != row["wing"]] for k, x in rows.items()}
             else:
                 order = order[1:]
+    if any(o["takeoff_kg"] < AIRFRAME_RANGE[0] for o in options):
+        assumed.append(f"A design below {AIRFRAME_RANGE[0]} kg is lighter than the planes of the weight estimate: its real weight can be very different.")
+    if any(o["takeoff_kg"] > AIRFRAME_RANGE[1] for o in options):
+        assumed.append(f"A design above {AIRFRAME_RANGE[1]} kg is heavier than most of the planes of the weight estimate: a composite plane can be much heavier.")
     return {"options": options, "blocked": [] if options else _blocked(q, air), "assumed": assumed}

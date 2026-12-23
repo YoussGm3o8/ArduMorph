@@ -17,11 +17,16 @@ from ardumorph.spec import SpecError, load_spec, parse_spec
 ROOT = Path(__file__).parent.parent
 CASES = [{}, {"flight_min": 60, "payload_kg": 0.5}, {"range_km": 60, "payload_kg": 0.3, "chemistry": "liion"}, {"flight_min": 20, "speed_ms": 35, "stall_ms": 14},
          {"payload_kg": 3, "flight_min": 45, "stall_ms": 14}, {"goal": "time", "takeoff_kg": 3}, {"goal": "small", "payload_kg": 0.5, "climb_ms": 6},
-         {"flight_min": 40, "altitude_m": 2500, "temperature_c": 25, "cells": 4}]
+         {"flight_min": 40, "altitude_m": 2500, "temperature_c": 25, "cells": 4}, {"flight_min": 40, "cruise_ms": 20, "payload_kg": 0.5}]
 
 
 def plane(**asked):
     return design.design({"vehicle": "plane", **asked})
+
+
+def _static_amps(v):
+    p = v.prop
+    return p.no_load_current + p.kv * p.k_q * aero.full_throttle_omega(p, p.pitch, 0.0)**2
 
 
 @pytest.mark.parametrize("asked", CASES)
@@ -34,8 +39,16 @@ def test_each_option_meets_the_requirements_in_the_full_model(asked):
         v = analyze(replace(s, site_density=air))
         assert s.mass_max == pytest.approx(o["takeoff_kg"], abs=0.002) and s.mass_max - s.mass_min == pytest.approx(asked.get("payload_kg", 0), abs=1e-6)
         flight = cruise.cruise(v, v.max)
-        assert flight.minutes.max() / design_plane.FLIGHT_MARGIN == pytest.approx(o["flight_min"])
-        assert flight.km.max() / design_plane.FLIGHT_MARGIN == pytest.approx(o["range_km"])
+        # the figures are for the speed that the tune flies
+        assert s.cruise == o["cruise_ms"] == asked.get("cruise_ms", o["cruise_ms"])
+        for figure, curve in (("flight_min", flight.minutes), ("range_km", flight.km)):
+            assert np.interp(s.cruise / math.sqrt(air), flight.speed, curve) / design_plane.FLIGHT_MARGIN == pytest.approx(o[figure], rel=0.002)
+        if "cruise_ms" not in asked:
+            best = flight.speed[flight.range_index] * math.sqrt(air)
+            assert max(best, 1.4 * o["stall_ms"]) - 0.11 <= s.cruise <= max(best, 1.4 * o["stall_ms"], math.ceil(s.airspeed_min) + 0.6) + 0.11
+        assert s.airspeed_max >= asked.get("speed_ms", 0) and o["speed_ms"] >= s.airspeed_max / 0.95
+        load = s.cells * s.cell_v_max * _static_amps(v)
+        assert load <= 1.01 * 0.5 * design._load_limit(s.motor_mass) * s.motor_mass  # a climb takes 20 to 30 s: more than a static test
         assert o["flight_min"] >= 0.975 * asked.get("flight_min", 0) and o["range_km"] >= 0.975 * asked.get("range_km", 0)
         assert aero.stall_speed(s, s.mass_max) == pytest.approx(o["stall_ms"]) and o["stall_ms"] <= asked.get("stall_ms", 12) * 1.005
         assert aero.max_level_speed(v) == pytest.approx(o["speed_ms"]) and o["speed_ms"] >= 0.975 * asked.get("speed_ms", 0)
@@ -82,14 +95,15 @@ def test_the_goal_orders_the_options():
     masses, spans = [o["takeoff_kg"] for o in light["options"]], [o["span_m"] for o in small["options"]]
     assert masses == sorted(masses) and spans == sorted(spans)
     assert masses[0] <= small["options"][0]["takeoff_kg"] + 1e-6 and spans[0] <= light["options"][0]["span_m"] + 1e-6
-    long = plane(goal="time", takeoff_kg=masses[0], payload_kg=0.5)["options"][0]
-    assert long["takeoff_kg"] <= masses[0] and long["flight_min"] >= 0.99 * light["options"][0]["flight_min"]
+    long = plane(goal="time", takeoff_kg=masses[0] + 0.001, payload_kg=0.5)["options"][0]
+    assert long["takeoff_kg"] <= masses[0] + 0.001 and long["flight_min"] >= 0.99 * light["options"][0]["flight_min"]
     with pytest.raises(SpecError, match="limit"):
         plane(goal="time")
 
 
 @pytest.mark.parametrize("asked", [{"flight_min": 180, "payload_kg": 1, "takeoff_kg": 2.5}, {"stall_ms": 8, "span_m": 1.0, "payload_kg": 0.5},
-                                   {"speed_ms": 60, "flight_min": 60, "takeoff_kg": 3}, {"cells": 12, "takeoff_kg": 0.5}])
+                                   {"speed_ms": 60, "flight_min": 60, "takeoff_kg": 3}, {"cells": 12, "takeoff_kg": 0.5}, {"cruise_ms": 11, "stall_ms": 14, "payload_kg": 2, "span_m": 1.6},
+                                   {"cruise_ms": 40, "flight_min": 60, "takeoff_kg": 1.5}])
 def test_each_change_that_the_tool_names_gives_a_design(asked):
     started = time.perf_counter()
     r = plane(**asked)
@@ -100,12 +114,25 @@ def test_each_change_that_the_tool_names_gives_a_design(asked):
         assert plane(**{**asked, b["key"]: b["best"]})["options"], b
 
 
+def test_the_largest_payload_keeps_the_cruise_speed_above_the_stall():
+    """The payload raises the stall speed, so the cruise speed of the user can be too near to it."""
+    q = design_plane._parse({"cruise_ms": 14, "payload_kg": 5, "stall_ms": 20})[0]
+    empty = q | {"payload_kg": 0.0}
+    rows = design_plane._search(empty, 1.0, design_plane._candidates(empty, 1.0))
+    for payload in (0.5, 1.5):
+        good = design_plane._with_payload(q, 1.0, rows, payload)
+        stall = design_plane._reload(q | {"payload_kg": payload}, 1.0, rows)[0]["stall_ms"][good]
+        assert (design_plane._lowest(stall) <= 14.0).all()
+
+
 def test_the_assumed_values_are_named():
     text = " ".join(plane()["assumed"])
     for part in ("30 min", "12 m/s", "3 m/s", "5 W", "20 %", "estimates"):
         assert part in text
     assert "·" not in text
     assert "Flight time: at least" not in " ".join(plane(range_km=30)["assumed"])  # a range is enough
+    assert "0.65 kg" in text and "0.65 kg" not in " ".join(plane(payload_kg=0.5)["assumed"])  # lighter than the planes of the weight estimate
+    assert "7 kg" in " ".join(plane(payload_kg=5, stall_ms=16)["assumed"]) and "7 kg" not in text
     assert "sea level" in " ".join(plane(altitude_m=2000)["assumed"])  # the specification of a plane has no site
 
 
@@ -135,8 +162,9 @@ def test_the_closed_form_agrees_with_the_full_model():
             checked += 1
             assert row["takeoff_kg"][0] == pytest.approx(o["takeoff_kg"], rel=0.002) and row["stall_ms"][0] == pytest.approx(o["stall_ms"], rel=0.005)
             assert row["flight_min"][0] == pytest.approx(o["flight_min"], rel=0.04) and row["range_km"][0] == pytest.approx(o["range_km"], rel=0.06)
+            assert row["cruise_ms"][0] == pytest.approx(o["cruise_ms"], rel=0.08)
             assert row["climb_ms"][0] == pytest.approx(o["climb_ms"], rel=0.06)
-            assert design_plane._has_speed(row, air, 0.97 * o["speed_ms"])[0] and not design_plane._has_speed(row, air, 1.03 * o["speed_ms"])[0]
+            assert design_plane._has_speed(row, 0.97 * o["speed_ms"])[0] and not design_plane._has_speed(row, 1.03 * o["speed_ms"])[0]
     assert checked >= 20
 
 
@@ -155,16 +183,16 @@ def test_the_airframe_mass_against_published_planes():
         assert design_plane.airframe_mass(area, span**2 / area, takeoff) == pytest.approx(real, rel=0.25)
 
 
-# takeoff weight (kg), span, wing area, tail, cells, Ah, chemistry, stator (mm), KV, propeller (in), motors, published minutes, model / published in docs/method.md
-FLOWN = {"Believer": (6.1, 1.96, 0.514, True, 6, 42.0, "liion", 39, 15, 500, 12, 12, 2, 282, 0.90), "EVE-2000": (4.6, 2.24, 0.49, True, 6, 16.0, "lipo", 39, 15, 500, 13, 8, 2, 120, 1.23),
-         "eBee Plus": (1.1, 1.10, 0.32, False, 3, 4.9, "lipo", 28, 14, 900, 9, 6, 1, 59, 1.70), "Penguin BE": (21.5, 3.3, 0.79, True, 12, 14.4, "lipo", 50, 30, 250, 18, 12, 1, 110, 0.45),
-         "Ranger 2000": (1.9, 2.0, 0.36, True, 4, 5.0, "lipo", 28, 12, 1050, 8, 4, 1, 65, 1.55)}
+# takeoff weight (kg), span, wing area, tail, cells, Ah, chemistry, stator (mm), KV, propeller (in), motors, published minutes and speed (m/s), model / published at the speed of the tune and at the published speed: docs/method.md
+FLOWN = {"Believer": (6.1, 1.96, 0.514, True, 6, 42.0, "liion", 39, 15, 500, 12, 12, 2, 282, 18, 0.71, 0.80), "EVE-2000": (4.6, 2.24, 0.49, True, 6, 16.0, "lipo", 39, 15, 500, 13, 8, 2, 120, 16, 0.93, 1.00),
+         "eBee Plus": (1.1, 1.10, 0.32, False, 3, 4.9, "lipo", 28, 14, 900, 9, 6, 1, 59, None, 1.48, None), "Penguin BE": (17.7, 3.3, 0.79, True, 12, 14.4, "lipo", 50, 30, 250, 18, 12, 1, 110, 22, 0.45, 0.59),
+         "Ranger 2000": (1.9, 2.0, 0.36, True, 4, 5.0, "lipo", 28, 12, 1050, 8, 4, 1, 65, 15, 1.24, 0.90)}
 
 
 @pytest.mark.parametrize("name", FLOWN)
 def test_the_flight_time_against_published_planes(name, monkeypatch):
     """The drag of the search on planes that it was not fitted to. This test keeps the table of docs/method.md true. It is not a proof that the model is exact."""
-    kg, span, area, tailed, cells, ah, chemistry, wide, high, kv, diameter, pitch, motors, published, ratio = FLOWN[name]
+    kg, span, area, tailed, cells, ah, chemistry, wide, high, kv, diameter, pitch, motors, published, speed, ratio, ratio_there = FLOWN[name]
     arm = design_plane.TAIL_ARM * span
     tail, fin = design_plane.TAIL_VOLUME * area**2 / span / arm, design_plane.FIN_VOLUME * area * span / arm
     wings = [(span, area, 0.0, 2.0)] + ([((design_plane.TAIL_ASPECT * tail)**0.5, tail, -arm, 0.0), ((design_plane.FIN_ASPECT * fin)**0.5, fin, -arm, 0.0)] if tailed else [])
@@ -175,7 +203,12 @@ def test_the_flight_time_against_published_planes(name, monkeypatch):
          "motor": {"kv": kv, "stator_diameter_mm": wide, "stator_height_mm": high}, "prop": {"diameter_in": diameter, "pitch_in": pitch}}
     v, one = analyze(parse_spec(d)), aero._forward_motors
     monkeypatch.setattr(aero, "_forward_motors", lambda vehicle: one(vehicle) * motors)
-    assert cruise.cruise(v, v.max).minutes.max() / published == pytest.approx(ratio, abs=0.02)
+    flight = cruise.cruise(v, v.max)
+    ours = max(flight.speed[flight.range_index], design_plane._slowest(aero.stall_speed(v.spec, kg)))
+    at = lambda x: float(np.interp(x, flight.speed, flight.minutes))
+    print(f"{name}: {at(ours):.0f} min at {ours:.1f} m/s, {at(ours) / published:.2f}; at the published speed {at(speed) if speed else 0:.0f} min, {at(speed) / published if speed else 0:.2f}")
+    assert at(ours) / published == pytest.approx(ratio, abs=0.02)
+    assert speed is None or at(speed) / published == pytest.approx(ratio_there, abs=0.02)
 
 
 def test_a_search_is_fast():

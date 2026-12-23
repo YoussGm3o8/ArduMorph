@@ -37,7 +37,7 @@ GOALS = {"light": "takeoff_kg", "time": "hover_min", "small": "size_m"}
 LIMITS = {"hover_min": (1, 600), "payload_kg": (0, 100), "speed_ms": (1, 60), "takeoff_kg": (0.05, 200), "size_m": (0.05, 5), "prop_in": (1, 60),
           "twr": (1.2, 10), "avionics_w": (0, 5000), "cells": (1, 14), "rotors": (4, 8), "altitude_m": (-400, 6000), "temperature_c": (-50, 60)}
 AT_LEAST, AT_MOST = ("hover_min", "twr", "speed_ms"), ("takeoff_kg", "size_m", "prop_in")
-EXACT = ("cells", "rotors", "chemistry")
+NEAREST = ("cells", "rotors", "cruise_ms")  # the nearest value is the best change
 
 
 def frame_mass(size: float, rotors: int, takeoff):
@@ -367,27 +367,33 @@ def _round(x: float, up: bool) -> float:
     return float(f"{(math.ceil if up else math.floor)(round(x / step, 6)) * step:.6g}")
 
 
-def _blocked(q: dict, air: float) -> list[dict]:
-    """The requirements that alone prevent a design, each with a value that gives one in the full model."""
-    near, found, value = _search(q, air, near=True), [], 0.0
-    for k in [k for k in (*AT_LEAST, *AT_MOST, "payload_kg", *EXACT) if q.get(k)]:
-        rows = {name: x[near["miss"] == k] for name, x in near.items()}
-        if k == "payload_kg":
-            rows = _search({**q, k: 0.0}, air)
-            rows, value = _best(rows, lambda some, x: _carries(q, air, some, x), q[k])
-        elif k == "speed_ms":
-            rows, value = _best(rows, lambda some, x: _fast(q, air, some, x), q[k])
-        order = {"cells": lambda: abs(rows["cells"] - q[k]), "rotors": lambda: abs(rows["rotors"] - q[k])}.get(
-            k, lambda: rows[k] * (1 if k in AT_MOST else -1) if k in rows else rows["takeoff_kg"])()
+def _changes(q: dict, near: dict, limits: dict, at_most: tuple, largest: dict, kind, option) -> list[dict]:
+    """The requirements that alone prevent a design, each with a value that gives one in the full model. near: the rows that miss one requirement.
+    largest: for some requirements, a function of the rows that gives the rows and the value. kind: pack -> chemistry. option: (requirements, row) -> a design or None."""
+    found = []
+    for k in [k for k in (*limits, "chemistry") if q.get(k)]:
+        rows, value = {name: x[near["miss"] == k] for name, x in near.items()}, 0.0
+        if k in largest:
+            rows, value = largest[k](rows)
+        elif k not in rows and k != "chemistry":
+            continue  # no row can miss it: the power of the avionics, the site
+        order = abs(rows[k] - q[k]) if k in NEAREST else rows[k] * (1 if k in at_most else -1) if k in rows else rows["takeoff_kg"]
         for n in np.lexsort((rows["takeoff_kg"], order))[:25]:
             row = {name: x[n].item() for name, x in rows.items()}
-            best = _grid()[1][row["j"]][2] if k == "chemistry" else row.get(k, value)
-            if k not in EXACT:
-                best = _round(max(best, 1e-3), k in AT_MOST)
-            if (k == "chemistry" or LIMITS[k][0] <= best <= LIMITS[k][1]) and _option({**q, k: best}, air, row["rotors"], row["cells"], row["i"], row["j"]):
+            best = kind(row) if k == "chemistry" else row.get(k, value)
+            if k not in ("cells", "rotors", "chemistry"):
+                best = _round(max(best, 1e-3), k in at_most or k in NEAREST)
+            if (k == "chemistry" or limits[k][0] <= best <= limits[k][1]) and option({**q, k: best}, row):
                 found.append({"key": k, "asked": q[k], "best": best})
                 break
     return found
+
+
+def _blocked(q: dict, air: float) -> list[dict]:
+    largest = {"payload_kg": lambda _: _best(_search({**q, "payload_kg": 0.0}, air), lambda some, x: _carries(q, air, some, x), q["payload_kg"]),
+               "speed_ms": lambda rows: _best(rows, lambda some, x: _fast(q, air, some, x), q["speed_ms"])}
+    return _changes(q, _search(q, air, near=True), LIMITS, AT_MOST, largest, lambda row: _grid()[1][row["j"]][2],
+                    lambda changed, row: _option(changed, air, row["rotors"], row["cells"], row["i"], row["j"]))
 
 
 def design(requirements: dict) -> dict:

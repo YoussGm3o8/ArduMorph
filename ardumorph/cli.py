@@ -107,8 +107,8 @@ def _design(args):
             w = s["wings"][0]
             print(f"option {i}: wing {w['span_m']:.2f} m, {w['area_m2']:.2f} m2, motor {m['stator_diameter_mm']:g}x{m['stator_height_mm']:g} mm {m['kv']:g} KV (about {1000 * m['mass_kg']:.0f} g), "
                   f"propeller {p['diameter_in']:g}x{p['pitch_in']:g} in, ESC {s['esc']['current_a']:g} A, battery {b['cells']}S {b['capacity_mah']:g} mAh {b['chemistry']} {b['c_rating']}C "
-                  f"(about {b['mass_kg']:.2f} kg)\n  takeoff {o['takeoff_kg']:.2f} kg, flight {o['flight_min']:.0f} min at {o['endurance_ms']:.0f} m/s, range {o['range_km']:.0f} km at {o['range_ms']:.0f} m/s "
-                  f"(both with a reserve of 20 %), stall {o['stall_ms']:.1f} m/s, top speed {o['speed_ms']:.0f} m/s, climb {o['climb_ms']:.1f} m/s")
+                  f"(about {b['mass_kg']:.2f} kg)\n  takeoff {o['takeoff_kg']:.2f} kg, at a cruise speed of {o['cruise_ms']:.1f} m/s: flight {o['flight_min']:.0f} min, range {o['range_km']:.0f} km "
+                  f"(with a reserve of 20 %), stall {o['stall_ms']:.1f} m/s, top speed {o['speed_ms']:.0f} m/s, climb {o['climb_ms']:.1f} m/s")
             continue
         print(f"option {i}: {o['rotors']} motors {m['stator_diameter_mm']:g}x{m['stator_height_mm']:g} mm {m['kv']:g} KV (about {1000 * m['mass_kg']:.0f} g), propeller "
               f"{p['diameter_in']:g}x{p['pitch_in']:g} in {p['blades']} blades, ESC {s['esc']['current_a']:g} A, battery {b['cells']}S {b['capacity_mah']:g} mAh {b['chemistry']} "

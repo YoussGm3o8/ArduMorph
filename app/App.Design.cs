@@ -16,8 +16,9 @@ public partial class MainView
     static readonly (string Key, string Label, string Unit, double Scale, NumericKind Kind, string Tip)[] Requirements =
     [
         ("hover_min", "Hover time, at least", "min", 1, NumericKind.UnsignedFloat, "Hover time with the full payload (min). The search adds 20 %, because real vehicles hover shorter than the model."),
-        ("flight_min", "Flight time, at least", "min", 1, NumericKind.UnsignedFloat, "Flight time at the best speed with the full payload (min). The search adds 20 % for turns, climbs and wind."),
-        ("range_km", "Range, at least", "km", 1, NumericKind.UnsignedFloat, "Distance at the best speed with the full payload, without wind (km). The search adds 20 %."),
+        ("flight_min", "Flight time, at least", "min", 1, NumericKind.UnsignedFloat, "Flight time at the cruise speed with the full payload (min). The search adds 20 % for turns, climbs and wind."),
+        ("range_km", "Range, at least", "km", 1, NumericKind.UnsignedFloat, "Distance at the cruise speed with the full payload, without wind (km). The search adds 20 %."),
+        ("cruise_ms", "Cruise speed", "m/s", 1, NumericKind.UnsignedFloat, "Airspeed of the flight time and the range (m/s). Blank: the speed of the best range, and at least 1.4 times the stall speed."),
         ("payload_kg", "Payload", "kg", 1, NumericKind.UnsignedFloat, "The heaviest payload (kg)."),
         ("speed_ms", "Top speed, at least", "m/s", 1, NumericKind.UnsignedFloat, "Steady level speed with the full payload, in calm air (m/s)."),
         ("climb_ms", "Climb rate, at least", "m/s", 1, NumericKind.UnsignedFloat, "Steady climb at full throttle with the full payload (m/s)."),
@@ -31,7 +32,7 @@ public partial class MainView
         ("avionics_w", "Avionics power", "W", 1, NumericKind.UnsignedFloat, "Power of the flight controller, radios, computer and payload (W)."),
         ("altitude_m", "Site altitude", "m", 1, NumericKind.SignedFloat, "Altitude above sea level of the place where you fly (m). Thin air needs larger propellers."),
     ];
-    static readonly string[] MultirotorOnly = ["hover_min", "twr", "size_m", "prop_in"], PlaneOnly = ["flight_min", "range_km", "climb_ms", "stall_ms", "span_m"];
+    static readonly string[] MultirotorOnly = ["hover_min", "twr", "size_m", "prop_in"], PlaneOnly = ["flight_min", "range_km", "cruise_ms", "climb_ms", "stall_ms", "span_m"];
     static readonly string[] AtLeast = ["hover_min", "flight_min", "range_km", "speed_ms", "climb_ms", "twr"];
     static readonly (string Label, string Key)[] Goals = [("Lightest vehicle", "light"), ("Longest flight", "time"), ("Smallest frame", "small")];
     static readonly (string Label, string? Key)[] PackKinds = [("Any battery", null), ("LiPo", "lipo"), ("Li-ion", "liion")];
@@ -152,25 +153,25 @@ public partial class MainView
             {
                 var key = (string)b!["key"]!;
                 var q = Requirements.FirstOrDefault(q => q.Key == key);
-                var side = key is "cells" or "rotors" or "chemistry" ? "" : key == "payload_kg" || AtLeast.Contains(key) ? "at most " : "at least ";
+                var side = key is "cells" or "rotors" or "chemistry" or "cruise_ms" ? "" : key == "payload_kg" || AtLeast.Contains(key) ? "at most " : "at least ";
                 string Value(JsonNode? x) => key == "chemistry" ? PackKinds.First(p => p.Key == (string)x!).Label : $"{F((double)x! * (q.Key == null ? 1 : q.Scale), "0.###")} {q.Unit}".TrimEnd();
                 var name = key switch { "rotors" => "Motors", "chemistry" => "Battery type", _ => q.Label.Split(',')[0] };
                 designOut.Children.Add(Spaced(Text($"{name}: {side}{Value(b["best"])}, instead of {Value(b["asked"])}")));
             }
             return;
         }
-        Section("The best designs", "Any product near these numbers is good. The weights are estimates for parts of this size.", designOut);
         var plane = options[0]!["flight_min"] != null;
+        Section("The best designs", "Any product near these numbers is good. The weights are estimates for parts of this size."
+            + (plane ? " The flight time and the range are for the cruise speed, with a reserve of 20 %." : ""), designOut);
         (string Name, Func<JsonNode, string> Cell)[] size = plane
             ? [("Wing span", o => $"{N(o, "span_m", "0", 1000)} mm"), ("Wing area", o => $"{N(o, "area_m2", "0.###")} m²")]
             : [("Frame size", o => $"{V(o, "frame.size_m", "0", 1000)} mm")];
         (string Name, Func<JsonNode, string> Cell)[] flight = plane
             ?
             [
-                ("Flight, 20 % reserve", o => $"{N(o, "flight_min", "0")} min"),
-                ("at", o => $"{N(o, "endurance_ms", "0")} m/s"),
-                ("Range, 20 % reserve", o => $"{N(o, "range_km", "0")} km"),
-                ("at", o => $"{N(o, "range_ms", "0")} m/s"),
+                ("Cruise speed", o => $"{N(o, "cruise_ms", "0.0")} m/s"),
+                ("Flight at cruise", o => $"{N(o, "flight_min", "0")} min"),
+                ("Range at cruise", o => $"{N(o, "range_km", "0")} km"),
                 ("Stall speed", o => $"{N(o, "stall_ms", "0.0")} m/s"),
                 ("Climb rate", o => $"{N(o, "climb_ms", "0.0")} m/s"),
             ]
@@ -238,7 +239,6 @@ public partial class MainView
         loading = true; preset.SelectedIndex = -1; loading = false;
         tabs.SelectedItem = airframeTab;
         outputDrawer.IsVisible = true;
-        result.Text = "The design is in the fields. When you have chosen the products, put in their values. Weigh the finished vehicle before the final tune."
-            + (option["flight_min"] == null ? "" : " The app keeps the motor, propeller and cell count of a plane, but has no fields for them: click Save, then change them in the file.");
+        result.Text = "The design is in the fields. When you have chosen the products, put in their values. Weigh the finished vehicle before the final tune.";
     }
 }

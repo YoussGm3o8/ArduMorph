@@ -353,14 +353,18 @@ public class EaseOfUseTests
             await me.Click(me.Find<Button>("Find the best design"));
             Note($"requirements to planes: {await me.Until(() => me.Sees("Option 1"), 60, "design"):0.0} s");
             Shot(window, "design plane");
-            Assert.True(me.Sees("Wing span") && me.Sees("Climb rate") && !me.Sees("Frame size") && !me.Sees("Hover, 20 % reserve"));
+            Assert.True(me.Sees("Cruise speed") && me.Sees("for the cruise speed") && me.Sees("Wing span") && me.Sees("Climb rate") && !me.Sees("Frame size") && !me.Sees("Hover, 20 % reserve"));
             finished.Clear();
             await me.Click(me.Find<Button>("Use option 1"));
             await me.Until(() => finished.ToArray().Any(c => c.StartsWith("check ") && c.Contains("\"name\":\"design\"")), 20, "check of the design");
-            Assert.Contains("\"kv\":", finished.ToArray().First(c => c.StartsWith("check ")));  // the hidden motor stays
             await me.Until(() => me.Sees("Stall speed") && me.Sees("Range"), 20, "figures of the plane");
             Assert.Equal(0.5, double.Parse(me.Find<TextBox>("Max payload (kg)").Text!, System.Globalization.CultureInfo.InvariantCulture), 3);
             Shot(window, "design plane in the fields");
+            Assert.False(me.Sees("change them in the file"));
+            await me.Fill("Motor KV (rpm/V)", "1234");  // the values of the parts that the user buys
+            await me.Fill("Battery series cells (S)", "5");
+            await me.Until(() => finished.ToArray()[^1] is { } last && last.Contains("\"kv\":1234") && last.Contains("\"cells\":5"), 20, "check with the typed KV and cells");
+            await me.Until(() => me.Sees("Range"), 20, "figures of the plane");
             Assert.Empty(Audit(window, me));
 
             await me.Click(me.Find<TabItem>("Design"));
@@ -722,6 +726,9 @@ public class EaseOfUseTests
             var examples = me.All<ComboBox>().First(b => Pilot.Name(b) == "Example");
             examples.SelectedIndex = examples.Items.IndexOf("Fixed-wing plane");
             await me.Until(() => me.Sees("Stall speed"), 20, "figures of the plane");
+            Assert.Equal("", me.Find<TextBox>("Motor KV (rpm/V)").Text ?? "");  // no motor data: blank fields, and no error
+            Assert.Empty(Marked());
+            Assert.DoesNotContain("\"kv\"", finished.ToArray()[^1]);
             await Wrong("Span (mm)", "0", "1800");
             await Wrong("Span (mm)", "", "1800");  // a blank field that is necessary
             await Wrong("Max (°)", "90", "20");

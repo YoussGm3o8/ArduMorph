@@ -147,8 +147,9 @@ The motor current is `(duty * V - omega / kv) / R_drive`; the battery current is
 - **Shape:** the tail volumes (0.53 and 0.035), the tail arm (36 % of the span) and the control surfaces are those of `examples/plane.toml`. The static margin is 15 % of the chord. The payload is at the CG.
 - **Drag (estimate):** `cd0` is 0.02 on the wing and the tail. The drag area of the fuselage is `0.0022 * takeoff^(2/3)` m2. These two values are not a fit to flights.
 - **Airframe mass (estimate):** `2.8 * area^1.5 * sqrt(aspect / 8) + 0.07 * takeoff * max(1, takeoff / 7)` kg. The electronics are as for a multirotor.
-- **Limits:** the mean chord is at least 0.15 m, because a smaller wing has more drag than the model. The static thrust is at least 0.5 times the weight. The pack has at most 3 cells and one more for each kg, if you do not give the cell count. The motor load and the battery current have the limits of the multirotor search.
-- **Speeds:** `airspeed_min_ms` is 1.25 times the stall speed. `cruise_ms` is the speed of the best range, and at least 1 m/s more than the minimum.
+- **Limits:** the mean chord is at least 0.15 m, because a smaller wing has more drag than the model. The static thrust is at least 0.5 times the weight. The pack has at most 3 cells and one more for each kg, if you do not give the cell count. The motor load at full throttle is at most half of that in the multirotor search, because a climb takes 20 to 30 s. The battery current has the same limits.
+- **Speeds:** `cruise_ms` is the speed of the best range, and at least 1.4 times the stall speed. The flight time and the range are for this speed. With `--cruise-ms`, they are for the speed that you give. `airspeed_min_ms` is 1.25 times the stall speed. The firmware has `AIRSPEED_MIN` and `AIRSPEED_MAX` in whole numbers, so the cruise speed of a slow plane can be a little higher.
+- **Top speed:** `airspeed_max_ms` is at most 95 % of the top speed of the model, and not below the top speed that you ask for.
 - **Reserve:** the flight time and the range of the model must be 1.2 times the values that you ask.
 - **Air at the site:** the altitude changes the flight time, the range and the climb. The specification of a plane has no `[site]`, so the figures after you load the design are for sea level.
 
@@ -164,23 +165,23 @@ The airframe mass is a fit to seven published planes. The published weight less 
 | [E-flite Radian XL](https://www.horizonhobby.com/product/radian-xl-2.6m-bnf-basic/EFL5550.html) | 2.60 m | 0.61 m2 | 2.25 kg | 1.62 kg | +7 % |
 | [UAV Factory Penguin B](https://www.unmannedsystemstechnology.com/wp-content/uploads/2014/11/Penguin-B-Datasheet.pdf) | 3.30 m | 0.79 m2 | 10 kg (no fuel) | 6.9 kg | +5 % |
 
-Two planes that are not in this fit: the frame of the [Believer](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes/25820?page=2) has 1.47 kg (model: 1.42 kg), and that of the EVE-2000 has 1.69 kg (model: 1.41 kg). The Penguin BE has an empty weight of 14.9 kg, and the model gives approximately half of that. Do not trust the weight of a composite plane.
+Two planes that are not in this fit: the frame of the [Believer](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes/25820?page=2) has 1.47 kg (model: 1.42 kg), and that of the EVE-2000 has 1.69 kg (model: 1.41 kg). The Penguin BE has an airframe of approximately 8.4 kg, and the model gives 5.7 kg. Do not trust the weight of a composite plane. The search tells you when a design is below 0.65 kg or above 7 kg, where the estimate is weak.
 
-The flight time of the model, against five planes that are not in a fit. The model has the real weight, wing and battery of the plane:
+The flight time of the model, without the reserve, against five planes that are not in a fit. The model has the wing, the battery and the weight of the plane. "Speed of the tune" is the cruise speed that the search uses.
 
-| Plane | Published | Model, best speed | Error | With the reserve | Model at the published speed |
-|---|---|---|---|---|---|
-| [MakeFlyEasy Believer](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes/25820?page=2), 6S Li-ion, 33.5 Ah used | 282 min at 18 m/s | 255 min at 17 m/s | -10 % | -25 % | 226 min (-20 %) |
-| [Skywalker EVE-2000](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes), 6S 16 Ah | 120 min at 16 m/s | 148 min at 14 m/s | +23 % | +3 % | 120 min (0 %) |
-| [senseFly eBee Plus](https://www.scribd.com/document/372077596/EBee-Plus-Drone-User-Manual), 3S 4.9 Ah | 59 min | 100 min at 10 m/s | +70 % | +42 % | not published |
-| [Penguin BE](https://www.unmannedsystemstechnology.com/wp-content/uploads/2014/11/Penguin-BE-Datasheet.pdf), 640 Wh, 2.8 kg payload | 110 min at 22 m/s | 49 min at 24 m/s | -56 % | -63 % | 49 min (-55 %) |
-| [Volantex Ranger 2000](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0255559), 4S 5 Ah | 65 min at 15 m/s | 101 min at 11 m/s | +55 % | +29 % | 59 min (-9 %) |
+| Plane | Published | Model at the published speed | Error | Model at the speed of the tune | Error | Error with the reserve |
+|---|---|---|---|---|---|---|
+| [MakeFlyEasy Believer](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes/25820?page=2), 6S Li-ion, 33.5 Ah used | 282 min at 18 m/s | 226 min | -20 % | 200 min at 19.3 m/s | -29 % | -41 % |
+| [Skywalker EVE-2000](https://discuss.ardupilot.org/t/benchmark-test-of-the-twin-engine-mapping-planes), 6S 16 Ah | 120 min at 16 m/s | 120 min | 0 % | 111 min at 16.6 m/s | -7 % | -23 % |
+| [senseFly eBee Plus](https://www.scribd.com/document/372077596/EBee-Plus-Drone-User-Manual), 3S 4.9 Ah | 59 min, no speed | | | 87 min at 11.5 m/s | +48 % | +23 % |
+| [Penguin BE](https://www.unmannedsystemstechnology.com/wp-content/uploads/2014/11/Penguin-BE-Datasheet.pdf), 640 Wh, 2.8 kg payload | 110 min at 22 m/s | 65 min | -41 % | 49 min at 25.1 m/s | -55 % | -63 % |
+| [Volantex Ranger 2000](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0255559), 4S 5 Ah | 65 min at 15 m/s | 59 min | -10 % | 80 min at 12.6 m/s | +24 % | +3 % |
 
 These errors are large. Use the flight time of a design to compare options, not as a promise:
 
-- The model flies at its best speed, near the stall. A real flight is faster, so the light planes have a shorter flight time.
-- The model has too much drag for a slender composite wing.
+- The model has too much drag for a slender composite wing. For the heavy planes, it also stalls at a higher speed, so the speed of the tune is higher than the published speed.
 - Some inputs are estimates, because they are not published: the takeoff weight of the Believer (6.1 kg), the EVE-2000 (4.6 kg) and the Ranger (1.9 kg), the wing area of the Ranger (0.36 m2), the motors and propellers of the eBee Plus and the Penguin BE, and the motor of the Ranger.
+- The takeoff weight of the Penguin BE is 17.7 kg: the empty weight of 14.9 kg with a battery of approximately 4.4 kg in it, and the payload. We did not find a clear statement that the empty weight includes the battery.
 - The Skywalker X8, the eBee X and the Parrot Disco are not in the table. We found no source with the wing area, the battery and the flight time of one setup.
 
 **Air density.** `[site]` gives the density ratio `s` from the standard atmosphere and the temperature. `k_t` and `k_q` are proportional to `s`.

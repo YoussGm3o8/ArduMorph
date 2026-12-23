@@ -121,7 +121,7 @@ def design_airframe(
     requirements: Annotated[dict, Field(description="All optional. multirotor: hover_min, speed_ms, twr (at least); takeoff_kg, size_m, prop_in (at most); payload_kg, "
                                         "cells, rotors (4, 6, 8), chemistry (lipo, liion), avionics_w, avionics_separate (bool), altitude_m, temperature_c, "
                                         "goal (light, time, small). plane: flight_min, range_km, speed_ms, climb_ms (at least); stall_ms, takeoff_kg, span_m (at most); payload_kg, "
-                                        "cells, chemistry, avionics_w, altitude_m, temperature_c, goal. Give only what the user asked for")],
+                                        "cruise_ms (the flight time and the range are for this airspeed), cells, chemistry, avionics_w, altitude_m, temperature_c, goal. Give only what the user asked for")],
     vehicle: Annotated[Literal["multirotor", "plane"], Field(description="The kind of vehicle to design")] = "multirotor",
 ) -> dict:
     """Find the best multirotors or planes for a set of requirements: motor, propeller, battery, ESC and frame or wing in numbers, not products. It takes some

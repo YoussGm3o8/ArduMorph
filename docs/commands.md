@@ -118,7 +118,8 @@ Options for a multirotor:
 
 Options for a plane, with `--plane`. All the values are for the full payload:
 
-- `--flight-min`, `--range-km`: The smallest flight time (min) and range (km), each at its best speed. Default: 30 min.
+- `--flight-min`, `--range-km`: The smallest flight time (min) and range (km), at the cruise speed. Default: 30 min.
+- `--cruise-ms`: The cruise speed (m/s). Default: the speed of the best range, and at least 1.4 times the stall speed.
 - `--speed-ms`, `--climb-ms`: The smallest top speed and climb rate (m/s). Default climb rate: 3 m/s.
 - `--stall-ms`: The largest stall speed (m/s). Default: 12 m/s.
 - `--takeoff-kg`, `--span-m`: The largest takeoff weight with payload (kg) and wing span (m).
