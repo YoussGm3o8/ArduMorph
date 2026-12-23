@@ -59,7 +59,7 @@ Each of the 100 random multirotors flies the maiden hover of [flight-test.md](fl
 
 - The guard caused the falls. It took the motion in a gust for an oscillation and cut the gains to 0.25. No vehicle without a cut fell. [method.md](method.md), Layer 3, gives the new rule.
 - The earlier test flights did not show it: they measure the margins with chirps, and a chirp needs the guard off.
-- The other vehicle classes fly the same flight in the same plant (`--set frames`): Tricopter, Y6, a mixed quad, SingleCopter, CoaxCopter, Bicopter, helicopter, QuadPlane, three tiltrotors and two motor-only tailsitters. None of the 13 fell or lost control, and none got a cut. The largest attitude error is 9.2 deg.
+- The other vehicle classes fly the same flight in the same plant (`--set frames`): Tricopter, Y6, a mixed quad, SingleCopter, CoaxCopter, Bicopter, helicopter, QuadPlane, three tiltrotors and two motor-only tailsitters. None of the 13 fell or lost control, and none got a cut. The largest attitude error is 9.2 deg. Data: `docs/data/first-flights-other-classes-2026-12-22.csv`.
 - Command: `python bench/flights.py --set random100 --plant gust --method maiden --out runs/first`. Data: `docs/data/first-flights-2026-12-22.csv`.
 
 #### Cruise flights of the vehicles with a wing (2026-12-23)
@@ -310,7 +310,7 @@ Five frames (`quad5`, `quad10`, `hexa15`, `x8_coax`, `deadcat7`), two seeds each
 - The AutoTune result has the highest rejection bandwidth but the lowest phase margin. It tunes one mass only: the settle time after a payload drop is 3 times longer. In 3 of 9 test flights the vehicle touched the ground in a chirp.
 - A lower margin floor alone gave 0.8 to 1.15 times the bandwidth in the model. A lower noise weight alone gave nothing. Together they give the sport result.
 
-Raw data: `local/scorecard/var17/` (flights), `local/scorecard/margin_jitter_model.json` (model sweep).
+The raw data of this section is not in the repository.
 
 ## 7. Scorecard against existing tools (2026-12-17)
 
@@ -348,4 +348,4 @@ Axes where ArduMorph is below 10, largest gap first:
 6. **Time and risk (7).** The maiden risk is not measured on real hardware.
 7. **Airframes (9).** No SITL plant and no calibration for tandem helicopters.
 
-Raw data: `local/scorecard/` (flights, tables, research notes and an independent review).
+The raw data of this section is not in the repository.

@@ -209,6 +209,9 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     spec = vehicle.spec
     cruise = spec.cruise
     v_stall = aero.stall_speed(spec, vehicle.max.mass)
+    if spec.airspeed_min is not None and spec.surfaces and spec.airspeed_min < 0.9 * v_stall:  # 10 %: the model error of the largest lift
+        raise SpecError(f"aero.airspeed_min_ms = {spec.airspeed_min:g} is below the stall speed at maximum mass ({v_stall:.1f} m/s). "
+                        "Set a higher value. If the wing has more lift, give its airfoil or cl_max")
     v_min = spec.airspeed_min if spec.airspeed_min is not None else min(max(1.2 * v_stall, 0.5 * cruise), 0.85 * cruise)
     if spec.airspeed_min is None and spec.surfaces:
         # a large pitch trim at low airspeed (a nose-heavy flying wing) leaves no travel for control in a turn: fly faster

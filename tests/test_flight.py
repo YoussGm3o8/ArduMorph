@@ -404,7 +404,7 @@ def test_the_sitl_plant_flies_the_motor_and_propeller_of_a_powered_plane():
 
 
 def test_the_warnings_report_a_stall_in_a_turn_at_airspeed_min():
-    """aero.airspeed_min_ms below the stall speed passes the 1 g trim, but the 45 deg turn of the pitch-trim check needs
+    """aero.airspeed_min_ms a little below the stall speed passes the 1 g trim, but the 45 deg turn of the pitch-trim check needs
     1.41 times the lift. Before, physics.warnings stopped with a SpecError (app check and report crashed)."""
 
     from ardumorph import physics
@@ -412,7 +412,7 @@ def test_the_warnings_report_a_stall_in_a_turn_at_airspeed_min():
 
     d = example("plane")
     v = analyze(parse_spec(d))
-    d["aero"]["airspeed_min_ms"] = round(0.8 * aero.stall_speed(v.spec, v.max.mass), 2)
+    d["aero"]["airspeed_min_ms"] = round(0.95 * aero.stall_speed(v.spec, v.max.mass), 2)
     w = physics.warnings(analyze(parse_spec(d)))
     assert any("stall" in x.lower() and "turn" in x.lower() for x in w)
 

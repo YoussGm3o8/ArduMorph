@@ -58,16 +58,16 @@ uv sync
 Generate a first-flight parameter file, Lua script, and margin report from a TOML specification:
 
 ```sh
-uv run ardumorph predict examples/tquad.toml --first-flight
+uv run ardumorph predict examples/quad10.toml --first-flight
 ```
 
-1. Load the parameters and the script over USB: `uv run --extra upload ardumorph upload tquad_ardumorph/ COM3` (or load `ardumorph.param` in Mission Planner and copy `ardumorph.lua` to `APM/scripts` on the SD card).
+1. Load the parameters and the script over USB: `uv run --extra upload ardumorph upload quad10_ardumorph/ COM3` (or load `ardumorph.param` in Mission Planner and copy `ardumorph.lua` to `APM/scripts` on the SD card).
 2. Check that the `ArduMorph adapter loaded` message appears after the reboot.
 3. Hover **30 s (minimum 25 s airborne)** in AltHold with four crisp roll, pitch, and yaw stick doublets, then calibrate from the `.bin` log:
 
 ```sh
-uv run ardumorph calibrate examples/tquad.toml flight.bin
-uv run ardumorph predict examples/tquad_calibrated.toml
+uv run ardumorph calibrate examples/quad10.toml flight.bin
+uv run ardumorph predict examples/quad10_calibrated.toml
 ```
 
 ### Generated Outputs
@@ -107,7 +107,7 @@ All numbers below come from ArduCopter 4.7.3 and ArduPlane 4.7.3 SITL flights (s
 | **Unseen multirotors** | 100 random frames (`2.4–50 in` props, `0.04–75.4 kg`, 4–8 motors) | `predict` accepts 94, and **94 / 94** meet `>= 45 deg` PM and `>= 6 dB` GM at both masses (lowest: `53.4 deg`, `9.9 dB`) |
 | **Unseen multirotors with noise, sag, ESC delay and specification errors** | The same random frames, one random plant each, calm air | Specification only: 57 / 91 meet both limits. First-flight tune: 46 / 48. **Calibrated from one hover: 98 / 98** |
 | **Firmware replica** | 5 example frames across both masses | Largest error near crossover: `0.32 dB`, `4.9 deg`, `2.6%` RMS step rate |
-| **Baselines with noise & errors** | 10 perturbed SITL plants per tuner, calm air | ArduMorph from the specification only: **9 / 9** flown pass both limits. Calibrated from one hover: 6 / 7, and the calibration showed that 3 airframes cannot carry their maximum payload. QuickTune and QuickTune + AutoTune **0** pass. With a random gust: ArduMorph 3 / 8, the others 0 |
+| **Baselines with noise & errors** | 10 perturbed SITL plants per tuner, calm air | ArduMorph from the specification only: **9 / 9** flown pass both limits. Calibrated from one hover: 6 / 7, and the calibration showed that 3 airframes cannot carry their maximum payload. QuickTune and QuickTune + AutoTune **0** pass. With a random gust, four seeds: 18 flights, 5 meet both limits on all axes, 10 have an axis that the gust hides from the measurement, 3 read below a limit. The others: 0 |
 | **Tailsitter transitions** | `wing45` & `tandem` (`QHOVER <-> FBWB`, ArduPlane 4.7.3) | `wing45` (2026-12-22): forward loss **1.4 m**, back climb **3.9 m**. `tandem`: forward loss 1.4 m, back climb 3.5 m |
 
 ## Documentation

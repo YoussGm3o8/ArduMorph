@@ -561,8 +561,8 @@ def test_off_diagonal_inertia_warning_fstrate_report_and_takeoff_bounds():
     # Off-diagonal inertia coupling > 0.15 emits a Layer 1 warning
     asym = _base_multirotor(1, 1)
     asym["mass"] = {
-        "min_kg": 1.2, "max_kg": 3.0,
-        "payload_position_m": [0.22, 0.0, 0.25],
+        "min_kg": 1.2, "max_kg": 2.0,
+        "payload_position_m": [0.15, 0.0, 0.35],
     }
     v_asym = physics.analyze(parse_spec(asym))
     assert any("off-diagonal inertia coupling" in w for w in physics.warnings(v_asym))

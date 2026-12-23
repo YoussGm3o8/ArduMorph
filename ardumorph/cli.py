@@ -225,6 +225,14 @@ def _mcp(args):
     mcp_server.server().run()
 
 
+def _count(text: str) -> int:
+    """A whole number of 0 or more."""
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("use 0 or more")
+    return value
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -233,7 +241,7 @@ def main(argv=None):
     p = sub.add_parser("predict", help="make the parameter file and the Lua script for an airframe")
     p.add_argument("spec", help="airframe specification (TOML)")
     p.add_argument("-o", "--out", help="output directory")
-    p.add_argument("--iters", type=int, default=300, help="refinement iterations")
+    p.add_argument("--iters", type=_count, default=300, help="refinement iterations")
     p.add_argument("--first-flight", action="store_true", help="a tune with more margin for a vehicle that has not flown yet")
     p.add_argument("--profile", choices=("standard", "sport"), default="standard",
                    help="sport: less margin (35 deg, 4.5 dB) for faster disturbance rejection; needs a calibrated multirotor specification")

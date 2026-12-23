@@ -379,6 +379,33 @@ def _thrust_vec(prop, props, x):
     return np.array([pr.thrust(xi) for pr, xi in zip(props, x)])
 
 
+def hover_demand(vehicle: Vehicle, case: MassCase) -> np.ndarray:
+    """Thrust demand of each motor (0 to 1) in a level hover with the CG where it is: the lift carries the weight without a moment. Above 1: no hover.
+    MassCase.hover is the mean only: it does not show a CG that is far from the middle."""
+    spec, factors = vehicle.spec, vehicle.factors
+    # the axes that differential thrust holds: a servo or vanes hold the others
+    axes = {7: [0, 1], 8: [], 9: [], 10: [0]}.get(spec.frame_class, [0, 1, 2])
+    axes = [a for a in axes if np.abs(factors[:, a]).max() > 1e-6] + [3]
+    full = _thrust_vec(vehicle.prop, vehicle.props, np.ones(len(factors))) * np.ones(len(factors))
+    per_command = effectiveness(spec, vehicle.prop, case.cg, vehicle.derate, vehicle.props)[axes] @ (full[:, None] * factors[:, axes])
+    return factors[:, axes] @ np.linalg.lstsq(per_command, np.append(np.zeros(len(axes) - 1), case.mass * G), rcond=None)[0]
+
+
+def _balance(vehicle: Vehicle, case: MassCase) -> tuple[float, float, str]:
+    """The largest motor demand in hover, that demand / the mean, and where the CG is."""
+    demand = hover_demand(vehicle, case)
+    lift = effectiveness(vehicle.spec, vehicle.prop, case.cg, vehicle.derate, vehicle.props)[3] * _thrust_vec(
+        vehicle.prop, vehicle.props, np.ones(len(demand))) * vehicle.factors[:, 3]
+    x, y = case.cg[:2] - lift @ np.array([r.position[:2] for r in vehicle.spec.rotors]) / lift.sum()
+    side = ("forward" if x > 0 else "aft") if abs(x) >= abs(y) else ("to the right" if y > 0 else "to the left")
+    return float(demand.max()), float(demand.max() / demand.mean()), f"{1000 * max(abs(x), abs(y)):.0f} mm {side} of the centre of the thrust at {case.mass:.2f} kg"
+
+
+def motor_constant(kv: float, resistance: float, mass: float) -> float:
+    """Torque squared per watt of winding heat and per kg of motor. kv: rad/s per V."""
+    return 1 / (kv**2 * resistance * mass)
+
+
 def rotor_omegas(vehicle: Vehicle, demand) -> np.ndarray:
     """Steady rotor speed (rad/s) for each motor given thrust demand [..., N]."""
     d = np.asarray(demand, dtype=float)
@@ -498,6 +525,8 @@ def battery_resistance(spec: Spec) -> float:
     return spec.cells * CHEMISTRIES[spec.battery_chemistry][2] / max(spec.battery_mass / spec.cells, 1e-3)
 
 
+MOTOR_CONSTANT = (0.001, 6.0)  # motor_constant: 271 motors of the catalog have 0.0014 to 4.6
+UNBALANCED = 1.5  # largest motor demand / mean demand in hover: at most 1.4 on the examples and on 100 random vehicles
 USABLE = 0.8  # share of the capacity that a flight uses
 
 
@@ -843,7 +872,12 @@ def analyze(spec: Spec) -> Vehicle:
     arm = float(np.mean(arms)) if arms else 0.2
     if spec.frame_class in (8, 9):
         arm = max(arm, spec.vanes.arm if spec.vanes else 0.5 * spec.prop_diameter, 0.1)
-    return Vehicle(spec, prop, factors, derate, arm, gyro_filter_hz, lo, hi, props=props, dt=dt)
+    vehicle = Vehicle(spec, prop, factors, derate, arm, gyro_filter_hz, lo, hi, props=props, dt=dt)
+    largest, ratio, where = max(_balance(vehicle, case) for case in (lo, hi))
+    if largest > 0.95 and ratio > 1.15:  # a low thrust on all motors has its own message
+        raise SpecError(f"a motor is at its limit in hover ({100 * largest:.0f} % of its full thrust): the CG is {where}. "
+                        "Check mass.payload_position_m and battery.position_m, and move the battery or the payload")
+    return vehicle
 
 
 def at_site(vehicle: Vehicle) -> Vehicle:
@@ -923,6 +957,21 @@ def warnings(vehicle: Vehicle) -> list[str]:
             if spec.stator_diameter and not 0.03 <= spec.stator_diameter / spec.prop_diameter <= 0.6:
                 out.append(f"The stator diameter of {1000 * spec.stator_diameter:g} mm does not fit a propeller of {spec.prop_diameter / 0.0254:g} in. "
                            "Check motor.stator_diameter_mm: a 2212 motor has 22 mm.")
+        if spec.rotors and spec.heli is None:
+            uneven = [b for b in (_balance(vehicle, case) for case in (vehicle.min, vehicle.max)) if b[1] > UNBALANCED or (b[0] > 0.8 and b[1] > 1.15)]
+            if uneven:
+                largest, ratio, where = max(uneven)
+                out.append(f"Balance: the CG is {where}. One motor hovers at {100 * largest:.0f} % of its full thrust, {ratio:.1f} times the mean. "
+                           "The thrust to weight ratio and the largest lean do not show this. Move the battery or the payload.")
+            rotors = [(pr, r, r.prop_diameter or spec.prop_diameter) for pr, r in zip([vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props, spec.rotors)]
+            merit = max(float(pr.thrust(1.0)) ** 1.5 / (math.sqrt(0.5 * math.pi * RHO * spec.air) * d * pr.k_q * float(pr.omega(1.0)) ** 3) for pr, _, d in rotors)
+            if merit > 1.0:  # ideal power / shaft power. Good propellers: 0.5 to 0.8
+                out.append(f"Thrust data: thrust_max_n needs {merit:.1f} times the shaft power that this motor gives with this propeller. "
+                           "Check prop.thrust_max_n (one motor, in newton), motor.kv and the number of cells.")
+            constant = [motor_constant(pr.kv, r.resistance if r.resistance is not None else spec.resistance, r.motor_mass or spec.motor_mass) for pr, r, _ in rotors]
+            if min(constant) < MOTOR_CONSTANT[0] or max(constant) > MOTOR_CONSTANT[1]:
+                out.append(f"Motor data: no motor of {1000 * spec.motor_mass:.0f} g has this KV and this resistance ({1000 * spec.resistance:g} milliohm). "
+                           "Check motor.resistance_ohm (in ohm, not milliohm), motor.kv and motor.mass_kg.")
         if vehicle.max.twr < 1.6:
             out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
         if vehicle.min.twr > 18:
@@ -963,10 +1012,12 @@ def warnings(vehicle: Vehicle) -> list[str]:
                 out.append(f"Bicopter CG is not under the rotors: the hover trim takes {trim_deg:.0f} deg of the {max_deg:.0f} deg tilt range "
                            "and leaves little for pitch and yaw control. Move the CG (battery.position_m) under the rotor axis.")
     if spec.wings and spec.cruise is not None and spec.surfaces:
-        from . import fixedwing
+        from . import aero, fixedwing
 
         v_min = fixedwing._airspeed_bounds(vehicle)[0]
         try:
+            if spec.airspeed_min is not None and v_min < math.sqrt(fixedwing.BANK_LOAD) * aero.stall_speed(spec, vehicle.max.mass):
+                raise SpecError("the lift is not sufficient for the turn")
             trim = fixedwing.pitch_trim(vehicle, spec.mass_max - spec.mass_min, v_min, fixedwing.BANK_LOAD)
         except SpecError:  # the 1 g trim holds, the turn does not
             trim = None
