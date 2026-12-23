@@ -98,7 +98,10 @@ def maiden(d: dict, run: Path, instance: int, rough) -> tuple[Path, dict]:
         end = s.sim_time
         s.land()
         log, texts = s.log_path(), list(s.texts)
-    att = logs.read(log, ["ATT"])["ATT"]
+    data = logs.read(log, ["ATT", "AMRF"])
+    att = data["ATT"]
+    if p.script and ("AMRF" not in data or data["AMRF"]["t"][-1] < end - 3):
+        raise RuntimeError("the script did not run to the end")  # a flight without the guard says nothing about it
     w = (att["t"] >= start) & (att["t"] <= end)
     error = max(float(abs(att["Des" + a][w] - att[a][w]).max()) for a in ("Roll", "Pitch"))
     return log, {"factor": p.factor, "alt_min": min(low), "error_max": error, "fell": min(low) < 1.0 or error > LOST,

@@ -60,6 +60,7 @@ Each of the 100 random multirotors flies the maiden hover of [flight-test.md](fl
 
 - The guard caused the falls. It took the motion in a gust for an oscillation and cut the gains to 0.25. No vehicle without a cut fell. [method.md](method.md), Layer 3, gives the new rule.
 - The earlier test flights did not show it: they measure the margins with chirps, and a chirp needs the guard off.
+- The other vehicle classes fly the same flight in the same plant (`--set frames`): Tricopter, Y6, a mixed quad, SingleCopter, CoaxCopter, Bicopter, helicopter, QuadPlane, three tiltrotors and two motor-only tailsitters. None of the 13 fell or lost control, and none got a cut. The largest attitude error is 9.2 deg.
 - Command: `python bench/flights.py --set random100 --plant gust --method maiden --out runs/first`. Data: `docs/data/first-flights-2026-12-22.csv`.
 
 #### Gust plant: margin loss or measurement error (2026-12-21)
