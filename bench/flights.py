@@ -6,7 +6,8 @@
 
 Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/results.md section 1), frames (the other vehicle classes, for maiden), wings (for cruise), random100 (the 100 random
 multirotors of section 1, generator seed 12345). Plants: calm (gust 0), gust (default gust 0.05) and quiet (the same airframe
-errors with no gust, gyro noise or vibration: the chirps read the true margins of the gust and calm flights). Methods: ardumorph,
+errors with no gust, gyro noise or vibration: the chirps read the true margins of the gust and calm flights). reread: the calibration hover
+is in the gust plant and the test flight in the quiet plant: the true margins of a calibrated tune of the gust plant. Methods: ardumorph,
 quicktune, autotune, qt_at (QuickTune then AutoTune, as docs/results.md section 1). The firmware tuners start from the
 prop-size rules and tune at maximum mass. first: the first-flight tune. maiden: only the first hover of docs/flight-test.md with the
 first-flight tune, no chirps; the row tells if the vehicle fell. calibrated: that hover, `calibrate` with its log, and the test flight
@@ -36,6 +37,8 @@ SETS = {"smoke": NAMES[:3], "scorecard": NAMES,
         "frames": ("tricopter", "y6", "tquad", "single", "coax", "bicopter", "heli500", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem"),
         "wings": ("plane", "flying_wing", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem")}
 PLANTS = {"calm": {"gust": 0.0}, "gust": {}, "quiet": {"gust": 0.0, "noise": 0.0, "vibration": 0.0}}  # changes to sitl.Rough
+PLANTS["reread"] = PLANTS["quiet"]
+HOVER_PLANT = {"reread": PLANTS["gust"]}  # the plant of the calibration hover, when it is not the plant of the test flight
 LIMITS = defaultdict(lambda: (45.0, 6.0), sport=(35.0, 4.5))  # deg, dB: the floor of each method. tune.PROFILES has the same values
 AXES = ("roll", "pitch", "yaw")
 LOST = 45.0  # deg: a vehicle with a larger roll or pitch error is out of control
@@ -172,7 +175,8 @@ def fly(job: dict, instance: int, out: Path) -> dict:
             row["cruise"] = cruise(d, vehicle, run / "cruise", instance, rough)
             return row | {"met": not row["cruise"]["fell"], "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
         if method in ("maiden", "calibrated", "sport"):
-            log, row["maiden"] = maiden(d, run / "maiden", instance, rough)
+            hover = sitl.Rough(seed=job["plant_seed"], **HOVER_PLANT.get(job["plant"], PLANTS[job["plant"]]))
+            log, row["maiden"] = maiden(d, run / "maiden", instance, hover)
             if method == "maiden":
                 return row | {"met": not row["maiden"]["fell"], "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
             d, measured = calibrate.calibrate(d, log)
@@ -283,7 +287,7 @@ def table(out: Path, exclude=()):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=(*SETS, "random100"))
-    ap.add_argument("--plant", default="calm", help="calm, gust, quiet, separated by commas")
+    ap.add_argument("--plant", default="calm", help="calm, gust, quiet, reread, separated by commas")
     ap.add_argument("--method", default="ardumorph", help="ardumorph, first, maiden, calibrated, sport, cruise, quicktune, autotune, qt_at, separated by commas")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--vehicles", help="only these vehicles of the set, separated by commas")
