@@ -981,7 +981,7 @@ def test_fixed_mass_quadplane_enables_hover_learn():
 @pytest.mark.parametrize(("hz", "rate", "cut"), [(0.5, 0.8, False), (2.0, 0.8, True), (3.5, 0.25, True)], ids=["banks", "2 Hz", "small 3.5 Hz"])
 def test_lua_guard_does_not_take_commanded_banks_in_cruise_for_an_oscillation(hz, rate, cut):
     """The roll of a motors-only tailsitter in cruise is slow, and its output is at the limit in each bank: the firmware slew rate stays
-    above AMRF_OSC for seconds. SITL cruise: the guard cut the gains of correct tandem and wing45 vehicles in 2 of 5 flights."""
+    above AMRF_OSC for seconds. SITL cruise: the guard cut the gains of correct tandem and wing45 vehicles in 3 of 5 flights."""
     p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
     out = _run_lua(p.script, f"""
     state.armed, state.flying, state.rel_d, state.in_vtol, state.throttle, state.airspeed = true, true, -20.0, true, 0.5, 18.0
@@ -997,6 +997,26 @@ def test_lua_guard_does_not_take_commanded_banks_in_cruise_for_an_oscillation(hz
     print(string.format('{{"gr":%.3f}}', state.logs[#state.logs].vals[3]))
     """, init="state.fw_type = 3\n" + _seed_params(p, plane=True))
     assert (out["gr"] < 1) == cut
+
+
+def test_lua_guard_of_a_quadplane_in_wind_still_counts_a_slow_oscillation():
+    """A QuadPlane that hovers in 5 m/s of wind has an airspeed. Its roll does not use the propeller torque, so the hover rule applies:
+    a 2 Hz oscillation of 20 deg/s with a high slew rate is an oscillation."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    out = _run_lua(p.script, """
+    state.armed, state.flying, state.rel_d, state.in_vtol, state.throttle, state.airspeed = true, true, -20.0, true, 0.5, 5.0
+    state.srate = {0.03, 0.03, 0.03}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end
+    state.srate = {20.0, 0.05, 0.05}
+    state.gyro_len = 0
+    for i = 1, 25 * 8 do
+        state.gyro_dc = 0.35 * math.sin(2 * math.pi * 2.0 * i / 25)
+        update()
+    end
+    print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
+    """, init="state.fw_type = 3\n" + _seed_params(p, plane=True))
+    assert out["gr"] < 1
 
 
 def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():

@@ -731,11 +731,75 @@ def test_the_hover_trim_shows_a_cg_that_is_not_on_the_centre_line(tmp_path):
     hover_log(path, d, ka=np.ones(3), tau=1.0)
     out, m = calibrate.calibrate(d, path)
     assert np.abs(m.balance).max() < 2e-3 and not any("centre line" in w for w in m.warnings)
-    hover_log(path, d, ka=np.ones(3), tau=1.0, trim=(0.02, 0.0, 0.0))  # a constant roll to the right: the CG is on the left
+    hover_log(path, d, ka=np.ones(3), tau=1.0, trim=(0.03, 0.0, 0.0))  # a constant roll to the right: the CG is on the left
     out, m = calibrate.calibrate(d, path)
     assert m.balance[1] < -7e-3 and abs(m.balance[0]) < 2e-3
     warning = next(w for w in m.warnings if "centre line" in w)
     assert "to the left of the centre line" in warning and "to the right" in warning
+
+
+def test_the_balance_includes_the_cg_trim_of_the_script(tmp_path):
+    """A frame without an ArduPilot matrix (no [frame]) has the CG trim of the script: it moves the CG error from the roll output into the
+    throttle factors, so the roll output alone shows a CG on the centre line."""
+    d, path = example("tandem"), tmp_path / "hover.bin"
+    del d["frame"]
+    vehicle = analyze(parse_spec(d))
+    hover_log(path, d, ka=np.ones(3), tau=1.0, trim=(0.03, 0.0, 0.0))
+    untrimmed = calibrate.measure(vehicle, path).balance
+    assert untrimmed[1] < -7e-3
+    hover_log(path, d, ka=np.ones(3), tau=1.0)
+    rows = [(int(t * 1e6), 0.03 / (2 * vehicle.min.hover), 0.0) for t in np.arange(1.0, 41.0, 0.1)]
+    path.write_bytes(path.read_bytes() + _pack_message(61, "AMRF", "Qff", ["TimeUS", "CgR", "CgP"], rows))
+    out, m = calibrate.calibrate(d, path)
+    assert m.balance == pytest.approx(untrimmed, abs=2e-3) and any("centre line" in w for w in m.warnings)
+
+
+def test_the_balance_warning_is_about_the_centre_line_not_the_cg_of_the_specification(tmp_path):
+    """The side limit is from the centre line. A specification with its battery to one side has its own CG error."""
+    d, path = example("wing45"), tmp_path / "hover.bin"
+    mass = parse_spec(d).battery_mass
+    d["battery"]["position_m"] = [*parse_spec(d).battery_position[:1], -0.010 * d["mass"]["min_kg"] / mass, *parse_spec(d).battery_position[2:]]
+    vehicle = analyze(parse_spec(d))
+    assert vehicle.min.cg[1] == pytest.approx(-0.010, abs=1e-4)
+    hover_log(path, d, ka=np.ones(3), tau=1.0)  # equal outputs on the left and the right: the true CG is on the centre line
+    _, m = calibrate.calibrate(d, path)
+    assert m.balance[1] == pytest.approx(0.010, abs=2e-3) and not any("centre line" in w for w in m.warnings)
+    arms = np.array([r.position[1] for r in vehicle.spec.rotors])
+    roll = -0.010 * vehicle.min.hover * len(arms) / (vehicle.factors[:, 0] @ arms)  # the true CG is where the specification says
+    hover_log(path, d, ka=np.ones(3), tau=1.0, trim=(roll, 0.0, 0.0))
+    _, m = calibrate.calibrate(d, path)
+    assert abs(m.balance[1]) < 2e-3 and any("mm to the left of the centre line" in w and "to the right, and" in w for w in m.warnings)
+
+
+def test_the_balance_is_the_centre_of_the_thrust_not_of_the_motor_outputs():
+    """Two strong motors in front and two weak ones behind: equal thrust needs a lower output in front."""
+    d = example("quad10")
+    d.pop("frame", None)
+    d["motors"] = [m | {"thrust_max_n": 14.0 if m["position_m"][0] > 0 else 9.0} for m in d["motors"]]
+    vehicle = analyze(parse_spec(d))
+    arms = np.array([r.position[0] for r in vehicle.spec.rotors]) - vehicle.min.cg[0]
+    low, high = -0.3, 0.3  # the pitch output of a level hover: the thrust moment about the CG is zero
+    for _ in range(40):
+        pitch = 0.5 * (low + high)
+        x = vehicle.demand(np.array([0.0, pitch, 0.0]), vehicle.min.hover)
+        moment = arms @ np.array([p.thrust(d) for p, d in zip(vehicle.props, x)])
+        low, high = (pitch, high) if moment < 0 else (low, pitch)
+    outputs = zip((fields[2] for fields in logs._RATE.values()), (0.0, pitch, 0.0))
+    flight = {name: np.full(9, value) for name, value in outputs} | {"AOut": np.full(9, vehicle.min.hover), "t": np.arange(9.0)}
+    assert calibrate._balance(vehicle, flight, vehicle.min.hover, None) == pytest.approx([0.0, 0.0], abs=1e-3)
+
+
+def test_calibration_of_a_tailsitter_without_a_level_trim_does_not_stop_in_the_balance_check(tmp_path, monkeypatch):
+    from ardumorph.spec import SpecError
+
+    d, path = example("tandem"), tmp_path / "hover.bin"
+    hover_log(path, d, ka=np.ones(3), tau=1.0)
+
+    def no_trim(_vehicle):
+        raise SpecError("no level trim")
+
+    monkeypatch.setattr(calibrate, "side_limit", no_trim)
+    calibrate.calibrate(d, path)  # the tune gives this error
 
 
 def test_a_slow_controller_loop_may_log_below_90_hz(tmp_path):

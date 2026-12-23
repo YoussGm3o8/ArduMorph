@@ -225,14 +225,18 @@ def _yaw_from_motor_torque(vehicle: Vehicle) -> bool:
     return float(reaction) > 0.5 * float(total)
 
 
-def _balance(vehicle: Vehicle, flight: dict, hover: float) -> np.ndarray | None:
+def _balance(vehicle: Vehicle, flight: dict, hover: float, script: dict | None) -> np.ndarray | None:
     """Measured.balance. In a level hover the moments about the CG are zero, so the CG is at the centre of the thrust: the outputs give it
-    without the thrust, the inertia or the weight. In 10 SITL hovers of 4 vehicles, the error to the side was 3 mm at most."""
+    without the inertia or the weight. script: the AMRF messages. In 10 SITL hovers of 4 vehicles, the error to the side was 3 mm at most."""
     spec = vehicle.spec
     if spec.heli is not None or spec.frame_class in (7, 8, 9, 10) or any(r.axis[2] > -0.99 for r in spec.rotors):  # tilt servos, vanes, canted rotors
         return None
-    out = np.array([np.median(flight[fields[2]]) for fields in logs._RATE.values()])
-    thrust = vehicle.factors[:, :3] @ out + hover * vehicle.factors[:, 3]
+    outputs = [flight[fields[2]] for fields in logs._RATE.values()]
+    if script is not None and "CgR" in script:  # the CG trim of the script is a steady command in the throttle factors (load_factors in ardumorph.lua)
+        for axis, name in enumerate(("CgR", "CgP")):
+            outputs[axis] = outputs[axis] + 2 * np.interp(flight["t"], script["t"], script[name]) * flight["AOut"]
+    demand = vehicle.demand(np.array([np.median(x) for x in outputs]), hover)
+    thrust = _thrust_vec(vehicle.prop, vehicle.props, demand) * vehicle.derate
     centre = thrust @ np.array([r.position for r in spec.rotors]) / thrust.sum()
     return (centre - vehicle.min.cg)[:2]
 
@@ -315,7 +319,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
         if HOVER_AIRSPEED[at[int(np.argmin(error[:, :2].sum(1)))]] >= WINDY:
             warn = (*warn, "the hover had a strong wind on the wing: the motor lag is less accurate. Fly the hover again in less wind")
     best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
-    return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode, _balance(vehicle, flight, hover))
+    return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode, _balance(vehicle, flight, hover, logs.read(log, ("AMRF",)).get("AMRF")))
 
 
 EMPTY_THRUST = 1.2  # thrust to weight at full throttle on the empty pack, for a payload that calibrate suggests
@@ -358,12 +362,6 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     if yaw_unclear:
         response = np.array([*response[:2], 1.0])
         m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear: the propeller torque stays as it was. To measure it, move the yaw stick fully from side to side, four times"))
-    side = None if m.balance is None else side_limit(vehicle)
-    if side is not None and abs(m.balance[1]) > 0.5 * side:
-        y, (wrong, right) = 1e3 * abs(m.balance[1]), ("right", "left") if m.balance[1] > 0 else ("left", "right")
-        m = replace(m, warnings=(*m.warnings, f"do not change to forward flight: the CG is {y:.0f} mm to the {wrong} of the centre line. In cruise, only the "
-                                 f"torque of the propellers controls the roll, and {1e3 * side:.0f} mm takes all of it: the vehicle can roll over. Move the "
-                                 f"battery {y * vehicle.min.mass / vehicle.spec.battery_mass:.0f} mm to the {right}, and fly the hover again"))
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
     yaw_torque = _yaw_from_motor_torque(vehicle)
@@ -435,7 +433,18 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     if izz_final > ixx + iyy:
         izz_final = round(ixx + iyy, 12)
     out["mass"]["inertia_kgm2"] = [ixx, iyy, izz_final]
-    analyze(parse_spec(out))  # the errors of the calibration fields
+    calibrated = analyze(parse_spec(out))  # the errors of the calibration fields
+    if m.balance is not None:
+        try:
+            side = side_limit(calibrated)
+        except SpecError:  # no level flight at the cruise airspeed: the tune gives this error
+            side = None
+        y = 1e3 * float(m.balance[1] + vehicle.min.cg[1])  # mm from the centre line: the specification can have its own CG error
+        if side is not None and abs(y) > 0.5e3 * side:
+            wrong, right = ("right", "left") if y > 0 else ("left", "right")
+            m = replace(m, warnings=(*m.warnings, f"do not change to forward flight: the CG is {abs(y):.0f} mm to the {wrong} of the centre line. In cruise, only the "
+                                     f"torque of the propellers controls the roll, and {1e3 * side:.0f} mm takes all of it: the vehicle can roll over. Move the "
+                                     f"battery {abs(y) * vehicle.min.mass / vehicle.spec.battery_mass:.0f} mm to the {right}, and fly the hover again"))
     return out, m
 
 

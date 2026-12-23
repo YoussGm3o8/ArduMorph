@@ -39,6 +39,8 @@ def render(vehicle: Vehicle, low: dict, high: dict, gentle: dict, plane: bool | 
         speed = [(v, params.plane(a), params.plane(b)) for v, a, b in speed]
         names = dict(zip(names, params.plane(dict.fromkeys(names.values()))))
     points = "".join(f"\n        {{airspeed = {v:.6g}, low = {_table(a)}, high = {_table(b)}}}," for v, a, b in speed) + ("\n    " if speed else "")
+    # the roll of a motors-only tailsitter in cruise is the torque of its propellers (flight.side_limit): the guard has a rule for it
+    roll_torque = 0.5 * spec.cruise if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.cruise else 1e9
     limit = "" if hover_limit is None else f"\n    hover_limit = {hover_limit:.6g},"
     factors = ",\n".join("        {" + ", ".join(f"{x:.6g}" for x in row) + "}" for row in vehicle.factors)
     data = f"""-- Generated for {vehicle.spec.name}. Do not edit: run `ardumorph predict` again.
@@ -55,6 +57,7 @@ local DATA = {{
     input_tc = {INPUT_TC:.6g},
     view = {view:.6g},
     hover_airspeed = {hover_airspeed:.6g},
+    roll_torque = {roll_torque:.6g},
     mass_ratio = {vehicle.spec.mass_max / vehicle.spec.mass_min:.6g},{limit}
     heli = {"true" if spec.heli is not None else "false"},
     names = {{{", ".join(f'{k} = "{v}"' for k, v in names.items())}}},
