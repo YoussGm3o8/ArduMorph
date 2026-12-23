@@ -305,6 +305,7 @@ def compare(name, instance, out):
     import tomllib
 
     from ardumorph import calibrate, sitl, validate
+    from ardumorph.physics import analyze
     from ardumorph.predict import predict
     from ardumorph.spec import parse_spec
 
@@ -326,7 +327,7 @@ def compare(name, instance, out):
             break
         sitl.Airframe = plant(c | {"db": None}, base)
         try:
-            flown = validate.run(prediction, out / name / key, instance=instance, rough=sitl.Rough(seed=c["seed"], noise=c["noise"], vibration=c["vibration"]))
+            flown = validate.run(prediction, out / name / key, instance=instance, flown=analyze(parse_spec(given)), rough=sitl.Rough(seed=c["seed"], noise=c["noise"], vibration=c["vibration"]))
         finally:
             sitl.Airframe = base
         result[key] = {"gains": gains} | {k: round(v, 2) for k, v in flown.items() if k.startswith(("pm_", "gm_", "rate_error_"))}
