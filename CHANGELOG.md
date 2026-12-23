@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Results: 100 random multirotors with noise and specification errors fly one hover, then the calibrated tune. 98 of 98 meet both limits, and the calibration refuses 2 (`docs/results.md` section 1).
 - New: a plane from requirements. Give the flight time, the range, the payload, the stall speed or other limits. The **Design** tab, `ardumorph design --plane` and the MCP tool `design_airframe` with `vehicle` = `plane` find the wing, motor, propeller, ESC and battery in numbers. Each option is a complete plane with a tail and control surfaces, and the tuner accepts it. The flight time and the range are for the cruise speed of the tune, or for the cruise speed that you give. The flight time of the model is 0.45 to 1.5 times that of five published planes, and 0.6 to 1.0 times at their published speed.
 - App: a plane shows the fields of the motor, the propeller and the battery. Before, the app kept these values but did not show them.
 - Undo an upload: each upload writes a folder `undo_<date>_<time>` with the old values of the changed parameters and the old `ardumorph.lua`. Upload this folder to go back. In the app, click **Undo the last upload** in the arrow menu of **Export tune…**. The app finds the last upload to the connected vehicle. After a failed upload and a second try, the undo goes back to the values before the first try.
