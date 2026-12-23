@@ -100,7 +100,8 @@ uv run ardumorph predict my_drone_calibrated.toml --profile sport -o out_sport/
 ```
 
 The sport tune keeps a margin of 35 deg and 4.5 dB (standard: 45 deg and 6 dB) and gives less weight to motor noise.
-In SITL, it rejected disturbances 1.15 times faster and settled after a payload drop in 0.42 s (standard: 0.69 s).
+In SITL in gusts, its attitude error was 0.6 times that of the standard tune (0.26 deg against 0.45 deg RMS). Its lowest phase margin was 40 deg.
+After a payload drop in calm air, it settled in 0.42 s (standard: 0.69 s).
 The motor commands were 1.5 times more noisy, so the motors become hotter. ArduMorph refuses the sport profile for a specification that is not calibrated.
 
 ## 5. Onboard controls

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Flights in gusts: 20 of 20 calibrated tunes are inside 45 deg and 6 dB.** Five frames flew in four random plants each, with gusts, noise and specification errors. The sport tune had 0.6 times the attitude error, and stayed inside its limits on 20 of 20 (`docs/results.md` section 1).
+- **Calibration (fix).** `calibrate` does not refuse its own result when the measured torque changes the motor speed. This occurred on 2 of 20 vehicles in gusts.
+- Speed: one step of the SITL plant is 5 to 10 times faster, with the same results. A SITL flight takes half to two thirds of the time.
 - **Balance check from the hover log (new, safety).** In a level hover the CG is at the centre of the thrust. `ardumorph calibrate` gives the distance from the CG of the specification. On a motors-only tailsitter, only the torque of the propellers controls the roll in cruise. When the CG is too far to one side, the calibration tells you not to change to forward flight and how far to move the battery. In SITL, a `tandem` with its CG 18 mm to the left hovered well and rolled over in cruise. The report gives the limit before the build.
 - **Airfoil of a wing (new).** Give the number of a NACA airfoil with 4 or 5 digits, for example `airfoil = "NACA 4412"`, or `zero_lift_deg`, `cl_max` and `cm0` from a polar. ArduMorph calculates the shape, and gets the lift and the moment from XFOIL results at the cruise Reynolds number. The app shows the section. The 3D view and the Gazebo model have wings with this shape. The tune of a wing without these fields does not change.
 - **Airfoil of a motors-only tailsitter.** When ArduMorph refuses a tune because of a wing with camber, the message names the airfoil and gives airfoils to use.
