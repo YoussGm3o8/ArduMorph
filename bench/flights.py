@@ -36,7 +36,7 @@ SETS = {"smoke": NAMES[:3], "scorecard": NAMES,
         "frames": ("tricopter", "y6", "tquad", "single", "coax", "bicopter", "heli500", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem"),
         "wings": ("plane", "flying_wing", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem")}
 PLANTS = {"calm": {"gust": 0.0}, "gust": {}, "quiet": {"gust": 0.0, "noise": 0.0, "vibration": 0.0}}  # changes to sitl.Rough
-PM_LIMIT, GM_LIMIT = 45.0, 6.0  # deg, dB: the target of docs/results.md
+LIMITS = defaultdict(lambda: (45.0, 6.0), sport=(35.0, 4.5))  # deg, dB: the floor of each method. tune.PROFILES has the same values
 AXES = ("roll", "pitch", "yaw")
 LOST = 45.0  # deg: a vehicle with a larger roll or pitch error is out of control
 
@@ -158,6 +158,8 @@ def fly(job: dict, instance: int, out: Path) -> dict:
     t, run = time.time(), out / "run" / f"{job['vehicle']}_{job['seed']}_{job['plant']}_{job['method']}"
     try:
         d, method = job["spec"], job["method"]
+        if method == "sport" and (d.keys() & {"wing", "wings", "heli"} or d.get("frame", {}).get("class") in (8, 9, 10)):
+            raise SpecError("the sport profile is for matrix multirotors and Tricopters")  # before the hover
         rough = sitl.Rough(seed=job["plant_seed"], **PLANTS[job["plant"]])
         if method == "cruise":
             vehicle = analyze(parse_spec(d))
@@ -187,7 +189,7 @@ def fly(job: dict, instance: int, out: Path) -> dict:
         low_pm, low_gm = (min((x for x in v if not math.isnan(x)), default=math.nan) for v in (flat_pm, flat_gm))
         unmeasured = sum(math.isnan(x) for x in flat_pm + flat_gm)  # an axis that noise hides: no verdict on it
         row |= {"pm": pm, "gm": gm, "pm_min": low_pm, "gm_min": low_gm, "unmeasured": unmeasured,
-                "met": not unmeasured and low_pm >= PM_LIMIT and low_gm >= GM_LIMIT, "settle_s": m["drop_settle_s"],
+                "met": not unmeasured and low_pm >= LIMITS[method][0] and low_gm >= LIMITS[method][1], "settle_s": m["drop_settle_s"],
                 "attitude": {c: m[f"attitude_{c}"] for c in ("max", "min")}, "drop_peak_dps": m["drop_rate_error_peak_deg_s"]}
     except (TuneError, SpecError) as e:  # a refusal is a result
         row |= {"met": False, "error": f"refused {type(e).__name__}: {e}"[:300]}
@@ -259,7 +261,7 @@ def table(out: Path, exclude=()):
         ok = [r for r in rs if "error" not in r and not math.isnan(r["pm_min"])]
         pm, gm = _finite(r["pm_min"] for r in ok), _finite(r["gm_min"] for r in ok)  # noise can hide the axes of one margin only
         stats = f"{_worst_median(pm)} | {_worst_median(gm)}"
-        partial = sum(bool(r.get("unmeasured")) and r["pm_min"] >= PM_LIMIT and r["gm_min"] >= GM_LIMIT for r in ok)
+        partial = sum(bool(r.get("unmeasured")) and r["pm_min"] >= LIMITS[method][0] and r["gm_min"] >= LIMITS[method][1] for r in ok)
         if method in ("maiden", "cruise"):
             print(f"| {plant} | {method} | {len(rs)} | {sum('error' not in r for r in rs)} | {sum(r['met'] for r in rs)} did not fall | - | - | - |")
             continue
@@ -271,7 +273,7 @@ def table(out: Path, exclude=()):
         if len(rs) < 2:
             continue
         pm, gm = _finite(r["pm_min"] for r in rs), _finite(r["gm_min"] for r in rs)
-        flaky = (pm and min(pm) < PM_LIMIT <= max(pm)) or (gm and min(gm) < GM_LIMIT <= max(gm))
+        flaky = (pm and min(pm) < LIMITS[method][0] <= max(pm)) or (gm and min(gm) < LIMITS[method][1] <= max(gm))
         print(f"| {v} | {plant} | {method} | {len(rs)} | {_spread(pm)} | {_spread(gm)} | {'FLAKY' if flaky else ''} |")
 
 

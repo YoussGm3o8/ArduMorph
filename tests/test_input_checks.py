@@ -179,6 +179,28 @@ def test_a_long_single_copter_is_not_a_wrong_length(arm, body):
     vehicle("single", vanes={"arm_m": arm}, mass={"body_size_m": body})
 
 
+def test_a_measured_torque_does_not_make_the_measured_thrust_wrong():
+    """quad5 with 23 % less thrust, in the gust plant: the calibration gave 12 N (0.6 of the model) and a low torque, and
+    the check of the thrust refused its own result with "0.49 times the model value"."""
+    assert vehicle("quad5", prop={"thrust_max_n": 12.02, "torque_scale": 0.55}).prop.thrust(1.0) > 0
+    for torque in (0.55, 1.0):
+        with pytest.raises(SpecError, match="times the model value"):
+            vehicle("quad5", prop={"thrust_max_n": 1.6, "torque_scale": torque})
+
+
+@pytest.mark.parametrize("name", ["single", "coax"])
+@pytest.mark.parametrize("arm", [1.8, 180.0])
+def test_a_vane_arm_that_is_too_long_is_refused(name, arm):
+    """The arm sets the authority and the estimated size of the body: with 1.8 m for 0.18 m, the roll P was 3 times too high."""
+    with pytest.raises(SpecError, match="vanes.arm_m has a value of"):
+        vehicle(name, vanes={"arm_m": arm})
+
+
+def test_a_wrong_size_does_not_hide_the_propellers_that_touch():
+    v = vehicle("quad10", mass={"body_size_m": [0.016, 0.01, 0.005]}, prop={"diameter_in": 20.0, "pitch_in": 10.0})
+    assert said(v, "Body size") and said(v, "The propellers of motors")
+
+
 def test_a_size_that_ardumorph_estimates_has_no_warning():
     v = vehicle("quad5", mass={"body_size_m": None}, battery={"size_m": None})
     small = physics.replace(v.spec, body_size=v.spec.body_size / 4, battery_size=v.spec.battery_size / 4)

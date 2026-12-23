@@ -145,8 +145,10 @@ def propulsion(spec: Spec) -> Propulsion:
     if spec.thrust_max is not None:
         # calibrate thrust to the measured full-throttle value; the shaft load stays as modelled
         scale = spec.thrust_max / (prop.k_t * prop.omega(1.0) ** 2)
-        if not 0.5 <= scale <= 2.0:
-            raise SpecError(f"prop.thrust_max_n = {spec.thrust_max} N is {scale:.2f} times the model value; check the motor, propeller and battery data")
+        plain = replace(prop, k_q=k_q / spec.torque_scale)  # a measured torque changes the speed of the model: it is no sign of a wrong unit
+        ratio = spec.thrust_max / float(plain.k_t * plain.omega(1.0) ** 2)
+        if not 0.5 <= ratio <= 2.0:
+            raise SpecError(f"prop.thrust_max_n = {spec.thrust_max} N is {ratio:.2f} times the model value; check the motor, propeller and battery data")
         prop.k_t *= scale
 
     # MOT_THST_EXPO: the value that makes thrust most linear in thrust demand
@@ -823,6 +825,8 @@ def _check_lengths(spec: Spec):
     if spec.heli is not None:
         reach.append(0.5 * spec.heli.rotor_diameter + (spec.heli.dual_separation or 0.0))
     if spec.vanes is not None:
+        if reach and spec.vanes.arm > 6 * max(reach):  # before it counts as reach: a wrong arm permits each other length
+            raise SpecError(f"vanes.arm_m has a value of {spec.vanes.arm:g} m on a vehicle with rotors that reach {max(reach):.2f} m from its centre. Give it in metres")
         reach.append(spec.vanes.arm)
     if not reach:
         return
@@ -953,6 +957,7 @@ def warnings(vehicle: Vehicle) -> list[str]:
     if spec.wings and spec.cd0 > 0.15:
         out.append(f"Drag: cd0 = {spec.cd0:g} is very high. An airframe has 0.02 to 0.08.")
     if spec.rotors or spec.heli is not None:
+        touching = []
         for i, a in enumerate(spec.rotors):
             da = a.prop_diameter or spec.prop_diameter
             for j, b in enumerate(spec.rotors[:i]):
@@ -960,9 +965,9 @@ def warnings(vehicle: Vehicle) -> list[str]:
                 gap = float(np.linalg.norm(a.position - b.position))
                 min_gap = 0.5 * (da + db)
                 if abs(a.position[2] - b.position[2]) < 0.02 and gap < min_gap:
-                    out.append(f"The propellers of motors {j + 1} and {i + 1} touch: the motors are {1000 * gap:.0f} mm apart, "
-                               f"and the combined propeller radius is {1000 * min_gap:.0f} mm. Check the frame size and the propeller.")
-        out = out[:1]  # one pair tells the user
+                    touching.append(f"The propellers of motors {j + 1} and {i + 1} touch: the motors are {1000 * gap:.0f} mm apart, "
+                                    f"and the combined propeller radius is {1000 * min_gap:.0f} mm. Check the frame size and the propeller.")
+        out += touching[:1]  # one pair tells the user
         if spec.battery_c_rating is not None and spec.heli is None:
             limit = spec.battery_c_rating * battery_capacity(spec)
             hover = pack_ends(vehicle, vehicle.max).hover_current_empty
