@@ -4,11 +4,14 @@
 
 Use this step when you do not have a vehicle yet. In the app, open the **Design** tab:
 
-1. Type only the requirements that you have, for example the hover time and the payload. Leave the other fields blank.
-2. Select the goal: the lightest vehicle, the longest flight or the smallest frame.
-3. Click **Find the best design**. The table shows up to four designs in numbers: motor, propeller, ESC, battery and frame.
-4. Click **Use** below an option. The app puts its values in the vehicle fields.
-5. Choose products that are near these numbers. Then replace the estimates with the values of your parts.
+1. Select **Multirotor** or **Plane**.
+2. Type only the requirements that you have, for example the flight time and the payload. Leave the other fields blank.
+3. Select the goal: the lightest vehicle, the longest flight, or the smallest frame or wing span.
+4. Click **Find the best design**. The table shows up to four designs in numbers: motor, propeller, ESC, battery, and frame or wing.
+5. Click **Use** below an option. The app puts its values in the vehicle fields.
+6. Choose products that are near these numbers. Then replace the estimates with the values of your parts.
+
+The flight time and the range of a plane are for the cruise speed in the table. The flight time of a plane is less exact than the hover time. Refer to [Method](method.md) for the errors against published planes.
 
 When no design meets all the requirements, the tab shows the changes that make a design possible. One of them is enough.
 On the command line, use [`ardumorph design`](commands.md#design).

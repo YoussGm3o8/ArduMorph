@@ -91,9 +91,10 @@ def _train(args):
 
 
 def _design(args):
-    from . import design, spec
+    from . import design, design_plane, spec
 
-    r = design.design({k: v for k, v in vars(args).items() if k in (*design.LIMITS, "goal", "chemistry", "avionics_separate") and v is not None})
+    asked = {k: v for k, v in vars(args).items() if k in (*design.LIMITS, *design_plane.LIMITS, "goal", "chemistry") and v is not None}
+    r = design.design(asked | ({"avionics_separate": True} if args.avionics_separate else {}) | {"vehicle": "plane" if args.plane else "multirotor"})
     for line in r["assumed"]:
         print(f"assumed: {line}")
     if not r["options"]:
@@ -102,6 +103,13 @@ def _design(args):
     for i, o in enumerate(r["options"], 1):
         s = o["spec"]
         m, p, b = s["motor"], s["prop"], s["battery"]
+        if args.plane:
+            w = s["wings"][0]
+            print(f"option {i}: wing {w['span_m']:.2f} m, {w['area_m2']:.2f} m2, motor {m['stator_diameter_mm']:g}x{m['stator_height_mm']:g} mm {m['kv']:g} KV (about {1000 * m['mass_kg']:.0f} g), "
+                  f"propeller {p['diameter_in']:g}x{p['pitch_in']:g} in, ESC {s['esc']['current_a']:g} A, battery {b['cells']}S {b['capacity_mah']:g} mAh {b['chemistry']} {b['c_rating']}C "
+                  f"(about {b['mass_kg']:.2f} kg)\n  takeoff {o['takeoff_kg']:.2f} kg, at a cruise speed of {o['cruise_ms']:.1f} m/s: flight {o['flight_min']:.0f} min, range {o['range_km']:.0f} km "
+                  f"(with a reserve of 20 %), stall {o['stall_ms']:.1f} m/s, top speed {o['speed_ms']:.0f} m/s, climb {o['climb_ms']:.1f} m/s")
+            continue
         print(f"option {i}: {o['rotors']} motors {m['stator_diameter_mm']:g}x{m['stator_height_mm']:g} mm {m['kv']:g} KV (about {1000 * m['mass_kg']:.0f} g), propeller "
               f"{p['diameter_in']:g}x{p['pitch_in']:g} in {p['blades']} blades, ESC {s['esc']['current_a']:g} A, battery {b['cells']}S {b['capacity_mah']:g} mAh {b['chemistry']} "
               f"{b['c_rating']}C (about {b['mass_kg']:.2f} kg), frame {1000 * o['size_m']:.0f} mm\n  takeoff {o['takeoff_kg']:.2f} kg, hover {o['hover_min']:.0f} min (with a reserve of 20 %), "
@@ -254,12 +262,15 @@ def main(argv=None):
     p.add_argument("log")
     p.set_defaults(run=_analyze)
 
+    from . import design_plane
     from .design import GOALS, LIMITS, PACKS
-    p = sub.add_parser("design", help="find the best vehicle, in numbers, for the requirements that you give")
-    for name, (low, high) in LIMITS.items():
+    p = sub.add_parser("design", help="find the best multirotor or plane, in numbers, for the requirements that you give")
+    p.add_argument("--plane", action="store_true", help="design a plane; default: a multirotor")
+    for name in {**LIMITS, **design_plane.LIMITS}:
         whole = name in ("cells", "rotors")
-        p.add_argument("--" + name.replace("_", "-"), type=int if whole else float, metavar="N" if whole else "X", help=f"{low:g} to {high:g}")
-    p.add_argument("--goal", choices=tuple(GOALS), default="light", help="light: the lightest vehicle; time: the longest flight; small: the smallest frame")
+        limits = [f"{who}{t[name][0]:g} to {t[name][1]:g}" for who, t in (("multirotor: ", LIMITS), ("plane: ", design_plane.LIMITS)) if name in t]
+        p.add_argument("--" + name.replace("_", "-"), type=int if whole else float, metavar="N" if whole else "X", help="; ".join(limits))
+    p.add_argument("--goal", choices=tuple(GOALS), default="light", help="light: the lightest vehicle; time: the longest flight; small: the smallest frame or wing span")
     p.add_argument("--chemistry", choices=tuple(PACKS), help="battery type; default: the better one")
     p.add_argument("--avionics-separate", action="store_true", help="a second battery gives the avionics power")
     p.add_argument("-o", "--out", help="write the specification of one option (.toml)")

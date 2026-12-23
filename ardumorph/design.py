@@ -1,4 +1,4 @@
-"""Requirements in, vehicle out: the multirotor, in numbers, that meets a set of requirements best.
+"""Requirements in, vehicle out: the multirotor, in numbers, that meets a set of requirements best. design_plane.py is the same for a plane.
 
 The search goes over the rotor count, the stator size, the KV, the propeller and the battery. The part catalogs only limit the
 numbers to what the shops sell: near each motor of the search, there is a real one for the same cell count. A closed form of the propulsion model of
@@ -31,12 +31,13 @@ DIAMETERS = (2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 1
 ESC_SIZES = (10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 80, 100, 120, 150, 200, 300)
 OPTIONS = 4
 BLOCK = 400  # motor and propeller pairs in one step of the search: small arrays stay in the cache of the processor
+VEHICLES = ("multirotor", "plane")
 GOALS = {"light": "takeoff_kg", "time": "hover_min", "small": "size_m"}
 # requirement: (smallest, largest) value. The names are those of the command line and of the MCP server
 LIMITS = {"hover_min": (1, 600), "payload_kg": (0, 100), "speed_ms": (1, 60), "takeoff_kg": (0.05, 200), "size_m": (0.05, 5), "prop_in": (1, 60),
           "twr": (1.2, 10), "avionics_w": (0, 5000), "cells": (1, 14), "rotors": (4, 8), "altitude_m": (-400, 6000), "temperature_c": (-50, 60)}
 AT_LEAST, AT_MOST = ("hover_min", "twr", "speed_ms"), ("takeoff_kg", "size_m", "prop_in")
-EXACT = ("cells", "rotors", "chemistry")
+NEAREST = ("cells", "rotors", "cruise_ms")  # the nearest value is the best change
 
 
 def frame_mass(size: float, rotors: int, takeoff):
@@ -60,32 +61,45 @@ def motor_mass(stator_diameter, stator_height):
     return kg * np.maximum(kg / 0.3, 1.0) ** 0.15
 
 
+def _stators(catalog: list) -> list[tuple]:
+    """The stator sizes (mm) of the motor catalog."""
+    return sorted({(round(m["stator_diameter_mm"]), round(m["stator_height_mm"])) for m in catalog})
+
+
+def _sold_kvs(catalog: list, w: float, h: float, step: float) -> tuple[float, list]:
+    """The mass (kg) of a motor with this stator, and the (KV, largest cell count) that are sold near it, with this step of ln(KV)."""
+    kg = motor_mass(w, h)
+    near = [m for m in catalog if "mass_kg" in m and abs(m["mass_kg"] / kg - 1) <= 0.3 and abs(m["stator_diameter_mm"] / w - 1) <= 0.2]
+    kvs = [m["kv"] for m in near] or [1.0]
+    steps = np.geomspace(min(kvs), max(kvs), max(round(math.log(max(kvs) / min(kvs)) / step), 1) + 1)
+    rated = [(kv, max((m.get("cells_max", 6) for m in near if abs(m["kv"] / kv - 1) <= 0.2), default=0)) for kv in sorted({_round_kv(kv) for kv in steps})]
+    return kg, [(kv, cells) for kv, cells in rated if cells]
+
+
+def _columns(pairs: list) -> dict[str, np.ndarray]:
+    """Arrays of the motor and propeller pairs, with the estimates of the motor."""
+    names = ("stator_diameter_mm", "stator_height_mm", "kv", "mass_kg", "diameter_in", "pitch_in", "blades", "prop_kg", "rated_cells")
+    pair = dict(zip(names, np.array(pairs, dtype=float).T))
+    _, pair["resistance_ohm"], pair["no_load_current_a"] = motor_estimates(pair["stator_diameter_mm"], pair["stator_height_mm"], pair["kv"])
+    return pair
+
+
 @functools.cache
 def _grid():
     """Arrays of the motor and propeller pairs, and of the packs without their cell count."""
     from .app import motors
 
-    sold = [m for m in motors() if "mass_kg" in m]
-    pairs = []
-    for w, h in sorted({(round(m["stator_diameter_mm"]), round(m["stator_height_mm"])) for m in motors()}):
-        kg = motor_mass(w, h)
-        near = [m for m in sold if abs(m["mass_kg"] / kg - 1) <= 0.3 and abs(m["stator_diameter_mm"] / w - 1) <= 0.2]
-        kvs = [m["kv"] for m in near] or [1.0]
-        steps = np.geomspace(min(kvs), max(kvs), max(round(math.log(max(kvs) / min(kvs)) / 0.16), 1) + 1)
-        for kv in sorted({_round_kv(kv) for kv in steps}):
-            rated = max((m.get("cells_max", 6) for m in near if abs(m["kv"] / kv - 1) <= 0.2), default=0)
-            if not rated:
-                continue  # no motor of this size and KV is sold
+    catalog, pairs = motors(), []
+    for w, h in _stators(catalog):
+        kg, kvs = _sold_kvs(catalog, w, h, 0.16)
+        for kv, rated in kvs:
             for d in DIAMETERS:
                 if 5.0 <= 25.4 * d / w <= 13.0:
                     kinds = ((0.5, 3), (0.65, 3), (0.8, 3), (0.6, 2)) if d < 8 else ((0.45, 2), (0.55, 2), (0.5, 3)) if d <= 10 else ((0.33, 2), (0.4, 2), (0.5, 2))
                     for ratio, blades in kinds:
                         pairs.append((w, h, kv, kg, d, round(d * ratio, 1) if d < 8 else round(2 * d * ratio) / 2, blades, prop_mass(d, blades), rated))
-    names = ("stator_diameter_mm", "stator_height_mm", "kv", "mass_kg", "diameter_in", "pitch_in", "blades", "prop_kg", "rated_cells")
-    pair = dict(zip(names, np.array(pairs, dtype=float).T))
-    _, pair["resistance_ohm"], pair["no_load_current_a"] = motor_estimates(pair["stator_diameter_mm"], pair["stator_height_mm"], pair["kv"])
     packs = [(mah, mah / 1000 / CHEMISTRIES[kind][3], kind) for kind in PACKS for mah in CAPACITIES[kind]]
-    return pair, packs
+    return _columns(pairs), packs
 
 
 def _round_kv(kv: float) -> float:
@@ -115,24 +129,31 @@ def _avionics_pack(q: dict, minutes) -> tuple:
     return energy, energy / (CHEMISTRIES["lipo"][3] * 3.7) + 0.02
 
 
-def _parse(d: dict) -> tuple[dict, list]:
-    """The requirements with their defaults, and the list of what the search assumed."""
-    unknown = set(d) - {*LIMITS, "goal", "chemistry", "avionics_separate"}
+def _checked(d: dict, limits: dict, goals: dict, flags: tuple = ()) -> dict:
+    """The numbers in their limits, the goal and the battery type of the requirements."""
+    unknown = set(d) - {*limits, "goal", "chemistry", *flags}
     if unknown:
-        raise SpecError(f"unknown requirement {', '.join(sorted(unknown))}; use {', '.join(LIMITS)}, chemistry, avionics_separate, goal")
-    q = {k: _num(d, k, "requirements", integer=k in ("cells", "rotors")) for k in LIMITS if d.get(k) is not None}
+        raise SpecError(f"unknown requirement {', '.join(sorted(unknown))}; use {', '.join((*limits, 'chemistry', *flags, 'goal'))}")
+    q = {k: _num(d, k, "requirements", integer=k in ("cells", "rotors")) for k in limits if d.get(k) is not None}
     for k, x in q.items():
-        if not LIMITS[k][0] <= x <= LIMITS[k][1]:
-            raise SpecError(f"requirement {k} must be from {LIMITS[k][0]:g} to {LIMITS[k][1]:g}, got {x:g}")
-    if q.get("rotors", 4) not in FRAMES:
-        raise SpecError("requirement rotors must be 4, 6 or 8")
-    q["goal"], q["avionics_separate"] = d.get("goal") or "light", d.get("avionics_separate") is True
-    if q["goal"] not in GOALS:
-        raise SpecError(f"requirement goal must be one of {', '.join(GOALS)}")
+        if not limits[k][0] <= x <= limits[k][1]:
+            raise SpecError(f"requirement {k} must be from {limits[k][0]:g} to {limits[k][1]:g}, got {x:g}")
+    q["goal"] = d.get("goal") or "light"
+    if q["goal"] not in goals:
+        raise SpecError(f"requirement goal must be one of {', '.join(goals)}")
     if d.get("chemistry"):
         q["chemistry"] = d["chemistry"]
         if q["chemistry"] not in PACKS:
             raise SpecError(f"requirement chemistry must be one of {', '.join(PACKS)}")
+    return q
+
+
+def _parse(d: dict) -> tuple[dict, list]:
+    """The requirements with their defaults, and the list of what the search assumed."""
+    q = _checked(d, LIMITS, GOALS, ("avionics_separate",))
+    if q.get("rotors", 4) not in FRAMES:
+        raise SpecError("requirement rotors must be 4, 6 or 8")
+    q["avionics_separate"] = d.get("avionics_separate") is True
     if q["goal"] == "time" and not any(k in q for k in AT_MOST):
         raise SpecError("the longest flight needs a limit: give the largest takeoff weight, frame size or propeller")
     assumed = [f"The hover time of the model is at least {100 * (HOVER_MARGIN - 1):.0f} % above your number, because real vehicles hover shorter than the model."]
@@ -346,32 +367,45 @@ def _round(x: float, up: bool) -> float:
     return float(f"{(math.ceil if up else math.floor)(round(x / step, 6)) * step:.6g}")
 
 
-def _blocked(q: dict, air: float) -> list[dict]:
-    """The requirements that alone prevent a design, each with a value that gives one in the full model."""
-    near, found, value = _search(q, air, near=True), [], 0.0
-    for k in [k for k in (*AT_LEAST, *AT_MOST, "payload_kg", *EXACT) if q.get(k)]:
-        rows = {name: x[near["miss"] == k] for name, x in near.items()}
-        if k == "payload_kg":
-            rows = _search({**q, k: 0.0}, air)
-            rows, value = _best(rows, lambda some, x: _carries(q, air, some, x), q[k])
-        elif k == "speed_ms":
-            rows, value = _best(rows, lambda some, x: _fast(q, air, some, x), q[k])
-        order = {"cells": lambda: abs(rows["cells"] - q[k]), "rotors": lambda: abs(rows["rotors"] - q[k])}.get(
-            k, lambda: rows[k] * (1 if k in AT_MOST else -1) if k in rows else rows["takeoff_kg"])()
+def _changes(q: dict, near: dict, limits: dict, at_most: tuple, largest: dict, kind, option) -> list[dict]:
+    """The requirements that alone prevent a design, each with a value that gives one in the full model. near: the rows that miss one requirement.
+    largest: for some requirements, a function of the rows that gives the rows and the value. kind: pack -> chemistry. option: (requirements, row) -> a design or None."""
+    found = []
+    for k in [k for k in (*limits, "chemistry") if q.get(k)]:
+        rows, value = {name: x[near["miss"] == k] for name, x in near.items()}, 0.0
+        if k in largest:
+            rows, value = largest[k](rows)
+        elif k not in rows and k != "chemistry":
+            continue  # no row can miss it: the power of the avionics, the site
+        order = abs(rows[k] - q[k]) if k in NEAREST else rows[k] * (1 if k in at_most else -1) if k in rows else rows["takeoff_kg"]
         for n in np.lexsort((rows["takeoff_kg"], order))[:25]:
             row = {name: x[n].item() for name, x in rows.items()}
-            best = _grid()[1][row["j"]][2] if k == "chemistry" else row.get(k, value)
-            if k not in EXACT:
-                best = _round(max(best, 1e-3), k in AT_MOST)
-            if (k == "chemistry" or LIMITS[k][0] <= best <= LIMITS[k][1]) and _option({**q, k: best}, air, row["rotors"], row["cells"], row["i"], row["j"]):
+            best = kind(row) if k == "chemistry" else row.get(k, value)
+            if k not in ("cells", "rotors", "chemistry"):
+                best = _round(max(best, 1e-3), k in at_most or k in NEAREST)
+            if (k == "chemistry" or limits[k][0] <= best <= limits[k][1]) and option({**q, k: best}, row):
                 found.append({"key": k, "asked": q[k], "best": best})
                 break
     return found
 
 
+def _blocked(q: dict, air: float) -> list[dict]:
+    largest = {"payload_kg": lambda _: _best(_search({**q, "payload_kg": 0.0}, air), lambda some, x: _carries(q, air, some, x), q["payload_kg"]),
+               "speed_ms": lambda rows: _best(rows, lambda some, x: _fast(q, air, some, x), q["speed_ms"])}
+    return _changes(q, _search(q, air, near=True), LIMITS, AT_MOST, largest, lambda row: _grid()[1][row["j"]][2],
+                    lambda changed, row: _option(changed, air, row["rotors"], row["cells"], row["i"], row["j"]))
+
+
 def design(requirements: dict) -> dict:
-    """Search for the best vehicles. "options": the best ones for the goal, each with its specification. "blocked": when there is none, the
+    """Search for the best vehicles. "vehicle": multirotor (default) or plane (design_plane.py). "options": the best ones for the goal, each with its specification. "blocked": when there is none, the
     requirements that alone prevent it, each with a value that gives a design. "assumed": what the search assumed."""
+    vehicle, requirements = requirements.get("vehicle") or "multirotor", {k: x for k, x in requirements.items() if k != "vehicle"}
+    if vehicle not in VEHICLES:
+        raise SpecError(f"requirement vehicle must be one of {', '.join(VEHICLES)}")
+    if vehicle == "plane":
+        from .design_plane import design
+
+        return design(requirements)
     q, assumed = _parse(requirements)
     site = {k: q[k] for k in ("altitude_m", "temperature_c") if k in q}
     air = _parse_site({"site": site}, True)["site_density"] if site else 1.0

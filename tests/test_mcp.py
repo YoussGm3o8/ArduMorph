@@ -55,6 +55,8 @@ def test_requirements_give_a_specification_that_the_check_accepts():
     r = one("design_airframe", requirements={"hover_min": 15, "payload_kg": 0.3, "rotors": 4, "cells": 6})
     from ardumorph.spec import to_toml
     assert one("check_airframe", spec=to_toml(r["options"][0]["spec"]))["thrust_to_weight"][1] > 1.9
+    wing = one("design_airframe", vehicle="plane", requirements={"flight_min": 40, "payload_kg": 0.3})["options"][0]
+    assert wing["flight_min"] >= 39 and len(wing["spec"]["wings"]) == 3
     error, text = use(("design_airframe", {"requirements": {"rotors": 5}}))[0]
     assert error and "4, 6 or 8" in text
 

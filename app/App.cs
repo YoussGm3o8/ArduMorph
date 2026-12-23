@@ -159,6 +159,7 @@ public partial class MainView : UserControl
     internal readonly ComboBox chemistry = new() { ItemsSource = Chemistries.Select(c => c.Label).ToList(), SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly ComboBox heliHead = new() { ItemsSource = HeliHeads, SelectedIndex = 0, Width = UiTheme.DropDownWidth, HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28, CornerRadius = UiTheme.Radius, Padding = new Thickness(UiTheme.SpaceSm, UiTheme.SpaceXs) };
     readonly StackPanel propSection = new() { Spacing = 0 };
+    readonly TextBlock planePropHint = UiTheme.Hint("A plane can have blank fields here. The range, the climb and the top speed then do not show.");
     readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
     readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false }, sitePanel = new();
     Grid vtolRow = new();  // VTOL type: hidden on a fixed-wing plane
@@ -431,6 +432,7 @@ public partial class MainView : UserControl
             batteryCatalog,
             BuildForm("prop"),
             UiTheme.Hint("Stator size: the four digits in the motor name. For example, 2212 is 22 mm by 12 mm."),
+            planePropHint,
         ]);
 
         var inspector = new StackPanel
@@ -642,7 +644,8 @@ public partial class MainView : UserControl
         var vk = VtolKind();
         return group switch
         {
-            "prop" or "site" => cls is not (6 or 11 or -2),
+            "prop" => cls is not (6 or 11),
+            "site" => cls is not (6 or 11 or -2),
             "wing" => cls == -2 || hasWing.IsChecked == true,
             "tri" => cls == 7,
             "bi" => cls == 10,
@@ -695,6 +698,7 @@ public partial class MainView : UserControl
         custom.IsVisible = showMotors;
         overrideCard.IsVisible = !showMotors && !isHeli && !isPlane;
         propSection.IsVisible = GroupShown("prop");
+        planePropHint.IsVisible = isPlane;
         triPanel.IsVisible = GroupShown("tri");
         biPanel.IsVisible = GroupShown("bi");
         vanePanel.IsVisible = GroupShown("vane");

@@ -102,19 +102,35 @@ Supports all rotorcraft, VTOLs, tailsitters, and helicopters. The tandem helicop
 
 ## `design`
 
-Find the best multirotor for the requirements that you give. All the options are optional:
+Find the best multirotor, or with `--plane` the best plane, for the requirements that you give. All the options are optional:
 
 ```sh
 ardumorph design --hover-min 20 --payload-kg 0.5 --speed-ms 15 -o new.toml
+ardumorph design --plane --flight-min 60 --payload-kg 0.5 -o new_plane.toml
 ```
+
+Options for a multirotor:
 
 - `--hover-min`, `--speed-ms`, `--twr`: The smallest hover time (min), top speed (m/s) and thrust to weight, with the full payload.
 - `--takeoff-kg`, `--size-m`, `--prop-in`: The largest takeoff weight with payload (kg), frame diagonal (m) and propeller (in).
+- `--rotors`: The exact rotor count (4, 6 or 8).
+- `--avionics-separate`: A second battery gives the avionics power.
+
+Options for a plane, with `--plane`. All the values are for the full payload:
+
+- `--flight-min`, `--range-km`: The smallest flight time (min) and range (km), at the cruise speed. Default: 30 min.
+- `--cruise-ms`: The cruise speed (m/s). Default: the speed of the best range, and at least 1.4 times the stall speed.
+- `--speed-ms`, `--climb-ms`: The smallest top speed and climb rate (m/s). Default climb rate: 3 m/s.
+- `--stall-ms`: The largest stall speed (m/s). Default: 12 m/s.
+- `--takeoff-kg`, `--span-m`: The largest takeoff weight with payload (kg) and wing span (m).
+
+Options for the two kinds:
+
 - `--payload-kg`: The payload (kg).
-- `--cells`, `--rotors`, `--chemistry`: The exact cell count, rotor count (4, 6 or 8) and battery type (`lipo` or `liion`).
-- `--avionics-w`: The power of the electronics and the payload (W). With `--avionics-separate`, a second battery gives this power.
+- `--cells`, `--chemistry`: The exact cell count and battery type (`lipo` or `liion`).
+- `--avionics-w`: The power of the electronics and the payload (W).
 - `--altitude-m`, `--temperature-c`: The air at the flying site.
-- `--goal`: `light` (default), `time` or `small`. `time` needs a limit for the weight, the frame or the propeller.
+- `--goal`: `light` (default), `time` or `small`. `time` needs a limit for the weight or the size: the frame, the propeller or the wing span.
 - `-o`, `--out`: Write the specification of one option. `--option N` selects it (default: 1).
 
 The result is in numbers. Choose products near them, and put their values in the specification. Refer to [Method](method.md) for the model.
@@ -321,7 +337,7 @@ For a client with a JSON configuration:
 |---|---|---|
 | `spec_guide` | The specification format, or one example | Nothing |
 | `find_parts` | Motors, propellers or batteries from the catalog | Nothing |
-| `design_airframe` | The best multirotors, in numbers, for a set of requirements | Nothing |
+| `design_airframe` | The best multirotors or planes (`vehicle`), in numbers, for a set of requirements | Nothing |
 | `check_airframe` | Hover throttle, thrust to weight, hover time, currents and warnings | Nothing |
 | `tune_airframe` | The safety checks and the gains | Writes `ardumorph.param`, `ardumorph.lua` and `report.md` |
 | `calibrate_airframe` | The measured values against the expected values | Writes a new specification |
