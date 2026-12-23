@@ -260,7 +260,7 @@ The altitude loop has no chirp yet. Vehicles with a wing and helicopters do not 
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |
 | `ATC_ACC_R_MAX`, `ATC_ACC_P_MAX`, `ATC_ACC_Y_MAX` | `0.5 * ka * sat`. Maximum 1800, 1800 and 720 deg/s^2. |
 | `ATC_INPUT_TC` | 0.15 s. |
-| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 102400 (153600 for a motor-only tailsitter, because its script is larger). Omitted on rotorless fixed-wing planes. |
+| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 131072 (163840 for a motor-only tailsitter, because its script is larger). The script needs 104 KB (131 KB) in SITL. If the memory is too small, the script stops with `Lua: not enough mem`: the gains then stay as they are, without the schedule and the guard. Omitted on rotorless fixed-wing planes. |
 | `FRAME_CLASS`, `FRAME_TYPE` | From `[frame]`. Without `[frame]`: `FRAME_CLASS` = 17. |
 
 Values in the parameter file have 4 significant digits and a maximum of 9 decimal places.

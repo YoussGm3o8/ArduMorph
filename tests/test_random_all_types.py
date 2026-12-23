@@ -22,7 +22,7 @@ def _verify_prediction(d: dict, iters: int = 100):
     fw = export.firmware_values(p.vehicle, p.values)
     assert "Q_P_POSZ_P" not in fw and "Q_P_VELZ_P" not in fw
     if "SCR_HEAP_SIZE" in fw:
-        assert fw["SCR_HEAP_SIZE"] <= 153600
+        assert fw["SCR_HEAP_SIZE"] <= 163840
     if s.wings:
         assert not any(k.startswith("FSTRATE_") for k in fw), [k for k in fw if k.startswith("FSTRATE_")]
         assert 50 <= fw["SCHED_LOOP_RATE"] <= 400

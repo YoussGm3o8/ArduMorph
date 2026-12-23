@@ -95,7 +95,7 @@ def fixed(vehicle: Vehicle) -> dict:
         "ATC_INPUT_TC": INPUT_TC,
         "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
         "SCR_ENABLE": 1,
-        "SCR_HEAP_SIZE": 153600 if wing_schedule else 102400,  # ArduPilot SITL needs 132 KB and 100 KB
+        "SCR_HEAP_SIZE": 163840 if wing_schedule else 131072,  # the script needs 131 KB and 104 KB in SITL (64 bit), less on a flight controller (32 bit)
     }
     if spec.heli is None:
         out |= {

@@ -373,7 +373,7 @@ def test_upload_sets_every_parameter_and_starts_the_script(tmp_path):
                 assert got is not None and got.param_value == pytest.approx(values[name], rel=1e-5, abs=1e-7), name
         m.close()
         param = tmp_path / "ardumorph.param"
-        param.write_text(param.read_text(encoding="utf-8").replace("SCR_HEAP_SIZE,102400", "SCR_HEAP_SIZE,61440"), encoding="utf-8")
+        param.write_text(param.read_text(encoding="utf-8").replace("SCR_HEAP_SIZE,131072", "SCR_HEAP_SIZE,61440"), encoding="utf-8")
         assert [w for w in upload.upload(tmp_path, device)["warnings"] if "did not start" in w]
         s.mav = upload._connect(device, 115200)  # for the exit
 
