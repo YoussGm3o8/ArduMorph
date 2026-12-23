@@ -119,7 +119,7 @@ def cruise(d: dict, vehicle, run: Path, instance: int, rough) -> dict:
     p = predict(parse_spec(d))
     with sitl.Sitl(vehicle, run, p.values, p.script or None, payload=0.0, instance=instance, speedup=8.0, rough=rough) as s:
         plane = s.is_pure_plane
-        s.takeoff(60)
+        s.takeoff(40)
         s.pump(15)
         low, speed = [s.alt], []
         s.on_tick = lambda: (low.append(s.alt), speed.append(float((s.airframe.vel**2).sum() ** 0.5)))
@@ -128,7 +128,7 @@ def cruise(d: dict, vehicle, run: Path, instance: int, rough) -> dict:
             s.mode("FBWB")
         s.pump(30)
         top = statistics.median(speed[len(speed) // 2:])
-        quick_sticks(s)
+        s.doublets(step=250, seconds=2.0)
         s.pump(10)
         if not plane:
             s.mode("QHOVER")
@@ -143,7 +143,7 @@ def cruise(d: dict, vehicle, run: Path, instance: int, rough) -> dict:
     att = data["ATT"]
     w = (att["t"] >= end - 8) & (att["t"] <= end)
     error = max(float(abs(att["Des" + a][w] - att[a][w]).max()) for a in ("Roll", "Pitch"))  # steady flight at the end
-    return {"factor": p.factor, "alt_min": min(low), "cruise_ms": top, "error_end": error, "fell": min(low) < 20.0 or error > LOST,
+    return {"factor": p.factor, "alt_min": min(low), "cruise_ms": top, "error_end": error, "fell": min(low) < 15.0 or error > LOST,
             "guard": [t for t in texts if "osc" in t.lower()]}
 
 
