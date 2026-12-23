@@ -12,15 +12,15 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import logs, noise, sim, tune
+from . import aero, logs, noise, sim, tune
 from .flight import side_limit
-from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, site_loop_gain
+from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, rotor_omegas, site_loop_gain
 from .spec import Spec, SpecError, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
 FALLBACK_MIN_HZ = 1.0  # Hz: lower floor when falling back to RATE.RDes/PDes (avoids ALT_HOLD angle-loop gust feedback)
-# 1/s: rate damping of the wings in hover, fitted with the motor lag. 9 SITL hovers of three VTOLs, error of the lag (RMS): 47 % without, 8 % with it
-WING_DAMPING = np.array([0.0, 0.5, 1.0, 1.5, 2.0])
+HOVER_AIRSPEED = np.array([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0])  # m/s, wind or own motion in the hover: fitted with the motor lag of a vehicle with a wing
+WINDY = 5.0  # m/s: a wind from another side then changes the fitted lag by up to a third
 POINTS = 40
 CYCLES = 12  # analysis window of a frequency
 COHERENCE = 0.6
@@ -237,6 +237,15 @@ def _balance(vehicle: Vehicle, flight: dict, hover: float) -> np.ndarray | None:
     return (centre - vehicle.min.cg)[:2]
 
 
+def _air_damping(vehicle: Vehicle, airspeed: float) -> np.ndarray:
+    """1/s: the rate damping of roll and pitch in hover from the air on the rotors and the wings, at an airspeed from the front."""
+    rotor = rotor_omegas(vehicle, vehicle.min.hover * vehicle.factors[:, 3])
+    turn = 0.1 * np.eye(3)  # rad/s, one axis in each row
+    moment = lambda omega: aero.loads(vehicle, vehicle.min.cg, np.broadcast_to([airspeed, 0.0, 0.0], (3, 3)), omega, np.broadcast_to(rotor, (3, len(rotor))))[1]
+    damping = np.diag(moment(-turn) - moment(turn)) / 0.2 / vehicle.min.inertia
+    return np.array([max(damping[0], 0.0), max(damping[1], 0.0), 0.0])
+
+
 def measure(vehicle: Vehicle, log) -> Measured:
     """Hover throttle, authority and thrust time constant of a vehicle without payload."""
     logged = logs.read_params(log)
@@ -265,8 +274,9 @@ def measure(vehicle: Vehicle, log) -> Measured:
         servo_yaw = not _yaw_from_motor_torque(vehicle) and vehicle.spec.heli is None  # a yaw servo keeps its own lag
         lag = lambda s: np.array([s, s, 1.0 if servo_yaw else s])
         lagged = [plant.replace(tau_m=plant.tau_m * lag(s), tau_z=plant.tau_z * s) for s in scales]
-        if wing:  # each lag with each damping: rows of the same lag are together
-            lagged = [p.replace(damping=np.array([k, k, 0.0])) for p in lagged for k in WING_DAMPING]
+        if wing:  # each lag with each airspeed: rows of the same lag are together
+            air_damping = [_air_damping(vehicle, speed) for speed in HOVER_AIRSPEED]
+            lagged = [p.replace(damping=k) for p in lagged for k in air_damping]
         many = sim.Plant.cat(lagged)
     model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(many) // 3, 3, -1)
     ka, error = np.empty(model.shape[:2]), np.empty(model.shape[:2])
@@ -298,10 +308,12 @@ def measure(vehicle: Vehicle, log) -> Measured:
             ka[:, axis] = scales[fit] * np.exp(gain[fit])
     if fit_inertia:
         return Measured(hover, ka[int(np.argmin(np.abs(np.log(scales))))], 1.0, warn, battery)  # yaw: the gain error of the model as given
-    if wing:  # the best damping of each axis for each lag
-        ka, error = (x.reshape(len(scales), len(WING_DAMPING), 3) for x in (ka, error))
-        at = np.argmin(error, axis=1, keepdims=True)
-        ka, error = (np.take_along_axis(x, at, 1)[:, 0] for x in (ka, error))
+    if wing:  # the best airspeed for each lag, the same for roll and pitch
+        ka, error = (x.reshape(len(scales), len(HOVER_AIRSPEED), 3) for x in (ka, error))
+        at = np.argmin(error[:, :, :2].sum(2), axis=1)
+        ka, error = (x[np.arange(len(scales)), at] for x in (ka, error))
+        if HOVER_AIRSPEED[at[int(np.argmin(error[:, :2].sum(1)))]] >= WINDY:
+            warn = (*warn, "the hover had a strong wind on the wing: the motor lag is less accurate. Fly the hover again in less wind")
     best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
     return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode, _balance(vehicle, flight, hover))
 

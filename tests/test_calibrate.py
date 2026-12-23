@@ -703,12 +703,15 @@ def test_the_attitude_target_is_used_on_vehicles_that_hover_level(monkeypatch, n
     assert seen == [use_att]
 
 
-def test_the_air_on_the_wings_does_not_hide_the_motor_lag(tmp_path):
-    """The wings damp the slow motion in hover. The fit took this for a fast motor: SITL gave 0.52 to 0.78 of the true lag, and
-    the calibration refused the tiltrotor example."""
+@pytest.mark.parametrize(("damping", "windy"), [((0.5, 1.1, 0.0), False), ((11.5, 4.6, 0.0), True)], ids=["calm", "5 m/s"])
+def test_the_air_on_the_rotors_and_the_wings_does_not_hide_the_motor_lag(tmp_path, damping, windy):
+    """The air damps the motion of a vehicle with a wing in hover, and more in wind. The fit took this for a fast motor: SITL gave
+    0.52 to 0.78 of the true lag in calm air, and the calibration refused the tiltrotor example."""
     d, path = example("tiltrotor"), tmp_path / "hover.bin"
-    hover_log(path, d, servo_yaw=True, ka=np.ones(3), tau=1.0, damping=[1.0, 2.0, 0.0])
-    assert calibrate.measure(analyze(parse_spec(d)), path).tau == pytest.approx(1.0, abs=0.08)
+    hover_log(path, d, servo_yaw=True, ka=np.ones(3), tau=1.0, damping=damping)
+    m = calibrate.measure(analyze(parse_spec(d)), path)
+    assert m.tau == pytest.approx(1.0, abs=0.08) and m.ka[:2] == pytest.approx([1.0, 1.0], abs=0.08)
+    assert any("less wind" in w for w in m.warnings) == windy
 
 
 @pytest.mark.filterwarnings("ignore:invalid value")  # the response of an axis with no movement at all is 0 / nan

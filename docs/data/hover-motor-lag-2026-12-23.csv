@@ -1,0 +1,9 @@
+vehicle,seed,true_lag_over_model,fitted_over_true_before,fitted_over_true_now
+tiltrotor,0,0.69,0.58,0.84
+tiltrotor,2,1.11,0.71,1.01
+tiltrotor,3,0.89,0.74,0.92
+tricopter_tiltrotor,0,0.7,0.78,1.15
+tricopter_tiltrotor,1,0.92,0.58,0.88
+quadplane,1,1.42,0.52,0.89
+quadplane,2,1.04,0.64,1.01
+quadplane,3,1.02,0.58,0.95

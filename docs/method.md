@@ -87,7 +87,7 @@ A scale below 0.5 or above 2 is an error.
 If you give `prop.torque_scale` (default 1, range 0.5 to 2), ArduMorph multiplies `k_q` by that factor.
 Per-motor propulsion overrides inherit `prop.torque_scale`.
 In hover log calibration (`ardumorph calibrate`), roll and pitch response errors scale `Ixx` and `Iyy`.
-The wings of a QuadPlane or a tiltrotor damp the roll and the pitch in hover. The fit finds this damping (0 to 2 per second) together with the motor lag, from the stick movement above 1 Hz. In 9 SITL hovers, the RMS error of the lag is 8 %. Without the damping it was 47 %, and the lag was too small.
+The air on the rotors and the wings damps the roll and the pitch of a QuadPlane or a tiltrotor in hover. The damping increases with the airspeed, and the aero model gives it. The fit finds the airspeed (0 to 8 m/s) together with the motor lag, from the stick movement above 1 Hz. In 8 SITL hovers in calm air, the fitted lag is 0.84 to 1.15 of the true lag. Without the damping it was 0.52 to 0.78 (`docs/data/hover-motor-lag-2026-12-23.csv`). Above 5 m/s the calibration gives a warning.
 
 The hover also gives the balance. In a level hover the moments about the CG are zero, so the CG is at the centre of the thrust of the rotors. The mean motor outputs give this point without the thrust, the inertia or the weight. In 10 SITL hovers of 4 vehicles, the error to the side was 3 mm at most.
 In cruise, only the torque of the propellers controls the roll of a motors-only tailsitter. The side limit is the yaw torque that is free at the cruise throttle, divided by the weight: 17 mm on `tandem` and `wing45`. The calibration gives a warning above half of the limit. Tricopters, vane frames, bicopters, canted rotors and helicopters get no balance value.
