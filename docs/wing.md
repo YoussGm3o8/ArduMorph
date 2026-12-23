@@ -27,10 +27,26 @@ area_m2 = 0.42
 incidence_deg = 2.0             # -10 to 90 deg for planes, QuadPlanes and tiltrotors; 20 to 90 deg for all tailsitters
 dihedral_deg = 0.0              # Symmetric V-dihedral on centered wings (|y| = 0, |deg| < 85); 90 deg vertical fin; +-35 deg offset V-tail halves
 sweep_deg = 0.0                 # Optional wingtip sweepback angle (deg, positive aft; e.g. 15-30 deg on flying wings)
-cm0 = 0.0                       # Optional zero-lift pitching moment coefficient (positive nose up; reflex airfoils 0.0 to 0.03, cambered -0.05 to -0.1)
+airfoil = "NACA4412"            # Optional: gives zero_lift_deg, cl_max and cm0 at the cruise Reynolds number (see "Airfoil")
+# cm0 = -0.05                   # Optional zero-lift pitching moment coefficient (positive nose up; reflex airfoils 0.0 to 0.03, cambered -0.05 to -0.1)
 position_m = [0.02, 0.0, 0.0]    # Quarter chord at the root (the centre of the span). A swept wing goes aft from here.
 mass_kg = 0.45                  # Required: mass of this wing panel (kg); spread evenly over the swept span
 ```
+
+### Airfoil
+
+Without an airfoil, a wing has a symmetrical one: no lift at 0 deg and no pitching moment. A cambered airfoil lifts more at the same angle, so the stall speed is lower and the plane flies at a lower pitch angle. It also turns the nose down.
+
+- Use `airfoil = "NACA4412"` when the table has your airfoil. ArduMorph reads the values at the Reynolds number of the cruise airspeed. They change much below 100,000: the zero-lift angle is -4.2 deg at 200,000 and -2.1 deg at 50,000.
+- For another airfoil, give the three values of its polar (XFOIL, airfoiltools.com). A value that you give replaces the value of the table.
+
+```toml
+zero_lift_deg = -3.0            # Angle of attack without lift (negative for a cambered airfoil)
+cl_max = 1.35                   # Largest lift coefficient of the airfoil. The wing gets 90 % of it
+cm0 = -0.05                     # Pitching moment of the wing: the airfoil value times AR / (AR + 2)
+```
+
+The drag does not come from the airfoil: `cd0` stays the drag of the full airframe. The Gazebo export has the zero-lift angle and the stall angle, but not the pitching moment.
 
 ## Control surfaces (`[[surfaces]]`)
 

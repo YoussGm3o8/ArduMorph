@@ -24,6 +24,7 @@ STRIPS = 12  # wing strips along the span: they give the roll and yaw damping
 _STRIP_FRAC = (np.arange(STRIPS) + 0.5) / STRIPS - 0.5
 STALL = np.radians(15.0)  # change from attached flow to flat-plate flow
 BLEND = 50.0  # sharpness of that change
+WING_CL_MAX = 0.9  # largest lift coefficient of a wing / that of its airfoil: the lift falls to zero at the tips
 OSWALD = 0.8
 # ponytail: the next four constants make a plant wing that is not the wing of the tuner (docs/results.md, section 10). predict uses these defaults.
 SLOPE = 1.0  # factor on the lift slope of the attached flow
@@ -88,18 +89,18 @@ def cross(a, b):
     return out
 
 
-def separated(alpha):
-    """0 in attached flow, 1 in separated flow."""
-    up, down = np.exp(-BLEND * (alpha - STALL)), np.exp(BLEND * (alpha + STALL))
+def separated(alpha, stall=STALL):
+    """0 in attached flow, 1 in separated flow. stall: rad, the angle of attack where a positive lift stalls."""
+    up, down = np.exp(-BLEND * (alpha - stall)), np.exp(BLEND * (alpha + STALL))
     return (1 + up + down) / ((1 + up) * (1 + down))
 
 
-def coefficients(alpha, aspect, cd0, plate=None):
+def coefficients(alpha, aspect, cd0, plate=None, zero_lift=0.0, stall=STALL):
     """Lift and drag coefficients for an angle of attack from -180 to 180 deg: attached flow blended into a flat plate.
-    plate: separated(alpha), when the caller has it."""
+    plate: separated(alpha, stall), when the caller has it. zero_lift, stall: rad, of the airfoil (Wing)."""
     slope = SLOPE * 2 * np.pi * aspect / (2 + np.sqrt(4 + aspect**2))  # Helmbold
-    plate = separated(alpha) if plate is None else plate
-    cl_attached = slope * alpha
+    plate = separated(alpha, stall) if plate is None else plate
+    cl_attached = slope * (alpha - zero_lift)
     sin = np.sin(alpha)
     normal = 2 * sin if PLATE_90 is None else PLATE_90 * sin / (0.56 + 0.44 * np.abs(sin))
     cl = (1 - plate) * cl_attached + plate * normal * np.cos(alpha)
@@ -110,14 +111,24 @@ def coefficients(alpha, aspect, cd0, plate=None):
     return cl, cd
 
 
+def stall_angle(aspect: float, zero_lift: float, cl_max: float) -> float:
+    """rad, the stall angle of a wing for the largest lift coefficient of its airfoil."""
+    alpha = np.radians(np.linspace(0.0, 45.0, 451))
+    low, high = zero_lift, math.radians(35.0)
+    for _ in range(30):
+        mid = 0.5 * (low + high)
+        low, high = (mid, high) if coefficients(alpha, aspect, 0.0, None, zero_lift, mid)[0].max() < WING_CL_MAX * cl_max else (low, mid)
+    return 0.5 * (low + high)
+
+
 def stall_speed(spec, mass: float) -> float:
     """m/s, the lowest level-flight airspeed of the model: the wings at their largest lift coefficient carry the weight."""
-    alpha = np.radians(np.linspace(0.0, 30.0, 301))
+    alpha = np.radians(np.linspace(0.0, 45.0, 451))
     # a tail (a wing with an elevator or a ruddervator and less than half the area of the largest wing) is trimmed with a
     # down load at the stall: it gives no lift. Tandem wings of near equal area both lift
     largest = max(w.area for w in spec.wings)
     tails = {s.wing for s in spec.surfaces if s.kind in ("elevator", "ruddervator")}
-    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0)[0].max())
+    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0, None, w.zero_lift, w.stall)[0].max())
                for i, w in enumerate(spec.wings) if not (i in tails and w.area < 0.5 * largest))
     return math.sqrt(2.0 * mass * G / (RHO * max(lift, 1e-6)))
 
@@ -366,16 +377,21 @@ def wing_geom(w):
     return _wing_geom(*_geom_key(w))
 
 
+def _foil_key(w) -> tuple:
+    return float(getattr(w, "zero_lift", 0.0)), float(getattr(w, "stall", STALL))
+
+
 @functools.lru_cache(maxsize=64)
-def _wing_set(keys: tuple) -> dict:
+def _wing_set(keys: tuple, foils: tuple) -> dict:
     """The static arrays of some wings together, [wings, strips or 1, ...]: one array operation for all wings in each plant step."""
+    zero_lift, stall = np.array(foils).T[..., None]
     chord, _, _, aspect, pos, span_s, normal_s = zip(*(_wing_geom(*k) for k in keys))
     span, area, dihedral = (np.array([k[i] for k in keys]) for i in (0, 1, 3))
     position = np.array([k[5:8] for k in keys])
     behind = position[:, None] - position  # [wing, other]: from the other wing to this one
     return {"chord": np.array(chord)[:, None], "aspect": np.array(aspect)[:, None], "pos": np.array(pos), "span_s": np.array(span_s),
             "normal_s": np.array(normal_s), "area": area[:, None], "mean_chord": (area / span)[:, None],
-            "level": np.array([abs(math.cos(d)) for d in dihedral]), "behind": behind, "distance": np.linalg.norm(behind, axis=-1)}
+            "zero_lift": zero_lift, "stall": stall, "level": np.array([abs(math.cos(d)) for d in dihedral]), "behind": behind, "distance": np.linalg.norm(behind, axis=-1)}
 
 
 def _wing_set_loads(g, cm0, cg, v_body, omega, cd0, downwash=None, delta=None):
@@ -391,8 +407,8 @@ def _wing_set_loads(g, cm0, cg, v_body, omega, cd0, downwash=None, delta=None):
     if downwash is not None and np.any(downwash):
         alpha = alpha - downwash[..., None]
         vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
-    plate = separated(alpha)
-    cl, cd = coefficients(alpha, g["aspect"], cd0, plate)
+    plate = separated(alpha, g["stall"])
+    cl, cd = coefficients(alpha, g["aspect"], cd0, plate, g["zero_lift"])
     cm = cm0 * (1.0 - plate)  # the zero-lift moment goes away when the flow separates
     if delta is not None:
         d_cl, d_cm, d_cd = delta
@@ -418,7 +434,7 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     strip_delta: optional (d_cl, d_cm, d_cd) arrays of shape (STRIPS,) from control-surface deflections.
     Also returns the downwash [...] of this wing on the wings behind it."""
     delta = None if strip_delta is None else [np.asarray(x)[None] for x in strip_delta]
-    force, moment, wake = _wing_set_loads(_wing_set((_geom_key(wing),)), getattr(wing, "cm0", 0.0), cg, np.asarray(v_body, float),
+    force, moment, wake = _wing_set_loads(_wing_set((_geom_key(wing),), (_foil_key(wing),)), getattr(wing, "cm0", 0.0), cg, np.asarray(v_body, float),
                                           np.asarray(omega, float), cd0, np.asarray(downwash, float)[..., None], delta)
     return force[..., 0, :], moment[..., 0, :], wake[..., 0]
 
@@ -426,7 +442,7 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
 def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
     """Force and moment about the CG of all the wings, each with the downwash of the wings ahead of it in the airflow."""
     v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
-    g = _wing_set(tuple(_geom_key(w) for w in spec.wings))
+    g = _wing_set(tuple(_geom_key(w) for w in spec.wings), tuple(_foil_key(w) for w in spec.wings))
     cm0 = np.array([getattr(w, "cm0", 0.0) for w in spec.wings])[:, None]
     downwash = None
     if len(spec.wings) > 1:

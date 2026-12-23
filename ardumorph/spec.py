@@ -51,6 +51,8 @@ class Wing:
     dihedral: float = 0.0  # rad, roll angle of the wing panel about chord (90 deg = vertical fin)
     sweep: float = 0.0  # rad, quarter-chord sweepback angle (positive sweeps tips aft)
     cm0: float = 0.0  # zero-lift pitching moment coefficient about the quarter chord (positive nose up: reflex)
+    zero_lift: float = 0.0  # rad, angle of attack without lift (negative: a cambered airfoil)
+    stall: float = math.radians(15.0)  # rad, angle of attack where the lift stalls (aero.STALL, or aero.stall_angle of the airfoil)
 
 
 @dataclass
@@ -257,8 +259,8 @@ KEYS = {
     "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero",
              "surfaces", "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller", "site"},
     "site": {"altitude_m", "temperature_c"},
-    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
-    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "position_m", "mass_kg"},
+    "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "airfoil", "zero_lift_deg", "cl_max", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
+    "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "airfoil", "zero_lift_deg", "cl_max", "position_m", "mass_kg"},
     "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2", "bending_hz"},
@@ -522,6 +524,9 @@ def _wings(d, allow_low_incidence=False):
         }
     else:
         return [], {}
+    from . import aero as aero_model
+    from . import airfoil
+
     wings = []
     inc_lo = -10.0 if allow_low_incidence else 20.0
     for t, w in zip(tables, where):
@@ -532,17 +537,37 @@ def _wings(d, allow_low_incidence=False):
         if not -60.0 <= sweep_deg <= 60.0:
             raise SpecError(f"{w}.sweep_deg must be from -60 to 60")
         cm0 = _num(t, "cm0", w, default=0.0)
+        zero_lift_deg, cl_max = _num(t, "zero_lift_deg", w, default=0.0), _optional(t, "cl_max", w)
+        span, area = _positive(_num(t, "span_m", w), f"{w}.span_m"), _positive(_num(t, "area_m2", w), f"{w}.area_m2")
+        aspect = span**2 / area
+        if "airfoil" in t:
+            name = airfoil.find(t["airfoil"])
+            if name is None:
+                raise SpecError(f"{w}.airfoil: no data for {t['airfoil']!r}. Use {', '.join(airfoil.table())}, or remove it and give "
+                                "zero_lift_deg, cl_max and cm0 from a polar of your airfoil (XFOIL, airfoiltools.com)")
+            speed = _between(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms", 1, 150)
+            data = airfoil.at(name, speed * area / span / airfoil.VISCOSITY)  # a value of the user wins
+            zero_lift_deg = zero_lift_deg if "zero_lift_deg" in t else data[0]
+            cl_max = data[1] if cl_max is None else cl_max
+            cm0 = cm0 if "cm0" in t else data[2] * aspect / (aspect + 2)  # a wing of finite span
+        if not -12.0 <= zero_lift_deg <= 12.0:
+            raise SpecError(f"{w}.zero_lift_deg must be from -12 to 12 (negative for a cambered airfoil)")
+        if cl_max is not None and not 0.5 <= cl_max <= 3.0:
+            raise SpecError(f"{w}.cl_max must be from 0.5 to 3: the largest lift coefficient of the airfoil")
+        zero_lift = math.radians(zero_lift_deg)
         if not -0.2 <= cm0 <= 0.2:
             raise SpecError(f"{w}.cm0 must be from -0.2 to 0.2")
         wing = Wing(
-            span=_positive(_num(t, "span_m", w), f"{w}.span_m"),
-            area=_positive(_num(t, "area_m2", w), f"{w}.area_m2"),
+            span=span,
+            area=area,
             incidence=math.radians(_num(t, "incidence_deg", w)),
             position=_vec(t, "position_m", w),
             mass=_positive(_num(t, "mass_kg", w), f"{w}.mass_kg"),
             dihedral=math.radians(dihedral_deg),
             sweep=math.radians(sweep_deg),
             cm0=cm0,
+            zero_lift=zero_lift,
+            **({} if cl_max is None else {"stall": aero_model.stall_angle(aspect, zero_lift, cl_max)}),
         )
         if not math.radians(inc_lo) <= wing.incidence <= math.radians(90):
             raise SpecError(f"{w}.incidence_deg must be from {int(inc_lo)} to 90")
