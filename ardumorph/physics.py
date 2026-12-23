@@ -986,6 +986,15 @@ def warnings(vehicle: Vehicle) -> list[str]:
         if stiff is not None and not motors and stiff < YAW_STABILITY * 0.5 * RHO * spec.cruise**2 * main.area * main.span:
             out.append("Yaw stability: the vehicle has almost none. With a small CG error to one side it flies sideways, loses speed and can stall. "
                        "Add a fin or winglets behind the CG ([[wings]] with dihedral_deg = 90), or make them larger.")
+    if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.cruise is not None:
+        from . import flight
+
+        try:
+            limit = 1e3 * flight.side_limit(vehicle)
+            out.append(f"Side balance: in cruise, only the torque of the propellers controls the roll of this vehicle. A CG {limit:.0f} mm from the "
+                       f"centre line rolls it over. Keep the CG within {0.5 * limit:.0f} mm: the calibration hover measures it.")
+        except SpecError:  # no level flight at the cruise airspeed: the tune gives this error
+            pass
     if spec.wings and spec.cruise is not None:
         from . import aero
         v_stall = aero.stall_speed(spec, vehicle.max.mass)

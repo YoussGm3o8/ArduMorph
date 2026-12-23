@@ -58,6 +58,9 @@ def _calibrate(args):
                  "P only": " The log is slower than the rate loop, so I and D are those of its parameters."}.get(rows[0]["source"], ""))
     except calibrate.LogError as error:
         print(f"margins of this flight: not measured, {error}")
+    if m.balance is not None:
+        x, y = 1e3 * m.balance
+        print(f"balance: the CG is {abs(x):.0f} mm {'forward' if x > 0 else 'aft'} and {abs(y):.0f} mm {'right' if y > 0 else 'left'} of the CG of the specification")
     if m.battery_ohm is not None:
         kept = given["battery"].get("resistance_mohm")
         print(f"battery resistance {1e3 * m.battery_ohm:.1f} mohm" + ("" if kept is None else f" (the specification gives {kept:g} mohm: kept)"))

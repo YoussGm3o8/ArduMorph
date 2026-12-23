@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import logs, noise, sim, tune
+from .flight import side_limit
 from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, site_loop_gain
 from .spec import Spec, SpecError, parse_spec
 
@@ -47,6 +48,7 @@ class Measured:
     battery_ohm: float | None = None  # internal resistance of the pack from BAT.Volt against BAT.Curr; None when the log does not show it
     misfit: np.ndarray | None = None  # roll, pitch, yaw: weighted RMS of the log gain and the phase (rad) between the log and the model
     bending_hz: float | None = None  # peak that can be the bending mode of the frame, for the user to confirm; None when the log does not show one
+    balance: np.ndarray | None = None  # m, forward and right: the CG in the hover minus the CG of the specification; None: not measured
 
 
 _PROP_OVERRIDE_KEYS = frozenset({
@@ -223,6 +225,18 @@ def _yaw_from_motor_torque(vehicle: Vehicle) -> bool:
     return float(reaction) > 0.5 * float(total)
 
 
+def _balance(vehicle: Vehicle, flight: dict, hover: float) -> np.ndarray | None:
+    """Measured.balance. In a level hover the moments about the CG are zero, so the CG is at the centre of the thrust: the outputs give it
+    without the thrust, the inertia or the weight. In 10 SITL hovers of 4 vehicles, the error to the side was 3 mm at most."""
+    spec = vehicle.spec
+    if spec.heli is not None or spec.frame_class in (7, 8, 9, 10) or any(r.axis[2] > -0.99 for r in spec.rotors):  # tilt servos, vanes, canted rotors
+        return None
+    out = np.array([np.median(flight[fields[2]]) for fields in logs._RATE.values()])
+    thrust = vehicle.factors[:, :3] @ out + hover * vehicle.factors[:, 3]
+    centre = thrust @ np.array([r.position for r in spec.rotors]) / thrust.sum()
+    return (centre - vehicle.min.cg)[:2]
+
+
 def measure(vehicle: Vehicle, log) -> Measured:
     """Hover throttle, authority and thrust time constant of a vehicle without payload."""
     logged = logs.read_params(log)
@@ -289,7 +303,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
         at = np.argmin(error, axis=1, keepdims=True)
         ka, error = (np.take_along_axis(x, at, 1)[:, 0] for x in (ka, error))
     best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
-    return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode)
+    return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode, _balance(vehicle, flight, hover))
 
 
 EMPTY_THRUST = 1.2  # thrust to weight at full throttle on the empty pack, for a payload that calibrate suggests
@@ -332,6 +346,12 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     if yaw_unclear:
         response = np.array([*response[:2], 1.0])
         m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear: the propeller torque stays as it was. To measure it, move the yaw stick fully from side to side, four times"))
+    side = None if m.balance is None else side_limit(vehicle)
+    if side is not None and abs(m.balance[1]) > 0.5 * side:
+        y, (wrong, right) = 1e3 * abs(m.balance[1]), ("right", "left") if m.balance[1] > 0 else ("left", "right")
+        m = replace(m, warnings=(*m.warnings, f"do not change to forward flight: the CG is {y:.0f} mm to the {wrong} of the centre line. In cruise, only the "
+                                 f"torque of the propellers controls the roll, and {1e3 * side:.0f} mm takes all of it: the vehicle can roll over. Move the "
+                                 f"battery {y * vehicle.min.mass / vehicle.spec.battery_mass:.0f} mm to the {right}, and fly the hover again"))
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
     yaw_torque = _yaw_from_motor_torque(vehicle)

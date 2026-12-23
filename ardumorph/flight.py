@@ -181,6 +181,19 @@ def schedule(vehicle: Vehicle, payload: float, points: int = 6, cruise: float | 
     return scan(vehicle, payload, cruise, (points - 1) * fine)[::fine]
 
 
+def side_limit(vehicle: Vehicle) -> float | None:
+    """m: a CG at this distance from the centre line takes all the roll control of a motors-only tailsitter in cruise. There the roll is
+    about the propeller axes, and only the torque of the propellers controls it. None: another vehicle."""
+    spec = vehicle.spec
+    if not (spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.cruise):
+        return None
+    out = []
+    for case, payload in ((vehicle.min, 0.0), (vehicle.max, spec.mass_max - spec.mass_min)):
+        free = headroom(vehicle.factors, trim(vehicle, spec.cruise, payload).throttle * vehicle.factors[:, 3])[2]
+        out.append(case.ka[2] * case.inertia[2] * free / (case.mass * G))
+    return float(min(out))
+
+
 def roll_rate(vehicle: Vehicle, t: Trim) -> float:
     """Largest steady rate (rad/s) of a roll about the chord of the reference wing (the first wing) with no other rotation, inside the motor headroom at the trim.
 

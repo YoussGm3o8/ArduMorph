@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from conftest import example
 
-from ardumorph import params, physics, predict, spec, transition
+from ardumorph import flight, params, physics, predict, spec, transition
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
@@ -106,6 +106,14 @@ def test_airspeed_min_keeps_twenty_percent_above_the_model_stall():
         v_stall = math.sqrt(2 * v.max.mass * physics.G / (physics.RHO * lift))
         v_min, cruise, _ = fixedwing._airspeed_bounds(v)
         assert v_min >= min(1.2 * v_stall, 0.85 * cruise) - 1e-9, (name, v_min, v_stall)
+
+
+def test_a_motors_only_tailsitter_has_a_limit_for_the_side_offset_of_its_cg():
+    """SITL, tandem: a CG 18 mm to the side rolled the vehicle over in cruise, 0.5 mm did not."""
+    limit = flight.side_limit(physics.analyze(spec.load_spec(EXAMPLES / "tandem.toml")))
+    assert 0.005 < limit < 0.018
+    assert flight.side_limit(physics.analyze(spec.load_spec(EXAMPLES / "quadplane.toml"))) is None  # the ailerons control the roll
+    assert flight.side_limit(physics.analyze(spec.load_spec(EXAMPLES / "quad10.toml"))) is None
 
 
 def test_a_nose_heavy_flying_wing_gets_a_trim_warning_and_a_faster_airspeed_min():

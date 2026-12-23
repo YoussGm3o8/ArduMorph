@@ -164,6 +164,8 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                 log, row["maiden"] = maiden(d, run / "maiden", instance, rough)
                 d, measured = calibrate.calibrate(d, log)
                 row["warnings"] = list(measured.warnings)
+                if any("do not change to forward flight" in w for w in measured.warnings):  # the user balances the vehicle first
+                    return row | {"met": True, "held": "balance", "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
             row["cruise"] = cruise(d, vehicle, run / "cruise", instance, rough)
             return row | {"met": not row["cruise"]["fell"], "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
         if method in ("maiden", "calibrated"):

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Balance check from the hover log (new, safety).** In a level hover the CG is at the centre of the thrust. `ardumorph calibrate` gives the distance from the CG of the specification. On a motors-only tailsitter, only the torque of the propellers controls the roll in cruise. When the CG is too far to one side, the calibration tells you not to change to forward flight and how far to move the battery. In SITL, a `tandem` with its CG 18 mm to the left hovered well and rolled over in cruise. The report gives the limit before the build.
+- **Yaw stability warning (new).** The report warns when a plane has almost no yaw stability, for example a flying wing without winglets. The example `flying_wing` now has winglets. Before, a small side offset of the CG made it stall in SITL.
 - **Calibration of VTOLs with a wing (fix).** The hover calibration also finds the air damping of the wings. Before, it took this damping for a fast motor: the motor lag was 35 % too small on average, and the calibration refused the example `tiltrotor` in one plant.
 - Calibration: a hover with no clear yaw movement still calibrates roll and pitch. The propeller torque stays as it was, and a warning tells it. Before, the log was refused.
 - Speed: the loads of all wings are one array operation. A SITL plant step of a vehicle with wings takes about half the time.

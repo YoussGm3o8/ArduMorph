@@ -28,11 +28,11 @@ def write_log(path, columns: dict, name="RATE", number=50):
     path.write_bytes(head + b"".join(b"\xa3\x95" + bytes([number]) + row.pack(int(r[0]), *r[1:]) for r in rows))
 
 
-def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False, damping=None, yaw=1.0):
+def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False, damping=None, yaw=1.0, trim=(0.0, 0.0, 0.0)):
     """Hover with random stick movement on all axes, flown by the model of the true vehicle. A helicopter has its rate
     damping through the rotor: an inertia error scales the damping with the authority. servo_yaw: the yaw is a servo,
     so the motor lag error tau does not change the yaw lag. damping (1/s): the air on the wings, which the model does not have.
-    yaw: size of the yaw stick movement, 1 = as on the other axes."""
+    yaw: size of the yaw stick movement, 1 = as on the other axes. trim: the constant mixer command that holds a CG error."""
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     lag = np.array([tau, tau, 1.0 if servo_yaw else tau])
@@ -54,7 +54,7 @@ def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False, damping=No
     deg = np.degrees
     columns = {"TimeUS": t * 1e6}
     for axis, (des, rate, out) in enumerate(logs._RATE.values()):
-        columns |= {des: deg(error[axis] + gyro[axis]), rate: deg(gyro[axis]), out: command[axis]}
+        columns |= {des: deg(error[axis] + gyro[axis]), rate: deg(gyro[axis]), out: command[axis] + trim[axis]}
     columns |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
     write_log(path, {k: columns[k] for k in RATE.split(",")})
 
@@ -719,6 +719,20 @@ def test_a_hover_without_yaw_movement_still_calibrates_the_other_axes(tmp_path):
     out, m = calibrate.calibrate(d, path)
     assert m.ka[:2] == pytest.approx(KA[:2], rel=0.08) and m.tau == pytest.approx(TAU, rel=0.12)
     assert m.ka[2] == 1.0 and any("yaw response" in w and "yaw stick" in w for w in m.warnings)
+
+
+def test_the_hover_trim_shows_a_cg_that_is_not_on_the_centre_line(tmp_path):
+    """In a level hover the CG is at the centre of the thrust. In cruise, only the torque of the propellers controls the roll of a
+    motors-only tailsitter: in SITL, the tandem example with its CG 18 mm to the left hovered well, then rolled over in cruise."""
+    d, path = example("tandem"), tmp_path / "hover.bin"
+    hover_log(path, d, ka=np.ones(3), tau=1.0)
+    out, m = calibrate.calibrate(d, path)
+    assert np.abs(m.balance).max() < 2e-3 and not any("centre line" in w for w in m.warnings)
+    hover_log(path, d, ka=np.ones(3), tau=1.0, trim=(0.02, 0.0, 0.0))  # a constant roll to the right: the CG is on the left
+    out, m = calibrate.calibrate(d, path)
+    assert m.balance[1] < -7e-3 and abs(m.balance[0]) < 2e-3
+    warning = next(w for w in m.warnings if "centre line" in w)
+    assert "to the left of the centre line" in warning and "to the right" in warning
 
 
 def test_a_slow_controller_loop_may_log_below_90_hz(tmp_path):
