@@ -142,7 +142,8 @@ def cruise(d: dict, vehicle, run: Path, instance: int, rough) -> dict:
         raise RuntimeError("the script did not run to the end")
     att = data["ATT"]
     w = (att["t"] >= end - 8) & (att["t"] <= end)
-    error = max(float(abs(att["Des" + a][w] - att[a][w]).max()) for a in ("Roll", "Pitch"))  # steady flight at the end
+    trim = {"Roll": 0.0, "Pitch": p.values.get("PTCH_TRIM_DEG", 0.0) if plane else 0.0}  # ArduPlane logs DesPitch without it
+    error = max(float(abs(att["Des" + a][w] + trim[a] - att[a][w]).max()) for a in ("Roll", "Pitch"))  # steady flight at the end
     return {"factor": p.factor, "alt_min": min(low), "cruise_ms": top, "error_end": error, "fell": min(low) < 15.0 or error > LOST,
             "guard": [t for t in texts if "osc" in t.lower()]}
 

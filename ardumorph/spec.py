@@ -52,6 +52,7 @@ class Wing:
     sweep: float = 0.0  # rad, quarter-chord sweepback angle (positive sweeps tips aft)
     cm0: float = 0.0  # zero-lift pitching moment coefficient about the quarter chord (positive nose up: reflex)
     zero_lift: float = 0.0  # rad, angle of attack without lift (negative: a cambered airfoil)
+    airfoil: str | None = None  # NACA name: the shape in the app and in Gazebo
     stall: float = math.radians(15.0)  # rad, angle of attack where the lift stalls (aero.STALL, or aero.stall_angle of the airfoil)
 
 
@@ -539,14 +540,15 @@ def _wings(d, allow_low_incidence=False):
         cm0 = _num(t, "cm0", w, default=0.0)
         zero_lift_deg, cl_max = _num(t, "zero_lift_deg", w, default=0.0), _optional(t, "cl_max", w)
         span, area = _positive(_num(t, "span_m", w), f"{w}.span_m"), _positive(_num(t, "area_m2", w), f"{w}.area_m2")
-        aspect = span**2 / area
+        aspect, foil = span**2 / area, None
         if "airfoil" in t:
-            name = airfoil.find(t["airfoil"])
-            if name is None:
-                raise SpecError(f"{w}.airfoil: no data for {t['airfoil']!r}. Use {', '.join(airfoil.table())}, or remove it and give "
-                                "zero_lift_deg, cl_max and cm0 from a polar of your airfoil (XFOIL, airfoiltools.com)")
+            foil = airfoil.find(t["airfoil"])
+            if foil is None:
+                raise SpecError(f"{w}.airfoil: {t['airfoil']!r} is not a NACA airfoil that ArduMorph can calculate. Use 4 or 5 digits, for example "
+                                f"NACA 2412 or NACA 23012, with {airfoil.RANGE}. For another airfoil, remove it and give zero_lift_deg, cl_max "
+                                "and cm0 from its polar")
             speed = _between(_num(a, "cruise_ms", a_where), f"{a_where}.cruise_ms", 1, 150)
-            data = airfoil.at(name, speed * area / span / airfoil.VISCOSITY)  # a value of the user wins
+            data = airfoil.at(foil, speed * area / span / airfoil.VISCOSITY)  # a value of the user wins
             zero_lift_deg = zero_lift_deg if "zero_lift_deg" in t else data[0]
             cl_max = data[1] if cl_max is None else cl_max
             cm0 = cm0 if "cm0" in t else data[2] * aspect / (aspect + 2)  # a wing of finite span
@@ -567,6 +569,7 @@ def _wings(d, allow_low_incidence=False):
             sweep=math.radians(sweep_deg),
             cm0=cm0,
             zero_lift=zero_lift,
+            airfoil=None if foil is None else foil.name,
             **({} if cl_max is None else {"stall": aero_model.stall_angle(aspect, zero_lift, cl_max)}),
         )
         if not math.radians(inc_lo) <= wing.incidence <= math.radians(90):

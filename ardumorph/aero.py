@@ -113,22 +113,32 @@ def coefficients(alpha, aspect, cd0, plate=None, zero_lift=0.0, stall=STALL):
 
 def stall_angle(aspect: float, zero_lift: float, cl_max: float) -> float:
     """rad, the stall angle of a wing for the largest lift coefficient of its airfoil."""
-    alpha = np.radians(np.linspace(0.0, 45.0, 451))
     low, high = zero_lift, math.radians(35.0)
     for _ in range(30):
         mid = 0.5 * (low + high)
-        low, high = (mid, high) if coefficients(alpha, aspect, 0.0, None, zero_lift, mid)[0].max() < WING_CL_MAX * cl_max else (low, mid)
+        low, high = (mid, high) if _stall_lift(aspect, zero_lift, mid) < WING_CL_MAX * cl_max else (low, mid)
     return 0.5 * (low + high)
+
+
+def _stall_lift(aspect: float, zero_lift: float, stall: float) -> float:
+    """The largest lift coefficient up to the stall. The flat plate far after it has 1.0 at 45 deg: that is not the stall."""
+    return float(coefficients(np.linspace(zero_lift, stall + 0.05, 401), aspect, 0.0, None, zero_lift, stall)[0].max())
+
+
+def wing_cl_max(w) -> float:
+    """The largest lift coefficient of a wing (not of its airfoil)."""
+    if (w.zero_lift, w.stall) != (0.0, STALL):
+        return _stall_lift(w.span**2 / w.area, w.zero_lift, w.stall)
+    return float(coefficients(np.radians(np.linspace(0.0, 30.0, 301)), w.span**2 / w.area, 0.0)[0].max())
 
 
 def stall_speed(spec, mass: float) -> float:
     """m/s, the lowest level-flight airspeed of the model: the wings at their largest lift coefficient carry the weight."""
-    alpha = np.radians(np.linspace(0.0, 45.0, 451))
     # a tail (a wing with an elevator or a ruddervator and less than half the area of the largest wing) is trimmed with a
     # down load at the stall: it gives no lift. Tandem wings of near equal area both lift
     largest = max(w.area for w in spec.wings)
     tails = {s.wing for s in spec.surfaces if s.kind in ("elevator", "ruddervator")}
-    lift = sum(w.area * abs(math.cos(w.dihedral)) * float(coefficients(alpha, w.span**2 / w.area, spec.cd0, None, w.zero_lift, w.stall)[0].max())
+    lift = sum(w.area * abs(math.cos(w.dihedral)) * wing_cl_max(w)
                for i, w in enumerate(spec.wings) if not (i in tails and w.area < 0.5 * largest))
     return math.sqrt(2.0 * mass * G / (RHO * max(lift, 1e-6)))
 

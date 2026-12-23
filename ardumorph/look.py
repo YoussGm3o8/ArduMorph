@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import airfoil
+
 TEXTURES = Path(__file__).parent / "data" / "look"
 CARBON_TILE = 0.016  # m, the side of the carbon texture
 # name: (colour, texture, metalness, roughness)
@@ -93,12 +95,12 @@ def blades(diameter: float, pitch: float, count: int, spin: int, first: float = 
     return np.concatenate([one @ np.array([[math.cos(a), math.sin(a), 0], [-math.sin(a), math.cos(a), 0], [0, 0, 1.0]]) for a in around])
 
 
-def wing(line: np.ndarray, forward: np.ndarray, chord: float) -> np.ndarray:
-    """A wing over the points (m, 3) of its quarter-chord line, from the right to the left; forward is the direction of the chord."""
+def wing(line: np.ndarray, forward: np.ndarray, chord: float, name: str | None = None) -> np.ndarray:
+    """A wing over the points (m, 3) of its quarter-chord line, from the right to the left; forward is the direction of the chord. name: its airfoil."""
     along = np.gradient(line, axis=0)
     up = np.cross(forward, along)
     up /= np.linalg.norm(up, axis=1, keepdims=True)
-    section = aerofoil(chord, 0.11) + (0.25 * chord, 0.0)
+    section = chord * (airfoil.outline(name, 15) * (-1, 1) + (0.25, 0.0))
     return loft([p + section[:, :1] * forward + section[:, 1:] * u for p, u in zip(line, up)])
 
 

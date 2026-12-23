@@ -19,6 +19,7 @@ def _cruise_trim_pitch(vehicle: Vehicle, v_cruise: float) -> float:
     spec, mass = vehicle.spec, vehicle.max.mass
     is_tailsit = (spec.vtol and spec.vtol.kind == "tailsitter") or (spec.vtol is None and not spec.surfaces)
     lo, hi = (-spec.incidence, -spec.incidence + math.radians(14.0)) if is_tailsit else (math.radians(-6.0), math.radians(14.0))
+    lo += min(0.0, *(w.zero_lift for w in spec.wings))  # a cambered wing carries the weight at a lower angle
 
     def lift_up(pitch_rad):
         r = _rot_pitch(pitch_rad)

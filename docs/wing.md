@@ -27,7 +27,7 @@ area_m2 = 0.42
 incidence_deg = 2.0             # -10 to 90 deg for planes, QuadPlanes and tiltrotors; 20 to 90 deg for all tailsitters
 dihedral_deg = 0.0              # Symmetric V-dihedral on centered wings (|y| = 0, |deg| < 85); 90 deg vertical fin; +-35 deg offset V-tail halves
 sweep_deg = 0.0                 # Optional wingtip sweepback angle (deg, positive aft; e.g. 15-30 deg on flying wings)
-airfoil = "NACA4412"            # Optional: gives zero_lift_deg, cl_max and cm0 at the cruise Reynolds number (see "Airfoil")
+airfoil = "NACA 4412"           # Optional: NACA 4 or 5 digits. Gives the shape, the lift and the moment of the wing (see "Airfoil")
 # cm0 = -0.05                   # Optional zero-lift pitching moment coefficient (positive nose up; reflex airfoils 0.0 to 0.03, cambered -0.05 to -0.1)
 position_m = [0.02, 0.0, 0.0]    # Quarter chord at the root (the centre of the span). A swept wing goes aft from here.
 mass_kg = 0.45                  # Required: mass of this wing panel (kg); spread evenly over the swept span
@@ -37,8 +37,11 @@ mass_kg = 0.45                  # Required: mass of this wing panel (kg); spread
 
 Without an airfoil, a wing has a symmetrical one: no lift at 0 deg and no pitching moment. A cambered airfoil lifts more at the same angle, so the stall speed is lower and the plane flies at a lower pitch angle. It also turns the nose down.
 
-- Use `airfoil = "NACA4412"` when the table has your airfoil. ArduMorph reads the values at the Reynolds number of the cruise airspeed. They change much below 100,000: the zero-lift angle is -4.2 deg at 200,000 and -2.1 deg at 50,000.
-- For another airfoil, give the three values of its polar (XFOIL, airfoiltools.com). A value that you give replaces the value of the table.
+- Give the number of a NACA airfoil: `airfoil = "NACA 4412"`. In the app, type it in **Airfoil** of the wing. The app shows the section and its values.
+- 4 digits: camber 1 to 6 % at 20 to 60 % of the chord, or 00 for a symmetrical airfoil. 5 digits: a first digit of 1 to 4, a second digit of 1 to 5, and 0 or 1 (reflex, with a first digit of 2) as the third digit. The thickness is 6 to 24 %.
+- The number gives the shape (the NACA formula). The 3D view and the Gazebo model show this shape.
+- The zero-lift angle, the largest lift and the moment come from XFOIL results for these shapes, at the Reynolds number of the cruise airspeed. They change much below 100,000: for NACA 4412, the zero-lift angle is -4.2 deg at 200,000 and -2.1 deg at 50,000.
+- For another airfoil, give the three values of its polar. A value that you give replaces the calculated one. The drawings then show NACA 0012.
 
 ```toml
 zero_lift_deg = -3.0            # Angle of attack without lift (negative for a cambered airfoil)

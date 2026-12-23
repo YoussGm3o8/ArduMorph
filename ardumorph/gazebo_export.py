@@ -971,7 +971,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
         forward = np.array([math.cos(wing.incidence), 0.0, math.sin(wing.incidence)])
         for part, start, end, colour in (("wing", -0.5, 0.5, "white"), ("tip_right", 0.44, 0.501, "orange"), ("tip_left", -0.501, -0.44, "orange")) if shape is None else ():
             line = np.array([_flu(p) for p in aero.span_points(wing, np.linspace(end, start, 21))])
-            base_visuals.append(meshes.visual(f"{part}_{wi}", look.wing(line, forward, chord * (1.0 if part == "wing" else 1.01)), colour))
+            base_visuals.append(meshes.visual(f"{part}_{wi}", look.wing(line, forward, chord * (1.0 if part == "wing" else 1.01), wing.airfoil), colour))
         wing_surfs = surf_by_wing.get(wi, [])
         # a centered wing with dihedral is two half-wings that lean in, as in aero._wing_geom; a fin or an offset panel is one plate
         mirrored = abs(float(wing.position[1])) < 1e-3 and 0.0 < abs(wing.dihedral) < math.radians(85.0)

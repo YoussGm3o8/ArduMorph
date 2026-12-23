@@ -120,6 +120,14 @@ The run is restartable. A flight is done when its row is in `flights.jsonl`. Sta
 
 `--table OUT` prints the summary for each plant and method: the number of flights that meet 45 deg and 6 dB, and the worst and median lowest margins. It also lists the spread of the lowest margins over the seeds of each vehicle. A vehicle marked FLAKY has seeds on both sides of a limit.
 
+## Airfoil table
+
+The table of NACA airfoils comes from XFOIL. A run takes about 20 minutes with 14 jobs. It is restartable.
+
+```
+XFOIL=/path/to/xfoil python bench/airfoils.py --jobs 12 --out runs/airfoils
+```
+
 ## App size
 
 Publish the app. Then give the publish folder to the size script. The script prints the total size and the eight largest files as a Markdown table.

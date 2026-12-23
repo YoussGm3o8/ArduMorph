@@ -100,6 +100,14 @@ def _figures(v) -> list[dict]:
     return out
 
 
+def _sections(s) -> list[dict]:
+    """The section of each wing for the drawings (x aft from the leading edge, z up, for a chord of 1), and its values at cruise."""
+    from . import aero, airfoil
+
+    return [{"airfoil": w.airfoil, "outline": airfoil.outline(w.airfoil).round(5).tolist(), "zero_lift_deg": math.degrees(w.zero_lift),
+             "cl_max": aero.wing_cl_max(w), "cm0": w.cm0, "reynolds": s.cruise * w.area / w.span / airfoil.VISCOSITY} for w in s.wings]
+
+
 def check(d: dict) -> dict:
     """What ArduMorph understands from a specification, to compare with the vehicle."""
     from .frames import motor_channels, motor_test_letters
@@ -119,7 +127,7 @@ def check(d: dict) -> dict:
     } for m, r, ch, letter in zip(raw_motors, s.rotors, channels, letters)]
     prop_m = s.heli.rotor_diameter if s.heli else s.prop_diameter
     return {"motors": motors, "warnings": warnings(air), "hover": [air.min.learned_hover, air.max.learned_hover], "thrust_to_weight": [air.min.twr, air.max.twr],
-            "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings), "figures": _figures(v),
+            "prop_m": prop_m, "lua_mixer": s.frame_class is None and bool(motors), "wing": bool(s.wings), "wings": _sections(s), "figures": _figures(v),
             "estimated": {name: full[name.split(".")[0]][name.split(".")[1]] for name in estimated},
             "capacity_mah": 1000 * battery_capacity(s),
             "parts_kg": s.battery_mass + sum((r.motor_mass or s.motor_mass) + (r.prop_mass or s.prop_mass) for r in s.rotors) if s.rotors and s.heli is None else None}
