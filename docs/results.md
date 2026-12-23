@@ -56,11 +56,10 @@ Each of the 100 random multirotors flies the maiden hover of [flight-test.md](fl
 | Guard | Flown | Fell or lost control | Vehicles with a gain cut | Largest attitude error, median / worst (deg) |
 |---|---:|---:|---:|---:|
 | Before 2026-12-22 | 96 | 38 | 51 | 16.8 / 180 |
-| Now | 100 | **0** | 1 | **6.0 / 17.6** |
+| Now | 100 | **0** | **0** | **6.1 / 17.8** |
 
 - The guard caused the falls. It took the motion in a gust for an oscillation and cut the gains to 0.25. No vehicle without a cut fell. [method.md](method.md), Layer 3, gives the new rule.
 - The earlier test flights did not show it: they measure the margins with chirps, and a chirp needs the guard off.
-- The one cut that is left is in yaw, from propeller vibration on a 200 g quad. It flew normally.
 - Command: `python bench/flights.py --set random100 --plant gust --method maiden --out runs/first`. Data: `docs/data/first-flights-2026-12-22.csv`.
 
 #### Gust plant: margin loss or measurement error (2026-12-21)
@@ -212,20 +211,21 @@ Without the calibration, the error is 1.3, 0.8 and 1.2.
 
 - **Payload drop**: Across the 100 random multirotors, median rate-error settle time (< 2 deg/s) is **0.41 s** (90th percentile **1.34 s**); median mass-schedule settle time is **2.2 s**. Motor thrust lag (30–130 ms) sets the physical recovery floor.
 - **Oscillation guard**: On a nominal vehicle, a forced cut to the minimum guard factor (`0.25`) retains `35.0–48.5 deg` PM and `>= 8.7 dB` GM.
-- **Guard bench**: 144 flights in ArduCopter SITL at commit `7f90bbc`, with `bench/guard.py`. Six frames fly each case on three plants: calm, rough (noise and vibration) and gust (rough with a gust).
+- **Guard bench**: 324 flights in ArduCopter SITL (2026-12-22), with `python bench/guard.py --out runs/guard --plant calm,rough,gust --vehicles quad5,quad10,hexa15,x8_coax,deadcat7,tquad,v000,v004,v007,v012,v017,v023`. Each vehicle flies each case on three plants: calm, rough (noise, vibration and airframe errors) and gust (rough with a gust). The random vehicles are six that the earlier guard cut in gusts, 100 g to 1.7 kg. Data: `docs/data/guard-bench-2026-12-22.csv`.
 
-  | Case | Flights | Flights with a trip | Crashes | First trip, median (range) | Settled in 20 s |
-  |---|---|---|---|---|---|
-  | Full-stick reversals, punch-out, chop and flip | 18 | 0 | 0 | | 18 |
-  | Smooth S-turns | 18 | 0 | 0 | | 18 |
-  | Loop gain +6 dB | 18 | 0 | 0 | | 18 |
-  | Loop gain +12 dB | 18 | 10 | 0 | 2.6 s (1.8 to 6.6 s) | 18 |
-  | Loop gain +20 dB | 18 | 18 | 0 | 1.8 s (0.8 to 2.8 s) | 12 |
-  | Arm bending mode at 15 Hz | 18 | 1 | 0 | 4.2 s | 18 |
-  | Arm bending mode at 25 Hz | 18 | 0 | 0 | | 18 |
-  | Arm bending mode at 40 Hz | 18 | 0 | 0 | | 18 |
+  | Case | Six examples: with a cut / fell / settled, of 18 | Six random vehicles: with a cut / fell / settled, of 18 | First cut, median (examples, random) |
+  |---|---|---|---|
+  | First flight: hover and quick sticks | 0 / 0 / 18 | 0 / 0 / 18 | |
+  | Full-stick reversals, punch-out, chop and flip | 0 / 0 / 18 | 0 / 0 / 18 | |
+  | Smooth S-turns | 0 / 0 / 18 | 0 / 0 / 18 | |
+  | Loop gain +6 dB | 0 / 0 / 18 | 0 / 0 / 18 | |
+  | Loop gain +12 dB | 10 / 0 / 18 | 8 / 0 / 17 | 2.7 s, 1.3 s |
+  | Loop gain +20 dB | 18 / 0 / 12 | 18 / 3 / 13 | 1.9 s, 1.0 s |
+  | Arm bending mode at 15 Hz | 1 / 0 / 18 | 14 / 0 / 15 | 4.2 s, 2.9 s |
+  | Arm bending mode at 25 Hz | 0 / 0 / 18 | 0 / 0 / 18 | |
+  | Arm bending mode at 40 Hz | 0 / 0 / 18 | 0 / 0 / 18 | |
 
-  A trip in one of the first two cases is a false trip: there were none. Six flights at +20 dB did not settle. They are the six frames in the gust, with the gains at the guard minimum (`0.25`). The slowest of the other 12 flights is `tquad` on the calm plant: it settled after 15.5 s.
+  A cut in one of the first three cases is a false cut: there were none in 108 flights. With 10 times the loop gain, the guard does not save each quad of 100 to 200 g: they reach 5000 deg/s before the first cut. The guard before this date lost them too (2 of 16 flights, now 1 of 15).
 
 ## 4. Model accuracy against bench and wind-tunnel data
 
