@@ -15,6 +15,8 @@ from .spec import Spec, TuneError
 # A plain cut of P, I and D lowers the phase margin; this scaling does not.
 MAIDEN_FACTOR = 0.70
 FIRST_FLIGHT_FACTORS = (MAIDEN_FACTOR, 0.85, 1.0)  # a first flight uses the first factor that meets the margin limits
+SLOW = ("The control is too slow for this airframe. Check motor.tau_s, the weight and the inertia. If they are correct, "
+        "use a lighter propeller, a stronger motor")  # the next step for a refused tune
 FULL_FACTORS = (1.0, 0.95, 0.9, 0.85, MAIDEN_FACTOR)  # a full tune that misses a margin limit gets the highest of these factors that meets it
 GENTLE = {"angle_p": 0.6, "accel": 0.5, "input_tc": 2.0}  # feel dial at the gentle end, as factors on the tuned values
 SPEED_POINTS = 6  # gain schedule of a vehicle with a wing, hover to cruise: 4 airspeeds without a stall, up to 6 with one (one more on each side of the stall)
@@ -145,8 +147,7 @@ def _predict(spec: Spec, model, iters, first_flight, progress) -> Prediction:
         if not failed:
             break
     if failed:
-        raise TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. "
-                        f"A smaller payload range (mass.max_kg) makes the two mass cases closer. Margins: {_margin_table(checks)}")
+        raise TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. {SLOW}, or a smaller payload. Margins: {_margin_table(checks)}")
 
     # The script floors the angle P at its lower bound (DATA.floor) after the takeoff factor. It gets the reduced angle P below
     # that bound, so the factor gives back the tuned value; the parameter file keeps the value at the bound.
@@ -439,7 +440,7 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     if failed and reduce:  # only when no full tune meets the limits: another start or floor is better than less bandwidth in hover
         grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, hold, q, between_meta, extra, extra_q, FULL_FACTORS[1:])
     hover_good = _hover_airspeed_limit(hold, grid, trims, cases, checks)
-    error = TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. Margins: {_margin_table(checks)}") if failed else None
+    error = TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. {SLOW}, or a lower aero.cruise_ms. Margins: {_margin_table(checks)}") if failed else None
 
     def values_at(m, k):
         case = vehicle.min if m == 0 else vehicle.max
@@ -453,7 +454,7 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
              for k, (t, heavy) in enumerate(zip(trims["minimum mass"], trims["maximum mass"]))]
     sensors = [p.sensor for p in speed]
     if any(b <= a for a, b in zip(sensors, sensors[1:])):
-        raise TuneError(f"{spec.name}: the airspeed along the wing chord does not increase from hover to cruise: {[round(x, 1) for x in sensors]} m/s")
+        raise TuneError(f"{spec.name}: the airspeed along the wing chord does not increase from hover to cruise: {[round(x, 1) for x in sensors]} m/s. Check aero.cruise_ms and the angle of the wing (incidence_deg)")
     low, high = speed[0].low, speed[0].high
     cruise_tilt = min(max(math.degrees(max(-t.pitch for t in speed[-1].trims)), 10.0), 80.0)
     airspeed_params = {"AIRSPEED_MIN": v_min, "AIRSPEED_CRUISE": v_cruise, "AIRSPEED_MAX": v_max}
@@ -518,7 +519,7 @@ def _predict_heli(spec: Spec, vehicle: Vehicle, iters: int, first_flight: bool, 
     result = tune.tune(plist[2][1], init=start, iters=iters, q=plist[2][2], bounds_override=(lo, hi), progress=progress)
     shared, checks_f = back_off(result.params, plist)
     if shared is None:
-        raise TuneError(f"{spec.name}: no shared helicopter gain set meets the margin limits at every mass. Margins: {_margin_table(checks_f)}")
+        raise TuneError(f"{spec.name}: no shared helicopter gain set meets the margin limits at every mass. Check heli.servo_tau_s, the head speed and the inertia, or use a smaller payload. Margins: {_margin_table(checks_f)}")
     for factor in FIRST_FLIGHT_FACTORS if first_flight else FULL_FACTORS:
         scale = np.array([factor, factor**2, 1.0, 1.0, 1.0, factor])
         params = np.maximum(shared * scale, lo)
@@ -527,7 +528,7 @@ def _predict_heli(spec: Spec, vehicle: Vehicle, iters: int, first_flight: bool, 
         if not bad:
             break
     if bad:
-        raise TuneError(f"{spec.name}: no shared helicopter gain set meets the margin limits at every mass. Margins: {_margin_table(checks_f)}")
+        raise TuneError(f"{spec.name}: no shared helicopter gain set meets the margin limits at every mass. Check heli.servo_tau_s, the head speed and the inertia, or use a smaller payload. Margins: {_margin_table(checks_f)}")
     checks = checks_f
     case = replace(vehicle.min, ff=vehicle.min.ff * factor) if (factor < 1.0 and vehicle.min.ff is not None) else vehicle.min
     low = export.scheduled(vehicle, case, params)

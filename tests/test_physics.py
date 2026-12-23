@@ -506,6 +506,18 @@ def test_arms_in_millimetres_or_inches_get_a_question_about_the_unit(arm):
         parse_spec(d)
 
 
+@pytest.mark.parametrize("change", [
+    {"mass": {"min_kg": 1.1, "max_kg": 60}}, {"mass": {"min_kg": 0.3, "max_kg": 0.4}}, {"mass": {"min_kg": 0.55, "max_kg": 0.6}}, {"mass": {"min_kg": 1.1, "max_kg": 4.2}},
+    {"mass": {"min_kg": 1.1, "max_kg": 2.1, "inertia_kgm2": [1.0, 1.0, 1.0]}}, {"frame": {"class": 2, "type": 1}, "motors": [{"position_m": [x, y, 0], "spin": "cw"} for x in (0.2, -0.2) for y in (0.2, -0.2)]},
+    {"motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 16, "resistance_ohm": 90.0, "no_load_current_a": 1.0}},
+    {"frame": None, "motors": [{"position_m": [x, 0, 0], "spin": s} for x, s in ((0.2, "cw"), (0.1, "ccw"), (-0.1, "cw"), (-0.2, "ccw"))]},
+], ids=["cannot lift", "battery heavier", "parts heavier", "hover throttle", "inertia", "motor count", "resistance", "layout"])
+def test_a_refusal_tells_what_to_do_next(change):
+    d = {k: v for k, v in (example("quad10") | change).items() if v is not None}
+    with pytest.raises(SpecError, match=r"\. (Use|Check|Give|Correct) "):
+        analyze(parse_spec(d))
+
+
 def test_one_small_motor_on_a_long_arm_is_not_a_wrong_unit():
     d = example("quad10")
     del d["frame"]
@@ -529,5 +541,5 @@ def test_a_weight_in_grams_gets_a_hint_about_the_unit():
     with pytest.raises(SpecError, match=r"cannot lift 1100.00 kg.*Is the weight in kilograms\?"):
         analyze(parse_spec(d))
     d["mass"].update(min_kg=5.0, max_kg=6.0)
-    with pytest.raises(SpecError, match=r"cannot lift 5.00 kg \(mass.min_kg\): maximum thrust is [0-9.]+ kg$"):
+    with pytest.raises(SpecError, match=r"cannot lift 5.00 kg \(mass.min_kg\): maximum thrust is [0-9.]+ kg\. Use less weight"):
         analyze(parse_spec(d))

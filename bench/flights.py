@@ -4,13 +4,14 @@
     python bench/flights.py --set scorecard --plant calm,gust --method ardumorph,quicktune,autotune --seeds 0,1 --out runs/sc --jobs 4
     python bench/flights.py --table runs/smoke
 
-Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/results.md section 1), frames (the other vehicle classes, for maiden), random100 (the 100 random
+Sets: smoke (quad5, quad10, hexa15), scorecard (the five examples of docs/results.md section 1), frames (the other vehicle classes, for maiden), wings (for cruise), random100 (the 100 random
 multirotors of section 1, generator seed 12345). Plants: calm (gust 0), gust (default gust 0.05) and quiet (the same airframe
 errors with no gust, gyro noise or vibration: the chirps read the true margins of the gust and calm flights). Methods: ardumorph,
 quicktune, autotune, qt_at (QuickTune then AutoTune, as docs/results.md section 1). The firmware tuners start from the
 prop-size rules and tune at maximum mass. first: the first-flight tune. maiden: only the first hover of docs/flight-test.md with the
 first-flight tune, no chirps; the row tells if the vehicle fell. calibrated: that hover, `calibrate` with its log, and the test flight
-of the new tune.
+of the new tune. cruise: for the vehicles with a wing, a normal flight with the guard on: transition to FBWB, 30 s of cruise with quick
+sticks, and back to the hover. The tune is the calibrated one of the hover. A plane has no hover: it flies the tune of its specification.
 A flight is done when its row is in OUT/flights.jsonl: a rerun skips it. A row with an error that is not a refusal runs again.
 Needs ARDUMORPH_SITL_BIN and a Linux shell (WSL on Windows). Each job uses its own SITL instance: INSTANCE + job number.
 """
@@ -32,7 +33,8 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("quad5", "quad10", "hexa15", "x8_coax", "deadcat7")  # the order sets the plant seeds: do not change it
 SETS = {"smoke": NAMES[:3], "scorecard": NAMES,
         # the other vehicle classes: for the method maiden only (the chirps of the other methods need a multirotor)
-        "frames": ("tricopter", "y6", "tquad", "single", "coax", "bicopter", "heli500", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem")}
+        "frames": ("tricopter", "y6", "tquad", "single", "coax", "bicopter", "heli500", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem"),
+        "wings": ("plane", "flying_wing", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem")}
 PLANTS = {"calm": {"gust": 0.0}, "gust": {}, "quiet": {"gust": 0.0, "noise": 0.0, "vibration": 0.0}}  # changes to sitl.Rough
 PM_LIMIT, GM_LIMIT = 45.0, 6.0  # deg, dB: the target of docs/results.md
 AXES = ("roll", "pitch", "yaw")
@@ -108,6 +110,43 @@ def maiden(d: dict, run: Path, instance: int, rough) -> tuple[Path, dict]:
                  "guard": [t for t in texts if "osc" in t.lower()]}
 
 
+def cruise(d: dict, vehicle, run: Path, instance: int, rough) -> dict:
+    """The flight of the method cruise with the tune of d: what the vehicle did in the air."""
+    from ardumorph import logs, sitl
+    from ardumorph.predict import predict
+    from ardumorph.spec import parse_spec
+
+    p = predict(parse_spec(d))
+    with sitl.Sitl(vehicle, run, p.values, p.script or None, payload=0.0, instance=instance, speedup=8.0, rough=rough) as s:
+        plane = s.is_pure_plane
+        s.takeoff(60)
+        s.pump(15)
+        low, speed = [s.alt], []
+        s.on_tick = lambda: (low.append(s.alt), speed.append(float((s.airframe.vel**2).sum() ** 0.5)))
+        s.rc[1] = s.rc[2] = 1500
+        if not plane:
+            s.mode("FBWB")
+        s.pump(30)
+        top = statistics.median(speed[len(speed) // 2:])
+        quick_sticks(s)
+        s.pump(10)
+        if not plane:
+            s.mode("QHOVER")
+            s.pump(40)
+        end = s.sim_time
+        s.on_tick = None
+        s.land()
+        log, texts = s.log_path(), list(s.texts)
+    data = logs.read(log, ["ATT", "AMRF"])
+    if p.script and ("AMRF" not in data or data["AMRF"]["t"][-1] < end - 3):
+        raise RuntimeError("the script did not run to the end")
+    att = data["ATT"]
+    w = (att["t"] >= end - 8) & (att["t"] <= end)
+    error = max(float(abs(att["Des" + a][w] - att[a][w]).max()) for a in ("Roll", "Pitch"))  # steady flight at the end
+    return {"factor": p.factor, "alt_min": min(low), "cruise_ms": top, "error_end": error, "fell": min(low) < 20.0 or error > LOST,
+            "guard": [t for t in texts if "osc" in t.lower()]}
+
+
 def fly(job: dict, instance: int, out: Path) -> dict:
     from ardumorph import calibrate, sitl, validate
     from ardumorph.physics import analyze
@@ -119,6 +158,14 @@ def fly(job: dict, instance: int, out: Path) -> dict:
     try:
         d, method = job["spec"], job["method"]
         rough = sitl.Rough(seed=job["plant_seed"], **PLANTS[job["plant"]])
+        if method == "cruise":
+            vehicle = analyze(parse_spec(d))
+            if vehicle.spec.rotors:
+                log, row["maiden"] = maiden(d, run / "maiden", instance, rough)
+                d, measured = calibrate.calibrate(d, log)
+                row["warnings"] = list(measured.warnings)
+            row["cruise"] = cruise(d, vehicle, run / "cruise", instance, rough)
+            return row | {"met": not row["cruise"]["fell"], "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
         if method in ("maiden", "calibrated"):
             log, row["maiden"] = maiden(d, run / "maiden", instance, rough)
             if method == "maiden":
@@ -210,7 +257,7 @@ def table(out: Path, exclude=()):
         pm, gm = _finite(r["pm_min"] for r in ok), _finite(r["gm_min"] for r in ok)  # noise can hide the axes of one margin only
         stats = f"{_worst_median(pm)} | {_worst_median(gm)}"
         partial = sum(bool(r.get("unmeasured")) and r["pm_min"] >= PM_LIMIT and r["gm_min"] >= GM_LIMIT for r in ok)
-        if method == "maiden":
+        if method in ("maiden", "cruise"):
             print(f"| {plant} | {method} | {len(rs)} | {sum('error' not in r for r in rs)} | {sum(r['met'] for r in rs)} did not fall | - | - | - |")
             continue
         print(f"| {plant} | {method} | {len(rs)} | {len(ok)} | {sum(r['met'] for r in rs)} / {len(rs)} | {partial} | {stats} |")
@@ -229,7 +276,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=(*SETS, "random100"))
     ap.add_argument("--plant", default="calm", help="calm, gust, quiet, separated by commas")
-    ap.add_argument("--method", default="ardumorph", help="ardumorph, first, maiden, calibrated, quicktune, autotune, qt_at, separated by commas")
+    ap.add_argument("--method", default="ardumorph", help="ardumorph, first, maiden, calibrated, cruise, quicktune, autotune, qt_at, separated by commas")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--vehicles", help="only these vehicles of the set, separated by commas")
     ap.add_argument("--out", type=Path)

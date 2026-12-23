@@ -141,7 +141,7 @@ def propulsion(spec: Spec) -> Propulsion:
     k_q = c_p * RHO * d**5 / (2 * np.pi) ** 3 * spec.torque_scale
     prop = Propulsion(k_t, k_q, volts, kv, DRIVE_RESISTANCE * spec.resistance, spec.no_load_current, rotor_inertia, pitch=spec.prop_pitch)
     if float(prop.omega(1.0)) <= 0:
-        raise SpecError("the battery voltage cannot overcome motor.resistance_ohm and motor.no_load_current_a")
+        raise SpecError("the battery voltage cannot overcome motor.resistance_ohm and motor.no_load_current_a. Check these two values and the number of cells")
     if spec.thrust_max is not None:
         # calibrate thrust to the measured full-throttle value; the shaft load stays as modelled
         scale = spec.thrust_max / (prop.k_t * prop.omega(1.0) ** 2)
@@ -220,8 +220,8 @@ def mass_properties(spec: Spec, payload: float):
                            *((f"wings[{i}].mass_kg", w.mass) for i, w in enumerate(spec.wings))):
             if mass >= spec.mass_min:
                 name = f"the estimate from {source[name]}" if name in spec.estimated and name in source else name
-                raise SpecError(f"{name} ({mass:.4g} kg) must be less than mass.min_kg ({spec.mass_min:.4g} kg)")
-        raise SpecError(f"mass.min_kg is less than motors + props + arms + battery + wings by {-body:.3f} kg")
+                raise SpecError(f"{name} ({mass:.4g} kg) must be less than mass.min_kg ({spec.mass_min:.4g} kg). Give the takeoff weight with all the parts and no payload")
+        raise SpecError(f"mass.min_kg is less than motors + props + arms + battery + wings by {-body:.3f} kg. Give the takeoff weight with all the parts and no payload, or correct the part weights")
     # (mass, centre, inertia about own centre)
     parts = [(body, np.zeros(3), _box_inertia(body, spec.body_size)),
              (spec.battery_mass, spec.battery_position, _box_inertia(spec.battery_mass, spec.battery_size))]
@@ -268,7 +268,7 @@ def mass_properties(spec: Spec, payload: float):
         mass, cg, inertia = _combine(parts)
         ratio = spec.inertia / np.diag(inertia)
         if ratio.min() < 0.5 or ratio.max() > 2:  # a wrong unit gives dangerous gains
-            raise SpecError("mass.inertia_kgm2 is " + ", ".join(f"{x:.2g}" for x in ratio) + " times the model value; it must be 0.5 to 2")
+            raise SpecError("mass.inertia_kgm2 is " + ", ".join(f"{x:.2g}" for x in ratio) + " times the model value; it must be 0.5 to 2. Check the order (roll, pitch, yaw) and the unit, or remove the value: the model then estimates it")
         scale = np.sqrt(ratio)
         parts = [(mass, cg, inertia * np.outer(scale, scale))]
     if payload > 0:
@@ -288,6 +288,10 @@ def effectiveness(spec: Spec, prop: Propulsion, cg, derate, props=None):
     return np.array(cols).T
 
 
+_LAYOUT = "Check the motor positions, the spin directions and the thrust directions"  # the next step in an error message
+_STRONGER = "Use less weight, a larger propeller, more cells or a stronger motor"
+
+
 def _coax_derate(spec: Spec):
     """A rotor directly below another rotor makes less thrust."""
     derate = np.ones(len(spec.rotors))
@@ -304,12 +308,12 @@ def mixer_factors(spec: Spec, b: np.ndarray):
     """Motor factors in ArduPilot normalization: max |roll, pitch, yaw| = 0.5, max throttle = 1."""
     if spec.frame_class is None:
         if np.linalg.matrix_rank(b) < 4:
-            raise SpecError("the motor layout cannot control roll, pitch, yaw and thrust independently")
+            raise SpecError(f"the motor layout cannot control roll, pitch, yaw and thrust independently. {_LAYOUT}")
         f = np.linalg.pinv(b)  # column j = thrust pattern for unit demand on axis j
         f[:, :3] *= 0.5 / np.abs(f[:, :3]).max(axis=0)
         f[:, 3] /= f[:, 3].max()
         if f[:, 3].min() <= 0:
-            raise SpecError("the motor layout needs negative thrust on a motor to hover")
+            raise SpecError(f"the motor layout needs negative thrust on a motor to hover. {_LAYOUT}")
         return f
 
     if spec.frame_class == 7:  # Tricopter (AP_MotorsTri): fixed symmetric roll/pitch factors and equal throttle 1.0
@@ -352,7 +356,7 @@ def mixer_factors(spec: Spec, b: np.ndarray):
         raise SpecError(f"frame class/type {key} is not supported; remove [frame] to use the scripting mixer")
     table = STANDARD_FRAMES[key]
     if len(table) != len(spec.rotors):
-        raise SpecError(f"frame class/type {key} has {len(table)} motors, the spec has {len(spec.rotors)}")
+        raise SpecError(f"frame class/type {key} has {len(table)} motors, the spec has {len(spec.rotors)}. Correct the frame, or give one motor for each motor of the frame")
     f = np.array([[rf, pf, yf, sc] for rf, pf, yf, _, _, _, sc in table], dtype=float)
     f[:, :3] *= 0.5 / np.abs(f[:, :3]).max(axis=0)
     f[:, 3] /= f[:, 3].max()
@@ -457,7 +461,7 @@ def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None,
         tau_z = 0.0
         sat[2] = 1.0
     if np.any(ka <= 0):
-        raise SpecError("a mixer axis has no control authority")
+        raise SpecError(f"a mixer axis has no control authority. {_LAYOUT}")
     invariants = _invariants(ka, tau_axes if tau_axes is not None else np.full(3, tau_m), j, twr, tau_m, gyro_filter_hz, dt)
     return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_m, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes, correction=_correction(spec))
 
@@ -472,15 +476,15 @@ def _solve_hover_throttle(spec: Spec, mass: float, up: np.ndarray, factors: np.n
     max_lift, correction = lift(1.0), _correction(spec)
     weight = f"{mass:.2f} kg (mass.{'max' if mass > spec.mass_min + 1e-6 else 'min'}_kg)"
     if max_lift <= mass * G:
-        raise SpecError(f"the vehicle cannot lift {weight}: maximum thrust is {max_lift / G:.2f} kg"
-                        + (". Is the weight in kilograms?" if mass * G > 30 * max_lift else ""))
+        raise SpecError(f"the vehicle cannot lift {weight}: maximum thrust is {max_lift / G:.2f} kg. "
+                        + ("Is the weight in kilograms? Check it" if mass * G > 30 * max_lift else _STRONGER))
     lo, hi = 0.0, 1.0
     for _ in range(50):
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if lift(mid) < mass * G else (lo, mid)
     hover = 0.5 * (lo + hi)
     if hover * correction > HOVER_MAX:
-        raise SpecError(f"hover throttle at {weight} is {hover * correction:.2f}; the firmware limit is {HOVER_MAX}")
+        raise SpecError(f"hover throttle at {weight} is {hover * correction:.2f}; the firmware limit is {HOVER_MAX}. {_STRONGER}")
     return hover, max_lift / (mass * G)
 
 
@@ -602,7 +606,7 @@ def _invariants(ka, tau_axes, j, twr, tau_m, gyro_filter_hz, dt):
 def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=None):
     dm_dpitch = float(b[1] @ (slope * factors[:, 1]))
     if dm_dpitch <= 0:
-        raise SpecError("tricopter pitch axis has no control authority")
+        raise SpecError(f"tricopter pitch axis has no control authority. {_LAYOUT}")
     pitch_trim = -float(b[1] @ t_hover) / dm_dpitch
     if abs(pitch_trim) > 0.35:
         raise SpecError(
@@ -680,7 +684,7 @@ def _non_matrix_mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, 
     else:
         ka, tau_axes, sat, tau_ref, tau_z = _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, dyn_tau_axes)
     if np.any(ka <= 0):
-        raise SpecError("a control axis has no control authority")
+        raise SpecError(f"a control axis has no control authority. {_LAYOUT}")
     invariants = _invariants(ka, tau_axes, j, twr, tau_ref, gyro_filter_hz, dt)
     return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_ref, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes, correction=_correction(spec))
 
@@ -701,7 +705,7 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
     # Approximate max collective thrust: C_T_max ~ 0.015 for typical symmetric airfoil at collective_max
     t_max = 0.5 * RHO * area_disk * (omega * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0)) * (2 if h.dual_separation else 1)
     if t_max <= thrust:
-        raise SpecError(f"helicopter rotor cannot lift {mass:.2f} kg (mass.{'max' if mass > spec.mass_min + 1e-6 else 'min'}_kg): maximum thrust is {t_max / G:.2f} kg")
+        raise SpecError(f"helicopter rotor cannot lift {mass:.2f} kg (mass.{'max' if mass > spec.mass_min + 1e-6 else 'min'}_kg): maximum thrust is {t_max / G:.2f} kg. Use a larger rotor, a higher head speed or less weight")
     hover = min(max(thrust / t_max, 0.15), 0.65)
     twr = t_max / thrust
     n_heads = 2 if h.dual_separation else 1

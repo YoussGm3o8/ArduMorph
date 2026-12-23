@@ -356,7 +356,8 @@ def _tune_fixed_wing(vehicle: Vehicle, iters: int, first_flight: bool, progress=
         if checked.ok.all():
             break
     if not checked.ok.all():
-        raise TuneError(f"{spec.name}: fixed-wing margin limits not met (PM {checked.pm.round(1)}, GM {checked.gm.round(1)})")
+        raise TuneError(f"{spec.name}: the margin limits are not met in forward flight. Check tau_s and the size of the control surfaces. Use a faster servo or a larger surface "
+                        f"(roll, pitch, yaw: phase {checked.pm.round(1)} deg, gain {checked.gm.round(1)} dB)")
 
     yaw_damp, yaw_pm, yaw_gm = _tune_yaw_damper(vehicle, conds, v_cruise, z)
     ptch_trim = math.degrees(alpha_c)
@@ -459,7 +460,7 @@ def predict(vehicle: Vehicle, model: dict | None = None, iters: int = 300, first
         if not failed:
             break
     if failed:
-        raise TuneError(f"{spec.name}: VTOL margin limits not met for {', '.join(failed)}")
+        raise TuneError(f"{spec.name}: the margin limits are not met in hover for {', '.join(failed)}. {pred_mod.SLOW}, or a smaller payload")
 
     low, high = export.scheduled(vehicle, vehicle.min, v_params[:3]), export.scheduled(vehicle, vehicle.max, v_params[3:])
     values = export.fixed(vehicle) | low | slew.smax(vehicle, v_params[:3], v_params[3:]) | fw_values | _vtol_setup(vehicle, fw_values)
