@@ -816,7 +816,22 @@ def free_rotor_tau(spec: Spec, prop: Propulsion, props, x) -> float | None:
     return float(np.mean(taus)) if taus else None
 
 
+def _check_lengths(spec: Spec):
+    """A size or a position much larger than the vehicle is in mm or cm. The inertia, so each gain, comes from these lengths."""
+    reach = [float(np.linalg.norm(r.position)) + 0.5 * (r.prop_diameter or spec.prop_diameter) for r in spec.rotors]
+    reach += [float(np.linalg.norm(w.position)) + 0.5 * w.span for w in spec.wings]
+    if spec.heli is not None:
+        reach.append(0.5 * spec.heli.rotor_diameter + (spec.heli.dual_separation or 0.0))
+    if not reach:
+        return
+    for key, value, limit in (("mass.body_size_m", spec.body_size, 4), ("mass.payload_size_m", spec.payload_size, 4), ("battery.size_m", spec.battery_size, 4),
+                              ("mass.payload_position_m", spec.payload_position, 3), ("battery.position_m", spec.battery_position, 3)):
+        if np.abs(value).max() > limit * max(reach):
+            raise SpecError(f"{key} has a value of {np.abs(value).max():g} m on a vehicle that reaches {max(reach):.2f} m from its centre. Give it in metres")
+
+
 def analyze(spec: Spec) -> Vehicle:
+    _check_lengths(spec)
     dt = 1.0 / spec.controller.loop_hz
     if spec.heli is not None:
         prop = propulsion(spec)
@@ -922,6 +937,18 @@ YAW_STABILITY = 0.02  # 1/rad, yaw moment coefficient per sideslip angle, at lea
 def warnings(vehicle: Vehicle) -> list[str]:
     """Signs of a wrong value in the specification. The vehicle can be correct: these are not errors."""
     spec, out = vehicle.spec, []
+    parts = sum((r.motor_mass or spec.motor_mass) + (r.prop_mass or spec.prop_mass) + spec.arm_mass for r in spec.rotors)
+    body = spec.mass_min - parts - spec.battery_mass - sum(w.mass for w in spec.wings)
+    for name, key, mass, size, low in (("Battery", "battery.size_m", spec.battery_mass, spec.battery_size, 300.0), ("Body", "mass.body_size_m", body, spec.body_size, 0.0)):
+        density = mass / max(float(np.prod(size)), 1e-12)  # kg/m^3. Packs: 1200 to 2800. The body has no low limit: it can be empty
+        if not low <= density <= 8000.0:  # steel
+            out.append(f"{name} size: {1000 * mass:.0f} g in a box of {' x '.join(f'{1000 * x:.0f}' for x in size)} mm is {density / 1000:.{0 if density > 1e4 else 3}f} times the density of water. "
+                       f"Check {key} (in metres) and the weights: the inertia comes from them.")
+    for i, w in enumerate(spec.wings):
+        if not 0.3 <= w.span**2 / w.area <= 60.0:
+            out.append(f"Wing shape: wing {i + 1} has a span of {w.span:g} m and a mean chord of {w.area / w.span:.3g} m. Check span_m (in metres) and area_m2 (in square metres).")
+    if spec.wings and spec.cd0 > 0.15:
+        out.append(f"Drag: cd0 = {spec.cd0:g} is very high. An airframe has 0.02 to 0.08.")
     if spec.rotors or spec.heli is not None:
         for i, a in enumerate(spec.rotors):
             da = a.prop_diameter or spec.prop_diameter

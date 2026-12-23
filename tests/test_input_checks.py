@@ -137,3 +137,38 @@ def test_the_calibration_lowers_a_payload_that_a_motor_cannot_carry():
     calibrate._fit_payload(d)
     assert d["mass"]["min_kg"] <= d["mass"]["max_kg"] < 2.0
     analyze(parse_spec(d))
+
+
+@pytest.mark.parametrize(("name", "section", "key", "factor"), [
+    ("quad10", "mass", "body_size_m", 1000), ("quad10", "mass", "body_size_m", 100), ("quad10", "battery", "position_m", 1000),
+    ("quad10", "battery", "size_m", 1000), ("heli500", "mass", "body_size_m", 1000), ("plane", "mass", "body_size_m", 1000)])
+def test_a_length_that_is_not_in_metres_is_refused(name, section, key, factor):
+    d = tomllib.loads((EXAMPLES / f"{name}.toml").read_text(encoding="utf-8"))
+    with pytest.raises(SpecError, match=f"{section}.{key}.*metres"):
+        vehicle(name, **{section: {key: [factor * x for x in d[section].get(key, [0.3, 0.1, 0.1])]}})
+
+
+@pytest.mark.parametrize(("section", "key", "factor", "start"), [("battery", "size_m", 10, "Battery size"), ("battery", "size_m", 0.1, "Battery size"), ("mass", "body_size_m", 0.1, "Body size")])
+def test_a_size_that_does_not_fit_the_weight_has_a_warning(section, key, factor, start):
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    assert said(vehicle("quad10", **{section: {key: [factor * x for x in d[section][key]]}}), start)
+
+
+@pytest.mark.parametrize(("key", "factor"), [("span_m", 1000), ("span_m", 100), ("area_m2", 100), ("area_m2", 10000)])
+def test_a_wing_with_an_impossible_shape_has_a_warning(key, factor):
+    d = tomllib.loads((EXAMPLES / "plane.toml").read_text(encoding="utf-8"))
+    d["wings"][0][key] *= factor
+    try:
+        text = said(analyze(parse_spec(d)), "Wing shape")
+    except SpecError as error:
+        text = [str(error)] if key in str(error) or "metres" in str(error) else []
+    assert text
+
+
+def test_a_very_large_drag_has_a_warning():
+    assert said(vehicle("plane", aero={"cd0": 0.3}), "Drag")
+
+
+@pytest.mark.parametrize("name", ALL)
+def test_an_example_has_plausible_sizes(name):
+    assert not [w for w in warnings(vehicle(name)) if w.startswith(("Battery size", "Body size", "Wing shape", "Drag"))]
