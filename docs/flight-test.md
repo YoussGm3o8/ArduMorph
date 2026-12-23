@@ -60,6 +60,7 @@ ardumorph predict my-drone_calibrated.toml
 ```
 
 In the app, click **Calibrate from log…**, then **Final tune**.
+Read the warnings. If one tells you to move the battery, move it and fly the hover again. Do this before the first forward flight of a tailsitter.
 The log must have the RATE messages at the loop rate. The `LOG_BITMASK` value of section 3 gives them.
 If the log has `BAT` messages and the current changes enough in the hover, `calibrate` also writes `battery.resistance_mohm` (it keeps a value that you gave). The report then shows the pack sag from your pack. The gains do not change.
 
