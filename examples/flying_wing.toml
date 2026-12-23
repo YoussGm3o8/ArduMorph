@@ -15,8 +15,24 @@ span_m = 1.2
 area_m2 = 0.32
 incidence_deg = 2.0
 sweep_deg = 22.0
-position_m = [0.10, 0.0, 0.0]  # wing root; the CG is 5 % MAC (13 mm) ahead of the neutral point, 6.5 % with payload
+position_m = [0.093, 0.0, 0.0]  # wing root; the CG is 5 % MAC (13 mm) ahead of the neutral point, 6.5 % with payload
 mass_kg = 0.35
+
+[[wings]]  # left winglet: the winglets give the yaw stability
+span_m = 0.16
+area_m2 = 0.024
+incidence_deg = 0.0
+dihedral_deg = 90.0
+position_m = [-0.19, -0.60, -0.06]
+mass_kg = 0.015
+
+[[wings]]  # right winglet
+span_m = 0.16
+area_m2 = 0.024
+incidence_deg = 0.0
+dihedral_deg = 90.0
+position_m = [-0.19, 0.60, -0.06]
+mass_kg = 0.015
 
 [[surfaces]]
 type = "elevon"

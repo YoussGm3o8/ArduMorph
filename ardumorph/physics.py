@@ -878,6 +878,9 @@ def site_loop_gain(vehicle: Vehicle) -> np.ndarray:
     return np.maximum(air.min.ka / sea.min.ka, air.max.ka / sea.max.ka) * density_correction(spec)
 
 
+YAW_STABILITY = 0.02  # 1/rad, yaw moment coefficient per sideslip angle, at least. The examples have 0.04 to 0.08
+
+
 def warnings(vehicle: Vehicle) -> list[str]:
     """Signs of a wrong value in the specification. The vehicle can be correct: these are not errors."""
     spec, out = vehicle.spec, []
@@ -973,6 +976,16 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at maximum mass, the trim needs {100 * trim:.0f} % of the "
                        "pitch control travel, and little is left for control. Move the CG aft (a smaller static margin), give the wing reflex "
                        "or a larger elevator, or set aero.airspeed_min_ms higher.")
+        try:
+            alpha = fixedwing._level_aoa(vehicle, vehicle.max.cg, vehicle.max.mass, spec.cruise)
+            stiff = fixedwing._aero_stiffness(vehicle, vehicle.max.cg, np.eye(3), spec.cruise, alpha)[2]  # N m per rad
+        except SpecError:  # the tune gives this error
+            stiff = None
+        main = max(spec.wings, key=lambda w: w.area)
+        motors = spec.vtol is not None and spec.vtol.kind == "tailsitter"  # its motors also control the yaw
+        if stiff is not None and not motors and stiff < YAW_STABILITY * 0.5 * RHO * spec.cruise**2 * main.area * main.span:
+            out.append("Yaw stability: the vehicle has almost none. With a small CG error to one side it flies sideways, loses speed and can stall. "
+                       "Add a fin or winglets behind the CG ([[wings]] with dihedral_deg = 90), or make them larger.")
     if spec.wings and spec.cruise is not None:
         from . import aero
         v_stall = aero.stall_speed(spec, vehicle.max.mass)

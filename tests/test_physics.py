@@ -183,6 +183,17 @@ def test_short_spec_and_extreme_rpm_bounds():
         assert 20 <= v.gyro_filter_hz <= 256
 
 
+def test_a_plane_without_a_fin_gets_a_yaw_stability_warning():
+    """A swept wing alone has no yaw stability in the model. SITL (the flying_wing example before its winglets): with the CG 11 mm to
+    one side, the wing flew sideways, lost speed and stalled."""
+    warned = lambda d: any(w.startswith("Yaw stability") for w in physics.warnings(analyze(parse_spec(d))))
+    for name in ("flying_wing", "plane", "quadplane", "tiltrotor", "tricopter_tiltrotor"):
+        assert not warned(example(name)), name
+    d = example("flying_wing")
+    d["wings"] = d["wings"][:1]
+    assert warned(d)
+
+
 @pytest.mark.parametrize("dihedral", [0.0, 6.0])
 def test_a_swept_wing_has_its_mass_where_the_aero_model_has_its_strips(dihedral):
     """The aero model moves each strip aft by |y| tan(sweep). Before, the mass model kept the whole wing at the root: the
