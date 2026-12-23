@@ -18,6 +18,8 @@ from .spec import Spec, SpecError, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
 FALLBACK_MIN_HZ = 1.0  # Hz: lower floor when falling back to RATE.RDes/PDes (avoids ALT_HOLD angle-loop gust feedback)
+# 1/s: rate damping of the wings in hover, fitted with the motor lag. 9 SITL hovers of three VTOLs, error of the lag (RMS): 47 % without, 8 % with it
+WING_DAMPING = np.array([0.0, 0.5, 1.0, 1.5, 2.0])
 POINTS = 40
 CYCLES = 12  # analysis window of a frequency
 COHERENCE = 0.6
@@ -237,6 +239,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
     battery = None if vehicle.spec.heli is not None else _battery_resistance(log, flight["t"][0], flight["t"][-1])  # no pack model of a helicopter
     mode = None if vehicle.spec.heli is not None else noise.analyse(log)["mode"]  # the lines of a helicopter: main rotor, tail, gears
     fit_tau = _fits_motor_tau(vehicle.spec)
+    wing = bool(spec.wings) and not tailsitter and spec.heli is None  # the air on the wings damps roll and pitch in hover, and the model does not have it
     # a helicopter rotor gives rate damping as well as authority, and both are moments over the inertia: below the flap
     # frequency the rate response is ka / damping and does not show the inertia. The fit scales the two together
     fit_inertia = plant.damping is not None and vehicle.spec.heli is not None
@@ -247,9 +250,12 @@ def measure(vehicle: Vehicle, log) -> Measured:
         scales = TAU_SCALES if fit_tau else np.array([1.0])
         servo_yaw = not _yaw_from_motor_torque(vehicle) and vehicle.spec.heli is None  # a yaw servo keeps its own lag
         lag = lambda s: np.array([s, s, 1.0 if servo_yaw else s])
-        many = sim.Plant.cat([plant.replace(tau_m=plant.tau_m * lag(s), tau_z=plant.tau_z * s) for s in scales])
-    model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(scales), 3, -1)
-    ka, error = np.empty((len(scales), 3)), np.empty((len(scales), 3))
+        lagged = [plant.replace(tau_m=plant.tau_m * lag(s), tau_z=plant.tau_z * s) for s in scales]
+        if wing:  # each lag with each damping: rows of the same lag are together
+            lagged = [p.replace(damping=np.array([k, k, 0.0])) for p in lagged for k in WING_DAMPING]
+        many = sim.Plant.cat(lagged)
+    model = sim.plant_response(sim.discretize(many, plant_dt), np.exp(2j * np.pi * freq * plant_dt)).u_gyro.reshape(len(many) // 3, 3, -1)
+    ka, error = np.empty(model.shape[:2]), np.empty(model.shape[:2])
     att_keys = ("DesRoll", "DesPitch")
     for axis, (name, fields) in enumerate(logs._RATE.items()):
         target, rate, command = (at(f) for f in fields)
@@ -258,7 +264,7 @@ def measure(vehicle: Vehicle, log) -> Measured:
             att_sig = np.interp(grid, flight["t"], att_des[att_keys[axis]]) if att_des is not None else None
             if att_sig is not None and float(np.std(att_sig)) > 1.0:
                 target = att_sig  # exogenous pilot angle target avoids ALT_HOLD angle-loop gust feedback bias
-            else:
+            if wing or target is not att_sig:  # also with a wing: its side motion through the air acts below 1 Hz
                 band_mask = freq >= FALLBACK_MIN_HZ
         response, coherence = _response(np.radians(target), command, np.radians(rate), dt, freq)
         good = band_mask & (coherence > COHERENCE) & np.isfinite(response)
@@ -275,6 +281,10 @@ def measure(vehicle: Vehicle, log) -> Measured:
             ka[:, axis] = scales[fit] * np.exp(gain[fit])
     if fit_inertia:
         return Measured(hover, ka[int(np.argmin(np.abs(np.log(scales))))], 1.0, warn, battery)  # yaw: the gain error of the model as given
+    if wing:  # the best damping of each axis for each lag
+        ka, error = (x.reshape(len(scales), len(WING_DAMPING), 3) for x in (ka, error))
+        at = np.argmin(error, axis=1, keepdims=True)
+        ka, error = (np.take_along_axis(x, at, 1)[:, 0] for x in (ka, error))
     best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
     return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode)
 

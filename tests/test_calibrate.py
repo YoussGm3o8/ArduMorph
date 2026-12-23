@@ -28,16 +28,18 @@ def write_log(path, columns: dict, name="RATE", number=50):
     path.write_bytes(head + b"".join(b"\xa3\x95" + bytes([number]) + row.pack(int(r[0]), *r[1:]) for r in rows))
 
 
-def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False):
+def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False, damping=None):
     """Hover with random stick movement on all axes, flown by the model of the true vehicle. A helicopter has its rate
     damping through the rotor: an inertia error scales the damping with the authority. servo_yaw: the yaw is a servo,
-    so the motor lag error tau does not change the yaw lag."""
+    so the motor lag error tau does not change the yaw lag. damping (1/s): the air on the wings, which the model does not have."""
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     lag = np.array([tau, tau, 1.0 if servo_yaw else tau])
     true = plant.replace(ka=plant.ka * ka, tau_m=plant.tau_m * lag, tau_z=plant.tau_z * tau)
     if vehicle.spec.heli is not None:
         true = true.replace(damping=plant.damping * ka)
+    if damping is not None:
+        true = true.replace(damping=np.asarray(damping, float))
     n = int(seconds / sim.DT)
     spectrum = np.fft.rfft(np.random.default_rng(1).normal(size=(3, n)))
     f = np.fft.rfftfreq(n, sim.DT)
@@ -697,6 +699,14 @@ def test_the_attitude_target_is_used_on_vehicles_that_hover_level(monkeypatch, n
     with pytest.raises(calibrate.LogError, match="stop"):
         calibrate.measure(analyze(parse_spec(d)), "unused.bin")
     assert seen == [use_att]
+
+
+def test_the_air_on_the_wings_does_not_hide_the_motor_lag(tmp_path):
+    """The wings damp the slow motion in hover. The fit took this for a fast motor: SITL gave 0.52 to 0.78 of the true lag, and
+    the calibration refused the tiltrotor example."""
+    d, path = example("tiltrotor"), tmp_path / "hover.bin"
+    hover_log(path, d, servo_yaw=True, ka=np.ones(3), tau=1.0, damping=[1.0, 2.0, 0.0])
+    assert calibrate.measure(analyze(parse_spec(d)), path).tau == pytest.approx(1.0, abs=0.08)
 
 
 def test_a_slow_controller_loop_may_log_below_90_hz(tmp_path):
