@@ -10,7 +10,7 @@ errors with no gust, gyro noise or vibration: the chirps read the true margins o
 quicktune, autotune, qt_at (QuickTune then AutoTune, as docs/results.md section 1). The firmware tuners start from the
 prop-size rules and tune at maximum mass. first: the first-flight tune. maiden: only the first hover of docs/flight-test.md with the
 first-flight tune, no chirps; the row tells if the vehicle fell. calibrated: that hover, `calibrate` with its log, and the test flight
-of the new tune. cruise: for the vehicles with a wing, a normal flight with the guard on: transition to FBWB, 30 s of cruise with quick
+of the new tune. sport: the same with the sport profile. cruise: for the vehicles with a wing, a normal flight with the guard on: transition to FBWB, 30 s of cruise with quick
 sticks, and back to the hover. The tune is the calibrated one of the hover. A plane has no hover: it flies the tune of its specification.
 A flight is done when its row is in OUT/flights.jsonl: a rerun skips it. A row with an error that is not a refusal runs again.
 Needs ARDUMORPH_SITL_BIN and a Linux shell (WSL on Windows). Each job uses its own SITL instance: INSTANCE + job number.
@@ -169,18 +169,18 @@ def fly(job: dict, instance: int, out: Path) -> dict:
                     return row | {"met": True, "held": "balance", "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
             row["cruise"] = cruise(d, vehicle, run / "cruise", instance, rough)
             return row | {"met": not row["cruise"]["fell"], "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
-        if method in ("maiden", "calibrated"):
+        if method in ("maiden", "calibrated", "sport"):
             log, row["maiden"] = maiden(d, run / "maiden", instance, rough)
             if method == "maiden":
                 return row | {"met": not row["maiden"]["fell"], "pm_min": math.nan, "gm_min": math.nan, "seconds": round(time.time() - t)}
             d, measured = calibrate.calibrate(d, log)
             row |= {"warnings": list(measured.warnings), "max_kg": [job["spec"]["mass"].get("max_kg"), d["mass"].get("max_kg")]}
-        prediction = predict(parse_spec(d), first_flight=method == "first")
+        prediction = predict(parse_spec(d), first_flight=method == "first", profile="sport" if method == "sport" else "standard")
         flown = None
-        if method == "calibrated":  # the same vehicle as in the hover, with the payload that the calibration permits
+        if method in ("calibrated", "sport"):  # the same vehicle as in the hover, with the payload that the calibration permits
             flown = analyze(parse_spec(job["spec"] | {"mass": job["spec"]["mass"] | {"max_kg": d["mass"].get("max_kg", d["mass"]["min_kg"])}}))
         row["factor"] = prediction.factor
-        m = validate.run(prediction, run, "ardumorph" if method in ("first", "calibrated") else method, instance, rough=rough, flown=flown)
+        m = validate.run(prediction, run, "ardumorph" if method in ("first", "calibrated", "sport") else method, instance, rough=rough, flown=flown)
         pm = {a: [m[f"pm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         gm = {a: [m[f"gm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         flat_pm, flat_gm = [x for v in pm.values() for x in v], [x for v in gm.values() for x in v]
@@ -188,7 +188,7 @@ def fly(job: dict, instance: int, out: Path) -> dict:
         unmeasured = sum(math.isnan(x) for x in flat_pm + flat_gm)  # an axis that noise hides: no verdict on it
         row |= {"pm": pm, "gm": gm, "pm_min": low_pm, "gm_min": low_gm, "unmeasured": unmeasured,
                 "met": not unmeasured and low_pm >= PM_LIMIT and low_gm >= GM_LIMIT, "settle_s": m["drop_settle_s"],
-                "attitude": {c: m[f"attitude_{c}"] for c in ("max", "min")}}
+                "attitude": {c: m[f"attitude_{c}"] for c in ("max", "min")}, "drop_peak_dps": m["drop_rate_error_peak_deg_s"]}
     except (TuneError, SpecError) as e:  # a refusal is a result
         row |= {"met": False, "error": f"refused {type(e).__name__}: {e}"[:300]}
     except calibrate.LogError as e:
@@ -279,7 +279,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=(*SETS, "random100"))
     ap.add_argument("--plant", default="calm", help="calm, gust, quiet, separated by commas")
-    ap.add_argument("--method", default="ardumorph", help="ardumorph, first, maiden, calibrated, cruise, quicktune, autotune, qt_at, separated by commas")
+    ap.add_argument("--method", default="ardumorph", help="ardumorph, first, maiden, calibrated, sport, cruise, quicktune, autotune, qt_at, separated by commas")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--vehicles", help="only these vehicles of the set, separated by commas")
     ap.add_argument("--out", type=Path)
