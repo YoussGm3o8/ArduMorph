@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Calibration of VTOLs with a wing (fix).** The hover calibration also finds the air damping of the wings. Before, it took this damping for a fast motor: the motor lag was 35 % too small on average, and the calibration refused the example `tiltrotor` in one plant.
+- Calibration: a hover with no clear yaw movement still calibrates roll and pitch. The propeller torque stays as it was, and a warning tells it. Before, the log was refused.
+- Speed: the loads of all wings are one array operation. A SITL plant step of a vehicle with wings takes about half the time.
 - Results: 100 random multirotors with noise and specification errors fly one hover, then the calibrated tune. 98 of 98 meet both limits, and the calibration refuses 2 (`docs/results.md` section 1).
 - New: a plane from requirements. Give the flight time, the range, the payload, the stall speed or other limits. The **Design** tab, `ardumorph design --plane` and the MCP tool `design_airframe` with `vehicle` = `plane` find the wing, motor, propeller, ESC and battery in numbers. Each option is a complete plane with a tail and control surfaces, and the tuner accepts it. The flight time and the range are for the cruise speed of the tune, or for the cruise speed that you give. The flight time of the model is 0.45 to 1.5 times that of five published planes, and 0.6 to 1.0 times at their published speed.
 - App: a plane shows the fields of the motor, the propeller and the battery. Before, the app kept these values but did not show them.

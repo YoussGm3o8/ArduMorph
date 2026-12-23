@@ -268,6 +268,9 @@ def measure(vehicle: Vehicle, log) -> Measured:
                 band_mask = freq >= FALLBACK_MIN_HZ
         response, coherence = _response(np.radians(target), command, np.radians(rate), dt, freq)
         good = band_mask & (coherence > COHERENCE) & np.isfinite(response)
+        if good.sum() < MIN_POINTS and axis == 2 and spec.heli is None:  # roll and pitch are still good: the yaw is not clear (calibrate)
+            ka[:, axis], error[:, axis] = 1.0, np.inf
+            continue
         if good.sum() < MIN_POINTS:
             raise LogError(f"not sufficient {name} movement in the log. Move the {name} stick quickly from side to side, four times, and fly again")
         weight = coherence[good] / (1 - np.minimum(coherence[good], 0.99))
@@ -328,7 +331,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     yaw_unclear = m.misfit is not None and m.misfit[2] > MISFIT  # wind or a small stick movement hides the yaw response
     if yaw_unclear:
         response = np.array([*response[:2], 1.0])
-        m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear: the propeller torque stays as it was"))
+        m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear: the propeller torque stays as it was. To measure it, move the yaw stick fully from side to side, four times"))
     prop, spec = vehicle.prop, vehicle.spec
     fit_tau = _fits_motor_tau(spec)
     yaw_torque = _yaw_from_motor_torque(vehicle)

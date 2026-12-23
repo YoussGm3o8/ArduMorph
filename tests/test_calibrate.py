@@ -28,10 +28,11 @@ def write_log(path, columns: dict, name="RATE", number=50):
     path.write_bytes(head + b"".join(b"\xa3\x95" + bytes([number]) + row.pack(int(r[0]), *r[1:]) for r in rows))
 
 
-def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False, damping=None):
+def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False, damping=None, yaw=1.0):
     """Hover with random stick movement on all axes, flown by the model of the true vehicle. A helicopter has its rate
     damping through the rotor: an inertia error scales the damping with the authority. servo_yaw: the yaw is a servo,
-    so the motor lag error tau does not change the yaw lag. damping (1/s): the air on the wings, which the model does not have."""
+    so the motor lag error tau does not change the yaw lag. damping (1/s): the air on the wings, which the model does not have.
+    yaw: size of the yaw stick movement, 1 = as on the other axes."""
     vehicle = analyze(parse_spec(d))
     plant = tune.axis_plants(vehicle, vehicle.min)
     lag = np.array([tau, tau, 1.0 if servo_yaw else tau])
@@ -45,6 +46,7 @@ def hover_log(path, d, seconds=40.0, ka=KA, tau=TAU, servo_yaw=False, damping=No
     f = np.fft.rfftfreq(n, sim.DT)
     stick = np.fft.irfft(spectrum * ((f > 0.5) & (f < 8)), n)
     stick *= 0.5 / stick.std(axis=1, keepdims=True)  # rad/s
+    stick[2] *= yaw
     params = predict(parse_spec(d), iters=20).tuned["min"]
     _, error, command, gyro = sim.rollout(true, sim.discretize(true), params, np.cumsum(stick, 1) * sim.DT, stick, np.zeros((3, n)), np.zeros((3, n)))
     t = np.arange(n) * sim.DT + 1.0
@@ -707,6 +709,16 @@ def test_the_air_on_the_wings_does_not_hide_the_motor_lag(tmp_path):
     d, path = example("tiltrotor"), tmp_path / "hover.bin"
     hover_log(path, d, servo_yaw=True, ka=np.ones(3), tau=1.0, damping=[1.0, 2.0, 0.0])
     assert calibrate.measure(analyze(parse_spec(d)), path).tau == pytest.approx(1.0, abs=0.08)
+
+
+@pytest.mark.filterwarnings("ignore:invalid value")  # the response of an axis with no movement at all is 0 / nan
+def test_a_hover_without_yaw_movement_still_calibrates_the_other_axes(tmp_path):
+    """A VTOL turns slowly in hover: 2 of 11 SITL hovers had no clear yaw movement, and the calibration refused the log."""
+    d, path = example("quad10"), tmp_path / "hover.bin"
+    hover_log(path, d, yaw=0.0)
+    out, m = calibrate.calibrate(d, path)
+    assert m.ka[:2] == pytest.approx(KA[:2], rel=0.08) and m.tau == pytest.approx(TAU, rel=0.12)
+    assert m.ka[2] == 1.0 and any("yaw response" in w and "yaw stick" in w for w in m.warnings)
 
 
 def test_a_slow_controller_loop_may_log_below_90_hz(tmp_path):
