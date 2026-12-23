@@ -356,12 +356,60 @@ def span_points(w, frac) -> np.ndarray:
             + np.outer(up * w.span * math.sin(w.dihedral), normal_0) - np.outer(_sweep_arm(f, float(w.position[1]), float(w.dihedral)) * w.span * math.tan(w.sweep), chord))
 
 
+def _geom_key(w) -> tuple:
+    return (float(w.span), float(w.area), float(w.incidence), float(getattr(w, "dihedral", 0.0)),
+            float(getattr(w, "sweep", 0.0)), float(w.position[0]), float(w.position[1]), float(w.position[2]))
+
+
 def wing_geom(w):
     """_wing_geom of a Wing."""
-    return _wing_geom(
-        float(w.span), float(w.area), float(w.incidence), float(getattr(w, "dihedral", 0.0)),
-        float(getattr(w, "sweep", 0.0)), float(w.position[0]), float(w.position[1]), float(w.position[2]),
-    )
+    return _wing_geom(*_geom_key(w))
+
+
+@functools.lru_cache(maxsize=64)
+def _wing_set(keys: tuple) -> dict:
+    """The static arrays of some wings together, [wings, strips or 1, ...]: one array operation for all wings in each plant step."""
+    chord, _, _, aspect, pos, span_s, normal_s = zip(*(_wing_geom(*k) for k in keys))
+    span, area, dihedral = (np.array([k[i] for k in keys]) for i in (0, 1, 3))
+    position = np.array([k[5:8] for k in keys])
+    behind = position[:, None] - position  # [wing, other]: from the other wing to this one
+    return {"chord": np.array(chord)[:, None], "aspect": np.array(aspect)[:, None], "pos": np.array(pos), "span_s": np.array(span_s),
+            "normal_s": np.array(normal_s), "area": area[:, None], "mean_chord": (area / span)[:, None],
+            "level": np.array([abs(math.cos(d)) for d in dihedral]), "behind": behind, "distance": np.linalg.norm(behind, axis=-1)}
+
+
+def _wing_set_loads(g, cm0, cg, v_body, omega, cd0, downwash=None, delta=None):
+    """wing_loads of each wing of a _wing_set: force [..., wings, 3], moment [..., wings, 3] and downwash [..., wings].
+    cm0 [wings, 1]. downwash: [..., wings]. delta: (d_cl, d_cm, d_cd), each [wings, strips]."""
+    chord, normal_s, area = g["chord"], g["normal_s"], g["area"]
+    r = g["pos"] - cg  # [wings, strips, 3]
+    v = v_body[..., None, None, :] + cross(omega[..., None, None, :], r)
+    vc = (v * chord).sum(-1)
+    vn = (v * normal_s).sum(-1)
+    speed = np.hypot(vc, vn)
+    alpha = np.arctan2(-vn, vc)
+    if downwash is not None and np.any(downwash):
+        alpha = alpha - downwash[..., None]
+        vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
+    plate = separated(alpha)
+    cl, cd = coefficients(alpha, g["aspect"], cd0, plate)
+    cm = cm0 * (1.0 - plate)  # the zero-lift moment goes away when the flow separates
+    if delta is not None:
+        d_cl, d_cm, d_cd = delta
+        eff = 1.0 - 0.5 * plate
+        cl = cl + eff * d_cl
+        cd = cd + d_cd
+        cm = cm + eff * d_cm
+    q_area = 0.5 * RHO * speed * area / STRIPS  # dynamic pressure * strip area / speed
+    lift = -vn[..., None] * chord + vc[..., None] * normal_s  # speed * unit vector at 90 deg to the airflow
+    drag = -(vc[..., None] * chord + vn[..., None] * normal_s)
+    force = q_area[..., None] * (cl[..., None] * lift + cd[..., None] * drag)
+    arm = r - (plate * (SEPARATED_CP - 0.25) * g["mean_chord"])[..., None] * chord  # the chord vector points to the leading edge
+    moment = cross(arm, force).sum(-2)
+    if np.any(cm):
+        moment = moment + ((q_area * speed * g["mean_chord"] * cm)[..., None] * g["span_s"]).sum(-2)
+    wake = 2 * cl.mean(-1) / (np.pi * g["aspect"][:, 0]) * (1 - plate.mean(-1))
+    return force.sum(-2), moment, wake
 
 
 def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
@@ -369,60 +417,30 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
     strip_delta: optional (d_cl, d_cm, d_cd) arrays of shape (STRIPS,) from control-surface deflections.
     Also returns the downwash [...] of this wing on the wings behind it."""
-    chord, _, _, aspect, strip_pos, span_s, normal_s = wing_geom(wing)
-    r = strip_pos - cg  # [strips, 3]
-    v = v_body[..., None, :] + cross(omega[..., None, :], r)
-    vc = v @ chord
-    vn = (v * normal_s).sum(-1)
-    speed = np.hypot(vc, vn)
-    alpha = np.arctan2(-vn, vc)
-    if np.any(downwash):
-        alpha = alpha - np.asarray(downwash)[..., None]
-        vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
-    plate = separated(alpha)
-    cl, cd = coefficients(alpha, aspect, cd0, plate)
-    if strip_delta is not None:
-        d_cl, d_cm, d_cd = strip_delta
-        eff = 1.0 - 0.5 * plate
-        cl = cl + eff * d_cl
-        cd = cd + d_cd
-    q_area = 0.5 * RHO * speed * wing.area / STRIPS  # dynamic pressure * strip area / speed
-    lift = -vn[..., None] * chord + vc[..., None] * normal_s  # speed * unit vector at 90 deg to the airflow
-    drag = -(vc[..., None] * chord + vn[..., None] * normal_s)
-    force = q_area[..., None] * (cl[..., None] * lift + cd[..., None] * drag)
-    arm = r - (plate * (SEPARATED_CP - 0.25) * wing.area / wing.span)[..., None] * chord  # the chord vector points to the leading edge
-    moment = cross(arm, force).sum(-2)
-    cm = getattr(wing, "cm0", 0.0) * (1.0 - plate)  # the zero-lift moment goes away when the flow separates
-    if strip_delta is not None and np.any(d_cm):
-        cm = cm + eff * d_cm
-    if np.any(cm):
-        chord_len = wing.area / wing.span
-        moment = moment + ((q_area * speed * chord_len * cm)[..., None] * span_s).sum(-2)
-    wake = 2 * cl.mean(-1) / (np.pi * aspect) * (1 - plate.mean(-1))
-    return force.sum(-2), moment, wake
+    delta = None if strip_delta is None else [np.asarray(x)[None] for x in strip_delta]
+    force, moment, wake = _wing_set_loads(_wing_set((_geom_key(wing),)), getattr(wing, "cm0", 0.0), cg, np.asarray(v_body, float),
+                                          np.asarray(omega, float), cd0, np.asarray(downwash, float)[..., None], delta)
+    return force[..., 0, :], moment[..., 0, :], wake[..., 0]
 
 
 def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
     """Force and moment about the CG of all the wings, each with the downwash of the wings ahead of it in the airflow."""
     v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
-    downwash = [0.0] * len(spec.wings)
+    g = _wing_set(tuple(_geom_key(w) for w in spec.wings))
+    cm0 = np.array([getattr(w, "cm0", 0.0) for w in spec.wings])[:, None]
+    downwash = None
     if len(spec.wings) > 1:
-        wakes = [wing_loads(w, cg, v_body, omega, spec.cd0)[2] for w in spec.wings]
-        speed = np.linalg.norm(v_body, axis=-1)
         # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none. The wake of a
         # panel with dihedral d turns the airflow down by cos(d) of its angle: a vertical fin turns it sideways.
         # Only a wing well upstream (within 60 deg of the airflow) puts its wake on w: side-by-side panels do not.
-        downwash = [abs(math.cos(w.dihedral)) * sum(
-            np.where(-(v_body @ (w.position - other.position)) > 0.5 * speed * np.linalg.norm(w.position - other.position),
-                     wake, 0.0)
-            for other, wake in zip(spec.wings, [abs(math.cos(o.dihedral)) * k for o, k in zip(spec.wings, wakes)])
-            if other is not w) for w in spec.wings]
-    wing_force, wing_moment = 0.0, 0.0
-    for idx, (wing, angle) in enumerate(zip(spec.wings, downwash)):
-        sd = None if wing_deltas is None else wing_deltas[idx]
-        f, m, _ = wing_loads(wing, cg, v_body, omega, spec.cd0, angle, strip_delta=sd)
-        wing_force, wing_moment = wing_force + f, wing_moment + m
-    return wing_force, wing_moment
+        speed = np.linalg.norm(v_body, axis=-1)[..., None, None]
+        ahead = -(g["behind"] @ v_body[..., None, :, None])[..., 0] > 0.5 * speed * g["distance"]  # [..., wing, other]
+        if ahead.any():
+            wake = g["level"] * _wing_set_loads(g, cm0, cg, v_body, omega, spec.cd0)[2]
+            downwash = g["level"] * np.where(ahead, wake[..., None, :], 0.0).sum(-1)
+    delta = None if wing_deltas is None else [np.array(x) for x in zip(*wing_deltas)]
+    force, moment, _ = _wing_set_loads(g, cm0, cg, v_body, omega, spec.cd0, downwash, delta)
+    return force.sum(-2), moment.sum(-2)
 
 
 def rotor_table(vehicle):
