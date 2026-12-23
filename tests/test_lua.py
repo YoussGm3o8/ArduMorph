@@ -32,6 +32,7 @@ local state = {
     up_z = -1,
     gyro_len = 0.02,  -- rad/s, amplitude of a gyro that changes sign on every update: an oscillation of the body rate
     gyro_dc = 0,      -- rad/s, steady body rate (a flip, a turn)
+    gyro_pitch = 0,   -- rad/s, as gyro_len, on the pitch axis
     stick = 0,        -- pilot roll, pitch and yaw input outside the dead zone (state.rc_valid = false: no receiver, the firmware reports -1)
     srate = {0.5, 0.5, 0.5},
     fw_type = 2,
@@ -160,6 +161,7 @@ ahrs = {
         state.gyro_calls = (state.gyro_calls or 0) + 1
         local v = Vector3f()
         v:x(state.gyro_dc + (state.gyro_calls % 2 == 0 and 1 or -1) * state.gyro_len)
+        v:y((state.gyro_calls % 2 == 0 and 1 or -1) * state.gyro_pitch)
         return v
     end,
     get_relative_position_D_home = function() return state.rel_d end,
@@ -799,13 +801,13 @@ def test_lua_tailsitter_cruise_guard_counts_through_throttle_dips():
     state.throttle = 0.5
     state.airspeed = 18.0
     state.srate = {0.03, 0.03, 0.03}
-    state.gyro_len = 0.02
+    state.gyro_len, state.gyro_pitch = 0.02, 0
     for _ = 1, 25 * 20 do update() end  -- climb, hover and 15 s of cruise
     local function gust(seconds, dip_every, dip_len)
         local gp = nil
         for i = 1, math.floor(25 * seconds) do
             state.srate = {0.05, (i % 6 < 4) and 7.0 or 3.0, 0.05}  -- above AMRF_OSC = 5 in 2 of 3 samples
-            state.gyro_len = 1.4
+            state.gyro_pitch = 1.4
             state.throttle = (i % dip_every < dip_len) and 0.0 or 0.45
             update()
             if gp == nil and state.logs[#state.logs].vals[4] < 1 then gp = i / 25 end
@@ -821,7 +823,7 @@ def test_lua_tailsitter_cruise_guard_counts_through_throttle_dips():
     state.flying = true
     state.throttle = 0.5
     state.srate = {0.03, 0.03, 0.03}
-    state.gyro_len = 0.02
+    state.gyro_len, state.gyro_pitch = 0.02, 0
     for _ = 1, 25 * 20 do update() end
     local t_zero = gust(7.0, 40, 40)
     -- Q assist in FBWA: the VTOL rate controller stops for 0.4 s, under VTOL_EXIT
@@ -834,13 +836,13 @@ def test_lua_tailsitter_cruise_guard_counts_through_throttle_dips():
     state.in_assist = true
     state.throttle = 0.5
     state.srate = {0.03, 0.03, 0.03}
-    state.gyro_len = 0.02
+    state.gyro_len, state.gyro_pitch = 0.02, 0
     for _ = 1, 25 * 10 do update() end
     local gp_assist = nil
     for i = 1, 25 * 7 do
         state.in_assist = not (i >= 20 and i < 30)
         state.srate = {0.05, 7.0, 0.05}
-        state.gyro_len = 1.4
+        state.gyro_pitch = 1.4
         update()
         if gp_assist == nil and state.logs[#state.logs].vals[4] < 1 then gp_assist = i / 25 end
     end
@@ -976,6 +978,27 @@ def test_fixed_mass_quadplane_enables_hover_learn():
     assert fx["MOT_HOVER_LEARN"] == 2
 
 
+@pytest.mark.parametrize(("hz", "rate", "cut"), [(0.5, 0.8, False), (2.0, 0.8, True), (3.5, 0.25, True)], ids=["banks", "2 Hz", "small 3.5 Hz"])
+def test_lua_guard_does_not_take_commanded_banks_in_cruise_for_an_oscillation(hz, rate, cut):
+    """The roll of a motors-only tailsitter in cruise is slow, and its output is at the limit in each bank: the firmware slew rate stays
+    above AMRF_OSC for seconds. SITL cruise: the guard cut the gains of correct tandem and wing45 vehicles in 2 of 5 flights."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
+    out = _run_lua(p.script, f"""
+    state.armed, state.flying, state.rel_d, state.in_vtol, state.throttle, state.airspeed = true, true, -20.0, true, 0.5, 18.0
+    state.srate = {{0.03, 0.03, 0.03}}
+    state.gyro_len = 0.02
+    for _ = 1, 25 * 20 do update() end
+    state.srate = {{20.0, 0.05, 0.05}}
+    state.gyro_len = 0
+    for i = 1, 25 * 8 do
+        state.gyro_dc = {rate} * math.sin(2 * math.pi * {hz} * i / 25)
+        update()
+    end
+    print(string.format('{{"gr":%.3f}}', state.logs[#state.logs].vals[3]))
+    """, init="state.fw_type = 3\n" + _seed_params(p, plane=True))
+    assert (out["gr"] < 1) == cut
+
+
 def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():
     """No GPS (no relative altitude): a throttle demand at zero in flight must not reset liftoff and the guard."""
     p = predict.predict(spec.load_spec(EXAMPLES / "wing45.toml"), iters=60)
@@ -987,12 +1010,12 @@ def test_lua_plane_without_gps_keeps_the_guard_through_throttle_dips():
     state.throttle = 0.5
     state.airspeed = 18.0
     state.srate = {0.03, 0.03, 0.03}
-    state.gyro_len = 0.02
+    state.gyro_len, state.gyro_pitch = 0.02, 0
     for _ = 1, 25 * 20 do update() end
     local gp = -1
     for i = 1, 25 * 7 do
         state.srate = {0.05, (i % 6 < 4) and 7.0 or 3.0, 0.05}
-        state.gyro_len = 1.4
+        state.gyro_pitch = 1.4
         state.throttle = (i % 40 < 5) and 0.0 or 0.45
         update()
         if gp < 0 and state.logs[#state.logs].vals[4] < 1 then gp = i / 25 end

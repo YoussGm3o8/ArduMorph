@@ -40,6 +40,8 @@ local AC = {
     -- An oscillation from too much gain is above the crossover of the loop. A gust moves the vehicle below it (0.4 to 0.8, a smooth S-turn 0.06),
     -- and a cut then takes away the control that holds the vehicle.
     DIFF = 1.5,
+    -- the same for the slew rate count at the airspeed of a wing (about 2.5 Hz): there a commanded bank or turn keeps the slew rate high for seconds
+    DIFF_WING = 0.4,
     WIND = 0.6,           -- largest level of the slew rate from flight in wind, as a part of AMRF_OSC: the limit is then 9 at most
     OSC_DEFAULT = DATA.osc,  -- AMRF_OSC default. The gyro-only floor AC.MIN scales with AMRF_OSC above it.
 }
@@ -423,14 +425,16 @@ local function update_guard(flying)
             -- the fast trip needs this axis to oscillate: a flip or one stick reversal changes the sign of the AC rate two times at most, an
             -- oscillation goes on (the slew rate above 5 x the limit shows the rest: it needs no minimum frequency, as the gyro count has)
             local rev = ogs.rev[axis]
-            local severe_body = ogs.fast_axis[axis] > OSC_FAST_BODY * OSC_FAST_BODY and rev[1] < OSC_FAST_REV and rev[2] < 2 * OSC_FAST_REV and rev[3] < 3 * OSC_FAST_REV
+            local reverses = rev[1] < OSC_FAST_REV and rev[2] < 2 * OSC_FAST_REV and rev[3] < 3 * OSC_FAST_REV
+            local severe_body = ogs.fast_axis[axis] > OSC_FAST_BODY * OSC_FAST_BODY and reverses
+            local slew = value > limit and moving and (not PLANE or airspeed < HOVER_AIRSPEED or reverses or ogs.diff[axis] > AC.DIFF_WING * ogs.raw[axis])
             if value > 5 * limit and severe_body and not steady and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
                 gstate.why[axis] = "fast"
-            elseif osc_flying > OSC_DELAY and calm and ((value > limit and moving) or (ogs.power[axis] > ac_limit and ogs.diff[axis] > AC.DIFF * ogs.raw[axis])) then
+            elseif osc_flying > OSC_DELAY and calm and (slew or (ogs.power[axis] > ac_limit and ogs.diff[axis] > AC.DIFF * ogs.raw[axis])) then
                 -- the vehicle must move: the firmware slew-rate estimate holds its peak 0.3 s and decays in 1 s after one sharp gust
                 osc_time[axis] = osc_time[axis] + DT
-                gstate.why[axis] = (value > limit and moving) and "slew" or "ac"
+                gstate.why[axis] = slew and "slew" or "ac"
             else
                 -- leaky decay catches beating / amplitude-modulated oscillations
                 osc_time[axis] = math.max(0, osc_time[axis] - DT)
