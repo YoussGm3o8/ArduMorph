@@ -18,7 +18,7 @@ FIRST_FLIGHT_FACTORS = (MAIDEN_FACTOR, 0.85, 1.0)  # a first flight uses the fir
 SLOW = ("The control is too slow for this airframe. Check motor.tau_s, the weight and the inertia. If they are correct, "
         "use a lighter propeller, a stronger motor")  # the next step for a refused tune
 CAMBER = ("The airfoil of a wing is a possible cause. This vehicle has no elevator: the motors hold the nose-down moment of a cambered airfoil, "
-          "and the pitch then becomes unstable in cruise. Use an airfoil with little camber or with reflex, for example NACA 0012, NACA 1412 or NACA 23112. ")
+          "and the pitch then becomes unstable in cruise. Use an airfoil with less camber or with reflex, for example NACA 0012, NACA 1412 or NACA 23112. ")
 FULL_FACTORS = (1.0, 0.95, 0.9, 0.85, MAIDEN_FACTOR)  # a full tune that misses a margin limit gets the highest of these factors that meets it
 GENTLE = {"angle_p": 0.6, "accel": 0.5, "input_tc": 2.0}  # feel dial at the gentle end, as factors on the tuned values
 SPEED_POINTS = 6  # gain schedule of a vehicle with a wing, hover to cruise: 4 airspeeds without a stall, up to 6 with one (one more on each side of the stall)
@@ -294,6 +294,11 @@ def _wing_checks(vehicle: Vehicle, trims: dict, index: list, stall, cases: dict,
     return grid, checks, failed, factor
 
 
+def _camber(spec: Spec, failed: list) -> bool:
+    """The pitch fails at an airspeed, and an airfoil turns the nose down."""
+    return any(w.cm0 < 0 for w in spec.wings) and any(f.startswith("pitch at ") and not f.startswith("pitch at hover") for f in failed)
+
+
 def _hover_airspeed_limit(hold, grid, trims: dict, cases: dict, checks: dict) -> int:
     """Return number of schedule points where fixed hover gains remain inside cross-case limits."""
     n = len(next(iter(trims.values())))
@@ -442,7 +447,7 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     if failed and reduce:  # only when no full tune meets the limits: another start or floor is better than less bandwidth in hover
         grid, checks, failed, factor = _wing_checks(vehicle, trims, index, stall, cases, result, hold, q, between_meta, extra, extra_q, FULL_FACTORS[1:])
     hover_good = _hover_airspeed_limit(hold, grid, trims, cases, checks)
-    error = TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. {CAMBER if any(w.zero_lift or w.cm0 for w in spec.wings) else ''}{SLOW}, or a lower aero.cruise_ms. Margins: {_margin_table(checks)}") if failed else None
+    error = TuneError(f"{spec.name}: the margin limits are not met for {', '.join(failed)}. {CAMBER if _camber(spec, failed) else ''}{SLOW}, or a lower aero.cruise_ms. Margins: {_margin_table(checks)}") if failed else None
 
     def values_at(m, k):
         case = vehicle.min if m == 0 else vehicle.max

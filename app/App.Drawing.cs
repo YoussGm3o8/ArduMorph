@@ -194,9 +194,8 @@ public partial class MainView
         return new SolidColorBrush(Color.FromRgb(Mix(wing.R), Mix(wing.G), Mix(wing.B)));
     }
 
-    internal static string SectionText(JsonNode s) =>
-        $"{(s["airfoil"]?.ToString() is { } n ? n.Insert(4, " ") : (bool?)s["own"] == true ? "Your values" : "Symmetrical")}: no lift at {(double)s["zero_lift_deg"]!:0.0}°, largest lift coefficient of the wing {(double)s["cl_max"]!:0.00}, "
-        + $"moment {(double)s["cm0"]!:0.000}, at the cruise Reynolds number of {(1000 * Math.Round((double)s["reynolds"]! / 1000)).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}.";
+    internal static string SectionText(JsonNode s) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{(s["airfoil"]?.ToString() is { } n ? n.Insert(4, " ") : (bool?)s["own"] == true ? "Your values" : "Symmetrical")}: no lift at {(double)s["zero_lift_deg"]!:0.0}°, largest lift coefficient of the wing {(double)s["cl_max"]!:0.00}, moment {(double)s["cm0"]!:0.000}, at the cruise Reynolds number of {1000 * Math.Round((double)s["reynolds"]! / 1000):N0}.");
 
     // The section and its values below the airfoil box of each wing.
     void DrawSections()

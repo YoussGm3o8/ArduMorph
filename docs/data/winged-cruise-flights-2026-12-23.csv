@@ -11,16 +11,18 @@ plane,calm,2,flown,40.6,19.7,0.1,0,
 plane,gust,0,flown,40.7,19.8,0.7,0,
 plane,gust,1,flown,40.9,19.7,0.5,0,
 plane,gust,2,flown,40.6,19.7,0.6,0,
-quadplane,calm,0,error,,,,0,did not take off
+plane_naca4412,calm,0,flown,40.7,19.7,0.1,0,
+plane_naca4412,gust,0,flown,40.8,19.8,0.6,0,
+quadplane,calm,0,error,,,,,did not take off
 quadplane,calm,1,flown,36.7,20.4,0.1,0,
 quadplane,calm,2,flown,36.7,20.4,0.1,0,
-quadplane,gust,0,error,,,,0,did not take off
-quadplane,gust,1,refused,,,,0,"refused LogError: the motor time constant in the log does not agree with the specification (2.50 times the model). Check the weight, the motor and the propeller, and use a log of a flight without payload"
+quadplane,gust,0,error,,,,,did not take off
+quadplane,gust,1,refused,,,,,"refused LogError: the motor time constant in the log does not agree with the specification (2.50 times the model). Check the weight, the motor and the propeller, and use a log of a flight without payload"
 quadplane,gust,2,flown,36.7,20.3,0.9,0,
-tandem,calm,0,held,,,,0,CG 18 mm to the left: do not change to forward flight
+tandem,calm,0,held,,,,,CG 18 mm to the left: do not change to forward flight
 tandem,calm,1,flown,37.8,17.6,0.1,0,
 tandem,calm,2,flown,37.9,17.6,0.1,0,
-tandem,gust,0,held,,,,0,CG 18 mm to the left: do not change to forward flight
+tandem,gust,0,held,,,,,CG 18 mm to the left: do not change to forward flight
 tandem,gust,1,flown,37.8,17.5,0.7,0,
 tandem,gust,2,flown,37.6,17.5,0.9,0,
 tiltrotor,calm,0,flown,39.3,16.1,0.1,0,

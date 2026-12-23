@@ -87,6 +87,16 @@ def test_a_refused_tailsitter_with_camber_names_the_airfoil(monkeypatch):
         predict(parse_spec(d), iters=2)
 
 
+@pytest.mark.parametrize(("name", "failed", "named"), [
+    ("NACA2412", "pitch at 18.0 m/s, minimum mass", True), ("NACA2412", "pitch at through the stall, between 8.5 m/s and 9.0 m/s, minimum mass", True),
+    ("NACA2412", "pitch at hover, minimum mass", False), ("NACA2412", "yaw at 18.0 m/s, minimum mass", False),
+    ("NACA23112", "pitch at 18.0 m/s, minimum mass", False), ("NACA0012", "pitch at 18.0 m/s, minimum mass", False)])
+def test_the_airfoil_is_named_only_for_the_pitch_at_an_airspeed(name, failed, named):
+    from ardumorph.predict import _camber
+
+    assert _camber(parse_spec(plane(airfoil=name)), [failed]) is named
+
+
 def test_a_wing_without_an_airfoil_does_not_change():
     alpha = np.radians(np.linspace(-180, 180, 721))
     a, b = aero.coefficients(alpha, 6.0, 0.03), aero.coefficients(alpha, 6.0, 0.03, None, 0.0, aero.STALL)

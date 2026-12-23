@@ -64,7 +64,7 @@ Each of the 100 random multirotors flies the maiden hover of [flight-test.md](fl
 
 #### Cruise flights of the vehicles with a wing (2026-12-23)
 
-Seven examples flew three seeds each, in calm air and in gusts. Each VTOL flew a hover first, and the tune was calibrated with its log. Then it changed to forward flight, flew for 30 s, and got quick stick inputs. It then went back to the hover. The guard was on. The two planes flew the tune of their specification.
+Seven examples flew three seeds each, in calm air and in gusts. Each VTOL flew a hover first, and the tune was calibrated with its log. Then it changed to forward flight, flew for 30 s, and got quick stick inputs. It then went back to the hover. The guard was on. A vehicle fell if it was below 15 m or had an attitude error of more than 45 deg at the end. The attitude error is the largest roll or pitch error in the last 8 s: in the cruise for the two planes, and in the hover after the cruise for the others. The two planes flew the tune of their specification.
 
 | Vehicle | Flights | Reached cruise | Fell | Gain cuts in cruise | Lowest altitude (m) | Largest attitude error at the end (deg) |
 |---|---:|---:|---:|---:|---:|---:|
@@ -79,10 +79,10 @@ Seven examples flew three seeds each, in calm air and in gusts. Each VTOL flew a
 
 - Five flights did not get to the cruise. Two `quadplane` flights (seed 0) did not take off: the errors of that plant leave too little thrust.
 - The calibration refused the hover log of one `quadplane` flight in gusts (seed 1).
-- The calibration held two `tandem` flights (seed 0) on the ground. Their CG was 18 mm to the left, and a transition needs a balanced vehicle.
+- Two `tandem` vehicles (seed 0) flew the hover only. Their CG was 18 mm to the left, and the calibration told the user not to change to forward flight.
 - The cruise starts at approximately 40 m. The lowest altitude includes the two transitions.
 - The set does not have `bicopter_tiltrotor`: ArduPlane 4.7 stops its motors in cruise ([wing.md](wing.md), "Bicopter tiltrotors").
-- `plane` with the airfoil NACA 4412 flew one seed in each plant. The largest attitude error at the end was 0.6 deg.
+- `plane` with the airfoil NACA 4412 flew one seed in each plant. The largest attitude error at the end was 0.6 deg. These two flights are in the data file (`plane_naca4412`), but not in the table.
 - Command, at commit `cf29f74`: `python bench/flights.py --set wings --vehicles plane,flying_wing,quadplane,tiltrotor,tricopter_tiltrotor,wing45,tandem --method cruise --plant calm,gust --seeds 0,1,2 --out runs/cruise`. Data: `docs/data/winged-cruise-flights-2026-12-23.csv`.
 
 #### Gust plant: margin loss or measurement error (2026-12-21)
