@@ -388,54 +388,104 @@ def wing_geom(w):
 
 
 def _foil_key(w) -> tuple:
-    return float(getattr(w, "zero_lift", 0.0)), float(getattr(w, "stall", STALL))
+    return float(getattr(w, "zero_lift", 0.0)), float(getattr(w, "stall", STALL)), float(getattr(w, "cm0", 0.0))
 
 
 @functools.lru_cache(maxsize=64)
-def _wing_set(keys: tuple, foils: tuple) -> dict:
-    """The static arrays of some wings together, [wings, strips or 1, ...]: one array operation for all wings in each plant step."""
-    zero_lift, stall = np.array(foils).T[..., None]
-    chord, _, _, aspect, pos, span_s, normal_s = zip(*(_wing_geom(*k) for k in keys))
-    span, area, dihedral = (np.array([k[i] for k in keys]) for i in (0, 1, 3))
-    position = np.array([k[5:8] for k in keys])
-    behind = position[:, None] - position  # [wing, other]: from the other wing to this one
-    return {"chord": np.array(chord)[:, None], "aspect": np.array(aspect)[:, None], "pos": np.array(pos), "span_s": np.array(span_s),
-            "normal_s": np.array(normal_s), "area": area[:, None], "mean_chord": (area / span)[:, None],
-            "zero_lift": zero_lift, "stall": stall, "level": np.array([abs(math.cos(d)) for d in dihedral]), "behind": behind, "distance": np.linalg.norm(behind, axis=-1)}
+def _wing_set(keys: tuple, foils: tuple) -> tuple:
+    """Cached plain-float strip tables of a wing set, plus pairwise offsets for downwash."""
+    wings, positions = [], []
+    for k, (zl, st, cm0) in zip(keys, foils):
+        chord, _, _, aspect, pos, span_s, normal_s = _wing_geom(*k)
+        span, area, dihedral = k[0], k[1], k[3]
+        cx, _, cz = chord.tolist()
+        strips = tuple((*p, *n, *s) for p, n, s in zip(pos.tolist(), normal_s.tolist(), span_s.tolist()))
+        wings.append((cx, cz, 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect * aspect)), 1.0 / (math.pi * OSWALD * aspect),
+                      0.5 * RHO * area / STRIPS, area / span, zl, st, cm0, abs(math.cos(dihedral)), 2.0 / (math.pi * aspect) / STRIPS, strips))
+        positions.append(k[5:8])
+    behind = tuple(tuple((p[0] - q[0], p[1] - q[1], p[2] - q[2]) for q in positions) for p in positions)
+    half_dist = tuple(tuple(0.5 * math.sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]) for b in row) for row in behind)
+    return tuple(wings), behind, half_dist
 
 
-def _wing_set_loads(g, cm0, cg, v_body, omega, cd0, downwash=None, delta=None):
-    """wing_loads of each wing of a _wing_set: force [..., wings, 3], moment [..., wings, 3] and downwash [..., wings].
-    cm0 [wings, 1]. downwash: [..., wings]. delta: (d_cl, d_cm, d_cd), each [wings, strips]."""
-    chord, normal_s, area = g["chord"], g["normal_s"], g["area"]
-    r = g["pos"] - cg  # [wings, strips, 3]
-    v = v_body[..., None, None, :] + cross(omega[..., None, None, :], r)
-    vc = (v * chord).sum(-1)
-    vn = (v * normal_s).sum(-1)
-    speed = np.hypot(vc, vn)
-    alpha = np.arctan2(-vn, vc)
-    if downwash is not None and np.any(downwash):
-        alpha = alpha - downwash[..., None]
-        vc, vn = speed * np.cos(alpha), -speed * np.sin(alpha)
-    plate = separated(alpha, g["stall"])
-    cl, cd = coefficients(alpha, g["aspect"], cd0, plate, g["zero_lift"])
-    cm = cm0 * (1.0 - plate)  # the zero-lift moment goes away when the flow separates
-    if delta is not None:
-        d_cl, d_cm, d_cd = delta
-        eff = 1.0 - 0.5 * plate
-        cl = cl + eff * d_cl
-        cd = cd + d_cd
-        cm = cm + eff * d_cm
-    q_area = 0.5 * RHO * speed * area / STRIPS  # dynamic pressure * strip area / speed
-    lift = -vn[..., None] * chord + vc[..., None] * normal_s  # speed * unit vector at 90 deg to the airflow
-    drag = -(vc[..., None] * chord + vn[..., None] * normal_s)
-    force = q_area[..., None] * (cl[..., None] * lift + cd[..., None] * drag)
-    arm = r - (plate * (SEPARATED_CP - 0.25) * g["mean_chord"])[..., None] * chord  # the chord vector points to the leading edge
-    moment = cross(arm, force).sum(-2)
-    if np.any(cm):
-        moment = moment + ((q_area * speed * g["mean_chord"] * cm)[..., None] * g["span_s"]).sum(-2)
-    wake = 2 * cl.mean(-1) / (np.pi * g["aspect"][:, 0]) * (1 - plate.mean(-1))
-    return force.sum(-2), moment, wake
+def _spec_wing_set(spec) -> tuple:
+    return _wing_set(tuple(_geom_key(w) for w in spec.wings), tuple(_foil_key(w) for w in spec.wings))
+
+
+def _wing_eval(w, cgx: float, cgy: float, cgz: float, vbx: float, vby: float, vbz: float,
+               ox: float, oy: float, oz: float, cd0: float, dw: float, delta_w):
+    """Force, moment and wake of one wing from _wing_set in plain floats."""
+    cx, cz, base_slope, inv_poa, q_fac, mc, zl, st, cm0, _, wake_fac, strips = w
+    slope, plate90, plateau, cp_shift = SLOPE * base_slope, PLATE_90, PLATEAU, (SEPARATED_CP - 0.25) * mc
+    blend, stall_neg, has_dw = BLEND, STALL, dw != 0.0
+    _hypot, _atan2, _exp, _sin, _cos = math.hypot, math.atan2, math.exp, math.sin, math.cos
+    if delta_w is not None:
+        d_cl, d_cm, d_cd = (x.tolist() if isinstance(x, np.ndarray) else x for x in delta_w)
+    fx_s = fy_s = fz_s = mx_s = my_s = mz_s = cl_sum = pl_sum = 0.0
+    for k, (px, py, pz, nx, ny, nz, sx, sy, sz) in enumerate(strips):
+        rx, ry, rz = px - cgx, py - cgy, pz - cgz
+        vx, vy, vz = vbx + oy * rz - oz * ry, vby + oz * rx - ox * rz, vbz + ox * ry - oy * rx
+        vc, vn = vx * cx + vz * cz, vx * nx + vy * ny + vz * nz
+        speed, alpha = _hypot(vc, vn), _atan2(-vn, vc)
+        if has_dw:
+            alpha -= dw
+            ca, sa = _cos(alpha), _sin(alpha)
+            vc, vn = speed * ca, -speed * sa
+        else:
+            ca, sa = (vc / speed, -vn / speed) if speed > 0.0 else (1.0, 0.0)
+        up, dn = _exp(min(-blend * (alpha - st), 700.0)), _exp(min(blend * (alpha + stall_neg), 700.0))  # exp stops with an error above 709
+        plate = (1.0 + up + dn) / ((1.0 + up) * (1.0 + dn))
+        one_m_p, cl_att = 1.0 - plate, slope * (alpha - zl)
+        normal = 2.0 * sa if plate90 is None else plate90 * sa / (0.56 + 0.44 * abs(sa))
+        cl, cd = one_m_p * cl_att + plate * normal * ca, cd0 + one_m_p * cl_att * cl_att * inv_poa + plate * normal * sa
+        if plateau is not None and abs(alpha) < 0.7853981633974483:
+            keep = min(abs(cl_att), plateau)
+            if keep > abs(cl):
+                cl = math.copysign(keep, alpha)
+        cl_sum, pl_sum, cm = cl_sum + cl, pl_sum + plate, cm0 * one_m_p
+        if delta_w is not None:
+            eff = 1.0 - 0.5 * plate
+            cl, cd, cm = cl + eff * d_cl[k], cd + d_cd[k], cm + eff * d_cm[k]
+        qa = q_fac * speed
+        fc, fn = -qa * (cl * vn + cd * vc), qa * (cl * vc - cd * vn)
+        fx, fy, fz = fc * cx + fn * nx, fn * ny, fc * cz + fn * nz
+        ax, ay, az = (rx - plate * cp_shift * cx, ry, rz - plate * cp_shift * cz) if cp_shift else (rx, ry, rz)
+        fx_s, fy_s, fz_s = fx_s + fx, fy_s + fy, fz_s + fz
+        mx_s, my_s, mz_s = mx_s + ay * fz - az * fy, my_s + az * fx - ax * fz, mz_s + ax * fy - ay * fx
+        if cm != 0.0:
+            mcm = qa * speed * mc * cm
+            mx_s, my_s, mz_s = mx_s + mcm * sx, my_s + mcm * sy, mz_s + mcm * sz
+    return fx_s, fy_s, fz_s, mx_s, my_s, mz_s, wake_fac * cl_sum * (1.0 - pl_sum / STRIPS)
+
+
+def _wings_loads_scalar(ws, cd0: float, cgx: float, cgy: float, cgz: float,
+                        vbx: float, vby: float, vbz: float, ox: float, oy: float, oz: float, wing_deltas=None):
+    """Single-state force and moment of all wings in ws, evaluating each front wing once for both its loads and its wake."""
+    wings, behind, half_dist = ws
+    n = len(wings)
+    if n == 1:
+        return _wing_eval(wings[0], cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz, cd0, 0.0, None if wing_deltas is None else wing_deltas[0])[:6]
+    spd = math.sqrt(vbx * vbx + vby * vby + vbz * vbz)
+    upstream = [[j for j in range(n) if wings[j][9] and -(behind[i][j][0] * vbx + behind[i][j][1] * vby + behind[i][j][2] * vbz) > spd * half_dist[i][j]]
+                if (spd > 0.0 and wings[i][9]) else [] for i in range(n)]
+    need_wake = {j for row in upstream for j in row}
+    fx = fy = fz = mx = my = mz = 0.0
+    wakes = [0.0] * n
+    for i in range(n):
+        if not upstream[i]:
+            fxi, fyi, fzi, mxi, myi, mzi, wk = _wing_eval(wings[i], cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz, cd0, 0.0,
+                                                          None if wing_deltas is None else wing_deltas[i])
+            fx, fy, fz, mx, my, mz = fx + fxi, fy + fyi, fz + fzi, mx + mxi, my + myi, mz + mzi
+            wakes[i] = wings[i][9] * wk
+        elif i in need_wake:
+            wakes[i] = wings[i][9] * _wing_eval(wings[i], cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz, cd0, 0.0, None)[6]
+    for i in range(n):
+        if upstream[i]:
+            dw = wings[i][9] * sum(wakes[j] for j in upstream[i])
+            fxi, fyi, fzi, mxi, myi, mzi, _ = _wing_eval(wings[i], cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz, cd0, dw,
+                                                         None if wing_deltas is None else wing_deltas[i])
+            fx, fy, fz, mx, my, mz = fx + fxi, fy + fyi, fz + fzi, mx + mxi, my + myi, mz + mzi
+    return fx, fy, fz, mx, my, mz
 
 
 def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
@@ -443,46 +493,66 @@ def wing_loads(wing, cg, v_body, omega, cd0, downwash=0.0, strip_delta=None):
     v_body, omega: [..., 3], for a batch of states. downwash: rad, [...] or a number, the angle that the wings ahead turn the airflow down by.
     strip_delta: optional (d_cl, d_cm, d_cd) arrays of shape (STRIPS,) from control-surface deflections.
     Also returns the downwash [...] of this wing on the wings behind it."""
-    delta = None if strip_delta is None else [np.asarray(x)[None] for x in strip_delta]
-    force, moment, wake = _wing_set_loads(_wing_set((_geom_key(wing),), (_foil_key(wing),)), getattr(wing, "cm0", 0.0), cg, np.asarray(v_body, float),
-                                          np.asarray(omega, float), cd0, np.asarray(downwash, float)[..., None], delta)
-    return force[..., 0, :], moment[..., 0, :], wake[..., 0]
+    w = _wing_set((_geom_key(wing),), (_foil_key(wing),))[0][0]
+    cg3 = cg.tolist() if isinstance(cg, np.ndarray) else (float(cg[0]), float(cg[1]), float(cg[2]))
+    vb, om, dw = np.asarray(v_body, float), np.asarray(omega, float), np.asarray(downwash, float)
+    if vb.ndim == 1 and om.ndim == 1 and dw.ndim == 0:
+        r = _wing_eval(w, *cg3, *vb.tolist(), *om.tolist(), float(cd0), float(dw), strip_delta)
+        return np.array(r[:3]), np.array(r[3:6]), np.float64(r[6])
+    b = np.broadcast_shapes(vb.shape[:-1], om.shape[:-1], dw.shape)
+    arr = np.array([_wing_eval(w, *cg3, *v, *o, float(cd0), d, strip_delta) for v, o, d in zip(
+        np.broadcast_to(vb, (*b, 3)).reshape(-1, 3).tolist(), np.broadcast_to(om, (*b, 3)).reshape(-1, 3).tolist(), np.broadcast_to(dw, b).reshape(-1).tolist())])
+    return arr[:, :3].reshape(*b, 3), arr[:, 3:6].reshape(*b, 3), arr[:, 6].reshape(b)
 
 
 def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
     """Force and moment about the CG of all the wings, each with the downwash of the wings ahead of it in the airflow."""
-    v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
-    g = _wing_set(tuple(_geom_key(w) for w in spec.wings), tuple(_foil_key(w) for w in spec.wings))
-    cm0 = np.array([getattr(w, "cm0", 0.0) for w in spec.wings])[:, None]
-    downwash = None
-    if len(spec.wings) > 1:
-        # the downwash turns the airflow down: a panel with dihedral d sees cos(d) of it, a vertical fin none. The wake of a
-        # panel with dihedral d turns the airflow down by cos(d) of its angle: a vertical fin turns it sideways.
-        # Only a wing well upstream (within 60 deg of the airflow) puts its wake on w: side-by-side panels do not.
-        speed = np.linalg.norm(v_body, axis=-1)[..., None, None]
-        ahead = -(g["behind"] @ v_body[..., None, :, None])[..., 0] > 0.5 * speed * g["distance"]  # [..., wing, other]
-        if ahead.any():
-            wake = g["level"] * _wing_set_loads(g, cm0, cg, v_body, omega, spec.cd0)[2]
-            downwash = g["level"] * np.where(ahead, wake[..., None, :], 0.0).sum(-1)
-    delta = None if wing_deltas is None else [np.array(x) for x in zip(*wing_deltas)]
-    force, moment, _ = _wing_set_loads(g, cm0, cg, v_body, omega, spec.cd0, downwash, delta)
-    return force.sum(-2), moment.sum(-2)
+    ws = _spec_wing_set(spec)
+    cg3 = cg.tolist() if isinstance(cg, np.ndarray) else (float(cg[0]), float(cg[1]), float(cg[2]))
+    vb, om = np.asarray(v_body, float), np.asarray(omega, float)
+    if vb.ndim == 1 and om.ndim == 1:
+        r = _wings_loads_scalar(ws, spec.cd0, *cg3, *vb.tolist(), *om.tolist(), wing_deltas)
+        return np.array(r[:3]), np.array(r[3:6])
+    b = np.broadcast_shapes(vb.shape[:-1], om.shape[:-1])
+    arr = np.array([_wings_loads_scalar(ws, spec.cd0, *cg3, *v, *o, wing_deltas) for v, o in zip(
+        np.broadcast_to(vb, (*b, 3)).reshape(-1, 3).tolist(), np.broadcast_to(om, (*b, 3)).reshape(-1, 3).tolist())])
+    return arr[:, :3].reshape(*b, 3), arr[:, 3:6].reshape(*b, 3)
 
 
 def rotor_table(vehicle):
-    """The arrays of the rotors that loads reads at each call: positions, axes, spins, derate * k_t, k_q, rotor inertia, pitch.
-    A plant that calls loads at each step passes the table once made."""
-    spec, p = vehicle.spec, vehicle.prop
-    props = getattr(vehicle, "props", None)
-    if props is None:
-        k_t, k_q, j_r = p.k_t, p.k_q, p.rotor_inertia
-    else:
-        k_t = np.array([pr.k_t for pr in props])
-        k_q = np.array([pr.k_q for pr in props])
-        j_r = np.array([pr.rotor_inertia for pr in props])
-    pitch = np.array([pr.pitch for pr in props]) if props is not None and hasattr(props[0], "pitch") else spec.prop_pitch
-    return (np.array([x.position for x in spec.rotors]), np.array([x.axis for x in spec.rotors]),
-            np.array([x.spin for x in spec.rotors], dtype=float), vehicle.derate * k_t, k_q, j_r, pitch)
+    """Precomputed per-rotor constants that loads reads at each call. A plant that calls loads at each step passes it once made."""
+    spec, p, props = vehicle.spec, vehicle.prop, getattr(vehicle, "props", None)
+    has_pitch = props is not None and len(props) > 0 and hasattr(props[0], "pitch")
+    return tuple((*map(float, r.position), *map(float, r.axis), d_kt := float(vehicle.derate[i]) * float(pr.k_t),
+                  d_kt * 2.0 * math.pi / (ZERO_THRUST_ADVANCE * (float(pr.pitch) if has_pitch else float(spec.prop_pitch))),
+                  float(r.spin) * float(pr.k_q), float(r.spin) * float(pr.rotor_inertia))
+                 for i, r in enumerate(spec.rotors) for pr in (p if props is None else props[i],))
+
+
+def _loads_scalar(spec, cgx: float, cgy: float, cgz: float, vbx: float, vby: float, vbz: float,
+                  ox: float, oy: float, oz: float, rotor, rotor_accel, rotor_axes, wing_deltas, table, wing_set):
+    """Single-state force and moment about the CG in plain floats."""
+    fx = fy = fz = mx = my = mz = 0.0
+    has_wings = bool(spec.wings)
+    if table:
+        for i, (px, py, pz, ax, ay, az, d_kt, inflow_c, s_kq, s_jr) in enumerate(table):
+            if rotor_axes is not None:
+                ax, ay, az = rotor_axes[i]
+            w = rotor[i]
+            w2, rx, ry, rz = w * w, px - cgx, py - cgy, pz - cgz
+            t = d_kt * w2
+            if has_wings:
+                axial = (vbx + oy * rz - oz * ry) * ax + (vby + oz * rx - ox * rz) * ay + (vbz + ox * ry - oy * rx) * az
+                t = max(t - inflow_c * w * axial, 0.0)
+            react = s_kq * w2 + (s_jr * rotor_accel[i] if rotor_accel is not None else 0.0)
+            tx, ty, tz = t * ax, t * ay, t * az
+            fx, fy, fz = fx + tx, fy + ty, fz + tz
+            mx, my, mz = mx + ry * tz - rz * ty - react * ax, my + rz * tx - rx * tz - react * ay, mz + rx * ty - ry * tx - react * az
+    if has_wings:
+        wfx, wfy, wfz, wmx, wmy, wmz = _wings_loads_scalar(wing_set, spec.cd0, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz, wing_deltas)
+        dc = -0.5 * RHO * spec.body_drag_area * math.sqrt(vbx * vbx + vby * vby + vbz * vbz)
+        fx, fy, fz, mx, my, mz = fx + wfx + dc * vbx, fy + wfy + dc * vby, fz + wfz + dc * vbz, mx + wmx, my + wmy, mz + wmz
+    return fx, fy, fz, mx, my, mz
 
 
 def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, wing_deltas=None, table=None):
@@ -492,24 +562,20 @@ def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, w
     wing_deltas: optional list of per-wing (d_cl, d_cm, d_cd) tuples from control surfaces.
     table: rotor_table(vehicle), when the caller has it."""
     spec = vehicle.spec
-    v_body, omega = np.asarray(v_body, float), np.asarray(omega, float)
-    if spec.rotors:
-        position, axis, spin, derated_k_t, k_q, j_r, pitch = rotor_table(vehicle) if table is None else table
-        r = position - cg
-        axis = axis if rotor_axes is None else np.asarray(rotor_axes, float)
-        thrust = derated_k_t * rotor**2
-        if spec.wings:  # axial airflow lowers the thrust. Vehicles without a wing keep the static thrust (the stage 1 plant).
-            axial = ((v_body[..., None, :] + cross(omega[..., None, :], r)) * axis).sum(-1)
-            thrust = np.maximum(thrust - derated_k_t * rotor * axial * 2 * np.pi / (ZERO_THRUST_ADVANCE * pitch), 0.0)
-        reaction = spin * (k_q * rotor**2 + j_r * rotor_accel)
-        force = (thrust[..., None] * axis).sum(-2)
-        moment = (cross(r, thrust[..., None] * axis) - reaction[..., None] * axis).sum(-2)
-    else:
-        shape = np.broadcast_shapes(v_body.shape[:-1], omega.shape[:-1])
-        force = np.zeros((*shape, 3))
-        moment = np.zeros((*shape, 3))
-    if spec.wings:
-        wing_force, wing_moment = wings_loads(spec, cg, v_body, omega, wing_deltas)
-        force = force + wing_force - 0.5 * RHO * spec.body_drag_area * np.linalg.norm(v_body, axis=-1, keepdims=True) * v_body
-        moment = moment + wing_moment
-    return force, moment
+    vb, om, rot, ra = np.asarray(v_body, float), np.asarray(omega, float), np.asarray(rotor, float), np.asarray(rotor_accel, float)
+    cg3 = cg.tolist() if isinstance(cg, np.ndarray) else (float(cg[0]), float(cg[1]), float(cg[2]))
+    tbl = (rotor_table(vehicle) if table is None else table) if spec.rotors else None
+    ws = _spec_wing_set(spec) if spec.wings else None
+    axes_l = rotor_axes.tolist() if isinstance(rotor_axes, np.ndarray) else rotor_axes
+    if vb.ndim == 1 and om.ndim == 1 and rot.ndim <= 1 and ra.ndim <= 1:
+        r_l = rot.tolist() if tbl else None
+        ra_l = (None if (ra.ndim == 0 and float(ra) == 0.0) else ([float(ra)] * len(tbl) if ra.ndim == 0 else ra.tolist())) if tbl else None
+        r = _loads_scalar(spec, *cg3, *vb.tolist(), *om.tolist(), r_l, ra_l, axes_l, wing_deltas, tbl, ws)
+        return np.array(r[:3]), np.array(r[3:6])
+    b = np.broadcast_shapes(vb.shape[:-1], om.shape[:-1], *(rot.shape[:-1],) if tbl else (), *(ra.shape[:-1],) if (tbl and ra.ndim > 1) else ())
+    n_r, vb_b = len(tbl) if tbl else 0, np.broadcast_to(vb, (*b, 3)).reshape(-1, 3).tolist()
+    om_b = np.broadcast_to(om, (*b, 3)).reshape(-1, 3).tolist()
+    r_b = np.broadcast_to(rot, (*b, n_r)).reshape(-1, n_r).tolist() if tbl else [None] * len(vb_b)
+    ra_b = [None] * len(vb_b) if (not tbl or (ra.ndim == 0 and float(ra) == 0.0)) else np.broadcast_to(ra, (*b, n_r)).reshape(-1, n_r).tolist()
+    arr = np.array([_loads_scalar(spec, *cg3, *v, *o, r, a, axes_l, wing_deltas, tbl, ws) for v, o, r, a in zip(vb_b, om_b, r_b, ra_b)])
+    return arr[:, :3].reshape(*b, 3), arr[:, 3:6].reshape(*b, 3)

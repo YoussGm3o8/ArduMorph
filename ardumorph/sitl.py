@@ -5,7 +5,6 @@ layout, a payload that can drop in flight and optional arm bending modes.
 The built-in SITL frames have none of these.
 """
 
-import json
 import math
 import os
 import socket
@@ -147,6 +146,13 @@ class _HeliRotor:
         self.beta = np.zeros(2)  # tip-path plane tilt from the shaft: right, back (rad)
         self.rotor = 0.0  # rad/s
         self.moment = np.zeros(3)
+        self._col_lo = float(self.params["H_COL_ANG_MIN"])
+        self._col_span = float(self.params["H_COL_ANG_MAX"]) - self._col_lo
+        self._col_pwm = (float(self.params["H_COL_MIN"]), 1.0 / (float(self.params["H_COL_MAX"]) - float(self.params["H_COL_MIN"])))
+        self._rsc_inv = 1.0 / (10.0 * float(self.params["H_RSC_SETPOINT"]))
+        self._cyc_scale = h.cyclic_max * 4500.0 / h.cyc_max
+        self._torque_den = 2.0 * physics.RHO * self.area
+        self._theta_scale = self.t_max / h.collective_max
 
     def _theta(self, col):
         lo, hi = self.params["H_COL_ANG_MIN"], self.params["H_COL_ANG_MAX"]
@@ -173,22 +179,30 @@ class _HeliRotor:
 
     def step(self, pwm, dt, v_body, omega):
         """Force and moment about the CG (body frame)."""
-        target = np.array([(pwm[0] - 1500) / 450, (pwm[1] - 1500) / 450,  # H1: PWM = 1500 + 500 x 2 x 0.45 x output (AP_MotorsHeli_Swash)
-                           (pwm[2] - self.params["H_COL_MIN"]) / (self.params["H_COL_MAX"] - self.params["H_COL_MIN"]),
-                           (pwm[3] - 1500) / 500])
-        self.servo += (target - self.servo) * min(dt / self.h.servo_tau, 1.0)
-        rsc = (pwm[7] - 1000) / 1000 / (self.params["H_RSC_SETPOINT"] / 100)
-        self.rotor += (self.omega0 * min(max(rsc, 0.0), 1.0) - self.rotor) * min(dt / HELI_SPOOL_TAU, 1.0)
+        a = min(dt / self.h.servo_tau, 1.0)
+        s0, s1, s2, s3 = self.servo.tolist()
+        col_lo, col_inv = self._col_pwm
+        s0, s1 = s0 + ((pwm[0] - 1500.0) / 450.0 - s0) * a, s1 + ((pwm[1] - 1500.0) / 450.0 - s1) * a
+        s2, s3 = s2 + ((pwm[2] - col_lo) * col_inv - s2) * a, s3 + ((pwm[3] - 1500.0) / 500.0 - s3) * a
+        self.servo[0], self.servo[1], self.servo[2], self.servo[3] = s0, s1, s2, s3
+        rsc = min(max((pwm[7] - 1000.0) * self._rsc_inv, 0.0), 1.0)
+        self.rotor += (self.omega0 * rsc - self.rotor) * min(dt / HELI_SPOOL_TAU, 1.0)
         n = self.rotor / self.omega0
-        cyclic = self.servo[:2] * self.h.cyclic_max * 4500 / self.h.cyc_max * n * n
-        # the tip-path plane follows the cyclic with the flapping lag and stays behind the body rotation
-        self.beta += ((cyclic - self.beta) / self.tau_flap - omega[:2]) * dt
-        thrust = self.thrust(self.servo[2], -v_body[2], self.rotor)
-        rotor_force = thrust * np.array([-self.beta[1], self.beta[0], -1.0])
-        tail = self.t_tail * n * n * self.servo[3]
-        yaw = tail * self.tail_arm - self.tail_damp * omega[2] - self.torque(thrust, self.rotor)
-        self.moment = aero.cross(self.hub, rotor_force) + np.array([self.hub_k * n * n * self.beta[0], self.hub_k * n * n * self.beta[1], yaw])
-        return rotor_force + np.array([0.0, -tail, 0.0]), self.moment
+        n2 = n * n
+        cs, inv_tf = self._cyc_scale * n2, 1.0 / self.tau_flap
+        b0, b1 = self.beta.tolist()
+        ox, oy, oz = omega if isinstance(omega, tuple) else omega.tolist()
+        b0, b1 = b0 + ((s0 * cs - b0) * inv_tf - ox) * dt, b1 + ((s1 * cs - b1) * inv_tf - oy) * dt
+        self.beta[0], self.beta[1] = b0, b1
+        thrust = self._theta_scale * n2 * math.radians(self._col_lo + s2 * self._col_span) + self.heave * n * v_body[2]
+        rfx, rfy, rfz = -thrust * b1, thrust * b0, -thrust
+        tail = self.t_tail * n2 * s3
+        t_abs = abs(thrust)
+        yaw = tail * self.tail_arm - self.tail_damp * oz - t_abs * math.sqrt(t_abs / self._torque_den) / (max(self.rotor, 1.0) * physics.FIGURE_OF_MERIT)
+        hx, hy, hz = self.hub.tolist()
+        mx, my, mz = hy * rfz - hz * rfy + self.hub_k * n2 * b0, hz * rfx - hx * rfz + self.hub_k * n2 * b1, hx * rfy - hy * rfx + yaw
+        self.moment[0], self.moment[1], self.moment[2] = mx, my, mz
+        return (rfx, rfy - tail, rfz), (mx, my, mz)
 
 
 def _rotation(q):
@@ -253,21 +267,26 @@ class Airframe:
                 flex_hz = min(flex * physics.FLEX_HZ_M / vehicle.arm_length, 0.45 * SENSOR_HZ)
         self.phase = np.zeros(len(vehicle.spec.rotors))
         self.vehicle, self.prop, self.spec = vehicle, vehicle.prop, vehicle.spec
-        if vehicle.props is not None:
-            self._volts = np.array([pr.volts for pr in vehicle.props])
-            self._kv = np.array([pr.kv for pr in vehicle.props])
-            self._res = np.array([pr.resistance for pr in vehicle.props])
-            self._i0 = np.array([pr.no_load_current for pr in vehicle.props])
-            self._kq = np.array([pr.k_q for pr in vehicle.props])
-            self._jr = np.array([pr.rotor_inertia for pr in vehicle.props])
-        else:
-            p = vehicle.prop
-            self._volts, self._kv, self._res, self._i0, self._kq, self._jr = p.volts, p.kv, p.resistance, p.no_load_current, p.k_q, p.rotor_inertia
+        n_r = len(self.spec.rotors)
+        props = [vehicle.prop] * n_r if vehicle.props is None else vehicle.props
+        self._motors = tuple((float(pr.volts), 1.0 / pr.kv, 1.0 / (pr.resistance * pr.kv),
+                              pr.no_load_current / pr.kv, float(pr.k_q), 1.0 / pr.rotor_inertia) for pr in props)
         c, s = math.cos(view_pitch), math.sin(view_pitch)
         self.to_hover = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])  # firmware body frame to hover frame (AP_AHRS_View)
         self.view_quat = np.array([math.cos(view_pitch / 2), 0.0, math.sin(view_pitch / 2), 0.0])
+        self._vc, self._vs, self._vw, self._vy = c, s, math.cos(view_pitch / 2), math.sin(view_pitch / 2)
         self.flex_hz = flex_hz
-        self._rotor_table = aero.rotor_table(vehicle) if self.spec.rotors else None
+        self._rotor_table = aero.rotor_table(vehicle) if n_r else None
+        self._wing_set = aero._spec_wing_set(self.spec) if self.spec.wings else None
+        control = vehicle.max.ka * vehicle.max.inertia
+        c_max = float(max(control[0], control[1]))
+        g_base = physics.G * vehicle.arm_length * 0.15
+        self._gust_unit = tuple(g_base * min(float(control[i]) / c_max, 1.0) for i in range(3))
+        self._gust_dt = None
+        self._vib_inv = (1.0 / (2.0 * math.pi * vehicle.min.hover_hz) ** 2 / math.sqrt(n_r)) if n_r else 0.0
+        self._noise_unit = math.sqrt(IMU_HZ * sim.DT)
+        main_w = max(self.spec.wings, key=lambda w: w.area) if self.spec.wings else None
+        self._wheel_arm = (WHEELS * main_w.area / main_w.span) if main_w is not None else 0.0
         self.set_payload(payload)
         self.pos, self.vel = np.zeros(3), np.zeros(3)
         self.wind = np.zeros(3)  # m/s, NED velocity of the air mass (a gust test sets it in flight)
@@ -297,6 +316,7 @@ class Airframe:
         fn_to_ch = _channel_map(servo_params)
         self.servo_functions = fn_to_ch
         self._base_axes = np.array([r.axis for r in spec.rotors], dtype=float) if spec.rotors else np.zeros((0, 3))
+        self._base_axes_l = [tuple(row) for row in self._base_axes.tolist()]
         self.rotor_axes = self._base_axes.copy()
 
         # Rotor motor PWM channels in spec.rotors order
@@ -317,6 +337,10 @@ class Airframe:
         if 70 in fn_to_ch and (not spec.rotors or (spec.vtol is not None and spec.vtol.kind == "quadplane")):
             self._cruise_ch = fn_to_ch[70]
             self._cruise_prop = aero.forward_prop(self.vehicle, self.prop)
+            cp = self._cruise_prop
+            pitch = cp.pitch if cp.pitch > 0 else spec.prop_pitch
+            self._cruise_c = (cp.volts, 1.0 / cp.kv, 1.0 / (cp.resistance * cp.kv), cp.no_load_current / cp.kv,
+                              cp.k_q, 1.0 / cp.rotor_inertia, cp.k_t, 2.0 * math.pi / (aero.ZERO_THRUST_ADVANCE * pitch))
 
         # Tricopter tail yaw servo (k_motor7 = 39)
         self._yaw_servo: tuple[int, _ServoActuator, float] | None = None
@@ -380,6 +404,14 @@ class Airframe:
             max_rad = vn.max_deflection if vn else math.radians(30.0)
             tau = vn.tau_servo if vn else DEFAULT_SERVO_TAU
             self._vane_servos = [_ServoActuator(fn_to_ch[33 + k], lo=-max_rad, hi=max_rad, tau=tau) for k in range(4) if (33 + k) in fn_to_ch]
+            d_prop = spec.prop_diameter
+            area = vn.area if vn else 0.35 * d_prop**2
+            aspect = vn.aspect if vn else 1.5
+            a_v = 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
+            self._vane_arm = vn.arm if vn else 0.6 * d_prop
+            self._vane_q_per_t = 0.5 * area * a_v / (math.pi * (0.5 * d_prop) ** 2)
+            self._vane_kt = tuple(float(self.vehicle.derate[i] * (self.prop.k_t if self.vehicle.props is None else self.vehicle.props[i].k_t))
+                                  for i in range(len(spec.rotors)))
 
         # Fixed-wing control surfaces
         self._surface_items: list[dict] = []
@@ -398,6 +430,9 @@ class Airframe:
             if pair and not (s.kind == "ruddervator" and abs(w.position[1]) > 1e-3) and all(fn in fn_to_ch for fn in pair):
                 # elevon, or one centered V-tail wing: its left half is the first function, its right half the second
                 item["act_l"], item["act_r"] = act(pair[0]), act(pair[1])
+                lm, rm = item["left_mask"].tolist(), item["right_mask"].tolist()
+                item["l_strips"] = tuple((k, -lm[k] * cl_delta, -lm[k] * cm_delta, lm[k] * 0.9 * s.chord_fraction) for k in range(aero.STRIPS) if lm[k])
+                item["r_strips"] = tuple((k, -rm[k] * cl_delta, -rm[k] * cm_delta, rm[k] * 0.9 * s.chord_fraction) for k in range(aero.STRIPS) if rm[k])
             else:
                 fn = {"aileron": 4, "elevator": 19, "rudder": 21}.get(s.kind)
                 if s.kind == "ruddervator":
@@ -405,28 +440,36 @@ class Airframe:
                 if fn not in fn_to_ch:
                     continue
                 item["act"] = act(fn)
-                if s.kind == "rudder":
-                    item["sign"] = 1.0 if normal_s[0, 1] <= 0.0 else -1.0
+                if s.kind == "aileron":
+                    lm, rm, ml = item["left_mask"].tolist(), item["right_mask"].tolist(), mask.tolist()
+                    item["strips"] = tuple((k, (lm[k] - rm[k]) * cl_delta, (lm[k] - rm[k]) * cm_delta, ml[k] * 0.9 * s.chord_fraction)
+                                           for k in range(aero.STRIPS) if ml[k])
+                else:
+                    sign = (1.0 if normal_s[0, 1] <= 0.0 else -1.0) if s.kind == "rudder" else -1.0
+                    if s.kind == "rudder":
+                        item["sign"] = sign
+                    ml = mask.tolist()
+                    item["strips"] = tuple((k, ml[k] * cl_delta * sign, ml[k] * cm_delta * sign, ml[k] * 0.9 * s.chord_fraction)
+                                           for k in range(aero.STRIPS) if ml[k])
             self._surface_items.append(item)
 
-    def _step_actuators(self, pwm, dt: float):
+    def _step_actuators(self, pwm, dt: float, raw: bool = False):
         """Advance all servo actuators and return (rotor_axes_or_None, wing_deltas_or_None)."""
         axes = None
         if self._yaw_servo is not None or self._bicopter_servos or self._tilt_servos:
-            axes = self._base_axes.copy()
+            axes, ra = list(self._base_axes_l), self.rotor_axes
             if self._yaw_servo is not None:
                 idx, act, sign = self._yaw_servo
-                ang = act.step(pwm, dt)
-                axes[idx] = _rot_x(sign * ang) @ self._base_axes[idx]
-            for idx, act in self._bicopter_servos:
-                ang = act.step(pwm, dt)
-                axes[idx] = _rot_y(ang) @ self._base_axes[idx]
-            for idxs, act in self._tilt_servos:
-                ang = act.step(pwm, dt)
-                rot_t = _rot_y(-ang)
+                ang = sign * act.step(pwm, dt)
+                c, s = math.cos(ang), math.sin(ang)
+                bx, by, bz = self._base_axes_l[idx]
+                axes[idx] = ra[idx, 0], ra[idx, 1], ra[idx, 2] = bx, c * by - s * bz, s * by + c * bz
+            for idxs, act, sgn in [([i], a, 1.0) for i, a in self._bicopter_servos] + [(ii, a, -1.0) for ii, a in self._tilt_servos]:
+                ang = sgn * act.step(pwm, dt)
+                c, s = math.cos(ang), math.sin(ang)
                 for idx in idxs:
-                    axes[idx] = rot_t @ self._base_axes[idx]
-            self.rotor_axes = axes
+                    bx, by, bz = self._base_axes_l[idx]
+                    axes[idx] = ra[idx, 0], ra[idx, 1], ra[idx, 2] = c * bx + s * bz, by, -s * bx + c * bz
 
         for act in self._vane_servos:
             act.step(pwm, dt)
@@ -434,79 +477,44 @@ class Airframe:
         wing_deltas = None
         if self._surface_items:
             n_w = len(self.spec.wings)
-            d_cl = [np.zeros(aero.STRIPS) for _ in range(n_w)]
-            d_cm = [np.zeros(aero.STRIPS) for _ in range(n_w)]
-            d_cd = [np.zeros(aero.STRIPS) for _ in range(n_w)]
+            d_cl, d_cm, d_cd = ([[0.0] * aero.STRIPS for _ in range(n_w)] for _ in range(3))
             for item in self._surface_items:
                 wi = item["wing"]
-                kind = item["kind"]
-                cl_d, cm_d, cf = item["cl_delta"], item["cm_delta"], item["chord_fraction"]
-                if kind == "aileron":
-                    ang = item["act"].step(pwm, dt)
-                    lm, rm = item["left_mask"], item["right_mask"]
-                    d_cl[wi] += lm * cl_d * ang
-                    d_cl[wi] -= rm * cl_d * ang
-                    d_cm[wi] += lm * cm_d * ang
-                    d_cm[wi] -= rm * cm_d * ang
-                    drag_d = 0.9 * cf * math.sin(ang) ** 2
-                    d_cd[wi] += item["mask"] * drag_d
-                elif kind == "elevon" or "act_l" in item:  # elevons and the halves of a centered V-tail
-                    ang_l = item["act_l"].step(pwm, dt)
-                    ang_r = item["act_r"].step(pwm, dt)
-                    lm, rm = item["left_mask"], item["right_mask"]
-                    d_cl[wi] += lm * cl_d * (-ang_l)
-                    d_cl[wi] += rm * cl_d * (-ang_r)
-                    d_cm[wi] += lm * cm_d * (-ang_l)
-                    d_cm[wi] += rm * cm_d * (-ang_r)
-                    d_cd[wi] += lm * 0.9 * cf * math.sin(ang_l) ** 2
-                    d_cd[wi] += rm * 0.9 * cf * math.sin(ang_r) ** 2
-                elif kind == "rudder":
-                    ang = item["act"].step(pwm, dt) * item["sign"]
-                    m = item["mask"]
-                    d_cl[wi] += m * cl_d * ang
-                    d_cm[wi] += m * cm_d * ang
-                    d_cd[wi] += m * 0.9 * cf * math.sin(ang) ** 2
-                else:  # elevator, ruddervator: positive PWM = trailing edge UP = negative aerodynamic delta
-                    ang = item["act"].step(pwm, dt)
-                    m = item["mask"]
-                    d_cl[wi] += m * cl_d * (-ang)
-                    d_cm[wi] += m * cm_d * (-ang)
-                    d_cd[wi] += m * 0.9 * cf * math.sin(ang) ** 2
+                cl_w, cm_w, cd_w = d_cl[wi], d_cm[wi], d_cd[wi]
+                pairs = ((item["act_l"], item["l_strips"]), (item["act_r"], item["r_strips"])) if "act_l" in item else ((item["act"], item["strips"]),)
+                for act, strips in pairs:
+                    ang = act.step(pwm, dt)
+                    if ang:
+                        s2 = math.sin(ang) ** 2
+                        for k, cl_k, cm_k, cd_k in strips:
+                            cl_w[k] += cl_k * ang
+                            cm_w[k] += cm_k * ang
+                            cd_w[k] += cd_k * s2
             wing_deltas = [(d_cl[i], d_cm[i], d_cd[i]) for i in range(n_w)]
-        return axes, wing_deltas
+            if not raw:
+                wing_deltas = [(np.array(a), np.array(b), np.array(c)) for a, b, c in wing_deltas]
+        return (axes if raw else (self.rotor_axes if axes is not None else None)), wing_deltas
 
-    def _step_cruise_motor(self, pwm, dt: float, v_body: np.ndarray) -> np.ndarray:
-        """Advance forward cruise motor (k_throttle = 70) and return body-frame thrust force [Fx, 0, 0]."""
+    def _step_cruise_motor(self, pwm, dt: float, v_body) -> float:
+        """Advance forward cruise motor (k_throttle = 70) and return forward thrust Fx (N)."""
         raw = float(pwm[self._cruise_ch]) if self._cruise_ch < len(pwm) else 1000.0
-        duty = max(0.0, min(1.0, (raw - 1000.0) / 1000.0))
-        cp = self._cruise_prop
-        torque = ((duty * cp.volts - self.cruise_rotor / cp.kv) / cp.resistance - cp.no_load_current) / cp.kv
-        pitch = cp.pitch if cp.pitch > 0 else self.spec.prop_pitch
-        net = torque - float(aero.inflow_torque(cp.k_q, self.cruise_rotor, float(v_body[0]), pitch))
-        self.cruise_rotor = max(self.cruise_rotor + (net / cp.rotor_inertia) * dt, 0.0)
-        thrust = cp.k_t * self.cruise_rotor**2
-        thrust = max(thrust - cp.k_t * self.cruise_rotor * float(v_body[0]) * 2.0 * math.pi / (aero.ZERO_THRUST_ADVANCE * pitch), 0.0)
-        return np.array([thrust, 0.0, 0.0])
+        duty = min(max((raw - 1000.0) * 0.001, 0.0), 1.0)
+        volts, inv_kv, inv_rk, i0_kv, kq, inv_jr, kt, inflow_k = self._cruise_c
+        w = self.cruise_rotor
+        q_stat = kq * w * w
+        drop = min(aero.TORQUE_DROP * kq * w * max(v_body[0], 0.0) * inflow_k, aero.TORQUE_DROP * q_stat)
+        net = (duty * volts - w * inv_kv) * inv_rk - i0_kv - (q_stat - drop)
+        self.cruise_rotor = w = max(w + net * inv_jr * dt, 0.0)
+        return max(kt * w * (w - v_body[0] * inflow_k), 0.0)
 
-    def _vane_loads(self) -> tuple[np.ndarray, np.ndarray]:
+    def _vane_loads(self, rotor_l):
         """Force and moment about CG from the 4 prop-wash vanes of SingleCopter (8) or CoaxCopter (9)."""
-        spec = self.spec
-        vn, d_prop = spec.vanes, spec.prop_diameter
-        area = vn.area if vn else 0.35 * d_prop**2
-        arm_v = vn.arm if vn else 0.6 * d_prop
-        aspect = vn.aspect if vn else 1.5
-        k_t = self.prop.k_t if self.vehicle.props is None else np.array([pr.k_t for pr in self.vehicle.props])
-        t_total = float(np.sum(self.vehicle.derate * k_t * self.rotor**2))
+        t_total = sum(kt * w * w for kt, w in zip(self._vane_kt, rotor_l))
         if t_total <= 1e-6:
-            return np.zeros(3), np.zeros(3)
-        v_slip = math.sqrt(t_total / (physics.RHO * math.pi * (0.5 * d_prop) ** 2))
-        a_v = 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
-        q_s = 0.5 * physics.RHO * v_slip**2 * area * a_v
-        d0, d1, d2, d3 = (act.angle for act in self._vane_servos)
-        f0, f1, f2, f3 = q_s * d0, q_s * d1, q_s * d2, q_s * d3
-        force = np.array([f1 - f3, f2 - f0, 0.0])
-        moment = np.array([arm_v * (f0 - f2), arm_v * (f1 - f3), -0.5 * arm_v * (f0 + f1 + f2 + f3)])
-        return force, moment
+            return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        q_s, arm_v = t_total * self._vane_q_per_t, self._vane_arm
+        f0, f1, f2, f3 = (q_s * act.angle for act in self._vane_servos)
+        return f1 - f3, f2 - f0, 0.0, arm_v * (f0 - f2), arm_v * (f1 - f3), -0.5 * arm_v * (f0 + f1 + f2 + f3)
 
     def __getstate__(self):  # worker processes (upset.check) get a copy: a lock does not pickle
         state = self.__dict__.copy()
@@ -535,145 +543,197 @@ class Airframe:
 
     def _flex_step(self, accel, dt):
         if self._flex_dt != dt:
-            wf = 2 * math.pi * self.flex_hz
+            wf = 2.0 * math.pi * self.flex_hz
             m = np.array([[0, 1, 0], [-wf * wf, -2 * FLEX_DAMPING * wf, 2 * FLEX_DAMPING * FLEX_GAIN], [0, 0, 0]])
             self._flex_matrix = sim.expm(m * dt)
+            fm = self._flex_matrix.tolist()
+            self._fm = (fm[0][0], fm[0][1], fm[0][2], fm[1][0], fm[1][1], fm[1][2])
             self._flex_dt = dt
-        state = np.column_stack([self.flex, accel]) @ self._flex_matrix.T
-        self.flex = state[:, :2]
+        m00, m01, m02, m10, m11, m12 = self._fm
+        fl, (ax, ay, az) = self.flex, accel
+        (d0, r0), (d1, r1), (d2, r2) = fl.tolist()
+        nr0, nr1, nr2 = m10 * d0 + m11 * r0 + m12 * ax, m10 * d1 + m11 * r1 + m12 * ay, m10 * d2 + m11 * r2 + m12 * az
+        fl[0, 0], fl[0, 1] = m00 * d0 + m01 * r0 + m02 * ax, nr0
+        fl[1, 0], fl[1, 1] = m00 * d1 + m01 * r1 + m02 * ay, nr1
+        fl[2, 0], fl[2, 1] = m00 * d2 + m01 * r2 + m02 * az, nr2
+        return nr0, nr1, nr2
 
     def step(self, pwm, dt):
+        pwm_l = pwm.tolist() if isinstance(pwm, np.ndarray) else pwm
+        q, pos, vel, wind, om = self.quat, self.pos, self.vel, self.wind, self.omega
+        w, x, y, z = q.tolist() if isinstance(q, np.ndarray) else q
+        xx, yy, zz, xy, xz, yz = x * x, y * y, z * z, x * y, x * z, y * z
+        wx_q, wy_q, wz_q = w * x, w * y, w * z
+        r00, r01, r02 = 1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz_q), 2.0 * (xz + wy_q)
+        r10, r11, r12 = 2.0 * (xy + wz_q), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx_q)
+        r20, r21, r22 = 2.0 * (xz - wy_q), 2.0 * (yz + wx_q), 1.0 - 2.0 * (xx + yy)
+
+        px, py, pz = pos.tolist() if isinstance(pos, np.ndarray) else pos
+        vx, vy, vz = vel.tolist() if isinstance(vel, np.ndarray) else vel
+        wx, wy, wz = wind.tolist() if isinstance(wind, np.ndarray) else wind
+        ox, oy, oz = om.tolist() if isinstance(om, np.ndarray) else om
+        dvx, dvy, dvz = vx - wx, vy - wy, vz - wz
+        vbx, vby, vbz = r00 * dvx + r10 * dvy + r20 * dvz, r01 * dvx + r11 * dvy + r21 * dvz, r02 * dvx + r12 * dvy + r22 * dvz
+
+        rough, n_r, rot_l = self.rough, len(self._motors), None
         if self.heli is not None:
-            rot = _rotation(self.quat)
-            force_body, moment = self.heli.step(pwm, dt, rot.T @ (self.vel - self.wind), self.omega)
+            (fx, fy, fz), (mx, my, mz) = self.heli.step(pwm_l, dt, (vbx, vby, vbz), (ox, oy, oz))
         else:
-            if self._has_actuators:
-                if len(self.rotor) > 0:
-                    raw_m = np.array([pwm[ch] if ch < len(pwm) else 1000.0 for ch in self._motor_ch], dtype=float)
-                    duty = np.clip((raw_m - 1000.0) / 1000.0, 0.0, 1.0)
+            ra_l = None
+            if n_r > 0:
+                n_p = len(pwm_l)
+                if self._has_actuators:
+                    duty = [min(max((pwm_l[ch] - 1000.0) * 0.001 if ch < n_p else 0.0, 0.0), 1.0) for ch in self._motor_ch]
                 else:
-                    duty = np.zeros(0, dtype=float)
-            else:
-                duty = np.clip((np.asarray(pwm[: len(self.rotor)], dtype=float) - 1000) / 1000, 0, 1)
-            if len(self.rotor) > 0:
-                if self.delay_s > 0:
+                    duty = [min(max((pwm_l[i] - 1000.0) * 0.001, 0.0), 1.0) for i in range(n_r)]
+                if self.delay_s > 0.0:
                     steps = max(0, int(round(self.delay_s / dt)))
                     if self._delay_dt != dt:
-                        self._delay_queue = deque([np.zeros_like(duty) for _ in range(steps)], maxlen=steps + 1)
+                        self._delay_queue = deque([[0.0] * n_r for _ in range(steps)], maxlen=steps + 1)
                         self._delay_dt = dt
                     if steps > 0:
                         self._delay_queue.append(duty)
                         duty = self._delay_queue.popleft()
-                volts = self._volts
-                if self.rough and self.rough.voltage_sag > 0:
-                    volts = volts * max(0.7, 1.0 - self.rough.voltage_sag * float(np.mean(duty)))
-                torque = ((duty * volts - self.rotor / self._kv) / self._res - self._i0) / self._kv
-                if self.rough and 0 <= self.rough.spindown_factor < 1:
-                    # an ESC without full active braking: a weaker negative (braking) motor torque. The propeller drag is unchanged,
-                    # and a small slow-down in hover, where the motor still drives, is not affected.
-                    torque = np.where(torque < 0, torque * self.rough.spindown_factor, torque)
-                net = torque - self._kq * self.rotor**2
-                rotor_accel = net / self._jr
-                self.rotor = np.maximum(self.rotor + rotor_accel * dt, 0.0)
-            else:
-                rotor_accel = np.zeros(0, dtype=float)
+                sag = max(0.7, 1.0 - rough.voltage_sag * (sum(duty) / n_r)) if (rough and rough.voltage_sag > 0.0) else 1.0
+                sd = rough.spindown_factor if (rough and 0.0 <= rough.spindown_factor < 1.0) else 1.0
+                rot_arr = self.rotor
+                rot_l = rot_arr.tolist() if isinstance(rot_arr, np.ndarray) else list(rot_arr)
+                ra_l = [0.0] * n_r
+                for i, (volts, inv_kv, inv_rk, i0_kv, kq, inv_jr) in enumerate(self._motors):
+                    rw = rot_l[i]
+                    tq = (duty[i] * volts * sag - rw * inv_kv) * inv_rk - i0_kv
+                    if tq < 0.0 and sd < 1.0:
+                        tq *= sd
+                    ra = (tq - kq * rw * rw) * inv_jr
+                    ra_l[i] = ra
+                    rw = rw + ra * dt
+                    rot_l[i] = rot_arr[i] = rw if rw > 0.0 else 0.0
 
-            rot = _rotation(self.quat)
-            v_body = rot.T @ (self.vel - self.wind)
+            cg = self.cg
+            cgx, cgy, cgz = cg.tolist() if isinstance(cg, np.ndarray) else cg
             if self._has_actuators:
-                rotor_axes, wing_deltas = self._step_actuators(pwm, dt)
-                force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel,
-                                                rotor_axes=rotor_axes, wing_deltas=wing_deltas, table=self._rotor_table)
+                axes, wd = self._step_actuators(pwm_l, dt, raw=True)
+                fx, fy, fz, mx, my, mz = aero._loads_scalar(self.spec, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz,
+                                                            rot_l, ra_l, axes, wd, self._rotor_table, self._wing_set)
                 if self._cruise_ch is not None:
-                    force_body = force_body + self._step_cruise_motor(pwm, dt, v_body)
+                    fx += self._step_cruise_motor(pwm_l, dt, (vbx, vby, vbz))
                 if self._vane_servos:
-                    vf, vm = self._vane_loads()
-                    force_body = force_body + vf
-                    moment = moment + vm
+                    vfx, vfy, vfz, vmx, vmy, vmz = self._vane_loads(rot_l)
+                    fx, fy, fz, mx, my, mz = fx + vfx, fy + vfy, fz + vfz, mx + vmx, my + vmy, mz + vmz
             else:
-                force_body, moment = aero.loads(self.vehicle, self.cg, v_body, self.omega, self.rotor, rotor_accel, table=self._rotor_table)
-        if self.rough and self.rough.gust > 0:
-            tau_g = 0.5  # s, correlation time of external wind gust moment
-            decay = math.exp(-dt / tau_g)
-            control = self.vehicle.max.ka * self.vehicle.max.inertia  # the gust acts through the rotors, as the controls do
-            sigma = self.rough.gust * (self.mass * physics.G * self.vehicle.arm_length) * 0.15 * np.minimum(control / max(control[:2]), 1.0)
-            self._gust = decay * self._gust + math.sqrt(max(0.0, 1.0 - decay * decay)) * sigma * self._rng.normal(size=3)
-            moment = moment + self._gust
-        accel = rot @ force_body / self.mass
+                fx, fy, fz, mx, my, mz = aero._loads_scalar(self.spec, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz,
+                                                            rot_l, ra_l, None, None, self._rotor_table, self._wing_set)
+
+        if rough and rough.gust > 0.0:
+            if self._gust_dt != dt:
+                decay = math.exp(-dt / 0.5)  # 0.5 s correlation time of external wind gust moment
+                self._gust_decay, self._gust_gain, self._gust_dt = decay, math.sqrt(max(0.0, 1.0 - decay * decay)), dt
+            n0, n1, n2 = self._rng.normal(size=3).tolist()
+            sc, (gux, guy, guz), gd, g_st = self._gust_gain * rough.gust * self.mass, self._gust_unit, self._gust_decay, self._gust
+            gx_g, gy_g, gz_g = g_st.tolist()
+            gx_g, gy_g, gz_g = gd * gx_g + sc * gux * n0, gd * gy_g + sc * guy * n1, gd * gz_g + sc * guz * n2
+            g_st[0], g_st[1], g_st[2] = gx_g, gy_g, gz_g
+            mx, my, mz = mx + gx_g, my + gy_g, mz + gz_g
+
+        inv_m = 1.0 / self.mass
+        ax, ay, az = (r00 * fx + r01 * fy + r02 * fz) * inv_m, (r10 * fx + r11 * fy + r12 * fz) * inv_m, (r20 * fx + r21 * fy + r22 * fz) * inv_m
         if not self.spec.wings:
-            accel = accel - LINEAR_DRAG * (self.vel - self.wind)
-        accel_total = accel + np.array([0.0, 0.0, physics.G])
-        on_ground = self.pos[2] >= 0 and accel_total[2] >= 0
-        if on_ground:
-            self.pos[2] = 0.0
+            ax, ay, az = ax - LINEAR_DRAG * dvx, ay - LINEAR_DRAG * dvy, az - LINEAR_DRAG * dvz
+        atz = az + physics.G
+        if pz >= 0.0 and atz >= 0.0:
+            pz = tx = ty = tz = 0.0
             if self._has_actuators and self.spec.wings and not self.spec.rotors:
-                # Runway roll for fixed-wing planes: allow horizontal acceleration and nose-up rotation for takeoff.
-                self.vel[2] = 0.0
-                ground_accel = np.array([accel[0], accel[1], 0.0])
-                speed_h = float(np.hypot(self.vel[0], self.vel[1]))
+                vz, gax, gay = 0.0, ax, ay  # runway roll for fixed-wing planes: horizontal acceleration and nose-up rotation
+                speed_h = math.hypot(vx, vy)
                 if speed_h > 0.05:
-                    ground_accel[:2] -= 0.03 * physics.G * self.vel[:2] / speed_h
-                self.vel[:2] += ground_accel[:2] * dt
-                self.pos[:2] += self.vel[:2] * dt
-                main = max(self.spec.wings, key=lambda w: w.area)
-                nose_down = self.mass * accel_total[2] * WHEELS * main.area / main.span
-                pitch_acc = float((self.inertia_inv @ (moment - [0.0, nose_down, 0.0]))[1])
-                pitch_now = math.asin(max(-1.0, min(1.0, 2.0 * (self.quat[0] * self.quat[2] - self.quat[3] * self.quat[1]))))
+                    drag_h = 0.03 * physics.G / speed_h
+                    gax, gay = gax - drag_h * vx, gay - drag_h * vy
+                vx, vy = vx + gax * dt, vy + gay * dt
+                px, py = px + vx * dt, py + vy * dt
+                j1 = self.inertia_inv.tolist()[1]
+                pitch_acc = j1[0] * mx + j1[1] * (my - self.mass * atz * self._wheel_arm) + j1[2] * mz
+                pitch_now = math.asin(max(-1.0, min(1.0, 2.0 * (w * y - z * x))))
                 if pitch_acc > 0.0 or pitch_now > 0.0:
-                    self.omega = np.array([0.0, max(0.0 if pitch_now <= 0.0 else -2.0, min(2.0, self.omega[1] + pitch_acc * dt)), 0.0])
-                    w, x, y, z = self.quat
-                    oy = self.omega[1]
-                    self.quat += 0.5 * dt * np.array([-y * oy, -z * oy, w * oy, x * oy])
-                    self.quat /= math.sqrt(self.quat @ self.quat)
+                    ox, oy, oz = 0.0, max(0.0 if pitch_now <= 0.0 else -2.0, min(2.0, oy + pitch_acc * dt)), 0.0
+                    self._turn(dt, w, x, y, z, 0.0, oy, 0.0)
                 else:
-                    self.omega[:] = 0.0
-                self.accel_body = rot.T @ np.array([ground_accel[0], ground_accel[1], -physics.G])
-                thrust_accel = np.zeros(3)
+                    ox = oy = oz = 0.0
+                self.accel_body = np.array([r00 * gax + r10 * gay - r20 * physics.G, r01 * gax + r11 * gay - r21 * physics.G, r02 * gax + r12 * gay - r22 * physics.G])
             else:
-                self.vel[:] = 0.0
-                down = rot[2]  # in the body frame. The landing gear turns a vehicle that touches down with a lean until it is level
-                self.omega = GEAR_RATE * np.array([-down[1], down[0], 0.0])
-                self._turn(dt)
-                self.accel_body = rot.T @ np.array([0.0, 0.0, -physics.G])
-                thrust_accel = np.zeros(3)
+                vx = vy = vz = 0.0
+                ox, oy, oz = -GEAR_RATE * r21, GEAR_RATE * r20, 0.0  # landing gear levels a vehicle that touches down with a lean
+                self._turn(dt, w, x, y, z, ox, oy, 0.0)
+                self.accel_body = np.array([-r20 * physics.G, -r21 * physics.G, -r22 * physics.G])
         else:
-            thrust_accel = self.inertia_inv @ moment
-            self.omega += (thrust_accel - self.inertia_inv @ aero.cross(self.omega, self.inertia @ self.omega)) * dt
-            self.vel += accel_total * dt
-            self.pos += self.vel * dt
-            self.accel_body = rot.T @ accel
-            self._turn(dt)
-        if self.flex_hz > 0:
-            self._flex_step(thrust_accel, dt)
-        self.gyro = self.omega + self.flex[:, 1]
-        if self.rough:
-            self._vibrate(dt)
+            (i00, i01, i02), (i10, i11, i12), (i20, i21, i22) = self.inertia.tolist()
+            (j00, j01, j02), (j10, j11, j12), (j20, j21, j22) = self.inertia_inv.tolist()
+            tx, ty, tz = j00 * mx + j01 * my + j02 * mz, j10 * mx + j11 * my + j12 * mz, j20 * mx + j21 * my + j22 * mz
+            iwx, iwy, iwz = i00 * ox + i01 * oy + i02 * oz, i10 * ox + i11 * oy + i12 * oz, i20 * ox + i21 * oy + i22 * oz
+            cx, cy, cz = oy * iwz - oz * iwy, oz * iwx - ox * iwz, ox * iwy - oy * iwx
+            ox += (tx - (j00 * cx + j01 * cy + j02 * cz)) * dt
+            oy += (ty - (j10 * cx + j11 * cy + j12 * cz)) * dt
+            oz += (tz - (j20 * cx + j21 * cy + j22 * cz)) * dt
+            vx, vy, vz = vx + ax * dt, vy + ay * dt, vz + atz * dt
+            px, py, pz = px + vx * dt, py + vy * dt, pz + vz * dt
+            self.accel_body = np.array([r00 * ax + r10 * ay + r20 * az, r01 * ax + r11 * ay + r21 * az, r02 * ax + r12 * ay + r22 * az])
+            self._turn(dt, w, x, y, z, ox, oy, oz)
+        pos[0], pos[1], pos[2] = px, py, pz
+        vel[0], vel[1], vel[2] = vx, vy, vz
+        om[0], om[1], om[2] = ox, oy, oz
+
+        if self.flex_hz > 0.0:
+            fr0, fr1, fr2 = self._flex_step((tx, ty, tz), dt)
+        else:
+            (_, fr0), (_, fr1), (_, fr2) = self.flex.tolist()
+        if rough:
+            self._vibrate(dt, rot_l, (ox + fr0, oy + fr1, oz + fr2))
+        else:
+            self.gyro = np.array([ox + fr0, oy + fr1, oz + fr2])
         self.time += dt
 
-    def _turn(self, dt):
+    def _turn(self, dt, w=None, x=0.0, y=0.0, z=0.0, ox=0.0, oy=0.0, oz=0.0):
         """The attitude after dt at the body rate."""
-        w, x, y, z = self.quat.tolist()
-        ox, oy, oz = self.omega.tolist()
-        self.quat += 0.5 * dt * np.array([-x * ox - y * oy - z * oz, w * ox + y * oz - z * oy,
-                                          w * oy - x * oz + z * ox, w * oz + x * oy - y * ox])
-        self.quat /= math.sqrt(self.quat @ self.quat)  # np.linalg.norm of a vector, without its overhead
+        if w is None:
+            w, x, y, z = self.quat.tolist()
+            ox, oy, oz = self.omega.tolist()
+        hd = 0.5 * dt
+        nw, nx = w + hd * (-x * ox - y * oy - z * oz), x + hd * (w * ox + y * oz - z * oy)
+        ny, nz = y + hd * (w * oy - x * oz + z * ox), z + hd * (w * oz + x * oy - y * ox)
+        inv_n = 1.0 / math.sqrt(nw * nw + nx * nx + ny * ny + nz * nz)
+        self.quat[0], self.quat[1], self.quat[2], self.quat[3] = nw * inv_n, nx * inv_n, ny * inv_n, nz * inv_n
 
-    def _vibrate(self, dt):
+    def _vibrate(self, dt, rot_l=None, gyro=None):
         """Rotor imbalance and white noise on the gyro."""
-        self.phase = (self.phase + self.rotor * dt) % (2 * math.pi)
-        hover = 2 * math.pi * self.vehicle.min.hover_hz
-        size = (self.rotor / hover) ** 2 * (self.rotor < 2 * math.pi * SENSOR_HZ) * self.rough.vibration / math.sqrt(len(self.rotor))
-        tone = np.array([size @ np.sin(self.phase), size @ np.cos(self.phase), size @ np.sin(self.phase + 1.0)])
-        self.gyro = self.gyro + tone + self._rng.normal(size=3) * self.rough.noise * math.sqrt(IMU_HZ * sim.DT)
+        rough, n_r = self.rough, len(self._motors)
+        gx, gy, gz = self.gyro.tolist() if gyro is None else gyro
+        if n_r > 0:
+            ph_arr, ph_l = self.phase, self.phase.tolist()
+            if rot_l is None:
+                rot_l = self.rotor.tolist()
+            two_pi, max_w, vib_sc = 2.0 * math.pi, 2.0 * math.pi * SENSOR_HZ, rough.vibration * self._vib_inv
+            _sin, _cos = math.sin, math.cos
+            for i in range(n_r):
+                rw = rot_l[i]
+                ph = (ph_l[i] + rw * dt) % two_pi
+                ph_arr[i] = ph
+                if rw < max_w:
+                    sz = rw * rw * vib_sc
+                    gx, gy, gz = gx + sz * _sin(ph), gy + sz * _cos(ph), gz + sz * _sin(ph + 1.0)
+        n0, n1, n2 = self._rng.normal(size=3).tolist()
+        ns = rough.noise * self._noise_unit
+        self.gyro = np.array([gx + n0 * ns, gy + n1 * ns, gz + n2 * ns])
 
     def json(self) -> bytes:
-        w, x, y, z = self.quat
-        vw, _, vy, _ = self.view_quat
-        quat = [w * vw - y * vy, x * vw - z * vy, y * vw + w * vy, z * vw + x * vy]  # hover attitude times the view rotation
-        body = self.to_hover.T
-        state = {"timestamp": self.time, "imu": {"gyro": (body @ self.gyro).tolist(), "accel_body": (body @ self.accel_body).tolist()},
-                 "position": self.pos.tolist(), "quaternion": quat, "velocity": self.vel.tolist()}
-        return ("\n" + json.dumps(state) + "\n").encode()
+        w, x, y, z = self.quat.tolist()
+        gx, gy, gz = self.gyro.tolist()
+        ax, ay, az = self.accel_body.tolist()
+        px, py, pz = self.pos.tolist()
+        vx, v_y, vz = self.vel.tolist()
+        c, s, vw, vy = self._vc, self._vs, self._vw, self._vy
+        return (f'\n{{"timestamp": {self.time}, "imu": {{"gyro": [{c * gx - s * gz}, {gy}, {s * gx + c * gz}], '
+                f'"accel_body": [{c * ax - s * az}, {ay}, {s * ax + c * az}]}}, "position": [{px}, {py}, {pz}], '
+                f'"quaternion": [{w * vw - y * vy}, {x * vw - z * vy}, {y * vw + w * vy}, {z * vw + x * vy}], '
+                f'"velocity": [{vx}, {v_y}, {vz}]}}\n').encode()
 
 
 def serve(airframe: Airframe, port: int, stop: threading.Event):

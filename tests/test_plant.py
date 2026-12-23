@@ -98,3 +98,16 @@ def test_a_plane_on_the_runway_keeps_its_nose_down_in_gusts(gust):
         plant.step(pwm, 1e-3)
     w, x, y, z = plant.quat
     assert abs(math.degrees(math.asin(2 * (w * y - z * x)))) < 1.0
+
+
+@pytest.mark.parametrize("name", ["quad5", "wing45", "plane", "quadplane", "heli500"])
+@pytest.mark.parametrize("big", [1e160, math.inf, math.nan])
+def test_a_plant_that_diverges_gives_nan_and_no_error(name, big):
+    """The functions of math stop with an error where numpy gives inf: a tune that diverges in upset.check must fail the check, not stop predict."""
+    af = sitl.Airframe(physics.analyze(parse_spec(example(name))), 0.0, rough=sitl.Rough(seed=1))
+    af.pos[2], af.omega[:], af.vel[:] = -50.0, big, big
+    with np.errstate(all="ignore"):
+        for _ in range(50):
+            af.step([1700.0, 1300.0, 1600.0] + 13 * [1500.0], 0.0025)
+            af.json()
+    assert not np.isfinite(af.pos).all()
