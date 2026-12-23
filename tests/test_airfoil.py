@@ -11,7 +11,7 @@ import pytest
 from ardumorph import aero, airfoil, fixedwing
 from ardumorph.physics import analyze
 from ardumorph.predict import predict
-from ardumorph.spec import SpecError, parse_spec
+from ardumorph.spec import SpecError, TuneError, parse_spec
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -76,6 +76,15 @@ def test_the_check_reply_has_the_section_of_each_wing():
     assert [w["own"] for w in wings] == [False] * 3
     for polar in ({"zero_lift_deg": -3.0}, {"cl_max": 1.35}, {"cm0": -0.05}):
         assert [w["own"] for w in app.check(plane(**polar))["wings"]] == [True, False, False], polar
+
+
+def test_a_refused_tailsitter_with_camber_names_the_airfoil(monkeypatch):
+    """The motors hold the moment of the airfoil: the pitch is unstable in cruise. No motor or propeller corrects that."""
+    monkeypatch.setattr("ardumorph.predict.UPSET_CHECK", False)  # the margins only
+    d = tomllib.loads((EXAMPLES / "wing45.toml").read_text(encoding="utf-8"))
+    d["wing"]["airfoil"] = "NACA4412"
+    with pytest.raises(TuneError, match="airfoil of a wing.*NACA 0012, NACA 1412 or NACA 23112"):
+        predict(parse_spec(d), iters=2)
 
 
 def test_a_wing_without_an_airfoil_does_not_change():

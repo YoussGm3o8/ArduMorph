@@ -62,6 +62,29 @@ Each of the 100 random multirotors flies the maiden hover of [flight-test.md](fl
 - The other vehicle classes fly the same flight in the same plant (`--set frames`): Tricopter, Y6, a mixed quad, SingleCopter, CoaxCopter, Bicopter, helicopter, QuadPlane, three tiltrotors and two motor-only tailsitters. None of the 13 fell or lost control, and none got a cut. The largest attitude error is 9.2 deg.
 - Command: `python bench/flights.py --set random100 --plant gust --method maiden --out runs/first`. Data: `docs/data/first-flights-2026-12-22.csv`.
 
+#### Cruise flights of the vehicles with a wing (2026-12-23)
+
+Seven examples flew three seeds each, in calm air and in gusts. Each VTOL flew a hover first, and the tune was calibrated with its log. Then it changed to forward flight, flew for 30 s, and got quick stick inputs. It then went back to the hover. The guard was on. The two planes flew the tune of their specification.
+
+| Vehicle | Flights | Reached cruise | Fell | Gain cuts in cruise | Lowest altitude (m) | Largest attitude error at the end (deg) |
+|---|---:|---:|---:|---:|---:|---:|
+| plane | 6 | 6 | 0 | 0 | 40.6 | 0.7 |
+| flying_wing | 6 | 6 | 0 | 0 | 40.5 | 0.9 |
+| tiltrotor | 6 | 6 | 0 | 0 | 38.5 | 0.9 |
+| tricopter_tiltrotor | 6 | 6 | 0 | 0 | 32.4 | 1.1 |
+| wing45 | 6 | 6 | 0 | 0 | 35.8 | 1.1 |
+| tandem | 6 | 4 | 0 | 0 | 37.6 | 0.9 |
+| quadplane | 6 | 3 | 0 | 0 | 36.7 | 0.9 |
+| **All** | **42** | **37** | **0** | **0** | **32.4** | **1.1** |
+
+- Five flights did not get to the cruise. Two `quadplane` flights (seed 0) did not take off: the errors of that plant leave too little thrust.
+- The calibration refused the hover log of one `quadplane` flight in gusts (seed 1).
+- The calibration held two `tandem` flights (seed 0) on the ground. Their CG was 18 mm to the left, and a transition needs a balanced vehicle.
+- The cruise starts at approximately 40 m. The lowest altitude includes the two transitions.
+- The set does not have `bicopter_tiltrotor`: ArduPlane 4.7 stops its motors in cruise ([wing.md](wing.md), "Bicopter tiltrotors").
+- `plane` with the airfoil NACA 4412 flew one seed in each plant. The largest attitude error at the end was 0.6 deg.
+- Command, at commit `cf29f74`: `python bench/flights.py --set wings --vehicles plane,flying_wing,quadplane,tiltrotor,tricopter_tiltrotor,wing45,tandem --method cruise --plant calm,gust --seeds 0,1,2 --out runs/cruise`. Data: `docs/data/winged-cruise-flights-2026-12-23.csv`.
+
 #### Gust plant: margin loss or measurement error (2026-12-21)
 
 The five frames flew four seeds each with the specification-only tune. The baseline ran at commit `d5bcb50`: `python bench/flights.py --set scorecard --plant calm,gust --method ardumorph --seeds 0,1,2,3`. The quiet plant ran at commit `88bb8f1` (`--plant quiet`). It has the same airframe errors, but no gust, gyro noise or vibration. Its chirps read the true margins. Each cell is the lowest phase margin (deg) and the lowest gain margin (dB) of the axes that were measured.

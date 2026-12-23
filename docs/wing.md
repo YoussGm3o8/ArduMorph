@@ -49,6 +49,8 @@ cl_max = 1.35                   # Largest lift coefficient of the airfoil. The w
 cm0 = -0.05                     # Pitching moment of the wing: the airfoil value times AR / (AR + 2)
 ```
 
+A motors-only tailsitter has no elevator. The motors hold the moment of a cambered airfoil, and the pitch becomes unstable in cruise. ArduMorph refuses `wing45` and `tandem` with NACA 2412 or NACA 4412. Use little camber or reflex: NACA 0012, NACA 1412 and NACA 23112 pass on the two vehicles.
+
 The drag does not come from the airfoil: `cd0` stays the drag of the full airframe. The Gazebo export has the zero-lift angle and the stall angle, but not the pitching moment.
 
 ## Control surfaces (`[[surfaces]]`)
