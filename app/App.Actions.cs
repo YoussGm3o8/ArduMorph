@@ -200,6 +200,7 @@ public partial class MainView
                 yield return (box, motor + key, 1, false);
         }
         if (!GroupShown("wing")) yield break;
+        foreach (var (row, i) in wingRows.Select((r, i) => (r, i))) yield return (row.Airfoil, $"wings[{i}].airfoil", 1, false);
         for (var i = 0; i < wingRows.Count; i++)
             for (var j = 0; j < WingColumns.Length; j++)
                 yield return (wingRows[i].Boxes[j], $"wings[{i}].{WingColumns[j].Key}", WingColumns[j].Scale, j is not (4 or 5));
@@ -217,7 +218,7 @@ public partial class MainView
         var wrong = new Dictionary<TextBox, string>();
         if (problem != null)
             foreach (var (box, path, scale, required) in Inputs().Where(x => x.Box.IsEnabled))
-                if (string.IsNullOrWhiteSpace(box.Text) ? required : Number(box.Text, scale) == null) wrong[box] = "Enter a number.";
+                if (!path.EndsWith("].airfoil") && (string.IsNullOrWhiteSpace(box.Text) ? required : Number(box.Text, scale) == null)) wrong[box] = "Enter a number.";
                 else if (path.EndsWith("].index") && Number(box.Text) is not >= 1 || path.EndsWith("].axis") && Math.Abs(Number(box.Text) ?? 0) > 85) wrong[box] = problem;  // the limits of ReadOverrides
                 else if (paths.Contains(path)) wrong[box] = problem;
         foreach (var box in marked.Where(b => !wrong.ContainsKey(b)))
@@ -278,7 +279,8 @@ public partial class MainView
             var (c, problem, wrong) = d == null ? (null, error, []) : await Ask("check", [d], stop: token);
             if (mine != round || token.IsCancellationRequested) return;
             MarkWrong(c == null ? problem : null, wrong);
-            shownWings = d?["wings"] as JsonArray;
+            (shownWings, wingSections) = (d?["wings"] as JsonArray, c?["wings"] as JsonArray);
+            DrawSections();
             if (c == null)
             {
                 ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane", "")] : [("Hover throttle", "—", HoverNote), ("Thrust to weight", "—", LiftNote)]);

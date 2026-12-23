@@ -186,6 +186,8 @@ public partial class MainView
                 else t.Remove("dihedral_deg");
                 if (Math.Abs(x[5]!.Value) > 1e-9 || row.Extra["sweep_deg"] != null) t["sweep_deg"] = x[5]!.Value;
                 else t.Remove("sweep_deg");
+                if ((row.Airfoil.Text ?? "").Trim() is { Length: > 0 } foil) t["airfoil"] = foil;
+                else t.Remove("airfoil");
                 t["position_m"] = new JsonArray([.. x.Skip(6).Select(v => JsonValue.Create(v!.Value))]);
                 wings.Add((JsonNode)t);
             }
@@ -679,13 +681,21 @@ public partial class MainView
         ];
         for (var j = 0; j < 3; j++) { var c = LabeledInput(l3[j].Label, wingBoxes[6 + j], l3[j].Tip); Grid.SetColumn(c, j * 2); r3.Children.Add(c); }
 
+        var airfoil = UiTheme.NameBox(w?["airfoil"]?.ToString(), "Symmetrical");
+        var section = new Canvas { Width = SectionWidth, Height = SectionHeight, VerticalAlignment = VerticalAlignment.Bottom };
+        var values = UiTheme.Hint("");
+        var r4 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,2*") };
+        r4.Children.Add(LabeledInput("Airfoil", airfoil, "NACA airfoil with 4 or 5 digits, for example 2412, 4412 or 23012. The number gives the shape. Blank is a symmetrical airfoil."));
+        Grid.SetColumn(section, 2); r4.Children.Add(section);
+
         var box = new Border
         {
             Classes = { "subpanel" }, CornerRadius = UiTheme.Radius, BorderThickness = new Thickness(1),
             Padding = UiTheme.PadSubPanel, Background = UiTheme.SubPanelBg(darkMode), BorderBrush = UiTheme.Hairline(darkMode),
-            Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2, r3 } },
+            Child = new StackPanel { Spacing = UiTheme.SpaceSm, Children = { head, r1, r2, r3, r4, values } },
         };
-        var row = new WingRow(box, title, wingBoxes, extra);
+        var row = new WingRow(box, title, wingBoxes, airfoil, section, values, extra);
+        airfoil.TextChanging += (_, _) => Changed();
         remove.Click += (_, _) =>
         {
             wingTable.Children.Remove(box);

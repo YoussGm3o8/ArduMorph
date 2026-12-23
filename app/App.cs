@@ -139,7 +139,7 @@ public partial class MainView : UserControl
         public bool CantEdited { get; set; }
         public double OutSign { get; init; }  // the side of the motor that the axis in Extra was written for
     }
-    record WingRow(Border Row, TextBlock Header, TextBox[] Boxes, JsonObject Extra);
+    record WingRow(Border Row, TextBlock Header, TextBox[] Boxes, TextBox Airfoil, Canvas Section, TextBlock Values, JsonObject Extra);
     internal record SurfaceRow(Border Row, ComboBox Type, TextBox WingIdx, TextBox SpanStart, TextBox SpanEnd, TextBox ChordFrac, TextBox MaxDeg, TextBox TauMs, JsonObject Extra);
 
     JsonObject spec = new();
@@ -213,7 +213,7 @@ public partial class MainView : UserControl
     MotorGeom[] shown = [];
     double shownProp = 0.254, k = 1, yaw = 1.0, tilt = 0.5;
     bool shownLetters, shownLua;
-    JsonArray? shownWings;
+    JsonArray? shownWings, wingSections;  // the wings of the form, and their sections from the last check
     Point? dragged;
 
     int FrameIdx => Math.Max(0, frame.SelectedIndex);
@@ -606,6 +606,7 @@ public partial class MainView : UserControl
         UiTheme.Primary(uploadButton, darkMode);
         UiTheme.Primary(tune, darkMode, renderTune == null);
         ShowStats(statItems);
+        DrawSections();
         bar.Foreground = UiTheme.Ink(darkMode);
         modelOnlyBanner.Background = UiTheme.WarnBg(darkMode);
         modelOnlyText.Foreground = UiTheme.WarnFg(darkMode);

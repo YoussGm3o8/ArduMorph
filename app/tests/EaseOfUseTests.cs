@@ -748,6 +748,42 @@ public class EaseOfUseTests
         finally { App.Tuner = before; view.StopTimers(); window.Close(); }
     }
 
+    /// <summary>The number of an airfoil gives the shape and the values of the wing. A wrong number marks its field and tells what to type.</summary>
+    [AvaloniaFact(Timeout = 120_000)]
+    public async Task AnAirfoilNumberGivesTheSectionOfTheWing()
+    {
+        var before = App.Tuner;
+        App.Tuner = RealWorker();
+        var (window, view, me) = Start();
+        Avalonia.Controls.Shapes.Polygon Section() => me.Find<Canvas>("Section of wing 1").Children.OfType<Avalonia.Controls.Shapes.Polygon>().Single();
+        double Middle() => Section().Points.Average(p => p.Y);
+        try
+        {
+            var examples = me.All<ComboBox>().First(b => Pilot.Name(b) == "Example");
+            examples.SelectedIndex = examples.Items.IndexOf("Fixed-wing plane");
+            await me.Until(() => me.Sees("Symmetrical: no lift at"), 30, "section without an airfoil");
+            var flat = Middle();
+            await me.Fill("Airfoil", "4412");
+            await me.Until(() => me.Sees("NACA 4412: no lift at -4."), 20, "section of the airfoil");
+            Assert.True(Middle() < flat - 2);  // the camber is up
+            Assert.Equal(1, me.All<TextBlock>().Count(t => (t.Text ?? "").StartsWith("NACA 4412:")));  // the tail keeps its own
+            Assert.Equal("4412", (string)view.Read().Item1!["wings"]![0]!["airfoil"]!);
+            Shot(window, "airfoil");
+            Assert.Empty(Audit(window, me));
+            await me.Fill("Airfoil", "99");
+            await me.Until(() => me.Find<TextBox>("Airfoil").Classes.Contains("wrong"), 20, "mark");
+            Assert.Contains("NACA 2412", Avalonia.Automation.AutomationProperties.GetHelpText(me.Find<TextBox>("Airfoil")));
+            Shot(window, "airfoil wrong");
+            await me.Fill("Airfoil", "NACA 23012");
+            await me.Until(() => me.Sees("NACA 23012: no lift at"), 20, "section of a 5-digit airfoil");
+            view.ToggleThemeForTest();
+            await Pilot.Settle();
+            Shot(window, "airfoil dark");
+            Assert.Empty(Audit(window, me));
+        }
+        finally { App.Tuner = before; view.StopTimers(); window.Close(); }
+    }
+
     /// <summary>Each vehicle of the example list has its figures, with no error.</summary>
     [AvaloniaFact(Timeout = 180_000)]
     public async Task EachExampleHasItsFigures()

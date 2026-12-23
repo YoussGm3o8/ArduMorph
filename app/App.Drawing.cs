@@ -171,6 +171,47 @@ public partial class MainView
         return ((ux, uy, uz), (vx, vy, vz));
     }
 
+    const double SectionWidth = 200, SectionHeight = 46;
+
+    // The section of wing i from the last check, from the trailing edge over the top and back; a thin plate before the first check.
+    (double X, double Z)[] Outline(int i) =>
+        wingSections is { } all && i < all.Count && all[i]?["outline"] is JsonArray { Count: > 2 } points
+            ? [.. points.OfType<JsonArray>().Select(p => ((double)p[0]!, (double)p[1]!))]
+            : [(1, 0), (0.5, 0.03), (0, 0), (0.5, -0.03), (1, 0)];
+
+    IBrush Shade((double X, double Y, double Z)[] face)
+    {
+        double nx = 0, ny = 0, nz = 0;  // Newell: also for the many corners of a tip
+        for (var i = 0; i < face.Length; i++)
+        {
+            var (p, q) = (face[i], face[(i + 1) % face.Length]);
+            nx += (p.Y - q.Y) * (p.Z + q.Z); ny += (p.Z - q.Z) * (p.X + q.X); nz += (p.X - q.X) * (p.Y + q.Y);
+        }
+        var size = Math.Max(Math.Sqrt(nx * nx + ny * ny + nz * nz), 1e-12);
+        var light = 0.5 + 0.5 * Math.Abs(0.35 * nx + 0.25 * ny - 0.9 * nz) / size;
+        var wing = ((ISolidColorBrush)UiTheme.Wing).Color;
+        byte Mix(byte channel) => (byte)Math.Clamp(darkMode ? 0.9 * channel * light + 45 * light : 0.62 * channel + 97 * light, 0, 255);
+        return new SolidColorBrush(Color.FromRgb(Mix(wing.R), Mix(wing.G), Mix(wing.B)));
+    }
+
+    // The section and its values below the airfoil box of each wing.
+    void DrawSections()
+    {
+        for (var i = 0; i < wingRows.Count; i++)
+        {
+            var (row, s) = (wingRows[i], i < (wingSections?.Count ?? 0) ? wingSections![i] : null);
+            row.Section.Children.Clear();
+            row.Values.IsVisible = s != null;
+            if (s == null) continue;
+            var size = SectionWidth - 8;
+            row.Section.Children.Add(new Line { StartPoint = new Point(4, SectionHeight / 2), EndPoint = new Point(4 + size, SectionHeight / 2), Stroke = UiTheme.Muted(darkMode), StrokeThickness = 0.8, StrokeDashArray = [4, 3] });
+            row.Section.Children.Add(new Polygon { Points = [.. Outline(i).Select(p => new Point(4 + p.X * size, SectionHeight / 2 - p.Z * size))], Fill = UiTheme.Wing, Stroke = UiTheme.Wing, StrokeThickness = 1.2, Opacity = 0.85 });
+            Avalonia.Automation.AutomationProperties.SetName(row.Section, $"Section of wing {i + 1}");
+            row.Values.Text = $"{(s["airfoil"]?.ToString() is { } n ? n.Insert(4, " ") : "Symmetrical")}: no lift at {(double)s["zero_lift_deg"]!:0.0}°, largest lift coefficient {(double)s["cl_max"]!:0.00}, "
+                + $"moment {(double)s["cm0"]!:0.000}, at the cruise Reynolds number of {(double)s["reynolds"]! / 1000:0},000.";
+        }
+    }
+
     void DrawWing()
     {
         view.Children.Clear();
@@ -182,7 +223,7 @@ public partial class MainView
         var armStroke = darkMode ? new SolidColorBrush(Color.Parse("#71717A")) : new SolidColorBrush(Color.Parse("#52525B"));
         var leadStroke = UiTheme.Ink(darkMode);
         var lines = new List<((double X, double Y, double Z)[] Points, double Width, IBrush Stroke)> { ([(0, 0, 0), (reach, 0, 0)], 1.2, armStroke) };
-        var plates = new List<(double X, double Y, double Z)[]>();
+        var (skin, edges, index) = (new List<(double X, double Y, double Z)[]>(), new List<(double X, double Y, double Z)[]>(), 0);
         if (shownWings is { Count: > 0 } wings)
         {
             foreach (var w in wings.OfType<JsonObject>())
@@ -197,34 +238,29 @@ public partial class MainView
                 var (wx, wy, wz) = (sd * nx0, cd, sd * nz0);
                 var sweepTan = Math.Tan(sw);
                 var symDih = Math.Abs(c[1]) < 1e-3 && Math.Abs(dih) > 1e-4 && Math.Abs(dih) < 85.0 * Math.PI / 180.0;
-                (double X, double Y, double Z) Wing(double along, double side)
+                // a point of the skin: aft (0 leading edge, 1 trailing edge) and up in chords, side -1 to 1. position_m is the quarter chord
+                (double X, double Y, double Z) Wing(double aftX, double upZ, double side)
                 {
-                    var aft = Math.Abs(side) * span / 2 * sweepTan;
-                    if (symDih)
+                    var along = (0.25 - aftX) * chord - Math.Abs(side) * span / 2 * sweepTan;
+                    var (rise, across) = symDih ? (Math.Abs(side) * span / 2 * sd, side * span / 2 * cd) : (0, side * span / 2 * wy);
+                    var lean = symDih ? 0 : side * span / 2;  // one panel leans about the chord
+                    // the thickness is at 90 deg to the chord and to the panel
+                    var (tx, ty, tz) = symDih ? (cd * nx0, -Math.Sign(side) * sd, cd * nz0) : (cd * nx0, -sd, cd * nz0);
+                    var t = upZ * chord;
+                    return (c[0] + along * ux + rise * nx0 + lean * wx + t * tx, c[1] + across + t * ty, c[2] + along * uz + rise * nz0 + lean * wz + t * tz);
+                }
+                var ring = Outline(index++);
+                double[] sides = symDih || Math.Abs(sw) > 1e-4 ? [-1, 0, 1] : [-1, 1];
+                for (var s = 0; s + 1 < sides.Length; s++)
+                    for (var i = 0; i + 1 < ring.Length; i++)
                     {
-                        var up = Math.Abs(side) * span / 2 * sd;
-                        return (c[0] + (along * chord / 2 - aft) * ux + up * nx0,
-                                c[1] + side * span / 2 * cd,
-                                c[2] + (along * chord / 2 - aft) * uz + up * nz0);
+                        // the root of a half with dihedral: its own lean, so take the side just beside the centre
+                        var (from, to) = (sides[s] == 0 ? 1e-9 : sides[s], sides[s + 1] == 0 ? -1e-9 : sides[s + 1]);
+                        skin.Add([Wing(ring[i].X, ring[i].Z, from), Wing(ring[i + 1].X, ring[i + 1].Z, from), Wing(ring[i + 1].X, ring[i + 1].Z, to), Wing(ring[i].X, ring[i].Z, to)]);
                     }
-                    return (c[0] + (along * chord / 2 - aft) * ux + side * span / 2 * wx,
-                            c[1] + side * span / 2 * wy,
-                            c[2] + (along * chord / 2 - aft) * uz + side * span / 2 * wz);
-                }
-                if (Math.Abs(sw) > 1e-4 || symDih)
-                {
-                    var poly = new[] { Wing(1, -1), Wing(1, 0), Wing(1, 1), Wing(-1, 1), Wing(-1, 0), Wing(-1, -1) };
-                    plates.Add(poly);
-                    lines.Add(([Wing(1, -1), Wing(1, 0), Wing(1, 1)], 2.6, leadStroke));
-                    lines.Add(([.. poly, poly[0]], 1.1, UiTheme.Wing));
-                }
-                else
-                {
-                    var poly = new[] { Wing(1, 1), Wing(-1, 1), Wing(-1, -1), Wing(1, -1) };
-                    plates.Add(poly);
-                    lines.Add(([Wing(1, -1), Wing(1, 1)], 2.6, leadStroke));
-                    lines.Add(([.. poly, poly[0]], 1.1, UiTheme.Wing));
-                }
+                foreach (var tip in new[] { -1.0, 1.0 }) skin.Add([.. ring.Select(q => Wing(q.X, q.Z, tip))]);
+                edges.Add([.. sides.Select(q => Wing(0, 0, q))]);
+                edges.Add([.. sides.Select(q => Wing(1, 0, q))]);
             }
         }
         foreach (var m in shown)
@@ -242,7 +278,7 @@ public partial class MainView
         }
         var (cy, sy, ct, st) = (Math.Cos(yaw), Math.Sin(yaw), Math.Cos(tilt), Math.Sin(tilt));
         (double X, double Y) Project((double X, double Y, double Z) q) => (cy * q.X + sy * q.Y, -sy * st * q.X + cy * st * q.Y + ct * q.Z);
-        var all = lines.SelectMany(l => l.Points).ToList();
+        var all = lines.SelectMany(l => l.Points).Concat(edges.SelectMany(q => q)).ToList();
         (double X, double Y, double Z) mid = (all.Average(q => q.X), all.Average(q => q.Y), all.Average(q => q.Z));
         var scale = 128 / Math.Max(all.Max(q => Math.Sqrt(Math.Pow(q.X - mid.X, 2) + Math.Pow(q.Y - mid.Y, 2) + Math.Pow(q.Z - mid.Z, 2))), 1e-6);
         Point Screen((double X, double Y, double Z) q)
@@ -250,8 +286,13 @@ public partial class MainView
             var (x, y) = Project((q.X - mid.X, q.Y - mid.Y, q.Z - mid.Z));
             return new Point(180 + x * scale, 155 + y * scale);
         }
-        foreach (var plate in plates)
-            view.Children.Add(new Polygon { Points = [.. plate.Select(Screen)], Fill = UiTheme.Wing, Opacity = darkMode ? 0.28 : 0.20 });
+        // the skin from the back to the front. A face is lighter when it looks up, so the curve of the section shows
+        double Depth((double X, double Y, double Z)[] face) => face.Average(q => sy * ct * q.X - cy * ct * q.Y + st * q.Z);
+        foreach (var face in skin.OrderByDescending(Depth))
+        {
+            var fill = Shade(face);
+            view.Children.Add(new Polygon { Points = [.. face.Select(Screen)], Fill = fill, Stroke = face.Length > 4 ? leadStroke : fill, StrokeThickness = face.Length > 4 ? 0.9 : 0.6 });  // a tip has the outline of the section
+        }
         foreach (var (points, width, stroke) in lines)
             view.Children.Add(new Polyline { Points = [.. points.Select(Screen)], Stroke = stroke, StrokeThickness = width });
         var front = Screen((reach, 0, 0));

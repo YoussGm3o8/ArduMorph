@@ -204,6 +204,13 @@ static class UiTheme
         return box;
     }
 
+    /// <summary>A box for a name: the look of a NumericBox, with any text.</summary>
+    public static TextBox NameBox(string? text, string placeholder) => new()
+    {
+        MinHeight = 28, Height = 28, FontSize = 12, FontFeatures = Tabular, CornerRadius = Radius, Padding = PadInput,
+        VerticalContentAlignment = VerticalAlignment.Center, Text = text, PlaceholderText = placeholder,
+    };
+
     internal static bool AcceptNumericInput(string current, int selStart, int selEnd, string incoming, NumericKind kind)
     {
         var allowDot = kind != NumericKind.UnsignedInt;
