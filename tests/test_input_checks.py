@@ -91,3 +91,49 @@ def test_the_command_line_as_a_module(args):
     r = subprocess.run([sys.executable, "-m", "ardumorph", *args], capture_output=True, text=True, cwd=EXAMPLES.parent, timeout=60)
     assert "Traceback" not in r.stderr and "No module" not in r.stderr
     assert (r.returncode == 0) is (args == ["--help"])
+
+
+def test_a_cg_outside_the_motors_is_refused():
+    """quad5 with its CG 119 mm forward and its motors at 80 mm: the rear motors must push down. The largest demand is only 64 %."""
+    with pytest.raises(SpecError, match="mm forward.*move the battery or the payload"):
+        vehicle("quad5", mass={"max_kg": 1.6, "payload_position_m": [0.2, 0.0, 0.0]})
+
+
+def test_the_distance_is_from_the_middle_of_the_motors_with_the_lua_mixer():
+    """The throttle factors of the Lua mixer follow the CG: from them the distance was 4 mm."""
+    v = vehicle("deadcat7", battery={"position_m": [0.15, 0.0, 0.0]})
+    middle = sum(r.position[0] for r in v.spec.rotors) / 4
+    text = said(v, "Balance")
+    assert len(text) == 1 and abs(int(text[0].split(" mm")[0].split()[-1]) - 1000 * max(v.min.cg[0] - middle, v.max.cg[0] - middle)) < 15, text
+
+
+def test_a_cg_off_in_two_directions_names_the_two():
+    v = vehicle("quad10", battery={"position_m": [0.16, 0.15, 0.0]})
+    where = physics._balance(v, v.min)[2]
+    assert "mm forward and " in where and "mm to the right" in where
+
+
+def test_the_motor_with_the_wrong_resistance_is_named():
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    del d["prop"]["thrust_max_n"]
+    d["motors"] = [{"position_m": [x, y, 0.0], "spin": s} for x, y, s in ((0.18, 0.18, "ccw"), (-0.18, -0.18, "ccw"), (0.18, -0.18, "cw"), (-0.18, 0.18, "cw"))]
+    d["motors"][3]["resistance_ohm"] = 0.0002
+    d["frame"].pop("size_m", None)
+    text = said(analyze(parse_spec(d)), "Motor data")
+    assert len(text) == 1 and "motor 4" in text[0] and "0.2 milliohm" in text[0]
+
+
+def test_a_tailsitter_without_surfaces_has_the_stall_warning():
+    assert said(vehicle("tandem", aero={"airspeed_min_ms": 5.0}), "Stall in a turn")
+
+
+def test_the_calibration_lowers_a_payload_that_a_motor_cannot_carry():
+    from ardumorph import calibrate
+
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    d["mass"]["payload_position_m"], d["prop"]["thrust_max_n"] = [0.25, 0.0, 0.0], 9.0
+    with pytest.raises(SpecError):
+        analyze(parse_spec(d))
+    calibrate._fit_payload(d)
+    assert d["mass"]["min_kg"] <= d["mass"]["max_kg"] < 2.0
+    analyze(parse_spec(d))

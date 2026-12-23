@@ -392,13 +392,16 @@ def hover_demand(vehicle: Vehicle, case: MassCase) -> np.ndarray:
 
 
 def _balance(vehicle: Vehicle, case: MassCase) -> tuple[float, float, str]:
-    """The largest motor demand in hover, that demand / the mean, and where the CG is."""
+    """The largest motor demand in hover, that demand / the mean, and where the CG is. The demand is infinite when the CG is outside the motors."""
     demand = hover_demand(vehicle, case)
     lift = effectiveness(vehicle.spec, vehicle.prop, case.cg, vehicle.derate, vehicle.props)[3] * _thrust_vec(
-        vehicle.prop, vehicle.props, np.ones(len(demand))) * vehicle.factors[:, 3]
+        vehicle.prop, vehicle.props, np.ones(len(demand)))  # equal output of all motors: the throttle factors of the Lua mixer follow the CG
     x, y = case.cg[:2] - lift @ np.array([r.position[:2] for r in vehicle.spec.rotors]) / lift.sum()
-    side = ("forward" if x > 0 else "aft") if abs(x) >= abs(y) else ("to the right" if y > 0 else "to the left")
-    return float(demand.max()), float(demand.max() / demand.mean()), f"{1000 * max(abs(x), abs(y)):.0f} mm {side} of the centre of the thrust at {case.mass:.2f} kg"
+    offsets = [(abs(x), "forward" if x > 0 else "aft"), (abs(y), "to the right" if y > 0 else "to the left")]
+    named = [o for o in offsets if o[0] > 0.005] or [max(offsets)]
+    # a motor that must push down: no level hover, as with a motor above its full thrust
+    return (math.inf if demand.min() <= 0 else float(demand.max()), float(demand.max() / demand.mean()),
+            f"{' and '.join(f'{1000 * m:.0f} mm {side}' for m, side in named)} of the centre of the motors at {case.mass:.2f} kg")
 
 
 def motor_constant(kv: float, resistance: float, mass: float) -> float:
@@ -875,8 +878,9 @@ def analyze(spec: Spec) -> Vehicle:
     vehicle = Vehicle(spec, prop, factors, derate, arm, gyro_filter_hz, lo, hi, props=props, dt=dt)
     largest, ratio, where = max(_balance(vehicle, case) for case in (lo, hi))
     if largest > 0.95 and ratio > 1.15:  # a low thrust on all motors has its own message
-        raise SpecError(f"a motor is at its limit in hover ({100 * largest:.0f} % of its full thrust): the CG is {where}. "
-                        "Check mass.payload_position_m and battery.position_m, and move the battery or the payload")
+        limit = "the motors cannot hold the vehicle level" if largest == math.inf else f"a motor is at its limit in hover ({100 * largest:.0f} % of its full thrust)"
+        raise SpecError(f"{limit}: the CG is {where}. Check mass.payload_position_m and battery.position_m, and move the battery or the payload, "
+                        "or lower mass.max_kg")
     return vehicle
 
 
@@ -968,10 +972,12 @@ def warnings(vehicle: Vehicle) -> list[str]:
             if merit > 1.0:  # ideal power / shaft power. Good propellers: 0.5 to 0.8
                 out.append(f"Thrust data: thrust_max_n needs {merit:.1f} times the shaft power that this motor gives with this propeller. "
                            "Check prop.thrust_max_n (one motor, in newton), motor.kv and the number of cells.")
-            constant = [motor_constant(pr.kv, r.resistance if r.resistance is not None else spec.resistance, r.motor_mass or spec.motor_mass) for pr, r, _ in rotors]
-            if min(constant) < MOTOR_CONSTANT[0] or max(constant) > MOTOR_CONSTANT[1]:
-                out.append(f"Motor data: no motor of {1000 * spec.motor_mass:.0f} g has this KV and this resistance ({1000 * spec.resistance:g} milliohm). "
-                           "Check motor.resistance_ohm (in ohm, not milliohm), motor.kv and motor.mass_kg.")
+            for i, (pr, r, _) in enumerate(rotors):
+                ohm, kg = r.resistance if r.resistance is not None else spec.resistance, r.motor_mass or spec.motor_mass
+                if not MOTOR_CONSTANT[0] <= motor_constant(pr.kv, ohm, kg) <= MOTOR_CONSTANT[1]:
+                    out.append(f"Motor data: no motor of {1000 * kg:.0f} g has a KV of {pr.kv * 30 / math.pi:.0f} and a resistance of {1000 * ohm:g} milliohm (motor {i + 1}). "
+                               "Check motor.resistance_ohm (in ohm, not milliohm), motor.kv and motor.mass_kg.")
+                    break
         if vehicle.max.twr < 1.6:
             out.append(f"Low thrust: the maximum thrust is only {vehicle.max.twr:.1f} times the takeoff weight. Check the weight, the motor and the battery.")
         if vehicle.min.twr > 18:
@@ -1038,7 +1044,12 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append("Yaw stability: the vehicle has almost none. With a small CG error to one side it flies sideways, loses speed and can stall. "
                        "Add a fin or winglets behind the CG ([[wings]] with dihedral_deg = 90), or make them larger.")
     if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.cruise is not None:
-        from . import flight
+        from . import aero, fixedwing, flight
+
+        turn = math.sqrt(fixedwing.BANK_LOAD) * aero.stall_speed(spec, vehicle.max.mass)
+        if spec.airspeed_min is not None and spec.airspeed_min < turn:
+            out.append(f"Stall in a turn: at AIRSPEED_MIN ({spec.airspeed_min:.1f} m/s) at maximum mass the wing stalls before a 45 deg turn. "
+                       f"Set aero.airspeed_min_ms to {turn:.1f} or higher, or give the wing more area.")
 
         try:
             limit = 1e3 * flight.side_limit(vehicle)
