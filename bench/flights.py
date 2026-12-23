@@ -110,6 +110,7 @@ def maiden(d: dict, run: Path, instance: int, rough) -> tuple[Path, dict]:
 
 def fly(job: dict, instance: int, out: Path) -> dict:
     from ardumorph import calibrate, sitl, validate
+    from ardumorph.physics import analyze
     from ardumorph.predict import predict
     from ardumorph.spec import SpecError, TuneError, parse_spec
 
@@ -125,8 +126,11 @@ def fly(job: dict, instance: int, out: Path) -> dict:
             d, measured = calibrate.calibrate(d, log)
             row |= {"warnings": list(measured.warnings), "max_kg": [job["spec"]["mass"].get("max_kg"), d["mass"].get("max_kg")]}
         prediction = predict(parse_spec(d), first_flight=method == "first")
+        flown = None
+        if method == "calibrated":  # the same vehicle as in the hover, with the payload that the calibration permits
+            flown = analyze(parse_spec(job["spec"] | {"mass": job["spec"]["mass"] | {"max_kg": d["mass"].get("max_kg", d["mass"]["min_kg"])}}))
         row["factor"] = prediction.factor
-        m = validate.run(prediction, run, "ardumorph" if method in ("first", "calibrated") else method, instance, rough=rough)
+        m = validate.run(prediction, run, "ardumorph" if method in ("first", "calibrated") else method, instance, rough=rough, flown=flown)
         pm = {a: [m[f"pm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         gm = {a: [m[f"gm_{c}_{a}"] for c in ("max", "min")] for a in AXES}
         flat_pm, flat_gm = [x for v in pm.values() for x in v], [x for v in gm.values() for x in v]

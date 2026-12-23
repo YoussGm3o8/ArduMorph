@@ -150,12 +150,14 @@ def crossover(vehicle, rate_p) -> list:
 MODES = ("ardumorph", "fixed", "amc", "quicktune", "quicktune_min", "autotune", "autotune_min", "qt_at", "qt_at_min")
 
 
-def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=None, rough=None) -> dict:
+def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=None, rough=None, flown=None) -> dict:
     """Fly one vehicle. plane: on ArduPlane as a motor-only QuadPlane tailsitter; the default is ArduPlane for a vehicle with a wing.
 
     mode: ardumorph (scheduled, with the Lua adapter), fixed (middle-mass set, adapter off),
     amc (ArduCopter defaults with the Methodic Configurator prop-size rules), quicktune and autotune (amc, then an in-flight tuner of the firmware at maximum mass; _min: at minimum mass).
     rough: sitl.Rough, a plant with noise and model errors.
+    flown: the vehicle that flies, when it is not the one of the prediction. A tune from a calibrated specification must fly on the vehicle
+    of the first specification: rough adds its errors to that one.
     """
     vehicle = prediction.vehicle
     if vehicle.spec.wings:
@@ -167,10 +169,10 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
             return measure_plane(prediction, plane_flight(prediction, run_dir, instance))
         return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
     values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane, rough)
-    flown = test_flight(vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, plane=plane, rough=rough)
-    out = measure(flown)
-    if mode == "ardumorph":
-        out |= replica_error(prediction, flown)
+    flight = test_flight(flown or vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, plane=plane, rough=rough)
+    out = measure(flight)
+    if mode == "ardumorph" and flown is None:
+        out |= replica_error(prediction, flight)
     return out
 
 
