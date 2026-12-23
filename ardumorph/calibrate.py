@@ -336,14 +336,18 @@ def _fit_payload(d: dict) -> str | None:
         return empty and v.spec.heli is None and pack_ends(v, v.max).twr_empty < empty
 
     given, low = d["mass"].get("max_kg", d["mass"]["min_kg"]), d["mass"]["min_kg"]
-    if "mass.max_kg" not in (problem(given) or ""):
+    first = problem(given) or ""
+    if "mass.max_kg" not in first:
         return None
     high = given
     while high - low > 0.002 * given:
         mid = 0.5 * (low + high)
         low, high = (low, mid) if problem(mid, EMPTY_THRUST) else (mid, high)
     d["mass"]["max_kg"] = max(math.floor(0.97 * low * 100) / 100, d["mass"]["min_kg"])  # the torque that comes later moves the limit a little
-    return (f"the measured thrust is too low for the maximum weight of {given:g} kg. The new specification has {d['mass']['max_kg']:g} kg: "
+    reason = f"the measured thrust is too low for the maximum weight of {given:g} kg"
+    if "the CG is " in first:  # the payload is too far from the centre: at the centre, the motors can carry more
+        reason = f"one motor cannot carry its share of the maximum weight of {given:g} kg: the CG is {first.split('the CG is ')[1].split('. ')[0]}. Move the payload to the centre"
+    return (f"{reason}. The new specification has {d['mass']['max_kg']:g} kg: "
             f"the largest payload is {d['mass']['max_kg'] - d['mass']['min_kg']:.2f} kg")
 
 

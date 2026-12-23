@@ -822,11 +822,13 @@ def _check_lengths(spec: Spec):
     reach += [float(np.linalg.norm(w.position)) + 0.5 * w.span for w in spec.wings]
     if spec.heli is not None:
         reach.append(0.5 * spec.heli.rotor_diameter + (spec.heli.dual_separation or 0.0))
+    if spec.vanes is not None:
+        reach.append(spec.vanes.arm)
     if not reach:
         return
     for key, value, limit in (("mass.body_size_m", spec.body_size, 4), ("mass.payload_size_m", spec.payload_size, 4), ("battery.size_m", spec.battery_size, 4),
                               ("mass.payload_position_m", spec.payload_position, 3), ("battery.position_m", spec.battery_position, 3)):
-        if np.abs(value).max() > limit * max(reach):
+        if key not in spec.estimated and np.abs(value).max() > limit * max(reach):
             raise SpecError(f"{key} has a value of {np.abs(value).max():g} m on a vehicle that reaches {max(reach):.2f} m from its centre. Give it in metres")
 
 
@@ -891,11 +893,12 @@ def analyze(spec: Spec) -> Vehicle:
     if spec.frame_class in (8, 9):
         arm = max(arm, spec.vanes.arm if spec.vanes else 0.5 * spec.prop_diameter, 0.1)
     vehicle = Vehicle(spec, prop, factors, derate, arm, gyro_filter_hz, lo, hi, props=props, dt=dt)
-    largest, ratio, where = max(_balance(vehicle, case) for case in (lo, hi))
+    empty, full = _balance(vehicle, lo), _balance(vehicle, hi)
+    largest, ratio, where = max(empty, full)
     if largest > 0.95 and ratio > 1.15:  # a low thrust on all motors has its own message
         limit = "the motors cannot hold the vehicle level" if largest == math.inf else f"a motor is at its limit in hover ({100 * largest:.0f} % of its full thrust)"
-        raise SpecError(f"{limit}: the CG is {where}. Check mass.payload_position_m and battery.position_m, and move the battery or the payload, "
-                        "or lower mass.max_kg")
+        raise SpecError(f"{limit}: the CG is {where}. Check mass.payload_position_m and battery.position_m, and move the battery or the payload"
+                        + (", or lower mass.max_kg" if empty[0] <= 0.95 else ""))
     return vehicle
 
 
@@ -941,9 +944,9 @@ def warnings(vehicle: Vehicle) -> list[str]:
     body = spec.mass_min - parts - spec.battery_mass - sum(w.mass for w in spec.wings)
     for name, key, mass, size, low in (("Battery", "battery.size_m", spec.battery_mass, spec.battery_size, 300.0), ("Body", "mass.body_size_m", body, spec.body_size, 0.0)):
         density = mass / max(float(np.prod(size)), 1e-12)  # kg/m^3. Packs: 1200 to 2800. The body has no low limit: it can be empty
-        if not low <= density <= 8000.0:  # steel
+        if key not in spec.estimated and not low <= density <= 8000.0:  # steel
             out.append(f"{name} size: {1000 * mass:.0f} g in a box of {' x '.join(f'{1000 * x:.0f}' for x in size)} mm is {density / 1000:.{0 if density > 1e4 else 3}f} times the density of water. "
-                       f"Check {key} (in metres) and the weights: the inertia comes from them.")
+                       f"Check {key} (in metres) and the weights{': the inertia comes from them' if spec.inertia is None else ''}.")
     for i, w in enumerate(spec.wings):
         if not 0.3 <= w.span**2 / w.area <= 60.0:
             out.append(f"Wing shape: wing {i + 1} has a span of {w.span:g} m and a mean chord of {w.area / w.span:.3g} m. Check span_m (in metres) and area_m2 (in square metres).")
@@ -1076,7 +1079,7 @@ def warnings(vehicle: Vehicle) -> list[str]:
         turn = math.sqrt(fixedwing.BANK_LOAD) * aero.stall_speed(spec, vehicle.max.mass)
         if spec.airspeed_min is not None and spec.airspeed_min < turn:
             out.append(f"Stall in a turn: at AIRSPEED_MIN ({spec.airspeed_min:.1f} m/s) at maximum mass the wing stalls before a 45 deg turn. "
-                       f"Set aero.airspeed_min_ms to {turn:.1f} or higher, or give the wing more area.")
+                       f"Set aero.airspeed_min_ms to {turn:.1f} or higher{' and aero.cruise_ms above it' if spec.cruise <= turn else ''}, or give the wing more area.")
 
         try:
             limit = 1e3 * flight.side_limit(vehicle)

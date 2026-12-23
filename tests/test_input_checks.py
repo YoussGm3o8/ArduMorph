@@ -172,3 +172,40 @@ def test_a_very_large_drag_has_a_warning():
 @pytest.mark.parametrize("name", ALL)
 def test_an_example_has_plausible_sizes(name):
     assert not [w for w in warnings(vehicle(name)) if w.startswith(("Battery size", "Body size", "Wing shape", "Drag"))]
+
+
+@pytest.mark.parametrize(("arm", "body"), [(0.3, None), (0.3, [0.1, 0.1, 0.6])])
+def test_a_long_single_copter_is_not_a_wrong_length(arm, body):
+    vehicle("single", vanes={"arm_m": arm}, mass={"body_size_m": body})
+
+
+def test_a_size_that_ardumorph_estimates_has_no_warning():
+    v = vehicle("quad5", mass={"body_size_m": None}, battery={"size_m": None})
+    small = physics.replace(v.spec, body_size=v.spec.body_size / 4, battery_size=v.spec.battery_size / 4)
+    assert {"mass.body_size_m", "battery.size_m"} <= set(small.estimated)
+    assert not said(analyze(small), "Body size") and not said(analyze(small), "Battery size")
+
+
+def test_the_size_text_does_not_blame_a_measured_inertia():
+    text = said(vehicle("quad10", mass={"body_size_m": [0.016, 0.01, 0.005], "inertia_kgm2": [0.012, 0.012, 0.02]}), "Body size")
+    assert len(text) == 1 and "inertia comes" not in text[0]
+
+
+def test_a_payload_that_is_too_far_is_the_reason_that_the_calibration_gives():
+    from ardumorph import calibrate
+
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    d["mass"]["payload_position_m"], d["prop"]["thrust_max_n"] = [0.25, 0.0, 0.0], 9.0
+    text = calibrate._fit_payload(d)
+    assert "mm forward" in text and "measured thrust is too low" not in text
+
+
+def test_less_payload_is_the_advice_only_when_it_helps():
+    with pytest.raises(SpecError, match="the CG is") as error:
+        vehicle("quad10", mass={"min_kg": 1.5, "max_kg": None}, battery={"position_m": [0.4, 0.0, 0.0]}, prop={"thrust_max_n": 7.0})
+    assert "lower mass.max_kg" not in str(error.value)
+
+
+def test_the_stall_advice_is_possible_with_a_slow_cruise():
+    text = said(vehicle("tandem", aero={"cruise_ms": 11.0, "airspeed_min_ms": 8.0}), "Stall in a turn")
+    assert "aero.cruise_ms" in text[0]
