@@ -12,6 +12,7 @@ from .tune import BOUNDS_RP
 _ENABLED, _MIXER_ONLY = 'add_param(1, "ENABLE", 1)', 'add_param(1, "ENABLE", 0)'
 
 OSC_SRATE = 5.0  # default of AMRF_OSC
+OSC_SRATE_HELI = 2.0  # a helicopter hovers with a slew rate of 0.5 (2.7 at most in gusts with quick sticks), and its slow loops need a low limit
 
 
 def _table(values: dict) -> str:
@@ -49,7 +50,7 @@ local DATA = {{
     gentle = {_table(gentle)},
     u_min = {vehicle.min.hover:.6g},
     u_max = {vehicle.max.hover:.6g},
-    osc = {OSC_SRATE:.6g},
+    osc = {OSC_SRATE if spec.heli is None else OSC_SRATE_HELI:.6g},
     takeoff = {takeoff:.6g},
     input_tc = {INPUT_TC:.6g},
     view = {view:.6g},

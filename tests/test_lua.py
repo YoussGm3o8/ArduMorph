@@ -490,6 +490,12 @@ def test_lua_guard_learns_the_slew_level_after_a_takeoff_into_wind(slew, cut):
     assert (out["gr"] < 1.0) == cut
 
 
+def test_lua_guard_has_a_lower_limit_for_a_helicopter():
+    """At its critical gain, the yaw of heli500 oscillates at 4 Hz: a slew rate of 5 needs 62 to 86 deg/s RMS."""
+    osc = lambda name: predict.predict(spec.load_spec(EXAMPLES / f"{name}.toml"), iters=60).script.split("osc = ")[1].split(",")[0]
+    assert osc("heli500") == "2" and osc("quad10") == "5"
+
+
 @pytest.mark.parametrize("wind_first, slew", [(False, 7.0), (True, 14.0)])
 def test_lua_guard_does_not_learn_a_slow_oscillation(wind_first, slew):
     """A real oscillation of 3 Hz at 40 deg/s RMS once became the level of normal flight: no cut. After quiet flight, motion teaches

@@ -767,7 +767,7 @@ Without this channel, the dial is 1.
 | Parameter | Default | Meaning |
 |---|---|---|
 | `AMRF_ENABLE` | 1 | 0 stops all parameter changes. The mixer stays loaded. A change to 1 in flight gives no takeoff factor. The script saves 0 when armed in AUTOTUNE or QAUTOTUNE. |
-| `AMRF_OSC` | 5 | Lowest slew rate limit of the oscillation guard. The limit is also 3 times the slew rate level in normal flight. Compare with `SRate` in the PID log messages. |
+| `AMRF_OSC` | 5 (helicopter: 2) | Lowest slew rate limit of the oscillation guard. The limit is also 3 times the slew rate level in normal flight. Compare with `SRate` in the PID log messages. |
 | `AMRF_CG` | 1 | 1 enables CG trim. |
 
 The script writes the log message `AMRF` at 5 Hz: `Lam`, `Hov`, `GR`, `GP`, `GY`, `CgR`, `CgP`, `Dial`, `Spd`, `OscR`, `OscP`, `OscY`.

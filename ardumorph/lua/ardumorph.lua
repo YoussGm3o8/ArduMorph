@@ -41,7 +41,7 @@ local AC = {
     -- and a cut then takes away the control that holds the vehicle.
     DIFF = 1.5,
     WIND = 0.6,           -- largest level of the slew rate from flight in wind, as a part of AMRF_OSC: the limit is then 9 at most
-    OSC_DEFAULT = 5,      -- AMRF_OSC default. The gyro-only floor AC.MIN scales with AMRF_OSC above it.
+    OSC_DEFAULT = DATA.osc,  -- AMRF_OSC default. The gyro-only floor AC.MIN scales with AMRF_OSC above it.
 }
 local OSC_RATIO = 3          -- an oscillation: slew rate above 3 times its level in normal flight (gyro noise, rotor vibration)
 local OSC_TC = 5.0           -- s, low-pass on the slew-rate level
