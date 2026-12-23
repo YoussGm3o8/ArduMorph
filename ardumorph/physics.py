@@ -147,8 +147,8 @@ def propulsion(spec: Spec) -> Propulsion:
         scale = spec.thrust_max / (prop.k_t * prop.omega(1.0) ** 2)
         plain = replace(prop, k_q=k_q / spec.torque_scale)  # a measured torque changes the speed of the model: it is no sign of a wrong unit
         ratio = spec.thrust_max / float(plain.k_t * plain.omega(1.0) ** 2)
-        if not 0.5 <= ratio <= 2.0:
-            raise SpecError(f"prop.thrust_max_n = {spec.thrust_max} N is {ratio:.2f} times the model value; check the motor, propeller and battery data")
+        if max(scale, ratio) < 0.5 or scale > 2.0:
+            raise SpecError(f"prop.thrust_max_n = {spec.thrust_max} N is {ratio if scale < 0.5 else scale:.2f} times the model value; check the motor, propeller and battery data")
         prop.k_t *= scale
 
     # MOT_THST_EXPO: the value that makes thrust most linear in thrust demand
@@ -825,7 +825,7 @@ def _check_lengths(spec: Spec):
     if spec.heli is not None:
         reach.append(0.5 * spec.heli.rotor_diameter + (spec.heli.dual_separation or 0.0))
     if spec.vanes is not None:
-        if reach and spec.vanes.arm > 6 * max(reach):  # before it counts as reach: a wrong arm permits each other length
+        if reach and spec.vanes.arm > max(6 * max(reach), 0.6):  # before it counts as reach: a wrong arm permits each other length
             raise SpecError(f"vanes.arm_m has a value of {spec.vanes.arm:g} m on a vehicle with rotors that reach {max(reach):.2f} m from its centre. Give it in metres")
         reach.append(spec.vanes.arm)
     if not reach:

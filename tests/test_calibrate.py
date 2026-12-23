@@ -626,6 +626,18 @@ def test_a_payload_that_the_measured_thrust_does_not_lift_becomes_smaller(monkey
     assert "2.9 kg" in m.warnings[-1] and "largest payload" in m.warnings[-1]
 
 
+def test_a_measured_torque_that_takes_the_last_thrust_lowers_the_payload(monkeypatch):
+    """quad10 in the gust plant: the measured thrust lifted the maximum weight, then the measured torque changed the motor speed, and
+    the calibration refused its own specification: "hover throttle at 2.10 kg (mass.max_kg) is 0.69"."""
+    d = example("quad10")
+    v = analyze(parse_spec(d))
+    monkeypatch.setattr(calibrate, "measure", lambda _v, _log: calibrate.Measured(hover=v.min.hover * 1.44, ka=np.ones(3), tau=1.0))
+    out, m = calibrate.calibrate(d, "unused.bin")
+    assert 1.5 < out["mass"]["max_kg"] < d["mass"]["max_kg"]
+    assert sum("largest payload" in w for w in m.warnings) == 1 and "2.1 kg" in m.warnings[-1]
+    analyze(parse_spec(out))
+
+
 def test_calibration_rejects_torque_scale_outside_limit(monkeypatch):
     d = example("quad10")
     v0 = analyze(parse_spec(d))

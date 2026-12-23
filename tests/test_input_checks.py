@@ -183,6 +183,7 @@ def test_a_measured_torque_does_not_make_the_measured_thrust_wrong():
     """quad5 with 23 % less thrust, in the gust plant: the calibration gave 12 N (0.6 of the model) and a low torque, and
     the check of the thrust refused its own result with "0.49 times the model value"."""
     assert vehicle("quad5", prop={"thrust_max_n": 12.02, "torque_scale": 0.55}).prop.thrust(1.0) > 0
+    assert vehicle("quad5", prop={"thrust_max_n": 9.31, "torque_scale": 1.3}).prop.thrust(1.0) > 0  # more torque: less speed and thrust
     for torque in (0.55, 1.0):
         with pytest.raises(SpecError, match="times the model value"):
             vehicle("quad5", prop={"thrust_max_n": 1.6, "torque_scale": torque})

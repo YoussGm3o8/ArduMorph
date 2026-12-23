@@ -248,6 +248,9 @@ def _spread(x: list) -> str:
 def table(out: Path, exclude=()):
     """exclude: "vehicle" or "vehicle:plant" items that no method can fly (a seed that cannot take off), left out of the counts."""
     rows = [json.loads(x) for x in (out / "flights.jsonl").read_text().splitlines() if x.strip()]
+    for r in rows:
+        if "unmeasured" in r:  # the limits of now, also for a row of an older version
+            r["met"] = not r["unmeasured"] and r["pm_min"] >= LIMITS[r["method"]][0] and r["gm_min"] >= LIMITS[r["method"]][1]
     last = {key(r): r for r in rows if r["vehicle"] not in exclude and f"{r['vehicle']}:{r['plant']}" not in exclude}
     groups, spread = defaultdict(list), defaultdict(list)
     for r in last.values():

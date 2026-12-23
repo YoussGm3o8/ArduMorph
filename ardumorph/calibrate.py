@@ -325,9 +325,10 @@ def measure(vehicle: Vehicle, log) -> Measured:
 EMPTY_THRUST = 1.2  # thrust to weight at full throttle on the empty pack, for a payload that calibrate suggests
 
 
-def _fit_payload(d: dict) -> str | None:
+def _fit_payload(d: dict, first: dict | None = None) -> str | None:
     """When the measured thrust does not lift mass.max_kg of d, set it to 0.97 of the largest value that works, and tell so.
-    At the throttle limit of the firmware, the thrust of an empty pack is only the weight: the new value must leave EMPTY_THRUST."""
+    At the throttle limit of the firmware, the thrust of an empty pack is only the weight: the new value must leave EMPTY_THRUST.
+    first: the specification before the calibration, when d can have a payload that an earlier call made smaller."""
     def problem(kg, empty=0.0):
         try:
             v = analyze(parse_spec(d | {"mass": d["mass"] | {"max_kg": kg}}))
@@ -335,9 +336,9 @@ def _fit_payload(d: dict) -> str | None:
             return str(error)
         return empty and v.spec.heli is None and pack_ends(v, v.max).twr_empty < empty
 
-    given, low = d["mass"].get("max_kg", d["mass"]["min_kg"]), d["mass"]["min_kg"]
-    first = problem(given) or ""
-    if "mass.max_kg" not in first:
+    given, low = (first or d)["mass"].get("max_kg", d["mass"]["min_kg"]), d["mass"]["min_kg"]
+    error = problem(d["mass"].get("max_kg", low)) or ""
+    if "mass.max_kg" not in error:
         return None
     high = given
     while high - low > 0.002 * given:
@@ -345,8 +346,8 @@ def _fit_payload(d: dict) -> str | None:
         low, high = (low, mid) if problem(mid, EMPTY_THRUST) else (mid, high)
     d["mass"]["max_kg"] = max(math.floor(0.97 * low * 100) / 100, d["mass"]["min_kg"])  # the torque that comes later moves the limit a little
     reason = f"the measured thrust is too low for the maximum weight of {given:g} kg"
-    if "the CG is " in first:  # the payload is too far from the centre: at the centre, the motors can carry more
-        reason = f"one motor cannot carry its share of the maximum weight of {given:g} kg: the CG is {first.split('the CG is ')[1].split('. ')[0]}. Move the battery or the payload to bring the CG to the middle of the motors"
+    if "the CG is " in error:  # the payload is too far from the centre: at the centre, the motors can carry more
+        reason = f"one motor cannot carry its share of the maximum weight of {given:g} kg: the CG is {error.split('the CG is ')[1].split('. ')[0]}. Move the battery or the payload to bring the CG to the middle of the motors"
     return (f"{reason}. The new specification has {d['mass']['max_kg']:g} kg: "
             f"the largest payload is {d['mass']['max_kg'] - d['mass']['min_kg']:.2f} kg")
 
@@ -403,8 +404,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                 mot["tau_s"] = float(f"{m.tau * mot['tau_s']:.4g}")
     if m.battery_ohm is not None and spec.battery_resistance is None and spec.heli is None:  # a resistance that the user gave stays: the CLI reports both
         out["battery"]["resistance_mohm"] = float(f"{1e3 * m.battery_ohm:.3g}")
-    if limit := _fit_payload(out):
-        m = replace(m, warnings=(*m.warnings, limit))
+    limit = _fit_payload(out)
     case = analyze(parse_spec(out)).min
     target_ka = response * vehicle.min.ka
     s_xy = case.ka[:2] / target_ka[:2]
@@ -419,6 +419,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
             raise LogError(f"the propeller torque in the log does not agree with the specification ({torque_scale:.2f} times the model). "
                            "Check the weight, the motor and the propeller, and use a log of a flight without payload")
         out["prop"]["torque_scale"] = float(f"{torque_scale:.4g}")
+        limit = _fit_payload(out, d) or limit  # the torque changes the speed of the motors, so the thrust
         izz = float(f"{case.inertia[2] * s_z:.4g}")
         out["mass"]["inertia_kgm2"] = [ixx, iyy, izz]
         # changing k_q also shifts motor RPM and k_t: refine torque_scale once when k_q drives yaw, then correct Izz once
@@ -428,6 +429,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
             ts2 = torque_scale * float(target_ka[2] / case2.ka[2])
             if LIMIT[0] <= ts2 <= LIMIT[1]:
                 out["prop"]["torque_scale"] = float(f"{ts2:.4g}")
+                limit = _fit_payload(out, d) or limit
                 case2 = analyze(parse_spec(out)).min
         izz2 = float(case2.inertia[2] * case2.ka[2] / target_ka[2])
     else:
@@ -437,6 +439,8 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     if izz_final > ixx + iyy:
         izz_final = round(ixx + iyy, 12)
     out["mass"]["inertia_kgm2"] = [ixx, iyy, izz_final]
+    if limit:
+        m = replace(m, warnings=(*m.warnings, limit))
     calibrated = analyze(parse_spec(out))  # the errors of the calibration fields
     if m.balance is not None:
         try:
