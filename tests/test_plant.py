@@ -1,5 +1,6 @@
 """The SITL plant with errors that the tuner does not know (sitl.Rough). No SITL binary is necessary."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 from conftest import example
 
 from ardumorph import physics, sitl
-from ardumorph.spec import load_spec
+from ardumorph.spec import load_spec, parse_spec
 
 ROOT = Path(__file__).parent.parent
 
@@ -68,3 +69,18 @@ def test_a_centered_vtail_moves_its_halves_on_the_two_vtail_channels():
     item = next(i for i in af._surface_items if i["kind"] == "ruddervator")
     assert np.abs(d_cl[item["left_mask"] > 0]).min() > 0.01
     assert np.all(d_cl[item["right_mask"] > 0] == 0)
+
+
+def test_a_vehicle_that_touches_the_ground_with_a_lean_settles_on_its_landing_gear():
+    """Before, the plant held the lean. After a hop with a CG error, the quadplane stayed at 18 deg on the ground, the controller wound
+    up against it, and the vehicle did not take off again."""
+    air = sitl.Airframe(physics.analyze(parse_spec(example("quadplane"))), 0.0)
+    air.quat = np.array([math.cos(0.15), math.sin(0.1), math.sin(0.1), 0.0])
+    air.quat /= np.linalg.norm(air.quat)
+    lean = lambda: math.degrees(math.acos(min(1.0, sitl._rotation(air.quat)[2, 2])))
+    before = lean()
+    air.step(np.full(16, 1000.0), 1e-3)
+    assert before > 15 and np.abs(air.gyro[:2]).max() > 0.1  # the gyro sees the motion
+    for _ in range(3000):
+        air.step(np.full(16, 1000.0), 1e-3)
+    assert lean() < 0.5 and air.pos[2] == 0.0

@@ -36,6 +36,7 @@ LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wi
 COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "FLIP": 14, "AUTOTUNE": 15, "SYSTEMID": 25}
 PLANE_MODES = {"MANUAL": 0, "FBWA": 5, "FBWB": 6, "CRUISE": 7, "AUTO": 10, "RTL": 11, "LOITER": 12, "TAKEOFF": 13, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
 IMU_HZ = 1000.0  # gyro sample rate of SITL
+GEAR_RATE = 2.0  # 1/s, rate at which the landing gear levels a vehicle that stands with a lean
 SENSOR_HZ = 400.0  # a vibration above this frequency would alias in the SITL gyro. A real gyro removes it.
 SYSID_SWITCH = 7  # index of RC8 in Sitl.rc; RC8_OPTION = 184 starts and stops a chirp in ArduPlane
 DEFAULT_SERVO_TAU = 0.02  # s, default first-order servo actuator time constant
@@ -627,7 +628,9 @@ class Airframe:
                 thrust_accel = np.zeros(3)
             else:
                 self.vel[:] = 0.0
-                self.omega[:] = 0.0
+                down = rot[2]  # in the body frame. The landing gear turns a vehicle that touches down with a lean until it is level
+                self.omega = GEAR_RATE * np.array([-down[1], down[0], 0.0])
+                self._turn(dt)
                 self.accel_body = rot.T @ np.array([0.0, 0.0, -physics.G])
                 thrust_accel = np.zeros(3)
         else:
@@ -636,17 +639,21 @@ class Airframe:
             self.vel += accel_total * dt
             self.pos += self.vel * dt
             self.accel_body = rot.T @ accel
-            w, x, y, z = self.quat.tolist()
-            ox, oy, oz = self.omega.tolist()
-            self.quat += 0.5 * dt * np.array([-x * ox - y * oy - z * oz, w * ox + y * oz - z * oy,
-                                              w * oy - x * oz + z * ox, w * oz + x * oy - y * ox])
-            self.quat /= math.sqrt(self.quat @ self.quat)  # np.linalg.norm of a vector, without its overhead
+            self._turn(dt)
         if self.flex_hz > 0:
             self._flex_step(thrust_accel, dt)
         self.gyro = self.omega + self.flex[:, 1]
         if self.rough:
             self._vibrate(dt)
         self.time += dt
+
+    def _turn(self, dt):
+        """The attitude after dt at the body rate."""
+        w, x, y, z = self.quat.tolist()
+        ox, oy, oz = self.omega.tolist()
+        self.quat += 0.5 * dt * np.array([-x * ox - y * oy - z * oz, w * ox + y * oz - z * oy,
+                                          w * oy - x * oz + z * ox, w * oz + x * oy - y * ox])
+        self.quat /= math.sqrt(self.quat @ self.quat)  # np.linalg.norm of a vector, without its overhead
 
     def _vibrate(self, dt):
         """Rotor imbalance and white noise on the gyro."""
