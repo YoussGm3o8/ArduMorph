@@ -44,7 +44,7 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 - **Upload (fix, safety).** It sets `AMRF_ENABLE` and `AMRF_OSC` to the values of the new script: AutoTune, QuickTune and the chirp test leave values that switch off the schedule or the guard. It refuses a tune for another firmware and another vehicle than the one of the comparison. It resets `FSTRATE_ENABLE` and the multirotor `ATC_RAT_*_FF`, and it always writes `SCHED_LOOP_RATE`.
 - **Script (fix).** After `AMRF_ENABLE` goes back to 1, the script writes all gains again. It sends a message at the start when it is off or its guard is off.
 - **Calibration (fix).** It warns when the hover throttle does not agree with the weight, and when the log has another frame or battery voltage.
-- **Helicopter (fix).** The notch follows the head speed, also with ESC telemetry. A tandem helicopter gets `ATC_HOVR_ROL_TRM` 0.
+- **Helicopter (fix).** The maximum thrust now depends on the number and the chord of the blades. Blades that stall in hover are an error. The notch follows the head speed, also with ESC telemetry. A tandem helicopter gets `ATC_HOVR_ROL_TRM` 0.
 - Helicopter SITL plant (fix): the climb damping was approximately 30 times too high.
 - **Flights in gusts: 20 of 20 calibrated tunes are inside 45 deg and 6 dB.** Five frames flew in four random plants each, with gusts, noise and specification errors. The sport tune had 0.6 times the attitude error, and stayed inside its limits on 20 of 20. For 6 of the 20 vehicles, the calibration gave a smaller payload (`docs/results.md` section 1).
 - **Calibration (fix).** `calibrate` does not refuse its own result when the measured torque changes the motor speed. This occurred on 2 of 20 vehicles in gusts.

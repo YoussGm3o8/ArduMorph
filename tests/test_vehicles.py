@@ -1112,3 +1112,11 @@ def test_almost_no_roll_control_gives_a_warning():
     d["surfaces"] = [s | ({"span_fraction": [0.0, 0.05]} if s["type"] == "aileron" else {}) for s in d["surfaces"]]
     assert any("Low roll control" in w for w in physics.warnings(physics.analyze(parse_spec(d))))
     assert not any("Low roll control" in w for w in physics.warnings(physics.analyze(parse_spec(example("plane")))))
+
+
+def test_the_lift_of_a_helicopter_depends_on_its_blades():
+    """Before, a chord of 4 mm gave a thrust to weight of 3.1, and four blades had the lift of two."""
+    two, four = (physics.analyze(parse_spec(_with("heli_tandem", "heli", blades=n))) for n in (2, 4))
+    assert 1.4 < four.min.twr / two.min.twr < 1.8
+    with pytest.raises(SpecError, match="blades stall|cannot lift"):
+        physics.analyze(parse_spec(_with("heli500", "heli", blade_chord_m=0.0042)))

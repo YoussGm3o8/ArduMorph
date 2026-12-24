@@ -386,7 +386,7 @@ A helicopter (`[heli]`, `FRAME_CLASS` 6 or 11) has no rotor table. Its model com
 Lock number         gamma     = rho * c * 5.73 * R^4 / I_b,      I_b = m_b * R^2 / 3
 flapping lag        tau_flap  = 16 / (gamma * Omega)
 cyclic lag          tau_c     = tau_servo + tau_flap
-maximum thrust      T_max     = 0.5 * rho * pi * R^2 * (Omega * R)^2 * 0.015 * (collective_max / 12 deg)
+maximum thrust      T_max     = rho * pi * R^2 * (Omega * R)^2 * 2 * lambda^2,   lambda from  2 * lambda^2 = sigma * a / 2 * (collective_max / 3 - lambda / 2)
 hub moment          M / beta  = T * h_rotor + K_hub
 roll and pitch      ka        = (M / beta) * cyclic_max / I_axis,   damping = (M / beta) * tau_flap / I_axis
 rate / command      ka / ((tau_servo s + 1) * (tau_flap s^2 + s + damping))   (single rotor)

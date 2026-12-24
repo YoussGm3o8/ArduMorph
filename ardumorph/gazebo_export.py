@@ -444,7 +444,7 @@ def _add_heli_elements(
     n_heads = 2 if h.dual_separation else 1
     thrust_hover = total_mass * physics.G
     area_disk = math.pi * r_tip**2
-    t_max = 0.5 * physics.RHO * area_disk * (omega * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0)) * n_heads
+    t_max = physics.rotor_thrust_max(h) * n_heads
     if h.hub_stiffness is not None:
         hub_k = n_heads * h.hub_stiffness
     elif h.head_type == "teetering":

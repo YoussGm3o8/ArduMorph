@@ -123,7 +123,7 @@ class _HeliRotor:
         gamma = physics.RHO * h.blade_chord * 5.73 * r_tip**4 / max(i_blade, 1e-9)
         self.tau_flap = 16.0 / max(gamma * self.omega0, 1e-3)
         self.area = math.pi * r_tip**2
-        self.t_max = 0.5 * physics.RHO * self.area * (self.omega0 * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0))
+        self.t_max = physics.rotor_thrust_max(h)
         weight = vehicle.max.mass * physics.G
         self.heave = physics.rotor_damping(h, weight, 0.0)[0]
         if h.hub_stiffness is not None:
@@ -228,7 +228,7 @@ class _TandemRotors:
         i_blade = h.blade_mass * r_tip**2 / 3
         self.tau_flap = 16.0 / max(physics.RHO * h.blade_chord * 5.73 * r_tip**4 / max(i_blade, 1e-9) * self.omega0, 1e-3)
         self.area = math.pi * r_tip**2
-        self.slope = 0.5 * physics.RHO * self.area * (self.omega0 * r_tip) ** 2 * 0.015 / math.radians(12.0)  # N/rad, one rotor
+        self.slope = physics.rotor_thrust_max(h) / h.collective_max  # N/rad, one rotor
         weight = vehicle.max.mass * physics.G
         self.heave, self.flap_back = physics.rotor_damping(h, 0.5 * weight, 0.5 * weight / self.slope)
         if h.hub_stiffness is not None:

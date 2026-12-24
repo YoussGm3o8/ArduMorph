@@ -766,6 +766,18 @@ def dcp_angle(h) -> float:
     return 0.45 * h.dcp_scaler * collective_travel(h)
 
 
+BLADE_STALL = 0.15  # C_T / solidity where the blades of a rotor stall
+
+
+def rotor_thrust_max(h) -> float:
+    """N, the hover thrust of one main rotor at heli.collective_max_deg: blade element and momentum theory, untwisted blades.
+    C_T = sigma a / 2 (theta / 3 - lambda / 2) with C_T = 2 lambda^2."""
+    r_tip, omega = h.rotor_diameter / 2, h.head_rpm * 2 * math.pi / 60
+    k = 5.73 * h.blades * h.blade_chord / (math.pi * r_tip)
+    inflow = (math.sqrt(k * k / 16 + 4 * k * h.collective_max / 3) - k / 4) / 4
+    return RHO * math.pi * r_tip**2 * (omega * r_tip) ** 2 * 2 * inflow**2
+
+
 def rotor_damping(h, thrust: float, blade: float) -> tuple[float, float]:
     """Hover derivatives of one main rotor at a thrust (N) and blade pitch (rad), Padfield: thrust lost for each m/s of climb (N s/m),
     and tilt of the disk against each m/s of sideways speed (rad s/m)."""
@@ -789,8 +801,10 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
     tau_cyclic = h.servo_tau + tau_flap
     thrust = mass * G
     area_disk = math.pi * r_tip**2
-    # Approximate max collective thrust: C_T_max ~ 0.015 for typical symmetric airfoil at collective_max
-    t_max = 0.5 * RHO * area_disk * (omega * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0)) * (2 if h.dual_separation else 1)
+    t_max = rotor_thrust_max(h) * (2 if h.dual_separation else 1)
+    loading = thrust / (2 if h.dual_separation else 1) / (RHO * area_disk * (omega * r_tip) ** 2) / (h.blades * h.blade_chord / (math.pi * r_tip))
+    if loading > BLADE_STALL:
+        raise SpecError(f"the rotor blades stall in hover at {mass:.2f} kg: the blade loading C_T/sigma is {loading:.2f} and the limit is {BLADE_STALL:g}. Check heli.blade_chord_m, heli.blades, heli.head_rpm and the weight")
     if t_max <= thrust:
         raise SpecError(f"helicopter rotor cannot lift {mass:.2f} kg (mass.{'max' if mass > spec.mass_min + 1e-6 else 'min'}_kg): maximum thrust is {t_max / G:.2f} kg. Use a larger rotor, a higher head speed or less weight")
     hover = min(max(thrust / t_max, 0.15), 0.65)
