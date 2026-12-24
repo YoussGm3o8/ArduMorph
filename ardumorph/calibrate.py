@@ -232,7 +232,7 @@ def _yaw_from_motor_torque(vehicle: Vehicle) -> bool:
     total = effectiveness(spec, vehicle.prop, vehicle.min.cg, vehicle.derate, vehicle.props)[2] @ mixer
     if spec.surfaces and spec.vtol is not None and spec.vtol.kind == "tailsitter":  # the elevons in the propeller wash: the other part
         case = vehicle.min
-        thrust = _thrust_vec(vehicle.prop, vehicle.props, case.hover * vehicle.factors[:, 3]) * vehicle.derate
+        thrust = _thrust_vec(vehicle.prop, vehicle.props, case.demand) * vehicle.derate
         total *= float(case.ka[2] / (case.ka[2] - hover_wash(spec, thrust, case.cg, case.inertia)[0][2]))
     reaction = sum(-r.spin * (p.k_q / p.k_t) * r.axis[2] * f for r, p, f in zip(spec.rotors, vehicle.props or [vehicle.prop] * len(spec.rotors), mixer))
     return float(reaction) > 0.5 * float(total)
@@ -256,7 +256,7 @@ def _balance(vehicle: Vehicle, flight: dict, hover: float, script: dict | None) 
 
 def _air_damping(vehicle: Vehicle, airspeed: float) -> np.ndarray:
     """1/s: the rate damping of roll and pitch in hover from the air on the rotors and the wings, at an airspeed from the front."""
-    rotor = rotor_omegas(vehicle, vehicle.min.hover * vehicle.factors[:, 3])
+    rotor = rotor_omegas(vehicle, vehicle.min.demand)
     turn = 0.1 * np.eye(3)  # rad/s, one axis in each row
     moment = lambda omega: aero.loads(vehicle, vehicle.min.cg, np.broadcast_to([airspeed, 0.0, 0.0], (3, 3)), omega, np.broadcast_to(rotor, (3, len(rotor))))[1]
     damping = np.diag(moment(-turn) - moment(turn)) / 0.2 / vehicle.min.inertia
@@ -415,7 +415,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
                     mot["thrust_max_n"] = float(f"{scale * pr.k_t * pr.omega(1.0) ** 2:.4g}")
     if fit_tau:
         own_tau = any(r.tau_motor is not None for r in spec.rotors)
-        base_tau = free_rotor_tau(spec, prop, vehicle.props, vehicle.min.hover * vehicle.factors[:, 3]) if own_tau else vehicle.min.tau_m
+        base_tau = free_rotor_tau(spec, prop, vehicle.props, vehicle.min.demand) if own_tau else vehicle.min.tau_m
         if base_tau is not None:  # motor.tau_s is the time constant of the rotors without their own tau_s
             out["motor"]["tau_s"] = float(f"{m.tau * base_tau:.4g}")
         for mot in out.get("motors", []):  # a per-motor time constant overrides motor.tau_s, so it takes the same scale

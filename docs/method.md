@@ -38,6 +38,9 @@ parallel axis:  I_cg = I + m * (|r|^2 * E - r r^T),   r = part centre - CG
 
 The tuning uses the diagonal terms `Ixx`, `Iyy`, `Izz`.
 
+A traditional helicopter without `mass.inertia_kgm2` does not use the boxes for its inertia. A box has no tail boom, and it gave 0.6 of the pitch inertia of a real helicopter.
+Its radii of gyration are 0.096, 0.131 and 0.119 of the rotor diameter (roll, pitch, yaw). These are the values of one measured helicopter, the X-Cell .60 ([arXiv 0804.3895](https://arxiv.org/pdf/0804.3895)).
+
 ### Effectiveness matrix and mixer factors
 
 `B` is a 4 x N matrix. Column `i` gives the roll, pitch and yaw moment and the vertical force for 1 N of thrust from rotor `i`.
@@ -125,6 +128,7 @@ The tune uses the full pack (`cell_v_max` per cell). The firmware keeps the loop
 
 The thrust margin does not stay constant. The report gives, for each mass case:
 
+- **Hover demand of each motor.** The demands of a level hover carry the weight without a moment about the CG. Thus an off-centre payload gives one motor more thrust. The thrust to weight, the control room, the currents and the lean limit are for the moment when the first motor gets to its full thrust.
 - **Thrust to weight with battery sag, full and empty pack.** Full throttle draws a large current. The internal resistance of the pack lowers the bus voltage: `V = V_open - R * I`. The empty pack is `cell_v_min` per cell under the load of hover, the voltage at which you land.
 - **Hover ESC duty, full and empty pack.**
 - **Lean limit that holds altitude, full and empty pack:** `acos(1 / (0.8 * thrust to weight))` with the sag of the pack, and not more than the firmware limit `acos(hover throttle / 0.8)`.

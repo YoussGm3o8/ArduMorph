@@ -50,7 +50,7 @@ def _rotor_power(vehicle: Vehicle, case: MassCase, v: float) -> float:
     spec = vehicle.spec
     plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
     lean, thrust = export.level_trim(vehicle, case, v)
-    share = np.array([d * float(p.thrust(case.hover * x)) for d, p, x in zip(vehicle.derate, plist, vehicle.factors[:, 3])])
+    share = np.array([d * float(p.thrust(x)) for d, p, x in zip(vehicle.derate, plist, case.demand)])
     lift = sum(s * -r.axis[2] for s, r in zip(share, spec.rotors))
     total = 0.0
     for rotor, prop, derate, part in zip(spec.rotors, plist, vehicle.derate, share / lift):

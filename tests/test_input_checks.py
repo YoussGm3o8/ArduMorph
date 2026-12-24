@@ -35,12 +35,12 @@ def said(v, start):
 
 
 def test_a_payload_far_from_the_middle_is_refused():
-    """97 % of the weight on the front pair of quad10: 10 N on motors of 10.2 N. The thrust to weight ratio still says 2."""
+    """97 % of the weight on the front pair of quad10: 10 N on motors of 10.2 N."""
     with pytest.raises(SpecError, match="mm forward.*move the battery or the payload"):
         vehicle("quad10", mass={"payload_position_m": [0.35, 0.0, 0.06]})
 
 
-@pytest.mark.parametrize(("x", "word"), [(0.40, "forward"), (-0.40, "aft")])
+@pytest.mark.parametrize(("x", "word"), [(0.33, "forward"), (-0.33, "aft")])
 def test_an_unbalanced_vehicle_has_a_warning(x, word):
     text = said(vehicle("quad10", battery={"position_m": [x, 0.0, 0.0]}), "Balance")
     assert len(text) == 1 and word in text[0]
@@ -48,10 +48,9 @@ def test_an_unbalanced_vehicle_has_a_warning(x, word):
 
 def test_the_hover_demand_carries_the_weight_without_a_moment():
     v = vehicle("quad10", battery={"position_m": [0.15, 0.03, 0.0]})
-    demand = physics.hover_demand(v, v.max)
-    lift = v.prop.thrust(1.0) * demand
+    lift = v.prop.thrust(v.max.demand)
     b = physics.effectiveness(v.spec, v.prop, v.max.cg, v.derate, v.props)
-    assert b[3] @ lift == pytest.approx(v.max.mass * physics.G, rel=1e-6) and abs(b[:3] @ lift).max() < 1e-6
+    assert b[3] @ lift == pytest.approx(v.max.mass * physics.G, rel=1e-9) and abs(b[:3] @ lift).max() < 1e-9
 
 
 @pytest.mark.parametrize("name", ALL)
@@ -64,8 +63,21 @@ def test_more_thrust_than_the_power_can_make():
     assert said(vehicle("quad10", prop={"thrust_max_n": 20.0}), "Thrust data")
 
 
-def test_a_resistance_that_no_motor_has():
-    assert said(vehicle("quad10", motor={"resistance_ohm": 0.000117}, prop={"thrust_max_n": None}), "Motor data")
+@pytest.mark.parametrize("scale", [0.001, 0.05])
+def test_a_resistance_that_no_motor_has(scale):
+    assert said(vehicle("quad10", motor={"resistance_ohm": 0.117 * scale}, prop={"thrust_max_n": None}), "Motor data")
+
+
+def test_an_off_centre_payload_takes_thrust_to_weight_and_control_room():
+    """The figures used the mean demand: they were the same for each position of the payload."""
+    middle, front = (vehicle("quad10", mass={"payload_position_m": [x, 0.0, 0.06]}) for x in (0.0, 0.15))
+    largest = front.max.demand.max()
+    assert largest > 1.2 * middle.max.demand.max()
+    # the first motor at full thrust: the lift is the full thrust times the weight over its hover thrust
+    assert front.max.twr == pytest.approx(front.prop.thrust(1.0) / front.prop.thrust(largest)) and front.max.twr < 0.85 * middle.max.twr
+    assert front.max.sat[0] == pytest.approx(2 * min(front.max.demand.min(), 1 - largest))
+    ends = [physics.pack_ends(v, v.max) for v in (middle, front)]
+    assert ends[1].twr_full < 0.87 * ends[0].twr_full and ends[1].lean_empty < ends[0].lean_empty and ends[1].hover_duty_full > ends[0].hover_duty_full
 
 
 def test_each_motor_of_the_catalog_is_possible():
@@ -101,7 +113,7 @@ def test_a_cg_outside_the_motors_is_refused():
 
 def test_the_distance_is_from_the_middle_of_the_motors_with_the_lua_mixer():
     """The throttle factors of the Lua mixer follow the CG: from them the distance was 4 mm."""
-    v = vehicle("deadcat7", battery={"position_m": [0.15, 0.0, 0.0]})
+    v = vehicle("deadcat7", battery={"position_m": [0.10, 0.0, 0.0]})
     middle = sum(r.position[0] for r in v.spec.rotors) / 4
     text = said(v, "Balance")
     assert len(text) == 1 and abs(int(text[0].split(" mm")[0].split()[-1]) - 1000 * max(v.min.cg[0] - middle, v.max.cg[0] - middle)) < 15, text

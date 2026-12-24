@@ -880,8 +880,8 @@ def _validate_spec(spec: Spec, frame: dict):
     if spec.cells * spec.cell_v_min < 2.0 or spec.cells * spec.cell_v_max > 63.0:  # MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX ranges
         raise SpecError(f"battery.cells * battery.cell_v_min ({spec.cells * spec.cell_v_min:g} V) must be at least 2 V and "
                         f"battery.cells * battery.cell_v_max ({spec.cells * spec.cell_v_max:g} V) at most 63 V (the firmware ranges of MOT_BAT_VOLT_MIN and MOT_BAT_VOLT_MAX)")
-    if len(spec.rotors) > 16:
-        raise SpecError(f"{len(spec.rotors)} motors are too many: ArduPilot has 16 servo channels")
+    if len(spec.rotors) > 12:
+        raise SpecError(f"{len(spec.rotors)} motors are too many: ArduPilot controls 12 at most (AP_MOTORS_MAX_NUM_MOTORS)")
     if not (isinstance(spec.name, str) and re.fullmatch(r"[\w.-]+", spec.name)
             and spec.name not in (".", "..") and ".." not in spec.name):
         raise SpecError("name can have only letters, digits, '_', '.' and '-', and cannot contain '..'")
@@ -1019,6 +1019,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
         tilt = replace(tilt, max_deflection=math.radians(30.0)) if tilt else TiltSpec(max_deflection=math.radians(30.0), tau_servo=0.04)
     if yaw_servo is not None and not 0 <= yaw_servo.motor_index < len(rotors):
         raise SpecError(f"yaw_servo.motor_index must be from 0 to {len(rotors) - 1} (0 is the first motor), got {yaw_servo.motor_index}")
+    if yaw_servo is not None and frame_class == 7 and yaw_servo.motor_index != 2:
+        raise SpecError("yaw_servo.motor_index must be 2: ArduPilot tilts the third motor of a tricopter (MOT_4)")
     controller = _parse_controller(d, has_wings=bool(wings), is_pure_plane=bool(wings) and not rotors,
                                    has_heli=heli is not None)
 

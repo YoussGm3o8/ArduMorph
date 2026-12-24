@@ -524,8 +524,8 @@ def test_non_matrix_tau_motor_and_heterogeneous_warnings():
         "name": "het_warn", "frame": {"class": 7, "type": 0, "size_m": 0.30},
         "mass": {"min_kg": 1.6, "max_kg": 1.8},
         "motor": {"kv": 900, "stator_diameter_mm": 28, "stator_height_mm": 12},
-        "prop": {"diameter_in": 9, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 6},
-        "motors": [{"index": 3, "diameter_in": 14, "pitch_in": 5.0, "kv": 1800, "stator_diameter_mm": 42, "stator_height_mm": 16}],
+        "prop": {"diameter_in": 9, "pitch_in": 4.5, "blades": 2}, "battery": {"cells": 6, "position_m": [-0.2, 0.0, 0.0]},
+        "motors": [{"index": 3, "diameter_in": 12, "pitch_in": 4.0, "kv": 1800, "stator_diameter_mm": 42, "stator_height_mm": 16}],
     }
     v_warn = physics.analyze(parse_spec(d_het))
     warns = physics.warnings(v_warn)
@@ -689,6 +689,14 @@ def test_fixed_wing_gains_stay_in_the_documented_arduplane_ranges():
             assert 0.4 <= values[f"{axis}2SRV_TCONST"] <= 1.0, name
 
 
+def test_a_helicopter_has_the_inertia_of_a_measured_one():
+    """X-Cell .60 (arXiv 0804.3895): 8.2 kg, rotor of 1.55 m, 0.18 / 0.34 / 0.28 kg m^2. The box model gave 0.6 of the pitch inertia."""
+    raw = example("heli500")
+    raw["mass"] = {"min_kg": 8.2, "max_kg": 8.2}
+    raw["heli"] |= {"rotor_diameter_m": 1.55, "blade_chord_m": 0.058, "blade_mass_kg": 0.19, "head_rpm": 1600, "rotor_height_m": 0.235, "tail_arm_m": 0.91}
+    assert physics.analyze(parse_spec(raw)).min.inertia == pytest.approx([0.18, 0.34, 0.28], rel=0.01)
+
+
 @pytest.mark.parametrize("name, match", [("heli500", r"\[heli\] cannot be combined"), ("tricopter", "matrix frame")])
 def test_wings_on_a_helicopter_or_a_servo_frame_are_rejected_early(name, match):
     raw = example(f"{name}")
@@ -702,6 +710,7 @@ def test_wings_on_a_helicopter_or_a_servo_frame_are_rejected_early(name, match):
     ("max_deg", 5.0, "yaw_servo.max_deg must be from 10 to 80"),
     ("motor_index", 3, "yaw_servo.motor_index must be from 0 to 2"),
     ("motor_index", -1, "yaw_servo.motor_index must be from 0 to 2"),
+    ("motor_index", 1, "yaw_servo.motor_index must be 2"),
 ])
 def test_a_yaw_servo_outside_the_firmware_range_or_the_motor_list_is_rejected(key, value, match):
     raw = example("tricopter")

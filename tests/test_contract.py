@@ -291,12 +291,12 @@ def test_a_battery_voltage_past_the_firmware_range_is_refused(battery, match):
         parse_spec(d)
 
 
-def test_more_than_sixteen_custom_motors_are_refused():
+def test_more_than_twelve_custom_motors_are_refused():
     d = example("wing45")
     d.pop("frame")
     d["motors"] = [{"position_m": [0.3 * math.cos(a), 0.3 * math.sin(a), 0.0], "spin": "ccw" if i % 2 else "cw"}
-                   for i, a in enumerate(np.linspace(0, 2 * math.pi, 18)[:-1])]
-    with pytest.raises(SpecError, match="16 servo channels"):
+                   for i, a in enumerate(np.linspace(0, 2 * math.pi, 14)[:-1])]
+    with pytest.raises(SpecError, match="12 at most"):
         parse_spec(d)
 
 

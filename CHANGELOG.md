@@ -32,6 +32,10 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 
 ### All changes before the release, newest first
 
+- **Off-centre CG (fix, safety).** The thrust to weight, the control room, the currents and the lean limit used the mean motor demand. For a quad with a 1 kg payload 175 mm from the middle, the report gave 1.97 and the true value was 1.41. They now use the demand of each motor.
+- **Helicopter inertia (fix).** The pitch inertia of a traditional helicopter was 0.6 of a measured one. The default now comes from the X-Cell .60.
+- **Motor Test letters (fix, safety).** The letters of tricopters, bicopters, SingleCopters and CoaxCopters were wrong. ArduPilot also gives letters to their servos.
+- **Input checks.** A motor resistance that is 20 times too small now gives a warning. ArduMorph refuses more than 12 motors, and a `yaw_servo.motor_index` other than 2.
 - **Tandem helicopter (fix, safety).** The tune of a tandem helicopter was almost unstable: 19.5 deg and 3.1 dB in the first SITL flight. The pitch authority now follows `H_DCP_SCALER` and the collective travel (`heli.h_dcp_scaler`, `heli.collective_travel_deg`), the blade flap is in the roll and the yaw, and the yaw has a D gain. Do not use an older tune.
 - **Tailsitter with elevons (fix, safety).** Elevons in the propeller wash increase the hover yaw authority, on a biplane 2.7 times. The tune now includes them, and the yaw has a D gain. New examples: `tailsitter.toml` and `heli_tandem.toml`.
 - **SITL plant (new).** It flies tandem helicopters and the wash on control surfaces. The test flight of a QuadPlane, tiltrotor or tailsitter with surfaces now measures the hover margins too.

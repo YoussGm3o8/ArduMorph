@@ -129,8 +129,13 @@ def motor_test_letters(frame_class: int | None, frame_type: int | None, position
     if n == 0:
         return []
     channels = motor_channels(frame_class, n)
-    if frame_class == 7 and n == 3:
-        return [chr(ord("A") + ch) for ch in channels]  # MOT_1=A, MOT_2=B, MOT_4=D (C skipped)
+    # the _output_test_seq of the backends that also test their servos: the letters between are servos
+    if frame_class == 7 and n == 3:  # AP_MotorsTri: right, left, tail. Type 6 has the single motor in front
+        return ["C", "D", "A"] if frame_type == 6 else ["A", "D", "B"]
+    if frame_class == 10 and n == 2:  # AP_MotorsTailsitter: right, left
+        return ["A", "C"]
+    if frame_class in (8, 9):  # AP_MotorsSingle, AP_MotorsCoax: A to D are the vanes
+        return ["E", "F"][:n]
     if frame_class is not None and (frame_class, frame_type) in STANDARD_FRAMES:
         # AP_MotorsMatrix orders motor-test letters clockwise from front (+X) in FRD, upper rotor before lower on coaxial arms.
         table = STANDARD_FRAMES[(frame_class, frame_type)]
