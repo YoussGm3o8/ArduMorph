@@ -35,6 +35,11 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 - **Off-centre CG (fix, safety).** The thrust to weight, the control room, the currents and the lean limit used the mean motor demand. For a quad with a 1 kg payload 175 mm from the middle, the report gave 1.97 and the true value was 1.41. They now use the demand of each motor.
 - **Helicopter inertia (fix).** The pitch inertia of a traditional helicopter was 0.6 of a measured one. The default now comes from the X-Cell .60.
 - **Motor Test letters (fix, safety).** The letters of tricopters, bicopters, SingleCopters and CoaxCopters were wrong. ArduPilot also gives letters to their servos.
+- **App: old tunes (fix, safety).** A change of the airframe or of the tune options now removes the old tune. The app no longer offers its upload.
+- **App: CAD inertia (fix, safety).** An inertia from CAD made the app think that the vehicle had flown, and the default was the full tune. Now only a motor time constant from a log does this. The file of a calibrated helicopter, vane or tilt frame also starts with **Gentle first flight** on.
+- **App: change of the frame.** A change to a helicopter, bicopter, vane frame or plane keeps the values that you entered. Before, the example of that class replaced them.
+- **App: wing numbers.** The number of a wing in a control surface starts at 1, as in the heading of the wing. If you remove a wing, the surfaces stay on their wings.
+- **App: files.** The app reads a TOML file with dates, `nan`, or values of the wrong type.
 - **Input checks.** A motor resistance that is 20 times too small now gives a warning. ArduMorph refuses more than 12 motors, and a `yaw_servo.motor_index` other than 2.
 - **Tandem helicopter (fix, safety).** The tune of a tandem helicopter was almost unstable: 19.5 deg and 3.1 dB in the first SITL flight. The pitch authority now follows `H_DCP_SCALER` and the collective travel (`heli.h_dcp_scaler`, `heli.collective_travel_deg`), the blade flap is in the roll and the yaw, and the yaw has a D gain. Do not use an older tune.
 - **Tailsitter with elevons (fix, safety).** Elevons in the propeller wash increase the hover yaw authority, on a biplane 2.7 times. The tune now includes them, and the yaw has a D gain. New examples: `tailsitter.toml` and `heli_tandem.toml`.

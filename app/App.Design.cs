@@ -236,7 +236,6 @@ public partial class MainView
     {
         if (!Load(option["spec"]!.DeepClone().AsObject())) return;
         ForgetStep();
-        loading = true; preset.SelectedIndex = -1; loading = false;
         tabs.SelectedItem = airframeTab;
         outputDrawer.IsVisible = true;
         result.Text = "The design is in the fields. When you have chosen the products, put in their values. Weigh the finished vehicle before the final tune.";

@@ -51,16 +51,16 @@ public partial class MainView : UserControl
         ("prop", "Battery series cells", "S", "battery.cells", 1, 1, NumericKind.UnsignedInt, "Number of LiPo/Li-Ion cells in series (S). Full voltage = cells × 4.2 V."),
         ("more", "Control loop rate", "Hz", "controller.loop_hz", 1, 1, NumericKind.UnsignedFloat, "ArduPilot rate controller frequency (50–400 Hz standard; up to 4000 Hz with fast_rate on Copter)."),
         ("fstrate", "Gyro rate (INS_GYRO_RATE)", "Hz", "controller.gyro_rate_hz", 1, 1, NumericKind.UnsignedFloat, "IMU gyro sampling rate matching INS_GYRO_RATE (Hz, e.g. 2000 or 4000 Hz) when fast rate is enabled."),
-        ("more", "One propeller mass", "g", "prop.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one propeller (g). Weigh on a scale or leave blank to estimate from diameter and blades."),
-        ("more", "One motor mass", "g", "motor.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one motor without propeller (g). From datasheet or scale; blank uses stator estimate."),
-        ("more", "Battery mass", "g", "battery.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of the flight battery (g). Weigh on a scale or leave blank to estimate."),
-        ("more", "Battery capacity", "mAh", "battery.capacity_mah", 1, 1, NumericKind.UnsignedFloat, "Pack capacity from the label (mAh). Blank estimates it from the battery mass and chemistry."),
-        ("more", "Battery continuous rating", "C", "battery.c_rating", 1, 1, NumericKind.UnsignedFloat, "Continuous discharge rate from the data sheet (C). The check warns when the hover current is above rating × capacity."),
-        ("more", "Avionics and payload power", "W", "battery.avionics_w", 1, 1, NumericKind.UnsignedFloat, "Power that the flight battery gives to the flight controller, radios, computer and payload (W). It shortens the hover time. Blank is 0."),
-        ("more", "Separate avionics battery", "Wh", "battery.avionics_wh", 1, 1, NumericKind.UnsignedFloat, "Energy of a second battery that gives the avionics power (Wh: volts × mAh / 1000). The avionics then do not shorten the hover time. Its weight is a part of the takeoff weight. Blank: no second battery."),
-        ("more", "ESC continuous rating", "A", "esc.current_a", 1, 1, NumericKind.UnsignedFloat, "Continuous current of one ESC from its data sheet (A). The check warns when a motor takes more at full throttle."),
-        ("more", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1, NumericKind.UnsignedFloat, "Static thrust of one motor+prop at 100% throttle and full battery (g). From thrust-stand data or flight log calibration."),
-        ("more", "Propeller torque scale", "×", "prop.torque_scale", 1, 1, NumericKind.UnsignedFloat, "Measured over modelled propeller torque, from flight log calibration; blank is 1."),
+        ("power", "One propeller mass", "g", "prop.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one propeller (g). Weigh on a scale or leave blank to estimate from diameter and blades."),
+        ("power", "One motor mass", "g", "motor.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of one motor without propeller (g). From datasheet or scale; blank uses stator estimate."),
+        ("power", "Battery mass", "g", "battery.mass_kg", 1000, 1, NumericKind.UnsignedFloat, "Mass of the flight battery (g). Weigh on a scale or leave blank to estimate."),
+        ("power", "Battery capacity", "mAh", "battery.capacity_mah", 1, 1, NumericKind.UnsignedFloat, "Pack capacity from the label (mAh). Blank estimates it from the battery mass and chemistry."),
+        ("power", "Battery continuous rating", "C", "battery.c_rating", 1, 1, NumericKind.UnsignedFloat, "Continuous discharge rate from the data sheet (C). The check warns when the hover current is above rating × capacity."),
+        ("power", "Avionics and payload power", "W", "battery.avionics_w", 1, 1, NumericKind.UnsignedFloat, "Power that the flight battery gives to the flight controller, radios, computer and payload (W). It shortens the hover time. Blank is 0."),
+        ("power", "Separate avionics battery", "Wh", "battery.avionics_wh", 1, 1, NumericKind.UnsignedFloat, "Energy of a second battery that gives the avionics power (Wh: volts × mAh / 1000). The avionics then do not shorten the hover time. Its weight is a part of the takeoff weight. Blank: no second battery."),
+        ("power", "ESC continuous rating", "A", "esc.current_a", 1, 1, NumericKind.UnsignedFloat, "Continuous current of one ESC from its data sheet (A). The check warns when a motor takes more at full throttle."),
+        ("power", "Max thrust per motor", "g", "prop.thrust_max_n", 101.97162, 1, NumericKind.UnsignedFloat, "Static thrust of one motor+prop at 100% throttle and full battery (g). From thrust-stand data or flight log calibration."),
+        ("power", "Propeller torque scale", "×", "prop.torque_scale", 1, 1, NumericKind.UnsignedFloat, "Measured over modelled propeller torque, from flight log calibration; blank is 1."),
         ("more", "Payload CG (fwd, right, down)", "mm", "mass.payload_position_m", 1000, 3, NumericKind.SignedFloat, "Payload center of mass from empty-vehicle CG (mm): +X forward, +Y right, +Z down."),
         ("more", "CAD inertia (Ixx, Iyy, Izz)", "kg·m²", "mass.inertia_kgm2", 1, 3, NumericKind.UnsignedFloat, "Principal moments of inertia about CG with battery and no payload (kg·m²; 1 kg·m² = 10⁶ kg·mm²)."),
         ("site", "Site altitude", "m", "site.altitude_m", 1, 1, NumericKind.SignedFloat, "Altitude of the flying site above sea level (m). Thin air gives less thrust and a shorter hover time. Blank is sea level."),
@@ -163,7 +163,7 @@ public partial class MainView : UserControl
     readonly StackPanel propSection = new() { Spacing = 0 };
     readonly TextBlock planePropHint = UiTheme.Hint("A plane can have blank fields here. The range, the climb and the top speed then do not show.");
     readonly StackPanel triPanel = new() { IsVisible = false }, biPanel = new() { IsVisible = false }, vanePanel = new() { IsVisible = false }, heliPanel = new() { IsVisible = false }, heliDualPanel = new() { IsVisible = false };
-    readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false }, sitePanel = new();
+    readonly StackPanel vtolCommonPanel = new() { IsVisible = false }, vtolPanel = new() { IsVisible = false }, fastRatePanel = new() { IsVisible = false }, sitePanel = new(), powerPanel = new();
     Grid vtolRow = new();  // VTOL type: hidden on a fixed-wing plane
     readonly StackPanel surfaceSection = new() { Spacing = UiTheme.SpaceSm };  // hidden on a motor-only tailsitter
     readonly TextBox[][] boxes = [.. Fields.Select(f => Enumerable.Range(0, f.Size).Select(_ => UiTheme.NumericBox(f.Kind, width: f.Size == 1 ? 86 : double.NaN)).ToArray())];
@@ -213,11 +213,13 @@ public partial class MainView : UserControl
     readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
 
     MotorGeom[] shown = [];
+    (MotorGeom[] Motors, int Frame) placed = ([], -1);  // the motors of the last check without an error, for a change to the custom layout
     double shownProp = 0.254, k = 1, yaw = 1.0, tilt = 0.5;
     bool shownLetters, shownLua;
     JsonArray? shownWings, wingSections;  // the wings of the form, and their sections from the last check
     Point? dragged;
 
+    int frameBefore;  // the frame before the last selection
     int FrameIdx => Math.Max(0, frame.SelectedIndex);
 
     public MainView() : this(true) { }
@@ -230,7 +232,7 @@ public partial class MainView : UserControl
         BuildLayout();
         ApplyTheme();
         WireEvents();
-        Load(JsonNode.Parse(Presets[0].Json)!.AsObject());
+        LoadPreset(0);
     }
 
     internal void StopTimers()
@@ -267,7 +269,7 @@ public partial class MainView : UserControl
             Grid.SetColumn(frame, 1); Grid.SetColumnSpan(row, 3);
             form.Children.Add(row);
         }
-        if (group == "more")
+        if (group == "power")
         {
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var lbl = new TextBlock { Text = "Battery chemistry", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(0, 0, 8, 8) };
@@ -399,6 +401,7 @@ public partial class MainView : UserControl
         vtolPanel.Children.Add(BuildForm("vtol"));
         fastRatePanel.Children.Add(BuildForm("fstrate"));
         sitePanel.Children.Add(BuildForm("site"));
+        powerPanel.Children.Add(BuildForm("power"));
 
         vtolRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var vtolLbl = new TextBlock { Text = "VTOL type", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -459,7 +462,7 @@ public partial class MainView : UserControl
                             Spacing = UiTheme.SpaceSm,
                             Children =
                             {
-                                BuildForm("more"), sitePanel, fastRate, fastRatePanel, telemetry,
+                                BuildForm("more"), powerPanel, sitePanel, fastRate, fastRatePanel, telemetry,
                                 UiTheme.Hint("Blank fields use first-principles estimates."),
                             },
                         }),
@@ -648,6 +651,7 @@ public partial class MainView : UserControl
         return group switch
         {
             "prop" => cls is not (6 or 11),
+            "power" => cls is not (6 or 11),  // Read() removes these for a helicopter
             "site" => cls is not (6 or 11 or -2),
             "wing" => cls == -2 || hasWing.IsChecked == true,
             "tri" => cls == 7,
@@ -707,6 +711,7 @@ public partial class MainView : UserControl
         vanePanel.IsVisible = GroupShown("vane");
         heliPanel.IsVisible = GroupShown("heli");
         sitePanel.IsVisible = GroupShown("site");
+        powerPanel.IsVisible = GroupShown("power");
         heliDualPanel.IsVisible = GroupShown("heli_dual");
         hasWing.IsEnabled = !isPlane && !isHeli && cls is not (8 or 9);  // spec.py rejects [heli] and QuadPlane 8/9 with wings
         if (isPlane && hasWing.IsChecked != true) hasWing.IsChecked = true;
@@ -739,6 +744,38 @@ public partial class MainView : UserControl
         UpdateModelOnlyBanner();
     }
 
+    void LoadPreset(int index)
+    {
+        Load(JsonNode.Parse(Presets[index].Json)!.AsObject());
+        loading = true;
+        preset.SelectedIndex = index;
+        loading = false;
+    }
+
+    // The example of another class with what the user already entered: the class needs values that the old vehicle does not have.
+    static JsonObject StartFrom(JsonObject example, JsonObject old, int cls)
+    {
+        foreach (var path in Measured) Set(old, path, null);  // measured on the other frame
+        var winged = cls is 10 or -2 && old["wings"] != null;
+        string[] same = ["name", "mass", "motor", "prop", "battery", "esc", "controller"];
+        foreach (var key in same.Concat(cls switch { 6 or 11 => ["heli"], 8 or 9 => ["vanes", "site"], 10 => ["site"], _ => [] }).Concat(winged ? ["aero", "wings", "surfaces"] : []))
+            if (old[key] is JsonObject from) foreach (var (name, value) in from) Set(example, $"{key}.{name}", value?.DeepClone());
+            else if (old[key] is { } whole) example[key] = whole.DeepClone();
+        if (winged && old["surfaces"] == null) example.Remove("surfaces");
+        if (winged && cls == 10 && Text(Get(old, "vtol.type")) is "tiltrotor" or "tailsitter") Set(example, "vtol.type", Text(Get(old, "vtol.type")));
+        if (cls == 10 && Get(old, "frame.size_m") is { } size) Set(example, "frame.size_m", size.DeepClone());
+        return example;
+    }
+
+    // The frame that was selected before stays, with all its values.
+    void KeepFrame(int before, string why)
+    {
+        loading = true;
+        frame.SelectedIndex = before;
+        loading = false;
+        ShowBanner($"The frame did not change, because the values of this one would be lost. {why}", isError: true);
+    }
+
     void WireEvents()
     {
         foreach (var (control, name) in new (Control, string)[] { (preset, "Example"), (vtolMode, "VTOL type"), (vehicles, "Vehicles"), (seed, "Seed") })
@@ -747,24 +784,41 @@ public partial class MainView : UserControl
         preset.SelectionChanged += (_, _) =>
         {
             if (loading || preset.SelectedIndex < 0) return;
-            Load(JsonNode.Parse(Presets[preset.SelectedIndex].Json)!.AsObject());
+            LoadPreset(preset.SelectedIndex);
             ForgetStep();
         };
         frame.SelectionChanged += (_, _) =>
         {
-            if (!loading) explicitMotors = false;
-            var cls = Frames[FrameIdx].Class;
+            var (before, index, cls) = (frameBefore, FrameIdx, Frames[FrameIdx].Class);
+            frameBefore = index;
             // a helicopter, a vane or tilt frame and a plane need values a quad has not: start from the example of the class
             if (!loading && StarterIndex(cls) is var starter && starter >= 0)
             {
-                Load(JsonNode.Parse(Presets[starter].Json)!.AsObject());
+                if (preset.SelectedIndex >= 0) LoadPreset(starter);  // an example that nobody changed
+                else
+                {
+                    loading = true;
+                    frame.SelectedIndex = before;
+                    var (old, why) = Read();
+                    if (old != null) frame.SelectedIndex = index;
+                    loading = false;
+                    if (old == null) { KeepFrame(before, why!); return; }
+                    Load(StartFrom(JsonNode.Parse(Presets[starter].Json)!.AsObject(), old, cls));
+                    if (cls == -2 && surfaceRows.Count == 0) EnsureDefaultSurfaces();
+                }
                 ForgetStep();
-                loading = true;
-                preset.SelectedIndex = starter;
-                loading = false;
                 return;
             }
-            if (cls == 0 && !loading)
+            var hadRows = explicitMotors;  // a frame with its own motor table: the rows already have the positions and the parts of each motor
+            var motors = placed.Frame == before ? placed.Motors : shown;
+            if (cls == 0 && !loading && !hadRows && motors.Length == 0 && Frames[before].Class is not (0 or 6 or 11 or -2))
+            {
+                KeepFrame(before, "Correct the marked fields first.");  // the custom layout starts from the motors of the last check
+                return;
+            }
+            if (!loading) { explicitMotors = false; ForgetStep(); }
+            if (cls == 0 && !loading && hadRows) spec.Remove("frame");
+            else if (cls == 0 && !loading)
             {
                 var (ovs, _) = ReadOverrides();
                 var byIndex = new Dictionary<int, JsonObject>();
@@ -774,9 +828,9 @@ public partial class MainView : UserControl
                             byIndex[(int)idx] = ov;
                 table.Children.Clear();
                 rows.Clear();
-                for (var i = 0; i < shown.Length; i++)
+                for (var i = 0; i < motors.Length; i++)
                 {
-                    var m = shown[i];
+                    var m = motors[i];
                     JsonObject? extra = null;
                     if (byIndex.TryGetValue(i + 1, out var ov))
                     {
@@ -809,7 +863,7 @@ public partial class MainView : UserControl
         {
             if (loading) return;
             if (spec["battery"] is JsonObject b && new[] { "cell_v_max", "cell_v_min", "resistance_mohm" }.Count(b.Remove) > 0)
-                ShowBanner("Battery chemistry changed; hidden cell voltages and resistance were cleared so the chemistry defaults apply.", isError: false);
+                ShowNotice("Battery chemistry changed; hidden cell voltages and resistance were cleared so the chemistry defaults apply.");
             batteryCatalog.Index = -1;  // no longer the catalog pack
             Changed();
         };

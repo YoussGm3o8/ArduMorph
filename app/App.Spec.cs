@@ -108,8 +108,9 @@ public partial class MainView
 
     static JsonNode? Get(JsonObject d, string path) => path.Split('.').Aggregate((JsonNode?)d, (node, key) => node is JsonObject o ? o[key] : null);
 
-    // A log calibration always writes motor.tau_s or mass.inertia_kgm2; prop.thrust_max_n alone can be thrust-stand data.
-    static bool IsCalibrated(JsonObject d) => Get(d, "motor.tau_s") != null || Get(d, "mass.inertia_kgm2") != null;
+    // Only a log gives motor.tau_s. An inertia can come from CAD and a thrust from a thrust stand: that vehicle has not flown. A helicopter, vane or
+    // tilt frame has no motor.tau_s after a calibration, so a file of one starts with the gentle tune (calibratedFromLog knows it in the same session).
+    static bool IsCalibrated(JsonObject d) => Get(d, "motor.tau_s") != null;
 
     static void Set(JsonObject d, string path, JsonNode? value)
     {
@@ -122,7 +123,8 @@ public partial class MainView
             if (existing.Count == 0) d.Remove(keys[0]);
             return;
         }
-        var tbl = keys.Length == 1 ? d : (d[keys[0]] ??= new JsonObject()).AsObject();
+        if (keys.Length == 1) { d[path] = value; return; }
+        if (d[keys[0]] is not JsonObject tbl) d[keys[0]] = tbl = new JsonObject();
         tbl[keys[^1]] = value;
     }
 
@@ -205,6 +207,7 @@ public partial class MainView
             if (d["vtol"] is JsonObject vtol)  // a hidden group keeps no values from another VTOL type
             {
                 if (!GroupShown("vtol_common")) vtol.Remove("assist_speed_ms");
+                if (vtolKind != "quadplane") vtol.Remove("cruise_motor_thrust_n");  // it has no box
                 if (!GroupShown("vtol"))
                     foreach (var k in new[] { "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "tilt_yaw_angle_deg" })
                         vtol.Remove(k);
@@ -291,11 +294,11 @@ public partial class MainView
             var chord = Number(r.ChordFrac.Text);
             var maxDeg = Number(r.MaxDeg.Text);
             var tau = Number(r.TauMs.Text, 1000);
-            if (wingIdx is null || wingIdx < 0 || wingIdx % 1 != 0 || s0 is null || s1 is null || chord is null || maxDeg is null || tau is null)
-                return (null, $"Surface {i + 1}: enter wing index, span fraction, chord fraction, max deflection, and servo lag.");
+            if (wingIdx is null || wingIdx < 1 || wingIdx % 1 != 0 || s0 is null || s1 is null || chord is null || maxDeg is null || tau is null)
+                return (null, $"Surface {i + 1}: enter the wing number (from 1), span fraction, chord fraction, max deflection, and servo lag.");
             var s = r.Extra.DeepClone().AsObject();
             s["type"] = SurfaceTypes[Math.Max(0, r.Type.SelectedIndex)];
-            s["wing"] = (int)wingIdx.Value;
+            s["wing"] = (int)wingIdx.Value - 1;
             s["span_fraction"] = new JsonArray(s0.Value, s1.Value);
             s["chord_fraction"] = chord.Value;
             s["max_deg"] = maxDeg.Value;
@@ -377,6 +380,8 @@ public partial class MainView
         loading = true;
         try
         {
+            placed = ([], -1);
+            preset.SelectedIndex = -1;  // the callers that load an example set it again
             motorCatalog.Index = -1;  // a new specification: the motor of the catalog shows again only when it is picked
             propCatalog.Index = batteryCatalog.Index = -1;
             if (d["wing"] is JsonObject one)
@@ -434,7 +439,7 @@ public partial class MainView
                 }
                 var value = Get(d, path);
                 for (var j = 0; j < size; j++)
-                    boxes[i][j].Text = AsDouble(size == 1 ? value : value?[j]) is double v && !double.IsNaN(v) ? Show(v * scale) : "";
+                    boxes[i][j].Text = AsDouble(size == 1 ? value : value is JsonArray vector ? vector.ElementAtOrDefault(j) : j == 0 ? value : null) is double v && !double.IsNaN(v) ? Show(v * scale) : "";
             }
             fastRate.IsChecked = Flag(Get(d, "controller.fast_rate"));
             telemetry.IsChecked = Flag(Get(d, "esc.telemetry"));
@@ -466,7 +471,7 @@ public partial class MainView
         {
             mot.Remove("resistance_ohm");
             mot.Remove("no_load_current_a");
-            ShowBanner("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.", isError: false);
+            ShowNotice("Motor KV/stator changed; hidden measured resistance and no-load current were cleared so estimates update.");
         }
         if (path.StartsWith("motor.")) motorCatalog.Index = -1;  // no longer the catalog motor
         if (path is "battery.mass_kg" or "battery.cells" && spec["battery"] is JsonObject pack) pack.Remove("size_m");  // the hidden size of the pack that a catalog pick or a file gave
@@ -486,7 +491,7 @@ public partial class MainView
         outputDrawer.IsVisible = false;
         ClearTune();
         var hasCalibration = IsCalibrated(spec) || calibratedFromLog
-            || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null || e["thrust_max_n"] != null);
+            || overrideRows.Select(r => r.Extra).Concat(rows.Select(r => r.Extra)).Any(e => e["tau_s"] != null);
         if (clearsCalibration && hasCalibration)
         {
             foreach (var p in Measured) Set(spec, p, null);
@@ -699,8 +704,11 @@ public partial class MainView
         airfoil.TextChanging += (_, _) => Changed();
         remove.Click += (_, _) =>
         {
+            var gone = wingRows.IndexOf(row) + 1;
             wingTable.Children.Remove(box);
             wingRows.Remove(row);
+            foreach (var s in surfaceRows)  // the surfaces stay on their wings. One without its wing is blank: an error until the user corrects it
+                if (Number(s.WingIdx.Text) is { } on && on >= gone) s.WingIdx.Text = on == gone ? "" : Show(on - 1);
             for (var k = 0; k < wingRows.Count; k++) wingRows[k].Header.Text = $"Wing {k + 1}";
             Changed();
         };
@@ -721,7 +729,7 @@ public partial class MainView
         };
         var span = s?["span_fraction"] as JsonArray;
         string Val(string k, double scale = 1, string def = "") => AsDouble(s?[k]) is double d ? Show(d * scale) : def;
-        var wingIdx = UiTheme.NumericBox(NumericKind.UnsignedInt, Val("wing", 1, "0"), "0");
+        var wingIdx = UiTheme.NumericBox(NumericKind.UnsignedInt, Show((AsDouble(s?["wing"]) ?? 0) + 1), "1");
         var span0 = UiTheme.NumericBox(NumericKind.UnsignedFloat, span is { Count: 2 } && AsDouble(span[0]) is double s0 ? Show(s0) : "0.45", "0.45");
         var span1 = UiTheme.NumericBox(NumericKind.UnsignedFloat, span is { Count: 2 } && AsDouble(span[1]) is double s1 ? Show(s1) : "0.9", "0.9");
         var chord = UiTheme.NumericBox(NumericKind.UnsignedFloat, Val("chord_fraction", 1, "0.25"), "0.25");
@@ -735,7 +743,7 @@ public partial class MainView
 
         var r1 = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,62,6,62,6,62") };
         var c1 = LabeledInput("Type", typeBox, "Surface function: aileron, elevator, rudder, elevon, or ruddervator.");
-        var c2 = LabeledInput("Wing #", wingIdx, "0-based index into [[wings]].");
+        var c2 = LabeledInput("Wing #", wingIdx, "The number in the heading of the wing: 1 is the first wing.");
         var c3 = LabeledInput("Span 0", span0, "Inboard span fraction (0..1).");
         var c4 = LabeledInput("Span 1", span1, "Outboard span fraction (0..1).");
         Grid.SetColumn(c1, 0); Grid.SetColumn(c2, 2); Grid.SetColumn(c3, 4); Grid.SetColumn(c4, 6);
@@ -794,6 +802,10 @@ public partial class MainView
         vtolMode.SelectedIndex = idx;
     }
 
+    internal string[] SurfaceWingsForTest => [.. surfaceRows.Select(s => s.WingIdx.Text ?? "")];
+    internal string FrameNameForTest => Frames[FrameIdx].Name;
+    internal string FactsForTest => facts.Text ?? "";
+    internal void RemoveWingForTest(int i) => ((Grid)((StackPanel)wingRows[i].Row.Child!).Children[0]).Children.OfType<Button>().Single().RaiseEvent(new(Button.ClickEvent));
     internal void SetFrameSelectedIndexForTest(int idx) => frame.SelectedIndex = idx;
     internal void SelectMotorForTest(int i) => Select(i);
     internal void ApplyMotorForTest(JsonObject m) => ApplyMotor(m);

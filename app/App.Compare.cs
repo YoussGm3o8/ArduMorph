@@ -21,6 +21,7 @@ public partial class MainView
     readonly TabItem compareTab = Tab("Compare");
     readonly StackPanel comparePanel = new() { Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, 24, UiTheme.SpaceLg), HorizontalAlignment = HorizontalAlignment.Left };
     readonly List<Build> kept = [];
+    bool keeping;
     Build? current;  // the airframe in the fields, null while it has an error
     int checkedEdits;  // the value of `edits` that `current` is for
 
@@ -36,6 +37,14 @@ public partial class MainView
     }
 
     async Task Keep()
+    {
+        if (keeping) return;  // a second click while the first one waits
+        keeping = true;
+        try { await KeepChecked(); }
+        finally { keeping = false; }
+    }
+
+    async Task KeepChecked()
     {
         for (var i = 0; i < 100 && checkedEdits != edits; i++) await Task.Delay(50);  // a click right after an edit: wait for its check
         if (checkedEdits != edits) return;
@@ -104,7 +113,7 @@ public partial class MainView
         Row(Text(""), columns.Select((b, i) =>
         {
             if (i == kept.Count) return (Control)Text("");
-            var use = UiTheme.ToolButton("Use", () => { if (Load((JsonObject)b!.Spec.DeepClone())) tabs.SelectedItem = compareTab; return Task.CompletedTask; });
+            var use = UiTheme.ToolButton("Use", () => { if (Load((JsonObject)b!.Spec.DeepClone())) { ForgetStep(); tabs.SelectedItem = compareTab; } return Task.CompletedTask; });
             var remove = UiTheme.ToolButton("Remove", () => { kept.Remove(b!); RenderCompare(); return Task.CompletedTask; });
             AutomationProperties.SetName(use, $"Use {Letter(i)}");
             AutomationProperties.SetName(remove, $"Remove {Letter(i)}");

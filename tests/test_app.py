@@ -421,3 +421,9 @@ def test_the_stator_of_a_mad_motor_fits_in_its_case():
             assert "mass_kg" not in m or 3.2 < 1e6 * m["mass_kg"] / (m["stator_diameter_mm"] ** 2 * m["stator_height_mm"]) < 14, m["name"]
             checked += 1
     assert checked > 150
+
+
+def test_values_that_json_does_not_have_reach_the_app():
+    """nan and inf are valid TOML and not valid JSON; a date was a TypeError."""
+    out = json.loads(app.call("read", json.dumps(["date = 2026-05-01\n[mass]\nmin_kg = nan\nmax_kg = 2.0"])), parse_constant=lambda x: pytest.fail(x))
+    assert out["result"] == {"date": "2026-05-01", "mass": {"min_kg": None, "max_kg": 2.0}}

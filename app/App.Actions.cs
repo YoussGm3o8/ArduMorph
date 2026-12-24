@@ -141,7 +141,7 @@ public partial class MainView
                 {
                     if (loading) return;
                     if (hidden.Count(h => r.Extra.Remove(h.Key)) > 0)
-                        ShowBanner("Motor override changed; hidden values of the old part were cleared so estimates update.", isError: false);
+                        ShowNotice("Motor override changed; hidden values of the old part were cleared so estimates update.");
                     box.Index = -1;
                     Changed();
                 };
@@ -155,6 +155,14 @@ public partial class MainView
         Wire(r.Motor, () => parts["motors"], [(r.Kv, "kv"), (r.StatorD, "stator_diameter_mm"), (r.StatorH, "stator_height_mm")], hiddenMotor,
             m => TellMotor(m, Read().Item1 is { } d ? AsDouble(Get(d, "battery.cells")) : null));
         Wire(r.Prop, () => parts["props"], [(r.PropIn, "diameter_in"), (r.PitchIn, "pitch_in"), (r.Blades, "blades")], hiddenProp, m => TellPart("Propeller", m));
+    }
+
+    string? notice;  // what the last edit also changed. The check after the edit shows it above its warnings
+
+    void ShowNotice(string text)
+    {
+        notice = text;
+        ShowBanner(text, isError: false);
     }
 
     void ShowBanner(string? text, bool isError)
@@ -275,9 +283,10 @@ public partial class MainView
         try
         {
             var token = cts.Token;
+            var seen = edits;
             var (d, error) = Read();
             var (c, problem, wrong) = d == null ? (null, error, []) : await Ask("check", [d], stop: token);
-            if (mine != round || token.IsCancellationRequested) return;
+            if (mine != round || seen != edits || token.IsCancellationRequested) return;  // an edit in the meantime: its own check comes
             MarkWrong(c == null ? problem : null, wrong);
             (shownWings, wingSections) = (d?["wings"] as JsonArray, c?["wings"] as JsonArray);
             DrawSections();
@@ -285,7 +294,7 @@ public partial class MainView
             {
                 ShowStats(Frames[FrameIdx].Class == -2 ? [("Vehicle", "Fixed-wing plane", "")] : [("Hover throttle", "—", HoverNote), ("Thrust to weight", "—", LiftNote)]);
                 ShowBanner(problem, isError: true);
-                (current, checkedEdits) = (null, edits);
+                (current, checkedEdits) = (null, seen);
                 RenderCompare();
                 foreach (var b in boxes) if (b[0].PlaceholderText == "auto") b[0].PlaceholderText = null;  // a blank required field must not read "auto"
                 if (!Custom && !explicitMotors) Draw([], 0.254, false, false);
@@ -306,16 +315,18 @@ public partial class MainView
             foreach (var f in c["figures"]?.AsArray() ?? [])  // battery, current and airspeed figures of the model
                 (f!["more"]?.GetValue<bool>() == true ? more : items).Add(((string)f["label"]!, (string)f["value"]!, (string)f["note"]!));
             ShowStats([.. items]);
-            (current, checkedEdits) = (ToBuild(d!, c, Frames[FrameIdx].Name, [.. items, .. more]), edits);
+            (current, checkedEdits) = (ToBuild(d!, c, Frames[FrameIdx].Name, [.. items, .. more]), seen);
             RenderCompare();
-            var warnings = c["warnings"]!.AsArray().Select(w => $"Warning: {w}").ToArray();
+            string[] warnings = [.. notice is { } told ? new[] { told } : [], .. c["warnings"]!.AsArray().Select(w => $"Warning: {w}")];
+            notice = null;
             ShowBanner(warnings.Length > 0 ? string.Join("\n", warnings) : null, isError: false);
             for (var i = 0; i < Fields.Length; i++)
                 if (Fields[i].Size == 1)
                     boxes[i][0].PlaceholderText = c["estimated"]?[Fields[i].Path] is JsonNode v
                         ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
                         : "auto";  // a blank field: ArduMorph uses its own value
-            Draw(Motors(c), (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
+            placed = (Motors(c), FrameIdx);
+            Draw(placed.Motors, (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
         }
         finally
         {
@@ -458,6 +469,14 @@ public partial class MainView
         ApplyCalibration(r);
     }
 
+    bool Busy()
+    {
+        if (tune.IsEnabled) return false;
+        outputDrawer.IsVisible = true;
+        result.Text = "Wait until the current operation ends.";
+        return true;
+    }
+
     // Pick a flight log and call the tuner function `name` with the arguments and the log. Null: no log was picked.
     async Task<(JsonNode? Result, string? Problem, string File)?> CallWithLog(string name, JsonNode?[] arguments)
     {
@@ -494,13 +513,6 @@ public partial class MainView
         return (reply.r, reply.problem, picked[0].Name);
 
         // Asked again after each wait: another operation can start while the file picker is open or the file is read.
-        bool Busy()
-        {
-            if (tune.IsEnabled) return false;
-            outputDrawer.IsVisible = true;
-            result.Text = "Wait until the current operation ends.";
-            return true;
-        }
     }
 
     // A helicopter, SingleCopter, CoaxCopter or Bicopter calibration writes the inertia only (no motor.tau_s): the flag marks
@@ -565,7 +577,7 @@ public partial class MainView
         var (d, error) = Read();
         var (text, problem) = d == null ? (null, error) : await Call("write", [d]);
         if (text == null) ShowBanner(problem, isError: true);
-        else await SaveText($"{(string?)spec["name"] ?? "my-drone"}.toml", (string)text!);
+        else await SaveText($"{Text(spec["name"]) ?? "my-drone"}.toml", (string)text!);
     }
 
     async Task SaveText(string name, string text)

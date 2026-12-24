@@ -184,9 +184,14 @@ public class SpecRoundTripTests
         Assert.True(view.Load(quad));
         Assert.True(view.FirstFlightCheckedForTest);
 
-        // A log calibration writes motor.tau_s or mass.inertia_kgm2.
+        // An inertia from CAD too: the vehicle has not flown, and an edit of its weight keeps the inertia. Only a log gives motor.tau_s.
         var calibrated = quad.DeepClone().AsObject();
         calibrated["mass"]!["inertia_kgm2"] = new JsonArray(0.004, 0.004, 0.007);
+        Assert.True(view.Load(calibrated.DeepClone().AsObject()));
+        Assert.True(view.FirstFlightCheckedForTest);
+        view.SetFieldForTest("mass.min_kg", "0.65");
+        Assert.NotNull(view.Read().Spec!["mass"]!["inertia_kgm2"]);
+        calibrated["motor"]!["tau_s"] = 0.03;
         Assert.True(view.Load(calibrated));
         Assert.False(view.FirstFlightCheckedForTest);
 
@@ -1843,15 +1848,118 @@ public class SpecRoundTripTests
         d["esc"] = new JsonObject { ["telemetry"] = 1 };
         d["heli"] = new JsonObject { ["head_type"] = 2 };
         d["surfaces"]![0]!["type"] = 3;
-        d["mass"]!["inertia_kgm2"] = new JsonArray(0.01, 0.01, 0.02);
+        d["motor"]!["tau_s"] = 0.04;
+        d["mass"]!["inertia_kgm2"] = 0.01;  // a number and a short vector where three numbers belong
+        d["mass"]!["payload_position_m"] = new JsonArray(0.0, 0.0);
+        d["battery"] = 4;
+        d["name"] = 450;
         Assert.True(view.Load(d));
         Assert.False(view.FirstFlightCheckedForTest);
+        Assert.Contains("enter the 3 numbers", view.Read().Error);  // not a silent loss of the value
+        view.SetFieldForTest("battery.cells", "4");
+        for (var i = 0; i < 3; i++) view.SetFieldForTest("mass.payload_position_m", "0", i);
+        for (var i = 0; i < 3; i++) view.SetFieldForTest("mass.inertia_kgm2", "0.01", i);
 
         // The form takes edits again: an airframe edit clears the calibration, which a stuck loading flag would skip.
         view.SetFieldForTest("mass.min_kg", "1.5");
         var (spec, error) = view.Read();
         Assert.Null(error);
-        Assert.Null(spec!["mass"]!["inertia_kgm2"]);
+        Assert.Null(spec!["motor"]!["tau_s"]);
+        Assert.Equal(4, AsDouble(spec["battery"]!["cells"]), 6);
         Assert.True(view.FirstFlightCheckedForTest);
+    }
+
+    [AvaloniaFact]
+    public void ANewFrameKeepsWhatTheUserEntered()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view);
+        JsonObject Read() { var (d, error) = view.Read(); Assert.Null(error); return d!; }
+        void Open(string name) => Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", name + ".toml"))));
+
+        // a frame that starts from an example took all the values of the vehicle away
+        Open("tiltrotor");
+        view.SetFieldForTest("mass.min_kg", "3.8");
+        view.SetFieldForTest("payload", "0.5");
+        view.SetFieldForTest("battery.cells", "6");
+        var wings = Read()["wings"]!.ToJsonString();
+        view.SetFrameByClassForTest(10);
+        var d = Read();
+        Assert.Equal((3.8, 4.3, 6.0), (AsDouble(d["mass"]!["min_kg"]), Math.Round(AsDouble(d["mass"]!["max_kg"]), 6), AsDouble(d["battery"]!["cells"])));
+        Assert.Equal(wings, d["wings"]!.ToJsonString());
+        Assert.Equal("tiltrotor", (string?)d["vtol"]!["type"]);
+        Assert.Null(d["vtol"]!["tilt_mask"]);
+        Assert.NotNull(d["tilt"]);  // from the example of the class
+        Open("quadplane");
+        view.SetFieldForTest("mass.min_kg", "2.9");
+        view.SetFrameByClassForTest(-2);
+        d = Read();
+        Assert.Equal(2.9, AsDouble(d["mass"]!["min_kg"]), 6);
+        Assert.Equal(3, d["surfaces"]!.AsArray().Count);
+        Open("heli500");
+        view.SetFieldForTest("heli.head_rpm", "2345");
+        view.SetFrameByClassForTest(11);
+        Assert.Equal(2345, AsDouble(Read()["heli"]!["head_rpm"]), 6);
+        Assert.NotNull(Read()["heli"]!["dual_separation_m"]);
+
+        // a value that is not a number: the frame stays, and nothing is lost
+        Open("quad10");
+        view.SetFieldForTest("motor.kv", "x");
+        view.SetFrameByClassForTest(10);
+        Assert.Equal("Quad X", view.FrameNameForTest);
+        Assert.Contains("did not change", view.FactsForTest);
+
+        // the thrust of the hidden cruise motor belongs to a QuadPlane
+        Open("quadplane");
+        view.SetVtolModeForTest("tailsitter");
+        Assert.Null(Read()["vtol"]!["cruise_motor_thrust_n"]);
+
+        // the own parts of a motor stay in a custom layout
+        var quad = LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"));
+        quad["frame"]!.AsObject().Remove("size_m");
+        quad["motors"] = new JsonArray([.. new[] { (0.2, 0.2, "ccw"), (-0.2, -0.2, "ccw"), (0.2, -0.2, "cw"), (-0.2, 0.2, "cw") }.Select(m =>
+            (JsonNode)new JsonObject { ["position_m"] = new JsonArray(m.Item1, m.Item2, 0.0), ["spin"] = m.Item3, ["kv"] = 420 })]);
+        Assert.True(view.Load(quad));
+        view.SetFrameByClassForTest(0);
+        Assert.Equal(4, Read()["motors"]!.AsArray().Count(m => AsDouble(m!["kv"]) == 420));
+    }
+
+    [AvaloniaFact]
+    public void ARemovedWingLeavesTheSurfacesOnTheirWings()
+    {
+        var root = RepoRoot();
+        var view = new MainView(autoCheck: false);
+        using var stop = Stopping(view);
+        Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quadplane.toml"))));
+        Assert.Equal(["1", "2", "3"], view.SurfaceWingsForTest);  // the numbers in the headings of the wings
+        view.RemoveWingForTest(1);  // the tail with the elevator
+        Assert.Equal(["1", "", "2"], view.SurfaceWingsForTest);
+        Assert.Contains("wing number", view.Read().Error);
+    }
+
+    [AvaloniaFact]
+    public async Task ACheckOfTheOldValuesDoesNotPassAsTheNewAirframe()
+    {
+        var root = RepoRoot();
+        var prevTuner = App.Tuner;
+        MainView? view = null;
+        App.Tuner = (name, _, _, _, _) =>
+        {
+            view!.SetFieldForTest("prop.diameter_in", "12");  // an edit while the check runs
+            return Task.FromResult("""{"result":null,"error":"the old values"}""");
+        };
+        view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"))));
+            await view.InvokeCheckForTest();
+            Assert.DoesNotContain("the old values", view.FactsForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
     }
 }

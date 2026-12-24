@@ -53,6 +53,7 @@ public partial class MainView
 
     internal async Task ReadStep(string path, double? front, string? parts = null)
     {
+        if (Busy()) return;
         var mine = edits;
         var (d, problem) = Read();
         if (d == null) { ShowStep(problem, isError: true); return; }
@@ -103,6 +104,7 @@ public partial class MainView
 
     internal async Task WriteGazebo(string folder)
     {
+        if (Busy()) return;
         var (d, problem) = Read();
         if (d == null) { ShowStep(problem, isError: true); return; }
         var (r, error) = await Long("gazebo", [d, JsonValue.Create(folder), stepFile == null ? null : JsonValue.Create(stepFile), JsonValue.Create(stepFront),

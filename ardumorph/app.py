@@ -381,11 +381,27 @@ FUNCTIONS = {"check": check, "tune": tune, "calibrate": calibrate, "analyze": an
              "ports": ports, "upload": upload, "undo": undo, "motors": motors, "parts": parts, "design": design, "step": step, "gazebo": gazebo}
 
 
+def _plain(x):
+    """A numpy number as a float, and a date of a TOML file as text."""
+    return x.isoformat() if hasattr(x, "isoformat") else _finite(float(x))
+
+
+def _finite(x):
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    return None if isinstance(x, float) and not math.isfinite(x) else x
+
+
 def call(name: str, arguments: str, progress=None) -> str:
     """Call one of FUNCTIONS with JSON arguments."""
     try:
         result = FUNCTIONS[name](*json.loads(arguments), **({"progress": progress} if progress else {}))
-        return json.dumps({"result": result}, default=float)
+        try:
+            return json.dumps({"result": result}, default=_plain, allow_nan=False)
+        except ValueError:  # JSON has no nan or inf: the app shows such a value as absent
+            return json.dumps({"result": _finite(result)}, default=_plain)
     except TuneError as error:
         return json.dumps({"error": "No tune is stable enough for this drone. Try a smaller payload, and check the motor, propeller and weight values.", "details": str(error)})
     except ValueError as error:  # SpecError, LogError, TOML errors

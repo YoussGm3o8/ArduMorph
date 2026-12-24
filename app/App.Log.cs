@@ -24,9 +24,10 @@ public partial class MainView
     async Task AnalyzeLog()
     {
         var (d, _) = Read();
-        logEdits = edits;
-        if (await CallWithLog("analyze", [d]) is var (r, problem, name))
-            ShowLog(r, name, problem);
+        var mine = edits;
+        if (await CallWithLog("analyze", [d]) is not var (r, problem, name)) return;  // no file picked: the log on view stays that of its vehicle
+        logEdits = mine;
+        ShowLog(r, name, problem);
     }
 
     void ShowLog(JsonNode? r, string name, string? problem = null)
@@ -106,8 +107,10 @@ public partial class MainView
                     + (flown.Count == 0 ? "" : (string?)flown[0]!["source"] switch { "parameters" => " The log has no PID messages, so the gains are those of its parameters.", "P only" => " The log is slower than the rate loop, so I and D are those of its parameters.", _ => "" })));
                 var retune = UiTheme.ToolButton("Make a new tune from this log", () => Safe(async () =>
                 {
+                    if (Busy()) return;
                     if (edits != logEdits) { outputDrawer.IsVisible = true; result.Text = "The airframe changed after you opened the log. Open the log again."; return; }
                     ApplyCalibration(r["calibration"]!);
+                    logEdits = edits;  // the same vehicle: the button works again after a tune that was stopped
                     await Tune();
                 }));
                 retune.HorizontalAlignment = HorizontalAlignment.Left;
