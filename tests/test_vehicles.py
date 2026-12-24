@@ -803,15 +803,18 @@ def test_heli_cyclic_authority_follows_the_firmware_cyclic_scale():
 
 def test_tandem_heli_roll_and_yaw_follow_the_firmware_cyclic_scale():
     """AP_MotorsHeli_Dual uses the same swashplate: roll (lateral cyclic) and yaw (differential cyclic) reach the full
-    cyclic at an output of H_CYC_MAX / 4500. Pitch is differential collective and does not change. Before, the tandem
+    cyclic at an output of H_CYC_MAX / 4500. Pitch is differential collective: with a given travel of the collective it does not change. Before, the tandem
     model had one unit of output as the full cyclic: 5.1 dB low on roll and yaw with the default 2500."""
     raw = example("heli500")
     raw = raw | {"frame": {"class": 11, "type": 0}, "mass": {"min_kg": 4.0, "max_kg": 5.0},
-                 "heli": raw["heli"] | {"dual_separation_m": 1.0}}
+                 "heli": raw["heli"] | {"dual_separation_m": 1.0, "collective_travel_deg": 32.0}}
     default = physics.analyze(parse_spec(raw))
     full = physics.analyze(parse_spec(raw | {"heli": raw["heli"] | {"h_cyc_max": 4500}}))
     np.testing.assert_allclose(default.min.ka[[0, 2]], 4500 / default.spec.heli.cyc_max * full.min.ka[[0, 2]], rtol=1e-12)
     assert default.min.ka[1] == full.min.ka[1]
+    # the pitch follows H_DCP_SCALER, up to the thrust limits of the rotors
+    half = physics.analyze(parse_spec(raw | {"heli": raw["heli"] | {"h_dcp_scaler": 0.125}}))
+    assert half.min.ka[1] == pytest.approx(0.5 * default.min.ka[1]) and half.min.sat[1] >= default.min.sat[1]
 
 
 def test_vane_authority_has_the_throttle_division_of_the_firmware_mixer():

@@ -34,8 +34,9 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("quad5", "quad10", "hexa15", "x8_coax", "deadcat7")  # the order sets the plant seeds: do not change it
 SETS = {"smoke": NAMES[:3], "scorecard": NAMES,
         # the other vehicle classes: for the method maiden only (the chirps of the other methods need a multirotor)
-        "frames": ("tricopter", "y6", "tquad", "single", "coax", "bicopter", "heli500", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem"),
-        "wings": ("plane", "flying_wing", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem")}
+        "frames": ("tricopter", "y6", "tquad", "single", "coax", "bicopter", "heli500", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem",
+                   "heli_tandem", "tailsitter"),
+        "wings": ("plane", "flying_wing", "quadplane", "tiltrotor", "tricopter_tiltrotor", "bicopter_tiltrotor", "wing45", "tandem", "tailsitter")}
 PLANTS = {"calm": {"gust": 0.0}, "gust": {}, "quiet": {"gust": 0.0, "noise": 0.0, "vibration": 0.0}}  # changes to sitl.Rough
 PLANTS["reread"] = PLANTS["quiet"]
 HOVER_PLANT = {"reread": PLANTS["gust"]}  # the plant of the calibration hover, when it is not the plant of the test flight
