@@ -24,7 +24,8 @@ REL = 6e-3 if os.environ.get("CI") else 2e-3  # parameters have 4 significant di
 # The runners of the CI have other processors: tricopter_tiltrotor moves 5e-3 there, with the same margins
 # tandem has two tunes with almost the same cost, and the last bits of the linear algebra select one of them: the gains are up to 11 %
 # apart, the lowest margins of an axis 0.3 deg and 0.4 dB. The runners of the CI have different processors: there, each of the two is correct.
-TWO_TUNES, APART = ("tandem",), 0.12
+# The pitch of tailsitter in cruise is a second case: 4 %.
+TWO_TUNES, APART = ("tandem", "tailsitter"), 0.12
 MARGIN = 0.5  # deg and dB: the tailsitter margins (tandem, wing45) move up to 0.35 between Windows and Linux, same gains
 
 
@@ -51,7 +52,7 @@ def _other_tune(want, got):
     """What makes got a worse tune than want, or a very different one."""
     a, b = want["values"], got["values"]
     out = [f"keys: {sorted(set(a) ^ set(b))}"] if set(a) != set(b) else []
-    out += [f"{k}: {a[k]} -> {b[k]}" for k in a if k in b and not math.isclose(a[k], b[k], rel_tol=APART if k.startswith("ATC_") else REL, abs_tol=ABS)]
+    out += [f"{k}: {a[k]} -> {b[k]}" for k in a if k in b and not math.isclose(a[k], b[k], rel_tol=APART if k.startswith(("ATC_", "PTCH")) else REL, abs_tol=ABS)]
     out += [f"{k}: {want[k]} -> {got[k]}" for k in ("factor", "takeoff") if want[k] != got[k]]
     out += [f"checks: {sorted(set(want['checks']) ^ set(got['checks']))}"] if set(want["checks"]) != set(got["checks"]) else []
     for kind in {predict.kind(k) for k in want["checks"]} if set(want["checks"]) == set(got["checks"]) else ():
