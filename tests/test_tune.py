@@ -276,3 +276,13 @@ def test_signed_gain_margin_ignores_a_segment_that_crosses_the_positive_real_axi
     first one. Before, the true first crossing (at -2: +6.02 dB) counted as the second and had the sign of an unstable side."""
     loop = np.array([[-0.1 + 1j, 2 - 0.1j, 1 + 0.5j, -2 + 0.5j, -2 - 0.5j]])
     assert tune.margins(loop, signed=True)[1] == pytest.approx([20 * np.log10(2.0)])
+
+
+def test_both_mass_cases_get_the_same_yaw_structure():
+    """The script interpolates ATC_RAT_YAW_FLTE. With the filter off (0) at one mass only, its cutoff near this mass was less than 1 Hz."""
+    v = analyze(load_spec(Path(__file__).parent.parent / "examples" / "tailsitter.toml"))
+    p = tune.Plant.cat([tune.axis_plants(v, v.min), tune.axis_plants(v, v.max)])
+    assert tune._yaw_d(p)[[2, 5]].all() and not tune._yaw_d(p)[[0, 1, 3, 4]].any()
+    lead = np.where(p.yaw, p.tau_m * np.array([1, 1, 0.9, 1, 1, 0.6]), 0.0)
+    assert tune._yaw_d(p.replace(tau_z=lead))[[2, 5]].all()
+    assert not tune._yaw_d(p.replace(tau_z=np.where(p.yaw, 1.5 * p.tau_m, 0.0))).any()

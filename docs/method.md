@@ -360,6 +360,19 @@ A Bicopter has its rotors `tilt.cg_below_rotors_m` above the CG at minimum mass 
 
 `v_s` is the slipstream speed below the rotor disk. Without a `[vanes]`, `[yaw_servo]` or `[tilt]` section, ArduMorph uses
 30 deg (35 deg for a tilt), a 0.04 s servo lag and vane sizes from the propeller diameter.
+
+**Tailsitters with control surfaces.** In hover, ArduPlane also sends the pitch, yaw and roll outputs to the elevator, the ailerons and the rudder.
+A strip of a surface gets the pressure `thrust / disk area` when it is behind a propeller, within 0.75 of its radius and within 15 deg of its axis.
+The authority of these strips adds to that of the motors. The lag of the axis is the mean of the two lags, weighted with the authority:
+
+```
+ka = ka_motors + ka_wash
+tau = (ka_motors * tau_motors + ka_wash * tau_servo) / ka
+yaw torque lead = tau_z * (ka_motors / ka) * min(tau / tau_motors, 1)
+```
+
+When the elevons give most of the yaw, the lead is less than 0.75 of the lag. The yaw then gets a D gain at both masses, as on a yaw servo.
+
 An axis on a servo uses the servo lag as its actuator lag (`tau_axes`). The other axes use the motor lag.
 These frames get no surrogate start: the tuner starts from the analytic gains (`tune.initial_guess`).
 A tricopter sends the same throttle to all three motors. If the hover needs more than 0.35 of pitch trim on the mixer,

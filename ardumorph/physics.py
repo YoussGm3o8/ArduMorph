@@ -482,8 +482,9 @@ def _with_wash(spec, t_hover, cg, j, ka, tau_axes, tau_m, tau_z):
         return ka, tau_axes, tau_z
     motors = np.full(3, tau_m) if tau_axes is None else tau_axes
     axes = (ka * motors + add * lag) / np.maximum(ka + add, 1e-12)
-    # the rotor inertia gives the same torque step as without the surfaces: share of the motors * tau_z / tau stays
-    return ka + add, axes, tau_z * float(ka[2] / max(ka[2] + add[2], 1e-12) * axes[2] / motors[2])
+    # The rotor inertia gives the same torque step as without the surfaces: share of the motors * tau_z / tau stays. With a servo slower than
+    # the motors this lead is too large at the crossover: the factor is 1 at most
+    return ka + add, axes, tau_z * float(ka[2] / max(ka[2] + add[2], 1e-12) * min(axes[2] / motors[2], 1.0))
 
 
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
@@ -1108,7 +1109,7 @@ def warnings(vehicle: Vehicle) -> list[str]:
 
         v_min = fixedwing._airspeed_bounds(vehicle)[0]
         try:
-            if spec.airspeed_min is not None and v_min < math.sqrt(fixedwing.BANK_LOAD) * aero.stall_speed(spec, vehicle.max.mass):
+            if v_min < math.sqrt(fixedwing.BANK_LOAD) * aero.stall_speed(spec, vehicle.max.mass):
                 raise SpecError("the lift is not sufficient for the turn")
             light, heavy = fixedwing.turn_trim(vehicle, v_min)
             trim = max(light, heavy)

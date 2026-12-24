@@ -82,6 +82,14 @@ cruise_motor_thrust_n = 25.0     # Optional QuadPlane pusher static thrust at fu
 assist_speed_ms = 11.0          # Q_ASSIST_SPEED (must be < airspeed_min_ms; defaults to ~2 m/s below airspeed_min_ms)
 ```
 
+## Bicopter tailsitters
+
+A bicopter tailsitter uses `frame.class = 10` with `[vtol] type = "tailsitter"`.
+
+- With a `[tilt]` table, each motor has one tilt servo (functions 75 and 76). ArduMorph sets `Q_TAILSIT_VHGAIN` to 1, so the hover uses the full `[tilt] max_deg`.
+- Without a `[tilt]` table, the motors do not tilt. The elevons in the propeller wash give the hover pitch and yaw.
+- No bicopter tailsitter has flown in SITL.
+
 ## Bicopter tiltrotors
 
 A bicopter tiltrotor uses `frame.class = 10` with `[vtol] type = "tiltrotor"`. ArduPlane flies it with `Q_TILT_TYPE = 3` (`examples/bicopter_tiltrotor.toml`).

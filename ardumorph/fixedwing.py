@@ -136,7 +136,8 @@ def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -
         return -float(f[2]) * math.cos(alpha) + float(f[0]) * math.sin(alpha)  # vertical: the body is pitched by alpha
 
     # the lift falls after the stall: bisect on the attached side, up to the angle of the most lift
-    grid = np.radians(np.arange(-15.0, 20.01, 0.5))
+    last = max([20.0, *(math.degrees(w.stall - w.incidence + spec.incidence) + 2.0 for w in spec.wings)])  # a wing with a low aspect ratio stalls late
+    grid = np.radians(np.arange(-15.0, min(last, 37.0) + 0.01, 0.5))
     lifts = [lift_z(a) for a in grid]
     k = int(np.argmax(lifts))
     if lifts[k] < mass * G * 0.5:
@@ -223,7 +224,7 @@ def _path_rate(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float, a
 
 def _pitch_lift(spec, cg: np.ndarray, airspeed: float) -> float:
     """N, the lift that a full nose-up command of the pitch control surfaces adds (less than 0 for a surface behind the CG)."""
-    r_fw, lift, moment = _fw_frame(spec), 0.0, 0.0
+    r_fw, lift = _fw_frame(spec), 0.0
     for s in spec.surfaces:
         if s.kind not in ("elevator", "elevon", "ruddervator"):
             continue
@@ -234,9 +235,9 @@ def _pitch_lift(spec, cg: np.ndarray, airspeed: float) -> float:
         size = size * (MIXING_GAIN if s.kind != "elevator" else 1.0)
         force = (size * cl_alpha * glauert_tau_f(s.chord_fraction))[:, None] * normal_s
         couple = (size * glauert_cm_delta(s.chord_fraction, cl_alpha) * w.area / w.span)[:, None] * span_s
-        lift += -float((force @ r_fw.T)[:, 2].sum())
-        moment += float(((np.cross(pos - cg, force) + couple) @ r_fw.T)[:, 1].sum())
-    return math.copysign(1.0, moment) * lift
+        moment = float(((np.cross(pos - cg, force) + couple) @ r_fw.T)[:, 1].sum())
+        lift -= math.copysign(1.0, moment) * float((force @ r_fw.T)[:, 2].sum())
+    return lift
 
 
 def pitch_trim(vehicle: Vehicle, payload: float, airspeed: float, load: float = 1.0) -> float:

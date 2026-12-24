@@ -38,6 +38,7 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 - **Calibration of a tandem helicopter (new).** It corrects the roll and the yaw. A hover does not show the pitch inertia.
 - **Pitch trim check (fix).** It includes the lift that a deflected surface takes away, and it looks at both masses. The yaw stability check is now also for tailsitters with control surfaces: in cruise, only the surfaces control them.
 - **Back transition of a tailsitter with elevons.** `Q_TAILSIT_THR_VT` reduces its climb from 4.0 to 1.2 m.
+- **Bicopter tailsitter (fix).** The tune uses the full `[tilt]` range: `Q_TAILSIT_VHGAIN` is now 1, and the firmware default is 0.5. Without `[tilt]`, the motors are fixed and have no tilt servo channels.
 - Helicopter SITL plant (fix): the climb damping was approximately 30 times too high.
 - **Flights in gusts: 20 of 20 calibrated tunes are inside 45 deg and 6 dB.** Five frames flew in four random plants each, with gusts, noise and specification errors. The sport tune had 0.6 times the attitude error, and stayed inside its limits on 20 of 20. For 6 of the 20 vehicles, the calibration gave a smaller payload (`docs/results.md` section 1).
 - **Calibration (fix).** `calibrate` does not refuse its own result when the measured torque changes the motor speed. This occurred on 2 of 20 vehicles in gusts.

@@ -1071,7 +1071,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     )
     _validate_spec(spec, frame)
     given_height = any(abs(float(r.position[2])) > 1e-9 for r in spec.rotors)  # motors[].position_m with a height
-    if spec.frame_class == 10 and (not given_height or (spec.tilt is not None and spec.tilt.cg_below_rotors_m is not None)):
+    fixed_motors = spec.vtol is not None and spec.vtol.kind == "tailsitter" and spec.tilt is None  # physics.bicopter_tilts
+    if spec.frame_class == 10 and not fixed_motors and (not given_height or (spec.tilt is not None and spec.tilt.cg_below_rotors_m is not None)):
         spec = _place_bicopter_rotors(spec)
     return spec
 

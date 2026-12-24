@@ -79,8 +79,10 @@ BOUNDS_HELI_CYCLIC_YAW = ((0.002, 0.60), (0.002, 0.60), (2e-5, 0.02), (5.0, 50.0
 
 def _yaw_d(p: Plant) -> np.ndarray:
     """Servo-driven yaw axes (no rotor-inertia torque lead and >= 25 ms lag) benefit from yaw D. The elevons of a tailsitter leave a part of
-    the lead: the yaw has a net lag then, which motors alone never have (physics: tau_z > tau_m)."""
-    return p.yaw & np.where(p.tau_z <= 0, p.tau_m >= 0.025, p.tau_z < 0.75 * p.tau_m)
+    the lead: the yaw has a net lag then, which motors alone never have (physics: tau_z > tau_m). Both mass cases get the D when one of them
+    needs it: the script interpolates FLTE between them, and 0 (no filter) at one end only makes a very low cutoff near that end."""
+    motors = p.yaw & (p.tau_z > 0)
+    return (p.yaw & (p.tau_z <= 0) & (p.tau_m >= 0.025)) | (motors & (motors & (p.tau_z < 0.75 * p.tau_m)).any())
 
 
 # margins: log grid from 0.01 Hz to the Nyquist frequency
