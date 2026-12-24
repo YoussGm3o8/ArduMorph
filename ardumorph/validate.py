@@ -155,7 +155,7 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
 
     mode: ardumorph (scheduled, with the Lua adapter), fixed (middle-mass set, adapter off),
     amc (ArduCopter defaults with the Methodic Configurator prop-size rules), quicktune and autotune (amc, then an in-flight tuner of the firmware at maximum mass; _min: at minimum mass).
-    rough: sitl.Rough, a plant with noise and model errors.
+    rough: sitl.Rough, a plant with noise and model errors (not for a motors-only tailsitter).
     flown: the vehicle that flies, when it is not the one of the prediction. A tune from a calibrated specification must fly on the vehicle
     of the first specification: rough adds its errors to that one.
     """
@@ -163,10 +163,12 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
     if vehicle.spec.wings:
         if mode != "ardumorph":
             raise ValueError("a vehicle with a wing flies in the ardumorph mode only: the baselines are ArduCopter parameter sets")
-        if plane is not None or rough is not None:
-            raise ValueError("a vehicle with a wing flies on ArduPlane with no rough plant: plane and rough are not available")
+        if plane is not None:
+            raise ValueError("a vehicle with a wing flies on ArduPlane: plane is not available")
         if prediction.speed is None:
-            return measure_plane(prediction, plane_flight(prediction, run_dir, instance))
+            return measure_plane(prediction, plane_flight(prediction, run_dir, instance, rough=rough, flown=flown))
+        if rough is not None:
+            raise ValueError("a motors-only tailsitter flies this test with no rough plant")
         return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
     values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane, rough)
     flight = test_flight(flown or vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, plane=plane, rough=rough)
@@ -445,13 +447,27 @@ def cruise_chirps(s, vehicle) -> list:
     return out
 
 
-def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, transitions: bool = True, payload: float | None = None) -> dict:
-    """Fly a fixed-wing plane, flying wing, QuadPlane, tiltrotor, or control-surface tailsitter on ArduPlane."""
-    vehicle = prediction.vehicle
-    marks, trans, chirps = {}, [], []
+def hover_chirps(s, prediction: Prediction) -> list:
+    """A chirp on the roll, pitch and yaw outputs in QHOVER, at the mass that flies. The control surfaces of a tailsitter move with these outputs too."""
+    heavy = s.payload > 0.5 * (prediction.vehicle.spec.mass_max - prediction.vehicle.spec.mass_min)
+    case, gains = (prediction.vehicle.max, prediction.high) if heavy else (prediction.vehicle.min, prediction.low)
+    out = []
+    for axis, name in enumerate(export.AXES):
+        f_start, f_stop, seconds = chirp_band(gains[f"ATC_RAT_{name}_P"] * float(case.ka[axis]) / (2 * math.pi))
+        begin = s.sim_time
+        s.sysid(axis, chirp_magnitude(gains, case, axis), f_start, f_stop, seconds)
+        out.append({"axis": logs.AXES[axis], "window": (begin, s.sim_time), "chirp": (f_start, f_stop)})
+    return out
+
+
+def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, transitions: bool = True, payload: float | None = None, rough=None,
+                 flown=None) -> dict:
+    """Fly a fixed-wing plane, flying wing, QuadPlane, tiltrotor, or control-surface tailsitter on ArduPlane. rough, flown: as in run."""
+    vehicle = flown or prediction.vehicle
+    marks, trans, chirps, hover = {}, [], [], []
     crashed = False
     cruise_alt = cruise_speed = 0.0
-    with sitl.Sitl(vehicle, run_dir, prediction.values, prediction.script or None, payload=payload, instance=instance, speedup=speedup) as s:
+    with sitl.Sitl(vehicle, run_dir, prediction.values, prediction.script or None, payload=payload, instance=instance, speedup=speedup, rough=rough) as s:
         if prediction.script:
             s.pump(3)
             s.set_params({"AMRF_OSC": 1e6})
@@ -474,6 +490,8 @@ def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, trans
             start = s.sim_time
             s.doublets(step=200, seconds=1.5)
             marks["doublet_hover"] = (start, s.sim_time)
+            s.pump(15.0)  # with the 8 s above, the mass schedule settles
+            hover = hover_chirps(s, prediction)
             s.pump(4.0)
             crashed = s.alt < 2.0
             if transitions and not crashed:
@@ -503,7 +521,7 @@ def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, trans
                 crashed = crashed or (s.alt < 2.0)
         s.land()
         flown = {
-            "log": str(s.log_path()), "marks": marks, "transitions": trans, "chirps": chirps,
+            "log": str(s.log_path()), "marks": marks, "transitions": trans, "chirps": chirps, "hover_chirps": hover,
             "payload_kg": s.payload, "crashed": bool(crashed), "cruise_alt_m": cruise_alt, "cruise_speed_ms": cruise_speed, "texts": s.texts,
         }
     (Path(run_dir) / "flight.json").write_text(json.dumps(flown, indent=1))
@@ -528,6 +546,8 @@ def measure_plane(prediction: Prediction, flown: dict) -> dict:
                 if w.any():
                     out[f"roll_err_rms_{seg}_deg"] = float(np.sqrt(np.mean((att["DesRoll"][w] - att["Roll"][w]) ** 2)))
                     out[f"pitch_err_rms_{seg}_deg"] = float(np.sqrt(np.mean((att["DesPitch"][w] - att["Pitch"][w]) ** 2)))
+    for c in flown.get("hover_chirps", []):
+        out[f"hover_pm_{c['axis']}"], out[f"hover_gm_{c['axis']}"] = chirp_margins(logs.axis_data(flown["log"], c["axis"], c["window"]), c["chirp"])
     for c in flown.get("chirps", []):
         i = logs.AXES.index(c["axis"])
         try:

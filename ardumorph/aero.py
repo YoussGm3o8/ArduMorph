@@ -2,7 +2,7 @@
 
 The SITL plant (sitl.py) and the trim and linearization (flight.py) use the same function, `loads`.
 
-# ponytail: the rotors do not blow on the wing, and the wing does not change the rotor inflow. Add a slipstream term if a tailsitter with rotors ahead of the wing needs it.
+# ponytail: the rotors do not blow on the wing, only on the control surfaces of a tailsitter (wash_strips), and the wing does not change the rotor inflow.
 # ponytail: a rotor in an airflow across its disc keeps its axial thrust and has no side force or flapping moment.
 # ponytail: the wing has no twist, and its pitching moment about the quarter-chord point is the constant cm0 of the spec.
 # ponytail: downwash of a wing on the wings behind it: the lifting-line angle 2 CL / (pi AR), the same at all strips, at once
@@ -518,6 +518,29 @@ def wings_loads(spec, cg, v_body, omega, wing_deltas=None):
     arr = np.array([_wings_loads_scalar(ws, spec.cd0, *cg3, *v, *o, wing_deltas) for v, o in zip(
         np.broadcast_to(vb, (*b, 3)).reshape(-1, 3).tolist(), np.broadcast_to(om, (*b, 3)).reshape(-1, 3).tolist())])
     return arr[:, :3].reshape(*b, 3), arr[:, 3:6].reshape(*b, 3)
+
+
+WASH_RADIUS = 0.75  # radius of the propeller wash / propeller radius: 0.71 far behind the propeller, 1 at it
+WASH_ALIGN = math.cos(math.radians(15.0))  # a chord line more than this angle from the propeller axis: the blown wing is stalled
+
+
+def wash_strips(spec, surface) -> list:
+    """(strip, rotor) of the strips of a control surface that are in the wash of a propeller of a tailsitter. The pressure of the wash is the
+    thrust / the disk area at each airspeed (momentum theory), so it adds to the pressure of the airspeed."""
+    if spec.vtol is None or spec.vtol.kind != "tailsitter":
+        return []
+    w = spec.wings[surface.wing]
+    chord, _, _, _, pos, _, _ = wing_geom(w)
+    mask, out = surface_weights(w, surface.span_fraction, rudder=surface.kind == "rudder"), []
+    for k in range(STRIPS):
+        for i, r in enumerate(spec.rotors):
+            axis, arm = np.asarray(r.axis, float), pos[k] - np.asarray(r.position, float)
+            behind = -float(arm @ axis)
+            radius = 0.5 * (r.prop_diameter or spec.prop_diameter)
+            if mask[k] and float(chord @ axis) > WASH_ALIGN and behind > 0 and float(np.linalg.norm(arm + behind * axis)) < WASH_RADIUS * radius:
+                out.append((k, i))
+                break
+    return out
 
 
 def rotor_table(vehicle):

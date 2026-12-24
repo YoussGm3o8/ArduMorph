@@ -491,7 +491,7 @@ def _predict_heli(spec: Spec, vehicle: Vehicle, iters: int, first_flight: bool, 
     plist = [("minimum mass", base),
              ("middle mass", same_ff(tune.axis_plants(vehicle, vehicle.at_payload(0.5)))),
              ("maximum mass", same_ff(tune.axis_plants(vehicle, vehicle.max)))]
-    lo, hi = tune.heli_bounds(plist[2][1].yaw)
+    lo, hi = tune.heli_bounds(plist[2][1].yaw, dual=bool(spec.heli.dual_separation))
 
     with_q = lambda plants: [(label, p, tune.problem(p, dt=dt)) for label, p in plants]
 

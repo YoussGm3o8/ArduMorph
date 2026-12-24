@@ -85,7 +85,7 @@ class MassCase:
     tau_axes: np.ndarray | None = None  # per-axis actuator lag (s) when axes differ (e.g. tricopter yaw servo, heli)
     damping: np.ndarray | None = None  # per-axis natural rate damping (1/s)
     ff: np.ndarray | None = None  # per-axis rate feedforward gain
-    tau_flap: np.ndarray | None = None  # per-axis blade flapping lag (s) of a single-rotor helicopter, inside tau_axes (sim.Plant)
+    tau_flap: np.ndarray | None = None  # per-axis blade flapping lag (s) of a helicopter, inside tau_axes (sim.Plant)
     correction: float = 1.0  # the air density ratio by which the firmware divides the throttle; 1 in the sea-level model of the tuner
 
     @property
@@ -471,6 +471,19 @@ def _vectored_yaw(spec: Spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray
     return ka_y, vt.tilt_tau
 
 
+def _with_wash(spec, t_hover, cg, j, ka, tau_axes, tau_m, tau_z):
+    """Authority and lag with the control surfaces that are in the propeller wash of a tailsitter (fixedwing.hover_wash)."""
+    if not (spec.surfaces and spec.vtol is not None and spec.vtol.kind == "tailsitter"):
+        return ka, tau_axes, tau_z
+    from . import fixedwing
+
+    add, lag = fixedwing.hover_wash(spec, t_hover, cg, j)
+    if not add.any():
+        return ka, tau_axes, tau_z
+    motors = np.full(3, tau_m) if tau_axes is None else tau_axes
+    return ka + add, (ka * motors + add * lag) / (ka + add), tau_z * float(ka[2] / (ka[2] + add[2]))
+
+
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
     mass, cg, inertia = mass_properties(spec, payload)
     b = effectiveness(spec, prop, cg, derate, props)
@@ -492,6 +505,7 @@ def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None,
         tau_axes[2] = tau_y
         tau_z = 0.0
         sat[2] = 1.0
+    ka, tau_axes, tau_z = _with_wash(spec, _thrust_vec(prop, props, x) * derate, cg, j, ka, tau_axes, tau_m, tau_z)
     if np.any(ka <= 0):
         raise SpecError(f"a mixer axis has no control authority. {_LAYOUT}")
     invariants = _invariants(ka, tau_axes if tau_axes is not None else np.full(3, tau_m), j, twr, tau_m, gyro_filter_hz, dt)
@@ -717,10 +731,32 @@ def _non_matrix_mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, 
         ka, tau_axes, sat, tau_ref, tau_z = _vane_copter_case(spec, b, slope, factors, t_hover, x, j, tau_m, tau_z_rot)
     else:
         ka, tau_axes, sat, tau_ref, tau_z = _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, dyn_tau_axes)
+    ka, tau_axes, tau_z = _with_wash(spec, t_hover, cg, j, ka, tau_axes, tau_ref, tau_z)
     if np.any(ka <= 0):
         raise SpecError(f"a control axis has no control authority. {_LAYOUT}")
     invariants = _invariants(ka, tau_axes, j, twr, tau_ref, gyro_filter_hz, dt)
     return MassCase(mass, cg, j, hover, omega / (2 * np.pi), tau_ref, tau_z, ka, sat, twr, invariants, tau_axes=tau_axes, correction=_correction(spec))
+
+
+def collective_travel(h) -> float:
+    """rad, the blade pitch change of a full collective servo travel (1000 us). Without a value: the ratio of the cyclic, where a roll output
+    of 1 moves the servo by 0.45 of its travel (AP_MotorsHeli_Swash::add_servo_raw)."""
+    return h.collective_travel or h.cyclic_max * 4500.0 / h.cyc_max / 0.45
+
+
+def dcp_angle(h) -> float:
+    """rad, the collective change of each rotor of a tandem helicopter at a pitch output of 1 (AP_MotorsHeli_Dual::mix_tandem)."""
+    return 0.45 * h.dcp_scaler * collective_travel(h)
+
+
+def rotor_damping(h, thrust: float, blade: float) -> tuple[float, float]:
+    """Hover derivatives of one main rotor at a thrust (N) and blade pitch (rad), Padfield: thrust lost for each m/s of climb (N s/m),
+    and tilt of the disk against each m/s of sideways speed (rad s/m)."""
+    r_tip, omega = h.rotor_diameter / 2, h.head_rpm * 2 * math.pi / 60
+    area, tip = math.pi * r_tip**2, omega * r_tip
+    sigma = h.blades * h.blade_chord / (math.pi * r_tip)
+    inflow = math.sqrt(thrust / (2 * RHO * area)) / tip
+    return 2 * 5.73 * sigma * RHO * tip * area * inflow / (16 * inflow + 5.73 * sigma), max(8 / 3 * blade - 2 * inflow, 0.0) / tip
 
 
 def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float = 1 / LOOP_HZ) -> MassCase:
@@ -754,15 +790,18 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
     # ArduPilot gives the full cyclic at a roll or pitch output of H_CYC_MAX / 4500 (AP_MotorsHeli_Single and _Dual)
     per_output = h.cyclic_max * 4500.0 / h.cyc_max
     if h.dual_separation:
+        half = h.dual_separation / 2
         ka_r = moment_per_rad * per_output / j[0]
-        # Differential collective shifts front/rear rotor thrusts by +/- d_t bounded by per-rotor hover headroom and positive thrust.
-        d_t = min(0.5 * (t_max - thrust), 0.5 * thrust)
-        ka_p = d_t * h.dual_separation / j[1]
-        ka_y = thrust * (h.dual_separation / 2) * per_output / j[2]  # differential cyclic tilts the two thrust vectors
+        # The pitch output moves the two collectives apart (AP_MotorsHeli_Dual::mix_tandem). Each thrust changes by its slope with the blade angle.
+        per_pitch = dcp_angle(h)
+        ka_p = t_max / h.collective_max * per_pitch * half / j[1]
+        blade = h.collective_max * thrust / t_max
+        sat_p = min(1.0, min(blade, h.collective_max - blade) / per_pitch)  # one rotor without thrust, or at its collective limit
+        ka_y = thrust * half * per_output / j[2]  # differential cyclic tilts the two thrust vectors
         damp_r = moment_per_rad * tau_flap / j[0]
-        v_i_tandem = math.sqrt(thrust / (4 * RHO * area_disk))
-        damp_p = (moment_per_rad * tau_flap + (thrust / max(2.0 * v_i_tandem, 1.0)) * (h.dual_separation / 2) ** 2) / j[1]
-        damp_y = 0.3 * moment_per_rad * tau_flap / j[2]
+        heave, flap_back = rotor_damping(h, 0.5 * thrust, blade)
+        damp_p = (moment_per_rad * tau_flap + 2 * heave * half**2) / j[1]
+        damp_y = thrust * flap_back * half**2 / j[2]  # a yaw rate moves each rotor sideways, and its disk tilts against that
     else:
         ka_r = moment_per_rad * per_output / j[0]
         ka_p = moment_per_rad * per_output / j[1]
@@ -781,9 +820,12 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         damp_y = (t_tail_hover / max(v_i_tail, 1.0)) * tail_arm**2 / j[2]
     ka = np.array([ka_r, ka_p, ka_y])
     damping = np.array([damp_r, damp_p, damp_y])
-    tau_axes = np.array([tau_cyclic, tau_cyclic, h.servo_tau])
-    ff = np.clip(damping / np.maximum(ka, 1e-6), 0.05, 0.5)
-    if not h.dual_separation:
+    if h.dual_separation:  # roll and yaw tilt the disks through the flapping lag, pitch changes the collectives
+        tau_axes, flap = np.array([tau_cyclic, h.servo_tau, tau_cyclic]), np.array([tau_flap, 0.0, tau_flap])
+        ff = np.clip(damping / np.maximum(ka, 1e-6), 0.0, 0.5)
+    else:  # the cyclic tilts the tip-path plane through the flapping lag (sitl._HeliRotor)
+        tau_axes, flap = np.array([tau_cyclic, tau_cyclic, h.servo_tau]), np.array([tau_flap, tau_flap, 0.0])
+        ff = np.clip(damping / np.maximum(ka, 1e-6), 0.05, 0.5)
         ff[2] = 0.0  # ArduPilot TradHeli tail rotor uses zero yaw FF by default
     tau_filt = np.sqrt(2) / (2 * np.pi * gyro_filter_hz)
     tau_loop = 1.5 * dt
@@ -794,10 +836,8 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         twr,
         (tau_cyclic + tau_loop + tau_filt) / tau_cyclic,
     ])
-    # single rotor: the cyclic tilts the tip-path plane through the flapping lag (sitl._HeliRotor). The tandem model keeps
-    # the lumped lag: its pitch comes from the differential collective, and there is no SITL plant to check it.
-    flap = None if h.dual_separation else np.array([tau_flap, tau_flap, 0.0])
-    return MassCase(mass, cg, j, hover, h.head_rpm / 60.0, tau_cyclic, 0.0, ka, np.ones(3), twr, invariants,
+    sat = np.array([1.0, sat_p if h.dual_separation else 1.0, 1.0])
+    return MassCase(mass, cg, j, hover, h.head_rpm / 60.0, tau_cyclic, 0.0, ka, sat, twr, invariants,
                     tau_axes=tau_axes, damping=damping, ff=ff, tau_flap=flap)
 
 
@@ -1035,7 +1075,11 @@ def warnings(vehicle: Vehicle) -> list[str]:
         if spec.heli is not None:
             if spec.heli.hub_stiffness is None:
                 out.append(f"Helicopter hub_stiffness_nm_rad was estimated for a '{spec.heli.head_type}' head; set heli.hub_stiffness_nm_rad or heli.head_type for accurate roll/pitch authority.")
-            out.append(f"FRAME_CLASS = {spec.frame_class} requires the separate arducopter-heli 4.7 firmware build (model-verified only; hover cautiously and verify collective/head-speed governor).")
+            out.append(f"FRAME_CLASS = {spec.frame_class} requires the separate arducopter-heli 4.7 firmware build. Hover cautiously and verify the collective and the head-speed governor.")
+            if spec.heli.dual_separation and spec.heli.collective_travel is None:
+                out.append("Tandem pitch authority: H_DCP_SCALER and the travel of the collective servos set it. ArduMorph uses H_DCP_SCALER = "
+                           f"{spec.heli.dcp_scaler:g} and {math.degrees(collective_travel(spec.heli)):.0f} deg of blade pitch for a servo movement of 1000 us (the ratio of the cyclic). "
+                           "Set heli.collective_travel_deg to (H_COL_ANG_MAX - H_COL_ANG_MIN) * 1000 / (H_COL_MAX - H_COL_MIN).")
         if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
             out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
         if spec.frame_class == 10 and spec.vtol is not None and spec.vtol.kind == "tiltrotor":
@@ -1059,13 +1103,14 @@ def warnings(vehicle: Vehicle) -> list[str]:
         try:
             if spec.airspeed_min is not None and v_min < math.sqrt(fixedwing.BANK_LOAD) * aero.stall_speed(spec, vehicle.max.mass):
                 raise SpecError("the lift is not sufficient for the turn")
-            trim = fixedwing.pitch_trim(vehicle, spec.mass_max - spec.mass_min, v_min, fixedwing.BANK_LOAD)
+            light, heavy = fixedwing.turn_trim(vehicle, v_min)
+            trim = max(light, heavy)
         except SpecError:  # the 1 g trim holds, the turn does not
             trim = None
             out.append(f"Stall in a turn: at AIRSPEED_MIN ({v_min:.1f} m/s) at maximum mass the wing stalls before a 45 deg turn. "
                        "Set aero.airspeed_min_ms higher or give the wing more area.")
         if trim is not None and trim > fixedwing.TRIM_LIMIT:
-            out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at maximum mass, the trim needs {100 * trim:.0f} % of the "
+            out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at {'maximum' if heavy >= light else 'minimum'} mass, the trim needs {100 * trim:.0f} % of the "
                        "pitch control travel, and little is left for control. Move the CG aft (a smaller static margin), give the wing reflex "
                        "or a larger elevator, or set aero.airspeed_min_ms higher.")
         try:
@@ -1074,8 +1119,7 @@ def warnings(vehicle: Vehicle) -> list[str]:
         except SpecError:  # the tune gives this error
             stiff = None
         main = max(spec.wings, key=lambda w: w.area)
-        motors = spec.vtol is not None and spec.vtol.kind == "tailsitter"  # its motors also control the yaw
-        if stiff is not None and not motors and stiff < YAW_STABILITY * 0.5 * RHO * spec.cruise**2 * main.area * main.span:
+        if stiff is not None and stiff < YAW_STABILITY * 0.5 * RHO * spec.cruise**2 * main.area * main.span:
             out.append("Yaw stability: the vehicle has almost none. With a small CG error to one side it flies sideways, loses speed and can stall. "
                        "Add a fin or winglets behind the CG ([[wings]] with dihedral_deg = 90), or make them larger.")
     if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.cruise is not None:

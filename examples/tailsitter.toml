@@ -1,0 +1,108 @@
+# Biplane tailsitter with elevons: the wings and motors of tandem.toml. Firmware: ArduPlane QuadPlane tailsitter (Q_TAILSIT_ENABLE = 1).
+# In hover the motors and the elevons control the attitude: the elevons are in the propeller wash. In cruise the elevons control it.
+# Body axes in hover: x forward, y right, z down. The thrust is along -z, which is forward in cruise.
+name = "tailsitter"
+
+[frame]
+class = 1
+type = 1
+
+[mass]
+min_kg = 1.6
+max_kg = 1.9
+arm_kg = 0.02
+body_size_m = [0.09, 0.09, 0.20]
+payload_position_m = [0.0, 0.0, 0.03]
+payload_size_m = [0.07, 0.07, 0.08]
+
+[battery]
+cells = 4
+mass_kg = 0.47
+position_m = [0.0, 0.0, 0.05]
+size_m = [0.045, 0.035, 0.14]
+
+[motor]
+kv = 1100
+resistance_ohm = 0.117
+no_load_current_a = 0.5
+mass_kg = 0.075
+stator_diameter_mm = 22
+
+[prop]
+diameter_in = 9
+pitch_in = 7
+blades = 2
+mass_kg = 0.012
+
+[esc]
+telemetry = false
+
+[aero]
+cruise_ms = 16
+
+[vtol]
+type = "tailsitter"
+
+# The balance point is 3 to 6 % of the chord ahead of the quarter chord (maximum and minimum mass): the elevons hold the trim.
+[[wings]]  # front wing, from motor to motor; the first wing is the reference wing
+span_m = 0.60
+area_m2 = 0.168
+incidence_deg = 90
+position_m = [0.25, 0.0, 0.006]
+mass_kg = 0.13
+
+[[wings]]  # rear wing
+span_m = 0.60
+area_m2 = 0.168
+incidence_deg = 90
+position_m = [-0.25, 0.0, 0.006]
+mass_kg = 0.13
+
+# Two fins across the wing tips, behind the balance point in cruise: they give the yaw stability in forward flight.
+[[wings]]
+span_m = 0.30
+area_m2 = 0.027
+incidence_deg = 90
+dihedral_deg = 90
+position_m = [0.0, 0.30, 0.10]
+mass_kg = 0.015
+
+[[wings]]
+span_m = 0.30
+area_m2 = 0.027
+incidence_deg = 90
+dihedral_deg = 90
+position_m = [0.0, -0.30, 0.10]
+mass_kg = 0.015
+
+[[surfaces]]  # elevons of the front wing, behind the propellers
+type = "elevon"
+wing = 0
+span_fraction = [0.10, 0.95]
+chord_fraction = 0.25
+max_deg = 25
+tau_s = 0.04
+
+[[surfaces]]  # elevons of the rear wing, behind the propellers
+type = "elevon"
+wing = 1
+span_fraction = [0.10, 0.95]
+chord_fraction = 0.25
+max_deg = 25
+tau_s = 0.04
+
+[[motors]]
+position_m = [0.25, 0.30, -0.105]
+spin = "ccw"
+
+[[motors]]
+position_m = [-0.25, -0.30, -0.105]
+spin = "ccw"
+
+[[motors]]
+position_m = [0.25, -0.30, -0.105]
+spin = "cw"
+
+[[motors]]
+position_m = [-0.25, 0.30, -0.105]
+spin = "cw"

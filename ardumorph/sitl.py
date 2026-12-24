@@ -124,11 +124,8 @@ class _HeliRotor:
         self.tau_flap = 16.0 / max(gamma * self.omega0, 1e-3)
         self.area = math.pi * r_tip**2
         self.t_max = 0.5 * physics.RHO * self.area * (self.omega0 * r_tip) ** 2 * (0.015 * h.collective_max / math.radians(12.0))
-        sigma = h.blades * h.blade_chord / (math.pi * r_tip)
-        lam = math.sqrt(vehicle.max.mass * physics.G / (2 * physics.RHO * self.area)) / (self.omega0 * r_tip)
-        # heave damping of a hovering rotor (Padfield): dT/dw = 2 a s rho (Omega R) A / (16 lambda + a s)
-        self.heave = 2 * 5.73 * sigma * physics.RHO * self.omega0 * r_tip * self.area / (16 * lam + 5.73 * sigma)
         weight = vehicle.max.mass * physics.G
+        self.heave = physics.rotor_damping(h, weight, 0.0)[0]
         if h.hub_stiffness is not None:
             self.hub_k = h.hub_stiffness
         elif h.head_type == "teetering":
@@ -203,6 +200,85 @@ class _HeliRotor:
         mx, my, mz = hy * rfz - hz * rfy + self.hub_k * n2 * b0, hz * rfx - hx * rfz + self.hub_k * n2 * b1, hx * rfy - hy * rfx + yaw
         self.moment[0], self.moment[1], self.moment[2] = mx, my, mz
         return (rfx, rfy - tail, rfz), (mx, my, mz)
+
+
+# Firmware setup of a tandem helicopter: two H1 swashplates. SERVO1 to 3 are roll, pitch and collective of the front rotor, SERVO4 to 6 of the rear rotor.
+TANDEM_PARAMS = {k: v for k, v in HELI_PARAMS.items() if k != "H_TAIL_TYPE"} | {
+    "H_SW2_TYPE": 1, "H_SW2_COL_DIR": 0, "H_DUAL_MODE": 0, "H_YAW_SCALER": 1, "H_DCP_YAW": 0, "H_DCP_TRIM": 0, "ATC_HOVR_ROL_TRM": 0,
+    **{f"SERVO{i}_FUNCTION": 32 + i for i in range(1, 7)}, **{f"SERVO{i}_REVERSED": 0 for i in range(1, 7)},
+}
+
+
+class _TandemRotors:
+    """Two main rotors in time, one behind the other, that turn against each other. Each one has the blade flapping of _HeliRotor. The servo
+    outputs are those of AP_MotorsHeli_Dual::mix_tandem with TANDEM_PARAMS, so the firmware does the mixing: H_DCP_SCALER, H_COL_MIN and
+    H_COL_MAX have the effect that they have on a real vehicle. The front rotor turns to the left: its torque turns the body to the right.
+    ponytail: hover aerodynamics. The rear rotor does not fly in the wash of the front rotor. Add that before a test in fast forward flight."""
+
+    def __init__(self, vehicle: physics.Vehicle):
+        h = vehicle.spec.heli
+        self.h, r_tip = h, h.rotor_diameter / 2
+        lo, hi, travel = -2.0, math.degrees(h.collective_max), math.degrees(physics.collective_travel(h))
+        lo = max(lo, hi - travel)
+        half_us = round(500 * (hi - lo) / travel)
+        ends = {"MIN": 1500 - half_us, "MAX": 1500 + half_us}
+        self.params = TANDEM_PARAMS | {"H_COL_ANG_MIN": round(lo, 2), "H_COL_ANG_MAX": round(hi, 2), "H_DCP_SCALER": h.dcp_scaler,
+                                       **{f"H_COL{n}_{k}": v for n in ("", 2) for k, v in ends.items()}}
+        self.omega0 = h.head_rpm * 2 * math.pi / 60
+        i_blade = h.blade_mass * r_tip**2 / 3
+        self.tau_flap = 16.0 / max(physics.RHO * h.blade_chord * 5.73 * r_tip**4 / max(i_blade, 1e-9) * self.omega0, 1e-3)
+        self.area = math.pi * r_tip**2
+        self.slope = 0.5 * physics.RHO * self.area * (self.omega0 * r_tip) ** 2 * 0.015 / math.radians(12.0)  # N/rad, one rotor
+        weight = vehicle.max.mass * physics.G
+        self.heave, self.flap_back = physics.rotor_damping(h, 0.5 * weight, 0.5 * weight / self.slope)
+        if h.hub_stiffness is not None:
+            self.hub_k = h.hub_stiffness
+        elif h.head_type == "teetering":
+            self.hub_k = 0.025 * weight * r_tip
+        else:
+            self.hub_k = 0.05 * h.blades * i_blade * self.omega0**2
+        self.servo = [0.0, 0.0, 0.5, 0.0, 0.0, 0.5]  # roll, pitch (firmware output), collective (0 to 1 of the servo travel): front, rear
+        self.beta = [0.0, 0.0, 0.0, 0.0]  # tip-path plane tilt from the shaft, right and back (rad): front, rear
+        self.rotor = 0.0  # rad/s: one drive for both rotors
+
+    def _blade(self, servo):
+        """Blade pitch (rad) at a collective servo position (0 to 1 of the travel)."""
+        p = self.params
+        return math.radians(p["H_COL_ANG_MIN"] + (1000 * servo + 1000 - p["H_COL_MIN"]) / (p["H_COL_MAX"] - p["H_COL_MIN"]) * (p["H_COL_ANG_MAX"] - p["H_COL_ANG_MIN"]))
+
+    def col_hover(self, mass):
+        """Collective (0 to 1 between H_COL_MIN and H_COL_MAX) of a hover at head speed."""
+        lo, hi = self.params["H_COL_ANG_MIN"], self.params["H_COL_ANG_MAX"]
+        return (math.degrees(0.5 * mass * physics.G / self.slope) - lo) / (hi - lo)
+
+    def step(self, pwm, dt, v_body, omega, cg):
+        """Force and moment about the CG (body frame)."""
+        a, h = min(dt / self.h.servo_tau, 1.0), self.h
+        self.rotor += (self.omega0 * min(max((pwm[7] - 1000.0) / (10.0 * self.params["H_RSC_SETPOINT"]), 0.0), 1.0) - self.rotor) * min(dt / HELI_SPOOL_TAU, 1.0)
+        n = self.rotor / self.omega0
+        n2, cyclic = n * n, h.cyclic_max * 4500.0 / h.cyc_max * n * n
+        (vx, vy, vz), (ox, oy, oz) = v_body, omega
+        force, moment = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+        for i, x, spin in ((0, 0.5 * h.dual_separation, 1.0), (1, -0.5 * h.dual_separation, -1.0)):
+            servo, beta = self.servo, self.beta
+            for k, target in enumerate(((pwm[3 * i] - 1500.0) / 450.0, (pwm[3 * i + 1] - 1500.0) / 450.0, (pwm[3 * i + 2] - 1000.0) / 1000.0)):
+                servo[3 * i + k] += (target - servo[3 * i + k]) * a
+            x, y, z = x - cg[0], -cg[1], -h.rotor_height  # the hub from the CG
+            hx, hy, hz = vx + oy * z - oz * y, vy + oz * x - ox * z, vz + ox * y - oy * x
+            back = self.flap_back * n  # the disk tilts against the motion through the air
+            beta[2 * i] += ((servo[3 * i] * cyclic - back * hy - beta[2 * i]) / self.tau_flap - ox) * dt
+            beta[2 * i + 1] += ((servo[3 * i + 1] * cyclic + back * hx - beta[2 * i + 1]) / self.tau_flap - oy) * dt
+            b0, b1 = beta[2 * i], beta[2 * i + 1]
+            thrust = self.slope * n2 * self._blade(servo[3 * i + 2]) + self.heave * n * hz
+            fx, fy, fz = -thrust * b1, thrust * b0, -thrust
+            t_abs = abs(thrust)
+            torque = t_abs * math.sqrt(t_abs / (2.0 * physics.RHO * self.area)) / (max(self.rotor, 1.0) * physics.FIGURE_OF_MERIT)
+            for k, f in enumerate((fx, fy, fz)):
+                force[k] += f
+            moment[0] += y * fz - z * fy + self.hub_k * n2 * b0
+            moment[1] += z * fx - x * fz + self.hub_k * n2 * b1
+            moment[2] += x * fy - y * fx + spin * torque
+        return tuple(force), tuple(moment)
 
 
 def _rotation(q):
@@ -306,7 +382,7 @@ class Airframe:
         )
         self.servo_functions: dict[int, int] = {}
         self.cruise_rotor = 0.0
-        self.heli = _HeliRotor(vehicle, HELI_PARAMS) if spec.heli is not None and not spec.heli.dual_separation else None
+        self.heli = None if spec.heli is None else _TandemRotors(vehicle) if spec.heli.dual_separation else _HeliRotor(vehicle, HELI_PARAMS)
         if self._has_actuators:
             self._init_actuators(export.servo_functions(spec) if servo_map is None else servo_map)
 
@@ -415,6 +491,7 @@ class Airframe:
 
         # Fixed-wing control surfaces
         self._surface_items: list[dict] = []
+        self._wash: list[tuple] = []  # surface strips in the wash of a propeller: actuator, rotor, area / disk area, chord, lift and moment slope, geometry
         y_frac = aero._STRIP_FRAC
         for s in spec.surfaces:
             w = spec.wings[s.wing]
@@ -452,6 +529,12 @@ class Airframe:
                     item["strips"] = tuple((k, ml[k] * cl_delta * sign, ml[k] * cm_delta * sign, ml[k] * 0.9 * s.chord_fraction)
                                            for k in range(aero.STRIPS) if ml[k])
             self._surface_items.append(item)
+            _, _, _, _, pos, span_s, _ = aero.wing_geom(w)
+            for k, i in aero.wash_strips(spec, s):
+                radius = 0.5 * (spec.rotors[i].prop_diameter or spec.prop_diameter)
+                parts = [(item[a], t) for a, t in (("act", "strips"), ("act_l", "l_strips"), ("act_r", "r_strips")) if a in item]
+                self._wash += [(act, i, w.area / aero.STRIPS / (math.pi * radius**2), w.area / w.span, cl, cm, *pos[k].tolist(), *normal_s[k].tolist(), *span_s[k].tolist())
+                               for act, name in parts for n, cl, cm, _ in item[name] if n == k]
 
     def _step_actuators(self, pwm, dt: float, raw: bool = False):
         """Advance all servo actuators and return (rotor_axes_or_None, wing_deltas_or_None)."""
@@ -516,6 +599,20 @@ class Airframe:
         f0, f1, f2, f3 = (q_s * act.angle for act in self._vane_servos)
         return f1 - f3, f2 - f0, 0.0, arm_v * (f0 - f2), arm_v * (f1 - f3), -0.5 * arm_v * (f0 + f1 + f2 + f3)
 
+    def _wash_loads(self, rotor_l, cg, v_body):
+        """Force and moment about the CG of the control surfaces in the propeller wash: its pressure is the thrust / the disk area."""
+        out = [0.0] * 6
+        thrust = []
+        for (_, _, _, ax, ay, az, kt, inflow, _, _), w in zip(self._rotor_table, rotor_l):
+            thrust.append(max(kt * w * w - inflow * w * (v_body[0] * ax + v_body[1] * ay + v_body[2] * az), 0.0))
+        for act, i, share, chord, cl, cm, px, py, pz, nx, ny, nz, sx, sy, sz in self._wash:
+            f = thrust[i] * share * act.angle
+            lift, m, rx, ry, rz = f * cl, f * cm * chord, px - cg[0], py - cg[1], pz - cg[2]
+            fx, fy, fz = lift * nx, lift * ny, lift * nz
+            for k, v in enumerate((fx, fy, fz, ry * fz - rz * fy + m * sx, rz * fx - rx * fz + m * sy, rx * fy - ry * fx + m * sz)):
+                out[k] += v
+        return out
+
     def __getstate__(self):  # worker processes (upset.check) get a copy: a lock does not pickle
         state = self.__dict__.copy()
         state.pop("_lock", None)
@@ -577,7 +674,8 @@ class Airframe:
 
         rough, n_r, rot_l = self.rough, len(self._motors), None
         if self.heli is not None:
-            (fx, fy, fz), (mx, my, mz) = self.heli.step(pwm_l, dt, (vbx, vby, vbz), (ox, oy, oz))
+            cg = (self.cg.tolist(),) if self.spec.heli.dual_separation else ()
+            (fx, fy, fz), (mx, my, mz) = self.heli.step(pwm_l, dt, (vbx, vby, vbz), (ox, oy, oz), *cg)
         else:
             ra_l = None
             if n_r > 0:
@@ -620,6 +718,9 @@ class Airframe:
                 if self._vane_servos:
                     vfx, vfy, vfz, vmx, vmy, vmz = self._vane_loads(rot_l)
                     fx, fy, fz, mx, my, mz = fx + vfx, fy + vfy, fz + vfz, mx + vmx, my + vmy, mz + vmz
+                if self._wash:
+                    wfx, wfy, wfz, wmx, wmy, wmz = self._wash_loads(rot_l, (cgx, cgy, cgz), (vbx, vby, vbz))
+                    fx, fy, fz, mx, my, mz = fx + wfx, fy + wfy, fz + wfz, mx + wmx, my + wmy, mz + wmz
             else:
                 fx, fy, fz, mx, my, mz = aero._loads_scalar(self.spec, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz,
                                                             rot_l, ra_l, None, None, self._rotor_table, self._wing_set)
@@ -784,8 +885,8 @@ class Sitl:
         view_deg: pitch of the hover frame from the fixed-wing frame of the firmware. The default is the incidence of the reference wing, or 90.
         """
         spec = vehicle.spec
-        if spec.frame_class in (11, 13) or (spec.heli is not None and spec.heli.dual_separation):
-            raise NotImplementedError(f"the SITL plant has no tandem or quad helicopter (frame_class={spec.frame_class})")
+        if spec.frame_class == 13:
+            raise NotImplementedError("the SITL plant has no quad helicopter (frame_class=13)")
         wings = bool(spec.wings)
         plane = wings if plane is None else plane
         is_pure_plane = wings and not spec.rotors
@@ -885,8 +986,9 @@ class Sitl:
             }
         if heli:
             h, middle = self.airframe.heli, physics.mass_properties(spec, 0.5 * self.payload)[0]
-            sim_params |= h.params | {"H_COL_HOVER": round(h.col_hover(middle), 3), "H_YAW_TRIM": round(h.tail_trim(middle), 3),
-                                         "H_CYC_MAX": round(spec.heli.cyc_max)}
+            sim_params |= h.params | {"H_COL_HOVER": round(h.col_hover(middle), 3), "H_CYC_MAX": round(spec.heli.cyc_max)}
+            if not spec.heli.dual_separation:
+                sim_params["H_YAW_TRIM"] = round(h.tail_trim(middle), 3)
         flight = dict(params)
         if params.get("INS_HNTCH_ENABLE"):
             flight |= export.notch(vehicle, esc_telemetry=False)  # the JSON backend has no ESC telemetry

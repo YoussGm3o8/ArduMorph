@@ -1,0 +1,25 @@
+# Tandem helicopter: two collective-pitch rotors, one behind the other. Firmware: arducopter-heli.
+name = "heli_tandem"
+
+[frame]
+class = 11
+type = 0
+
+[mass]
+min_kg = 3.8
+max_kg = 4.8
+
+[heli]
+rotor_diameter_m = 0.95
+blades = 2
+blade_chord_m = 0.045
+blade_mass_kg = 0.07
+head_rpm = 2100
+cyclic_max_deg = 8
+collective_max_deg = 12
+servo_tau_s = 0.03
+rotor_height_m = 0.14
+dual_separation_m = 0.90
+h_cyc_max = 2500             # H_CYC_MAX of the flight controller
+h_dcp_scaler = 0.25          # H_DCP_SCALER of the flight controller: it sets the pitch authority
+collective_travel_deg = 32   # blade pitch change when a collective servo output goes from 1000 to 2000 us

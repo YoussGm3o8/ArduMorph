@@ -286,12 +286,6 @@ def test_vanes_and_bicopter_and_heli_guard():
         af_sc.step(pwm, 0.001)
     assert af_sc.omega[0] > 0.1
 
-    # A tandem helicopter still raises NotImplementedError in Sitl.__init__
-    heli = load_spec(ROOT / "examples" / "heli500.toml")
-    tandem = replace(heli, frame_class=11, heli=replace(heli.heli, dual_separation=0.8))
-    with pytest.raises(NotImplementedError, match="tandem"):
-        sitl.Sitl(physics.analyze(tandem), ROOT / "local/sitl/pytest_heli", {})
-
     # Matrix multirotor keeps _has_actuators False (fast path unchanged)
     v_quad = physics.analyze(load_spec(ROOT / "examples" / "quad10.toml"))
     assert sitl.Airframe(v_quad, payload=0.0)._has_actuators is False
@@ -317,6 +311,7 @@ def test_heli_plant_hovers_at_the_model_collective_and_tail_trim():
     af.heli.rotor = af.heli.omega0  # rotor at head speed
     af.pos[2] = -20.0
     pwm = _heli_pwm(af)
+    af.heli.servo[2:] = af.heli.col_hover(af.mass), af.heli.tail_trim(af.mass)  # the servos are in place: the rotor damps a sink rate only slowly
     for _ in range(2000):  # 2 s
         af.step(pwm, 0.001)
     assert abs(af.vel[2]) < 0.05 and np.all(np.abs(af.omega) < 0.02), (af.vel, af.omega)
@@ -438,3 +433,126 @@ def test_heli_plant_collective_range_follows_the_spec(deg):
     assert af.heli.params["H_COL_ANG_MAX"] == pytest.approx(deg)
     assert af.heli.thrust(1.0) == pytest.approx(af.heli.t_max)
     assert 0.2 < af.heli.col_hover(af.mass) < 0.8
+
+
+TANDEM = {
+    "name": "tandem_heli", "frame": {"class": 11, "type": 0}, "mass": {"min_kg": 3.8, "max_kg": 4.8},
+    "heli": {"rotor_diameter_m": 0.95, "blades": 2, "blade_chord_m": 0.045, "blade_mass_kg": 0.07, "head_rpm": 2100, "cyclic_max_deg": 8,
+             "collective_max_deg": 12, "servo_tau_s": 0.03, "rotor_height_m": 0.14, "dual_separation_m": 0.90},
+}
+
+
+def _tandem_pwm(af, roll=0.0, pitch=0.0, yaw=0.0):
+    """AP_MotorsHeli_Dual::mix_tandem and AP_MotorsHeli_Swash (H1) at the hover collective."""
+    p = af.heli.params
+    col = af.heli.col_hover(af.mass) * (p["H_COL_MAX"] - p["H_COL_MIN"]) * 1e-3 + (p["H_COL_MIN"] - 1000) * 1e-3
+    dcp = 0.45 * p["H_DCP_SCALER"] * pitch
+    pwm = [1500.0] * 16
+    pwm[0], pwm[2] = 1500 + 450 * (roll + yaw), 1000 + 1000 * (col + dcp)
+    pwm[3], pwm[5] = 1500 + 450 * (roll - yaw), 1000 + 1000 * (col - dcp)
+    pwm[7] = 1000 + 10 * p["H_RSC_SETPOINT"]
+    return pwm
+
+
+def _tandem(d=TANDEM):
+    from ardumorph import physics
+    from ardumorph.spec import parse_spec
+
+    v = physics.analyze(parse_spec(d))
+    af = sitl.Airframe(v, payload=0.0)
+    af.heli.rotor, af.pos[2] = af.heli.omega0, -50.0
+    af.heli.servo[2] = af.heli.servo[5] = (_tandem_pwm(af)[2] - 1000) / 1000
+    return v, af
+
+
+def test_tandem_plant_hovers_at_the_model_collective():
+    v, af = _tandem()
+    for _ in range(2000):
+        af.step(_tandem_pwm(af), 0.001)
+    assert abs(af.vel[2]) < 0.05 and np.all(np.abs(af.omega) < 0.02), (af.vel, af.omega)
+    p = af.heli.params
+    theta = math.degrees(v.spec.heli.collective_max) * v.min.hover
+    assert math.isclose(af.heli.col_hover(af.mass), (theta - p["H_COL_ANG_MIN"]) / (p["H_COL_ANG_MAX"] - p["H_COL_ANG_MIN"]), rel_tol=1e-6)
+
+
+@pytest.mark.parametrize("more", [{}, {"h_dcp_scaler": 0.6}, {"collective_travel_deg": 20.0}, {"h_cyc_max": 4500}])
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_tandem_plant_has_the_authority_of_the_model(axis, more):
+    """The plant gets servo pulses only. Its first acceleration, after the servo and flap lags, is the authority of the tuner:
+    H_DCP_SCALER and the travel of the collective set the pitch, H_CYC_MAX sets the roll and the yaw."""
+    v, af = _tandem(TANDEM | {"heli": TANDEM["heli"] | more})
+    u = 0.02
+    pwm, dt, rates = _tandem_pwm(af, **{("roll", "pitch", "yaw")[axis]: u}), 0.0005, []
+    for _ in range(300):
+        af.step(pwm, dt)
+        rates.append(af.omega[axis])
+    ka, damp, tau, flap = v.min.ka[axis], v.min.damping[axis], v.min.tau_axes[axis], v.min.tau_flap[axis]
+    servo = disk = w = 0.0  # the plant of sim.Plant for one axis
+    for _ in range(300):
+        servo += (u - servo) * dt / (tau - flap)
+        if flap:
+            disk += (servo - disk - damp / ka * w) / flap * dt
+        w += (ka * disk if flap else ka * servo - damp * w) * dt
+    assert w > 0 and math.isclose(rates[-1], w, rel_tol=0.06), (rates[-1], w)  # pitch: the model has the small damping of the hubs without the flap lag
+
+
+def test_tandem_keys_are_checked():
+    from ardumorph.spec import SpecError, parse_spec
+
+    with pytest.raises(SpecError, match="tandem"):
+        parse_spec(TANDEM | {"frame": {"class": 6, "type": 0}, "heli": {k: x for k, x in TANDEM["heli"].items() if k != "dual_separation_m"} | {"h_dcp_scaler": 0.3}})
+    with pytest.raises(SpecError, match="collective_travel_deg"):
+        parse_spec(TANDEM | {"heli": TANDEM["heli"] | {"collective_travel_deg": 8.0}})
+
+
+def _biplane(surfaces=True):
+    import tomllib
+
+    d = tomllib.loads((ROOT / "examples/tandem.toml").read_text(encoding="utf-8"))
+    if surfaces:
+        d["vtol"] = {"type": "tailsitter"}
+        d["surfaces"] = [{"type": "elevon", "wing": i, "span_fraction": [0.1, 0.95], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04} for i in (0, 1)]
+    return d
+
+
+def test_elevons_in_the_propeller_wash_add_hover_yaw_and_the_plant_agrees():
+    """The firmware moves the elevons with the hover yaw output. Behind the propellers they give more yaw than the motor torque: a tune
+    without them had 2.7 times the loop gain."""
+    from ardumorph import fixedwing, physics
+    from ardumorph.spec import parse_spec
+
+    v, motors = physics.analyze(parse_spec(_biplane())), physics.analyze(parse_spec(_biplane(False)))
+    assert v.min.ka[2] > 2.0 * motors.min.ka[2] and v.min.ka[0] == pytest.approx(motors.min.ka[0])
+    add = v.min.ka - motors.min.ka
+    af = sitl.Airframe(v, 0.0, view_pitch=math.radians(90))
+    hover = [float(v.prop.omega(v.prop.duty(v.min.hover)))] * 4
+    for axis, right in ((1, 1.0), (2, -1.0)):
+        for item in af._surface_items:
+            item["act_l"].angle = fixedwing.MIXING_GAIN * math.radians(20)
+            item["act_r"].angle = right * item["act_l"].angle
+        acc = np.array(af._wash_loads(hover, af.cg.tolist(), (0.0, 0.0, 0.0))[3:]) / v.min.inertia
+        assert abs(acc[axis]) == pytest.approx(add[axis], rel=0.02) and abs(np.delete(acc, axis)).max() < 1e-6
+    # a wing at 45 deg to the propellers is stalled in the wash, and a wing beside the propellers gets none
+    d = _biplane()
+    d["wings"] = [w | {"position_m": [2 * w["position_m"][0], 0.0, w["position_m"][2]]} for w in d["wings"]]
+    s = parse_spec(d)
+    from ardumorph import aero
+
+    assert not any(aero.wash_strips(s, x) for x in s.surfaces)
+
+
+def test_pitch_trim_counts_the_lift_of_the_elevons():
+    """In SITL this nose-heavy flying wing held its elevons at the stop at 18 m/s. Without the lift that raised elevons take away, the trim read 62 %."""
+    import tomllib
+
+    from ardumorph import fixedwing, physics
+    from ardumorph.spec import parse_spec
+
+    d = tomllib.loads((ROOT / "examples/wing45.toml").read_text(encoding="utf-8"))
+    d["vtol"] = {"type": "tailsitter"}
+    d["wing"] |= {"incidence_deg": 90.0, "position_m": [0.0, 0.0, 0.04]}
+    d["surfaces"] = [{"type": "elevon", "wing": 0, "span_fraction": [0.25, 0.9], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04}]
+    v = physics.analyze(parse_spec(d))
+    assert fixedwing.pitch_trim(v, 0.5, 18.0) > 1.0
+    light, heavy = fixedwing.turn_trim(v, 16.0)
+    assert light > heavy > 1.0 and any("minimum mass, the trim needs" in w for w in physics.warnings(v))

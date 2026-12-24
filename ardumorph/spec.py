@@ -84,6 +84,8 @@ class HeliSpec:
     hub_stiffness: float | None = None
     dual_separation: float | None = None
     head_type: str = "fbl"  # "fbl" (flybarless semi-rigid) or "teetering"
+    dcp_scaler: float = 0.25  # H_DCP_SCALER of the flight controller (tandem): the share of the servo travel that the pitch output gives to each collective
+    collective_travel: float | None = None  # rad, blade pitch change of a full collective servo travel (1000 us). None: the ratio of the cyclic
     cyc_max: float = 2500.0  # H_CYC_MAX of the flight controller: the full cyclic (cyclic_max) comes at a roll or pitch output of cyc_max / 4500
 
 
@@ -276,7 +278,8 @@ KEYS = {
     "surfaces": {"type", "wing", "span_fraction", "chord_fraction", "max_deg", "tau_s"},
     "vtol": {"type", "tilt_mask", "tilt_type", "tilt_max_deg", "tilt_rate_dps", "tilt_tau_s", "assist_speed_ms", "cruise_motor_thrust_n", "tilt_yaw_angle_deg"},
     "heli": {"rotor_diameter_m", "blades", "blade_chord_m", "blade_mass_kg", "head_rpm", "cyclic_max_deg", "collective_max_deg",
-             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type", "h_cyc_max"},
+             "servo_tau_s", "rotor_height_m", "tail_arm_m", "tail_thrust_max_n", "hub_stiffness_nm_rad", "dual_separation_m", "head_type", "h_cyc_max",
+             "h_dcp_scaler", "collective_travel_deg"},
     "vanes": {"area_m2", "arm_m", "max_deg", "tau_s", "aspect", "count"},
     "yaw_servo": {"max_deg", "tau_s", "motor_index"},
     "tilt": {"max_deg", "tau_s", "mask", "cg_below_rotors_m"},
@@ -749,7 +752,11 @@ def _parse_heli(d: dict) -> HeliSpec | None:
     blades = _num(h, "blades", "heli", default=2, integer=True)
     if not 2 <= blades <= 16:
         raise SpecError("heli.blades must be from 2 to 16")
-    return HeliSpec(
+    dual = "dual_separation_m" in h
+    for key in ("h_dcp_scaler", "collective_travel_deg"):
+        if key in h and not dual:
+            raise SpecError(f"heli.{key} is for a tandem helicopter: it also needs heli.dual_separation_m")
+    out = HeliSpec(
         rotor_diameter=_positive(_num(h, "rotor_diameter_m", "heli"), "heli.rotor_diameter_m"),
         blades=blades,
         blade_chord=_positive(_num(h, "blade_chord_m", "heli"), "heli.blade_chord_m"),
@@ -765,7 +772,13 @@ def _parse_heli(d: dict) -> HeliSpec | None:
         dual_separation=_optional(h, "dual_separation_m", "heli"),
         head_type=head_type,
         cyc_max=_between(_num(h, "h_cyc_max", "heli", default=2500.0), "heli.h_cyc_max", 1000, 4500),
+        dcp_scaler=_between(_num(h, "h_dcp_scaler", "heli", default=0.25), "heli.h_dcp_scaler", 0.05, 1.0),
+        collective_travel=math.radians(_positive(_num(h, "collective_travel_deg", "heli"), "heli.collective_travel_deg")) if "collective_travel_deg" in h else None,
     )
+    if out.collective_travel is not None and out.collective_travel < out.collective_max:
+        raise SpecError(f"heli.collective_travel_deg ({math.degrees(out.collective_travel):g}) is less than heli.collective_max_deg: it is the blade pitch "
+                        "change of the full servo travel, 1000 to 2000 us")
+    return out
 
 
 def _parse_aux_actuators(d: dict):

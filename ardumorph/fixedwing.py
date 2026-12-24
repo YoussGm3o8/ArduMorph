@@ -93,6 +93,34 @@ def _surface_effectiveness(vehicle: Vehicle, cg: np.ndarray, inertia: np.ndarray
     return ka, active, tau_axis
 
 
+def hover_wash(spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Authority (rad/s^2 per unit command) of the control surfaces in the propeller wash in a hover, about the hover roll, pitch and yaw axes, and
+    the servo lag of each. The firmware gives the hover pitch, yaw and roll outputs to the elevator, the ailerons and the rudder
+    (Tailsitter::output), scaled to the hover throttle, and the motors get the same outputs."""
+    ka, lag = np.zeros(3), np.zeros(3)
+    for s in spec.surfaces:
+        strips = aero.wash_strips(spec, s)
+        if not strips:
+            continue
+        w = spec.wings[s.wing]
+        _, _, _, aspect, pos, span_s, normal_s = aero.wing_geom(w)
+        cl_alpha = 2 * math.pi * aspect / (2 + math.sqrt(4 + aspect**2))
+        cl, cm = cl_alpha * glauert_tau_f(s.chord_fraction), glauert_cm_delta(s.chord_fraction, cl_alpha)
+        mask = aero.surface_weights(w, s.span_fraction, rudder=s.kind == "rudder")
+        mix = MIXING_GAIN if s.kind in ("elevon", "ruddervator") else 1.0
+        both, apart = np.zeros(3), np.zeros(3)  # the halves of the surface together, and against each other
+        for k, i in strips:
+            radius = 0.5 * (spec.rotors[i].prop_diameter or spec.prop_diameter)
+            force = mix * s.max_deflection * mask[k] * t_hover[i] / (math.pi * radius**2) * w.area / aero.STRIPS
+            moment = force * (cl * np.cross(pos[k] - cg, normal_s[k]) + cm * w.area / w.span * span_s[k])
+            both += moment
+            apart += moment if pos[k][1] >= 0 else -moment
+        axes = {"aileron": (0.0, apart[2]), "elevon": (both[1], apart[2]), "elevator": (both[1], 0.0)}.get(s.kind, (0.0, 0.0))
+        add = np.array([abs(both[0]) if s.kind == "rudder" else 0.0, *map(abs, axes)]) / j
+        ka, lag = ka + add, lag + add * s.tau_servo
+    return ka, np.where(ka > 0, lag / np.maximum(ka, 1e-12), 0.0)
+
+
 def _level_aoa(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float) -> float:
     """Fixed-wing pitch angle of attack (rad) where wing lift balances weight in level cruise."""
     spec = vehicle.spec
@@ -190,19 +218,53 @@ def _path_rate(vehicle: Vehicle, cg: np.ndarray, mass: float, airspeed: float, a
     return np.maximum([0.0, lift, side], 0.0) / (2 * eps * mass * airspeed)
 
 
+def _pitch_lift(spec, cg: np.ndarray, airspeed: float) -> float:
+    """N, the lift that a full nose-up command of the pitch control surfaces adds (less than 0 for a surface behind the CG)."""
+    r_fw, lift, moment = _fw_frame(spec), 0.0, 0.0
+    for s in spec.surfaces:
+        if s.kind not in ("elevator", "elevon", "ruddervator"):
+            continue
+        w = spec.wings[s.wing]
+        _, _, _, aspect, pos, span_s, normal_s = aero.wing_geom(w)
+        cl_alpha = 2 * math.pi * aspect / (2 + math.sqrt(4 + aspect**2))
+        size = aero.surface_weights(w, s.span_fraction) * 0.5 * RHO * airspeed**2 * w.area / aero.STRIPS * s.max_deflection
+        size = size * (MIXING_GAIN if s.kind != "elevator" else 1.0)
+        force = (size * cl_alpha * glauert_tau_f(s.chord_fraction))[:, None] * normal_s
+        couple = (size * glauert_cm_delta(s.chord_fraction, cl_alpha) * w.area / w.span)[:, None] * span_s
+        lift += -float((force @ r_fw.T)[:, 2].sum())
+        moment += float(((np.cross(pos - cg, force) + couple) @ r_fw.T)[:, 1].sum())
+    return math.copysign(1.0, moment) * lift
+
+
 def pitch_trim(vehicle: Vehicle, payload: float, airspeed: float, load: float = 1.0) -> float:
     """Share of the pitch control travel (0 to 1 and above) that holds the pitch moment of the wings in level flight
-    (load 1) or in a level turn (load > 1). nan without a pitch control surface."""
+    (load 1) or in a level turn (load > 1). The deflected surface also changes the lift, and the wing makes up for it with its angle of
+    attack: on a tailless vehicle this makes the trim larger. nan without a pitch control surface."""
     spec = vehicle.spec
     mass, cg, inertia = mass_properties(spec, payload)
     r_fw = _fw_frame(spec)
     ka = _surface_effectiveness(vehicle, cg, inertia, airspeed)[0]
     if ka[1] <= 0:
         return float("nan")
-    alpha = _level_aoa(vehicle, cg, mass * load, airspeed)
-    v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
-    moment = aero.wings_loads(spec, cg, v_spec, np.zeros(3))[1]
-    return abs(float((r_fw @ moment)[1])) / (ka[1] * float(np.diag(r_fw @ inertia @ r_fw.T)[1]))
+    travel = ka[1] * float(np.diag(r_fw @ inertia @ r_fw.T)[1])  # N m, nose up
+    lift, use = _pitch_lift(spec, cg, airspeed), 0.0
+    for _ in range(20):
+        try:
+            alpha = _level_aoa(vehicle, cg, mass * load - lift * use / G, airspeed)
+        except SpecError:
+            if use == 0.0:
+                raise
+            break  # the wing stalls before the trim: the value is above the limit
+        v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
+        use, last = -float((r_fw @ aero.wings_loads(spec, cg, v_spec, np.zeros(3))[1])[1]) / travel, use
+        if abs(use - last) < 1e-3 or abs(use) > 2.0:
+            break
+    return abs(use)
+
+
+def turn_trim(vehicle: Vehicle, airspeed: float) -> list[float]:
+    """pitch_trim in a 45 deg turn at minimum and maximum mass: the payload can move the CG, so each of them can be the larger one."""
+    return [pitch_trim(vehicle, payload, airspeed, BANK_LOAD) for payload in (0.0, vehicle.spec.mass_max - vehicle.spec.mass_min)]
 
 
 def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
@@ -215,8 +277,7 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     v_min = spec.airspeed_min if spec.airspeed_min is not None else min(max(1.2 * v_stall, 0.5 * cruise), 0.85 * cruise)
     if spec.airspeed_min is None and spec.surfaces:
         # a large pitch trim at low airspeed (a nose-heavy flying wing) leaves no travel for control in a turn: fly faster
-        payload = spec.mass_max - spec.mass_min
-        while v_min < 0.85 * cruise and pitch_trim(vehicle, payload, v_min, BANK_LOAD) > TRIM_LIMIT:
+        while v_min < 0.85 * cruise and max(turn_trim(vehicle, v_min)) > TRIM_LIMIT:
             v_min = min(v_min + 0.5, 0.85 * cruise)
     if spec.airspeed_max is not None:
         v_max = spec.airspeed_max
