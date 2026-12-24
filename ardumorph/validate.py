@@ -167,8 +167,8 @@ def run(prediction: Prediction, run_dir, mode="ardumorph", instance=0, plane=Non
             raise ValueError("a vehicle with a wing flies on ArduPlane: plane is not available")
         if prediction.speed is None:
             return measure_plane(prediction, plane_flight(prediction, run_dir, instance, rough=rough, flown=flown))
-        if rough is not None:
-            raise ValueError("a motors-only tailsitter flies this test with no rough plant")
+        if rough is not None or flown is not None:
+            raise ValueError("a motors-only tailsitter flies this test with its own model only: rough and flown are not available")
         return measure_wing(prediction, wing_flight(prediction, run_dir, instance))
     values, script, rate_p = parameter_set(prediction, mode, run_dir, instance, plane, rough)
     flight = test_flight(flown or vehicle, values, script, Path(run_dir), crossover(vehicle, rate_p), instance, plane=plane, rough=rough)
@@ -550,10 +550,7 @@ def measure_plane(prediction: Prediction, flown: dict) -> dict:
         out[f"hover_pm_{c['axis']}"], out[f"hover_gm_{c['axis']}"] = chirp_margins(logs.axis_data(flown["log"], c["axis"], c["window"]), c["chirp"])
     for c in flown.get("chirps", []):
         i = logs.AXES.index(c["axis"])
-        try:
-            margins = logs.margins(logs.open_loop(logs.surface_data(flown["log"], c["axis"], c["window"]), c["chirp"])[1])
-        except logs.NoCrossover:
-            margins = (math.nan, math.nan)
+        margins = chirp_margins(logs.surface_data(flown["log"], c["axis"], c["window"]), c["chirp"])
         model = fixedwing.loop(prediction, flown["payload_kg"], c["airspeed"])[1][i]
         out[f"cruise_pm_{c['axis']}"], out[f"cruise_gm_{c['axis']}"] = margins
         out[f"cruise_model_pm_{c['axis']}"], out[f"cruise_model_gm_{c['axis']}"] = (float(v[0]) for v in tune.margins(model[None])[:2])

@@ -1026,6 +1026,18 @@ def test_a_bicopter_vtol_tilts_each_motor_with_one_servo(kind):
     a = sitl.Airframe(physics.analyze(s), 0.0)
     tilted = [i for i, _ in a._bicopter_servos] + [i for idxs, _ in a._tilt_servos for i in idxs]
     assert sorted(tilted) == [0, 1]
+    if kind == "tailsitter":
+        # the model has the full [tilt] range: the firmware default Q_TAILSIT_VHGAIN = 0.5 gives half of it
+        from ardumorph import predict
+
+        assert predict.predict(s, iters=20).values["Q_TAILSIT_VHGAIN"] == 1.0
+        # without [tilt] the motors are fixed, and only the elevons in the propeller wash give pitch and yaw
+        d["wing"] |= {"incidence_deg": 90.0, "position_m": [0.0, 0.0, 0.04]}
+        s, fixed = parse_spec(d), parse_spec({k: x for k, x in d.items() if k != "tilt"})
+        assert not {75, 76} & set(export.servo_functions(fixed).values())
+        ka = [physics.analyze(x).min.ka for x in (s, fixed)]
+        assert ka[1][0] == pytest.approx(ka[0][0], rel=0.1) and 0 < ka[1][1] < ka[0][1] and 0 < ka[1][2] < ka[0][2]
+        assert "Q_TAILSIT_VHGAIN" not in predict.predict(fixed, iters=20).values and not any("Bicopter" in w for w in physics.warnings(physics.analyze(fixed)))
 
 
 def test_the_left_motors_of_the_app_are_those_of_the_frames():

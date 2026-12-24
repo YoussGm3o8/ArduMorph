@@ -1284,6 +1284,8 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
                     "Q_TAILSIT_ANG_VT": round(min(45.0, 0.7 * view_deg)),
                     "Q_OPTIONS": 1 << 14,
                 }
+                if spec.frame_class == 10 and spec.tilt is not None:
+                    params["Q_TAILSIT_VHGAIN"] = 1.0  # as fixedwing.setup
 
     return model_sdf, params, spawn_z
 

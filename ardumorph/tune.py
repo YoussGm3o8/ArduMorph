@@ -74,12 +74,14 @@ BOUNDS_YAW_D = ((0.002, 2.5), (0.002, 1.0), (2e-5, 0.02), (5.0, 50.0), 0, (3.0, 
 # ArduCopter-Heli 4.7 (AC_AttitudeControl_Heli): RLL/PIT P<=0.35, I<=0.6, D<=0.03; YAW P<=0.60, I<=0.20.
 BOUNDS_HELI_RP = ((0.002, 0.35), (0.002, 0.6), (2e-5, 0.03), (5.0, 50.0), (5.0, 50.0), (3.0, 12.0))
 BOUNDS_HELI_YAW = ((0.002, 0.60), (0.002, 0.20), 0, 0, (5.0, 20.0), (3.0, 12.0))
-BOUNDS_HELI_CYCLIC_YAW = ((0.002, 0.60), (0.002, 0.60), (2e-5, 0.03), (5.0, 50.0), (5.0, 20.0), (3.0, 12.0))
+BOUNDS_HELI_CYCLIC_YAW = ((0.002, 0.60), (0.002, 0.60), (2e-5, 0.02), (5.0, 50.0), (5.0, 20.0), (3.0, 12.0))
 
 
 def _yaw_d(p: Plant) -> np.ndarray:
-    """Servo-driven yaw axes (no rotor-inertia torque lead and >= 25 ms lag) benefit from yaw D."""
-    return p.yaw & (p.tau_z <= 0) & (p.tau_m >= 0.025)
+    """Servo-driven yaw axes (no rotor-inertia torque lead and >= 25 ms lag) benefit from yaw D. The elevons of a tailsitter leave a part of
+    the lead: the yaw has a net lag then, which motors alone never have (physics: tau_z > tau_m)."""
+    return p.yaw & np.where(p.tau_z <= 0, p.tau_m >= 0.025, p.tau_z < 0.75 * p.tau_m)
+
 
 # margins: log grid from 0.01 Hz to the Nyquist frequency
 FREQ_HZ = np.geomspace(0.01, 0.999 / (2 * DT), 384)

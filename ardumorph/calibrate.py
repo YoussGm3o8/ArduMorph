@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import aero, logs, noise, sim, tune
+from .fixedwing import hover_wash
 from .flight import side_limit
 from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, rotor_omegas, site_loop_gain
 from .spec import Spec, SpecError, parse_spec
@@ -221,6 +222,10 @@ def _yaw_from_motor_torque(vehicle: Vehicle) -> bool:
     # canted rotors (V-tail, A-tail, a custom frame): the yaw moment of the canted thrust is the larger part
     mixer = vehicle.factors[:, 2]
     total = effectiveness(spec, vehicle.prop, vehicle.min.cg, vehicle.derate, vehicle.props)[2] @ mixer
+    if spec.surfaces and spec.vtol is not None and spec.vtol.kind == "tailsitter":  # the elevons in the propeller wash: the other part
+        case = vehicle.min
+        thrust = _thrust_vec(vehicle.prop, vehicle.props, case.hover * vehicle.factors[:, 3]) * vehicle.derate
+        total *= float(case.ka[2] / (case.ka[2] - hover_wash(spec, thrust, case.cg, case.inertia)[0][2]))
     reaction = sum(-r.spin * (p.k_q / p.k_t) * r.axis[2] * f for r, p, f in zip(spec.rotors, vehicle.props or [vehicle.prop] * len(spec.rotors), mixer))
     return float(reaction) > 0.5 * float(total)
 

@@ -115,8 +115,11 @@ def hover_wash(spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray) -> tupl
             moment = force * (cl * np.cross(pos[k] - cg, normal_s[k]) + cm * w.area / w.span * span_s[k])
             both += moment
             apart += moment if pos[k][1] >= 0 else -moment
-        axes = {"aileron": (0.0, apart[2]), "elevon": (both[1], apart[2]), "elevator": (both[1], 0.0)}.get(s.kind, (0.0, 0.0))
-        add = np.array([abs(both[0]) if s.kind == "rudder" else 0.0, *map(abs, axes)]) / j
+        # one centered V-tail wing has a servo for each half; two V-tail panels are two surfaces, each with its servo
+        vee = apart[0] if abs(w.position[1]) < 1e-3 else both[0]
+        axes = {"aileron": (0.0, 0.0, apart[2]), "elevon": (0.0, both[1], apart[2]), "elevator": (0.0, both[1], 0.0),
+                "rudder": (both[0], 0.0, 0.0), "ruddervator": (vee, both[1], 0.0)}[s.kind]
+        add = np.abs(axes) / j
         ka, lag = ka + add, lag + add * s.tau_servo
     return ka, np.where(ka > 0, lag / np.maximum(ka, 1e-12), 0.0)
 
@@ -239,7 +242,8 @@ def _pitch_lift(spec, cg: np.ndarray, airspeed: float) -> float:
 def pitch_trim(vehicle: Vehicle, payload: float, airspeed: float, load: float = 1.0) -> float:
     """Share of the pitch control travel (0 to 1 and above) that holds the pitch moment of the wings in level flight
     (load 1) or in a level turn (load > 1). The deflected surface also changes the lift, and the wing makes up for it with its angle of
-    attack: on a tailless vehicle this makes the trim larger. nan without a pitch control surface."""
+    attack: on a tailless vehicle this makes the trim larger. nan without a pitch control surface, inf if the wing stalls because of the
+    lift that the deflected surface takes away."""
     spec = vehicle.spec
     mass, cg, inertia = mass_properties(spec, payload)
     r_fw = _fw_frame(spec)
@@ -254,9 +258,13 @@ def pitch_trim(vehicle: Vehicle, payload: float, airspeed: float, load: float = 
         except SpecError:
             if use == 0.0:
                 raise
-            break  # the wing stalls before the trim: the value is above the limit
+            return math.inf
         v_spec = r_fw.T @ (airspeed * np.array([math.cos(alpha), 0.0, math.sin(alpha)]))
-        use, last = -float((r_fw @ aero.wings_loads(spec, cg, v_spec, np.zeros(3))[1])[1]) / travel, use
+        force, moment = (r_fw @ x for x in aero.wings_loads(spec, cg, v_spec, np.zeros(3)))
+        up = -float(force[2]) * math.cos(alpha) + float(force[0]) * math.sin(alpha)
+        if use and lift * use < 0 and up + lift * use < 0.98 * mass * load * G:  # _level_aoa gives the angle of the most lift
+            return math.inf
+        use, last = -float(moment[1]) / travel, use
         if abs(use - last) < 1e-3 or abs(use) > 2.0:
             break
     return abs(use)
@@ -471,6 +479,8 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
         ang = round(min(45.0, max(10.0, 0.7 * view_deg)))
         setup |= {"Q_TAILSIT_ENABLE": 1, "Q_TAILSIT_MOTMX": sum(1 << ch for ch in motor_channels(spec.frame_class, len(spec.rotors))),
                   "Q_TRIM_PITCH": export._round(view_deg - 90.0), "Q_TAILSIT_ANGLE": ang, "Q_TAILSIT_ANG_VT": ang, "Q_OPTIONS": 1 << 14}
+        if spec.frame_class == 10 and spec.tilt is not None:
+            setup["Q_TAILSIT_VHGAIN"] = 1.0  # the default 0.5 gives half of the tilt that physics._bicopter_case has
     else:
         setup |= {"Q_TAILSIT_ENABLE": 0, "Q_TILT_ENABLE": 0}
     setup["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))  # fast_rate is ArduCopter only (spec.py)

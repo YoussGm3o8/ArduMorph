@@ -775,6 +775,8 @@ def _parse_heli(d: dict) -> HeliSpec | None:
         dcp_scaler=_between(_num(h, "h_dcp_scaler", "heli", default=0.25), "heli.h_dcp_scaler", 0.05, 1.0),
         collective_travel=math.radians(_positive(_num(h, "collective_travel_deg", "heli"), "heli.collective_travel_deg")) if "collective_travel_deg" in h else None,
     )
+    if out.collective_travel is not None and out.collective_travel > math.pi:
+        raise SpecError("heli.collective_travel_deg must be 180 or less: it is the blade pitch change for a servo movement of 1000 us")
     if out.collective_travel is not None and out.collective_travel < out.collective_max:
         raise SpecError(f"heli.collective_travel_deg ({math.degrees(out.collective_travel):g}) is less than heli.collective_max_deg: it is the blade pitch "
                         "change of the full servo travel, 1000 to 2000 us")

@@ -538,8 +538,7 @@ def wash_strips(spec, surface) -> list:
             behind = -float(arm @ axis)
             radius = 0.5 * (r.prop_diameter or spec.prop_diameter)
             if mask[k] and float(chord @ axis) > WASH_ALIGN and behind > 0 and float(np.linalg.norm(arm + behind * axis)) < WASH_RADIUS * radius:
-                out.append((k, i))
-                break
+                out.append((k, i))  # both rotors of a coaxial pair: the thrust of the two goes through one disk
     return out
 
 

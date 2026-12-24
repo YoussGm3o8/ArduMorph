@@ -74,9 +74,9 @@ def test_tilt_rates_respect_tilt_rate_dps():
     assert tp["Q_TILT_RATE_UP"] <= 25.0
 
 
-def test_motor_only_tailsitter_back_transition_throttle_is_a_quarter_of_hover_thrust():
-
-    v = physics.analyze(spec.load_spec(EXAMPLES / "wing45.toml"))
+@pytest.mark.parametrize("name", ["wing45", "tailsitter"])
+def test_tailsitter_back_transition_throttle_is_a_quarter_of_hover_thrust(name):
+    v = physics.analyze(spec.load_spec(EXAMPLES / f"{name}.toml"))
     thr = transition.transition_params(v, 12.0, 17.0)["Q_TAILSIT_THR_VT"]
     lin = lambda a: (a / 100 - physics.SPIN_MIN) / (physics.SPIN_MAX - physics.SPIN_MIN)  # actuator_to_thrust before the curve
     thrust = lambda c: (1 - v.prop.expo) * c + v.prop.expo * c * c

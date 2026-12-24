@@ -520,6 +520,8 @@ def test_tandem_keys_are_checked():
         parse_spec(TANDEM | {"frame": {"class": 6, "type": 0}, "heli": {k: x for k, x in TANDEM["heli"].items() if k != "dual_separation_m"} | {"h_dcp_scaler": 0.3}})
     with pytest.raises(SpecError, match="collective_travel_deg"):
         parse_spec(TANDEM | {"heli": TANDEM["heli"] | {"collective_travel_deg": 8.0}})
+    with pytest.raises(SpecError, match="180 or less"):
+        parse_spec(TANDEM | {"heli": TANDEM["heli"] | {"collective_travel_deg": 4000.0}})
 
 
 def _biplane(surfaces=True):
@@ -543,14 +545,44 @@ def test_elevons_in_the_propeller_wash_add_hover_yaw_and_the_plant_agrees():
             item["act_l"].angle = fixedwing.MIXING_GAIN * math.radians(25)
             item["act_r"].angle = right * item["act_l"].angle
         acc = np.array(af._wash_loads(hover, af.cg.tolist(), (0.0, 0.0, 0.0))[3:]) / v.min.inertia
-        assert abs(acc[axis]) == pytest.approx(add[axis], rel=0.02) and abs(np.delete(acc, axis)).max() < 1e-6
+        assert acc[axis] == pytest.approx(add[axis], rel=0.02) and abs(np.delete(acc, axis)).max() < 1e-6
+    # yaw: the lumped lag and lead against the motors and the elevons in parallel
+    s, a, c, m = 2j * np.pi * np.linspace(0.5, 15.0, 30), add[2], v.min, motors.min
+    exact = (m.ka[2] * (1 + m.tau_z * s) / (1 + m.tau_m * s) + a / (1 + v.spec.surfaces[0].tau_servo * s)) / c.ka[2]
+    ratio = (1 + c.tau_z * s) / (1 + c.tau_axes[2] * s) / exact
+    assert np.abs(20 * np.log10(np.abs(ratio))).max() < 1.6 and np.degrees(np.abs(np.angle(ratio))).max() < 6.0
     # a wing at 45 deg to the propellers is stalled in the wash, and a wing beside the propellers gets none
-    d = _biplane()
-    d["wings"] = [w | {"position_m": [2 * w["position_m"][0], 0.0, w["position_m"][2]]} for w in d["wings"]]
-    s = parse_spec(d)
     from ardumorph import aero
 
-    assert not any(aero.wash_strips(s, x) for x in s.surfaces)
+    s = v.spec
+    assert all(aero.wash_strips(s, x) for x in s.surfaces)
+    for change in (lambda w: {"incidence": math.radians(45)}, lambda w: {"position": (2 * w.position[0], 0.0, w.position[2])}):
+        moved = replace(s, wings=[replace(w, **change(w)) for w in s.wings])
+        assert not any(aero.wash_strips(moved, x) for x in moved.surfaces)
+    # both rotors of a coaxial pair blow on the strip
+    pair = replace(s, rotors=[*s.rotors, *s.rotors])
+    assert all(len(aero.wash_strips(pair, x)) == 2 * len(aero.wash_strips(s, x)) for x in s.surfaces)
+
+
+def test_a_v_tail_in_the_propeller_wash_gives_hover_pitch_and_roll():
+    """The firmware sends the hover pitch output to the elevator part and the hover roll output to the rudder part of a V-tail."""
+    from ardumorph import fixedwing, physics
+    from ardumorph.spec import parse_spec
+
+    s = parse_spec(_biplane())
+    vee = replace(s.wings[0], dihedral=math.radians(10))  # a small angle: the panels stay in the wash
+    s = replace(s, wings=[vee if i == 0 else w for i, w in enumerate(s.wings)], surfaces=[replace(s.surfaces[0], kind="ruddervator", wing=0)])
+    v = physics.analyze(s)
+    t = physics._thrust_vec(v.prop, v.props, v.min.hover * v.factors[:, 3]) * v.derate
+    ka, _ = fixedwing.hover_wash(s, t, v.min.cg, v.min.inertia)
+    assert ka[0] > 0 and ka[1] > 0 and ka[2] == 0
+    af = sitl.Airframe(v, 0.0, view_pitch=math.radians(90))
+    hover = [float(v.prop.omega(v.prop.duty(v.min.hover)))] * 4
+    item, angle = af._surface_items[0], fixedwing.MIXING_GAIN * s.surfaces[0].max_deflection
+    for axis, right in ((1, 1.0), (0, -1.0)):
+        item["act_l"].angle, item["act_r"].angle = angle, right * angle
+        acc = np.array(af._wash_loads(hover, af.cg.tolist(), (0.0, 0.0, 0.0))[3:]) / v.min.inertia
+        assert abs(acc[axis]) == pytest.approx(ka[axis], rel=0.02)
 
 
 def test_pitch_trim_counts_the_lift_of_the_elevons():
@@ -565,4 +597,4 @@ def test_pitch_trim_counts_the_lift_of_the_elevons():
     v = physics.analyze(parse_spec(d))
     assert fixedwing.pitch_trim(v, 0.5, 18.0) > 1.0
     light, heavy = fixedwing.turn_trim(v, 16.0)
-    assert light > heavy > 1.0 and any("minimum mass, the trim needs" in w for w in physics.warnings(v))
+    assert light == heavy == math.inf and any("take so much lift away that the wing stalls" in w for w in physics.warnings(v))

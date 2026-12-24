@@ -481,7 +481,9 @@ def _with_wash(spec, t_hover, cg, j, ka, tau_axes, tau_m, tau_z):
     if not add.any():
         return ka, tau_axes, tau_z
     motors = np.full(3, tau_m) if tau_axes is None else tau_axes
-    return ka + add, (ka * motors + add * lag) / (ka + add), tau_z * float(ka[2] / (ka[2] + add[2]))
+    axes = (ka * motors + add * lag) / np.maximum(ka + add, 1e-12)
+    # the rotor inertia gives the same torque step as without the surfaces: share of the motors * tau_z / tau stays
+    return ka + add, axes, tau_z * float(ka[2] / max(ka[2] + add[2], 1e-12) * axes[2] / motors[2])
 
 
 def _mass_case(spec, prop, factors, derate, payload, gyro_filter_hz, props=None, dt=1 / LOOP_HZ) -> MassCase:
@@ -702,9 +704,14 @@ def _vane_copter_case(spec, b, slope, factors, t_hover, x, j, tau_m, tau_z_rot):
     return ka, np.array([tau_s, tau_s, tau_s]), np.full(3, act), tau_s, 0.0
 
 
+def bicopter_tilts(spec) -> bool:
+    """True if the two motors have tilt servos. A tailsitter without a [tilt] table has fixed motors: its elevons control the hover."""
+    return spec.frame_class == 10 and (spec.tilt is not None or spec.vtol is None or spec.vtol.kind != "tailsitter")
+
+
 def _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=None):
     tl = spec.tilt
-    max_deg, tau_s = (tl.max_deflection, tl.tau_servo) if tl else (math.radians(35.0), 0.04)
+    max_deg, tau_s = (tl.max_deflection, tl.tau_servo) if tl else (math.radians(35.0) if bicopter_tilts(spec) else 0.0, 0.04)
     ka_r = float(b[0] @ (slope * factors[:, 0])) / j[0]
     arm_z = float(cg[2] - np.mean([r.position[2] for r in spec.rotors]))  # spec._place_bicopter_rotors: tilt.cg_below_rotors_m at minimum mass
     arm_y = max(float(np.mean([abs(r.position[1] - cg[1]) for r in spec.rotors])), 0.08)
@@ -1080,14 +1087,14 @@ def warnings(vehicle: Vehicle) -> list[str]:
                 out.append("Tandem pitch authority: H_DCP_SCALER and the travel of the collective servos set it. ArduMorph uses H_DCP_SCALER = "
                            f"{spec.heli.dcp_scaler:g} and {math.degrees(collective_travel(spec.heli)):.0f} deg of blade pitch for a servo movement of 1000 us (the ratio of the cyclic). "
                            "Set heli.collective_travel_deg to (H_COL_ANG_MAX - H_COL_ANG_MIN) * 1000 / (H_COL_MAX - H_COL_MIN).")
-        if spec.frame_class == 10 and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
+        if bicopter_tilts(spec) and (spec.tilt is None or spec.tilt.cg_below_rotors_m is None):
             out.append("Bicopter pitch authority depends directly on tilt-axis-to-CG vertical height; set tilt.cg_below_rotors_m for accurate pitch gains.")
         if spec.frame_class == 10 and spec.vtol is not None and spec.vtol.kind == "tiltrotor":
             out.append("ArduPlane 4.6 and later (4.7.3 included) cut the forward thrust of a bicopter tiltrotor when the forward "
                        "transition ends: SLT_Transition::update (state DONE) shuts down the AP_MotorsTailsitter motors, and that sets "
                        "the throttle output to zero (ArduPilot PR 26249 removed the tiltrotor guard). Hover, Q modes and the "
                        "transition fly. Do not fly fixed-wing modes on stock 4.6 or 4.7 firmware.")
-        if spec.frame_class == 10 and len(spec.rotors) == 2:
+        if bicopter_tilts(spec) and len(spec.rotors) == 2:
             # no differential thrust in pitch: the tilt holds the thrust line through the CG (tan = offset / height)
             max_deg = math.degrees(spec.tilt.max_deflection) if spec.tilt else 35.0
             hub = np.mean([r.position for r in spec.rotors], axis=0)
@@ -1110,8 +1117,10 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append(f"Stall in a turn: at AIRSPEED_MIN ({v_min:.1f} m/s) at maximum mass the wing stalls before a 45 deg turn. "
                        "Set aero.airspeed_min_ms higher or give the wing more area.")
         if trim is not None and trim > fixedwing.TRIM_LIMIT:
-            out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at {'maximum' if heavy >= light else 'minimum'} mass, the trim needs {100 * trim:.0f} % of the "
-                       "pitch control travel, and little is left for control. Move the CG aft (a smaller static margin), give the wing reflex "
+            need = (f"the trim needs {100 * trim:.0f} % of the pitch control travel, and little is left for control" if math.isfinite(trim) else
+                    "the raised pitch control surfaces take so much lift away that the wing stalls")
+            out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at {'maximum' if heavy >= light else 'minimum'} mass, {need}. "
+                       "Move the CG aft (a smaller static margin), give the wing reflex "
                        "or a larger elevator, or set aero.airspeed_min_ms higher.")
         try:
             alpha = fixedwing._level_aoa(vehicle, vehicle.max.cg, vehicle.max.mass, spec.cruise)

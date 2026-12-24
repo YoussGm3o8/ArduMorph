@@ -7,7 +7,7 @@ import numpy as np
 
 from . import aero, params as table, tune
 from .frames import motor_channels
-from .physics import G, HOVER_MAX, HOVER_MIN, LEAN_THROTTLE, RHO, USABLE, battery_capacity, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, LEAN_THROTTLE, RHO, USABLE, battery_capacity, bicopter_tilts, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings
 from .spec import SpecError
 from .sim import INPUT_TC
 
@@ -174,7 +174,7 @@ def servo_functions(spec) -> dict[str, int]:
                 out["SERVO6_FUNCTION"] = 74  # ThrottleRight
                 next_ch = 7
                 channels = [0, 1]
-                if spec.vtol is not None and spec.vtol.kind in ("tailsitter", "tiltrotor"):  # vectored hover pitch and yaw
+                if spec.vtol is not None and bicopter_tilts(spec):  # vectored hover pitch and yaw
                     out["SERVO7_FUNCTION"], out["SERVO8_FUNCTION"] = 75, 76  # TiltMotorLeft, TiltMotorRight
                     next_ch = 9
             else:

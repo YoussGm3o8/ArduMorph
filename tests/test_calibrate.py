@@ -661,6 +661,17 @@ def test_helicopter_calibration_finds_the_inertia_error(tmp_path):
 
 
 
+def test_tandem_calibration_corrects_roll_and_yaw_and_keeps_the_pitch(tmp_path):
+    """In SITL the pitch fit of a tandem read 1.42 for a correct specification: the pitch stays, and the user gets a message."""
+    d = example("heli_tandem")
+    hover_log(tmp_path / "heli.bin", d, ka=np.array([1.3, 0.8, 1.2]), tau=1.0)
+    out, m = calibrate.calibrate(d, tmp_path / "heli.bin")
+    assert m.ka[[0, 2]] == pytest.approx([1.3, 1.2], rel=0.06) and m.ka[1] == 1.0
+    assert any("pitch inertia of a tandem" in w for w in m.warnings)
+    v0, v1 = analyze(parse_spec(d)), analyze(parse_spec(out))
+    assert v1.min.inertia[1] == pytest.approx(v0.min.inertia[1], rel=1e-3)
+
+
 def test_calibration_uses_the_longest_flight_of_a_log_with_two_flights(tmp_path):
     """A short hop with a payload (the authority is 0.6 of the hover flight), 20 s on the ground, then the calibration hover.
     The calibration must use the calibration hover only, not the time from the first takeoff to the last landing."""
@@ -956,3 +967,13 @@ def test_a_calibration_flight_at_the_site_does_not_count_the_site_twice(monkeypa
     after = analyze(parse_spec(out))
     assert out["prop"]["thrust_max_n"] == pytest.approx(v.prop.k_t * v.prop.omega(1.0) ** 2, rel=0.005)
     assert after.min.ka == pytest.approx(v.min.ka, rel=0.01)
+
+
+def test_the_yaw_of_a_tailsitter_comes_from_its_elevons():
+    """In the propeller wash the elevons give two thirds of the hover yaw. The yaw error of the log then goes to Izz, not to the propeller torque."""
+    from ardumorph import calibrate
+
+    biplane = example("tailsitter")
+    motors = {k: x for k, x in biplane.items() if k not in ("surfaces", "vtol")}
+    assert not calibrate._yaw_from_motor_torque(analyze(parse_spec(biplane)))
+    assert calibrate._yaw_from_motor_torque(analyze(parse_spec(motors)))
