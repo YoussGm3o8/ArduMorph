@@ -193,7 +193,9 @@ def axis_data(path, axis: str, window=None) -> AxisData:
     same_loop = np.where(np.abs(pid["t"][left] - rate["t"]) < np.abs(pid["t"][right] - rate["t"]), left, right)
     # the controller output is P + I + D + FF (+ DFF): the rest of the mixer input is the SYSID injection
     pid_sum = sum(pid[k] for k in ("P", "I", "D", "FF", "DFF") if k in pid)[same_loop]
-    k = slice(None) if window is None else (rate["t"] >= window[0]) & (rate["t"] <= window[1])
+    k = np.abs(pid["t"][same_loop] - rate["t"]) < 0.5 * np.median(np.diff(rate["t"]))  # a loop without its PID row looks like a chirp
+    if window is not None:
+        k &= (rate["t"] >= window[0]) & (rate["t"] <= window[1])
     return AxisData(rate["t"][k], np.radians(rate[des])[k], np.radians(rate[act])[k], pid_sum[k], rate[out][k])
 
 
@@ -249,7 +251,7 @@ def open_loop(data: AxisData, chirp, points=100):
     band = (1.5 * chirp[0], 0.9 * chirp[1])
     d = data.out - data.pid
     active = np.flatnonzero(np.abs(d) > 1e-6)
-    if len(active) < 1000:
+    if len(active) < 100 or data.t[active[-1]] - data.t[active[0]] < 2.0:
         raise ValueError("the log has no SYSID mixer chirp on this axis")
     sl = slice(active[0], active[-1] + 1)
     t = data.t[sl]
@@ -313,7 +315,8 @@ def settle_time(data: AxisData, event: float, before=3.0, after=6.0) -> float:
     if not late.any():
         return 0.0
     last = float(data.t[late].max() - event)
-    return math.inf if last > after - 0.1 else last  # still outside the band at the end of the window
+    end = min(after, float(data.t[-1] - event))  # a log that ends in the oscillation did not settle
+    return math.inf if last > end - 0.1 else last  # still outside the band at the end of the window
 
 
 def _transitions(path) -> list[dict]:

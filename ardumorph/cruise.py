@@ -6,7 +6,7 @@ propeller of the plants.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -73,9 +73,17 @@ def _rotor_power(vehicle: Vehicle, case: MassCase, v: float) -> float:
 
 
 def _forward_motors(vehicle: Vehicle) -> list[tuple]:
-    """(Propulsion, sine of the angle to the wing chord, static thrust in N) of each motor that pushes forward."""
-    return [(prop, sine, float(derate * prop.k_t * prop.omega(1.0) ** 2) if given is None else given * vehicle.spec.air)
-            for prop, derate, sine, given in aero._forward_motors(vehicle) if sine > 1e-6]
+    """(Propulsion, sine of the angle to the wing chord, static thrust in N) of each motor that pushes forward. A cruise motor with a given thrust
+    is a lift motor of another size: the torque and the currents change with the thrust, at the same speed."""
+    out = []
+    for prop, derate, sine, given in aero._forward_motors(vehicle):
+        thrust = float(derate * prop.k_t * prop.omega(1.0) ** 2)
+        if given is not None:
+            size, thrust = given * vehicle.spec.air / thrust, given * vehicle.spec.air
+            prop = replace(prop, k_q=prop.k_q * size, no_load_current=prop.no_load_current * size, resistance=prop.resistance / size)
+        if sine > 1e-6:
+            out.append((prop, sine, thrust))
+    return out
 
 
 def _wing_power(vehicle: Vehicle, case: MassCase, v: float) -> float:

@@ -60,6 +60,7 @@ RANGES = {
     "Q_TRIM_PITCH": (-90.0, 90.0),
     "Q_TAILSIT_ANGLE": (5.0, 80.0),
     "Q_TAILSIT_ANG_VT": (5.0, 80.0),
+    "Q_TAILSIT_RLL_MX": (0, 80),
     "Q_TAILSIT_RAT_FW": (10.0, 300.0),
     "Q_TAILSIT_RAT_VT": (10.0, 300.0),
     "Q_TAILSIT_THR_VT": (-1.0, 100.0),

@@ -299,6 +299,9 @@ def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
         # a large pitch trim at low airspeed (a nose-heavy flying wing) leaves no travel for control in a turn: fly faster
         while v_min < 0.85 * cruise and max(turn_trim(vehicle, v_min)) > TRIM_LIMIT:
             v_min = min(v_min + 0.5, 0.85 * cruise)
+        if v_min < 0.9 * v_stall:
+            raise SpecError(f"aero.cruise_ms = {cruise:g} is too near the stall speed at maximum mass ({v_stall:.1f} m/s): AIRSPEED_MIN would be below the stall. "
+                            "Set a higher value, or give the wing more area. If the wing has more lift, give its airfoil or cl_max")
     if spec.airspeed_max is not None:
         v_max = spec.airspeed_max
     else:
@@ -489,7 +492,7 @@ def _vtol_setup(vehicle: Vehicle, fw_values: dict) -> dict:
     elif vtol_kind == "tailsitter":
         view_deg = float(np.degrees(spec.incidence))
         ang = round(min(45.0, max(10.0, 0.7 * view_deg)))
-        setup |= {"Q_TAILSIT_ENABLE": 1, "Q_TAILSIT_MOTMX": sum(1 << ch for ch in motor_channels(spec.frame_class, len(spec.rotors))),
+        setup |= {"Q_TAILSIT_ENABLE": 1, "Q_TAILSIT_MOTMX": 0 if spec.frame_class == 10 else sum(1 << ch for ch in motor_channels(spec.frame_class, len(spec.rotors))),
                   "Q_TRIM_PITCH": export._round(view_deg - 90.0), "Q_TAILSIT_ANGLE": ang, "Q_TAILSIT_ANG_VT": ang, "Q_OPTIONS": 1 << 14}
         if spec.frame_class == 10 and spec.tilt is not None:
             setup["Q_TAILSIT_VHGAIN"] = 1.0  # the default 0.5 gives half of the tilt that physics._bicopter_case has

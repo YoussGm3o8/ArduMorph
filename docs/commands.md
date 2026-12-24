@@ -178,7 +178,7 @@ lines that follow the motors: 78.6 Hz (the filters take 17 dB), 157.2 Hz (the fi
 - `motor lines`: The rotation frequency of the motors in the hover, or `cannot tell` and the reason.
 - `lines that follow the motors`: Only with `cannot tell`. The 8 highest lines that change with the motor speed, the lines that agree with the motor outputs, and what the filters take off each line.
 - `bending mode`: A peak that can be the first bending mode of the arms, or the reason why the log does not show one.
-- `filters`: The gyro noise above 20 Hz before and after the filters, and the delay of the filters. The crossover is an estimate from the stick movement.
+- `filters`: The gyro noise above 20 Hz before and after the filters, and the delay of the filters. A log with only the gyro after the filters shows one value. The crossover is an estimate from the stick movement.
 - `check first`: The condition of the `change`. Examine it before you use the `change`.
 - `change`: The parameters that correct the filters.
 - `after the change`: The phase of the filters at the crossover, with and without the change. More phase decreases the margins of your gains. Tune again, then fly and analyze again.

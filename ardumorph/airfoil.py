@@ -79,8 +79,8 @@ def section(foil: Naca, points: int = 30) -> np.ndarray:
 
 
 def outline(name: str | None, points: int = 30) -> np.ndarray:
-    """The section of a wing: its airfoil, or NACA 0012 for a wing without one."""
-    return section(find(name or "0012"), points)
+    """The section of a wing: its airfoil, or NACA 0012 for a wing without one or with one that is not a NACA airfoil."""
+    return section(find(name) or find("0012"), points)
 
 
 @lru_cache(maxsize=1)

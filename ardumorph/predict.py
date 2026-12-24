@@ -78,6 +78,9 @@ class SpeedPoint:
     roll_rate: float  # rad/s, flight.roll_rate, the lower of the two masses
 
 
+ROLL_MAX = 45  # deg, roll limit of a tailsitter in the Q modes. Without it, a full roll stick asks for the forward tilt of the cruise (up to 80 deg), also in the hover
+
+
 def _has_tau(spec: Spec) -> bool:
     """A measured motor time constant: motor.tau_s, or a tau_s on every motor (calibrate then writes the per-motor values only)."""
     return spec.tau_motor is not None or all(r.tau_motor is not None for r in spec.rotors)
@@ -469,7 +472,10 @@ def _predict_wing_once(vehicle: Vehicle, model: dict | None, iters: int, first_f
     airspeed_params = {"AIRSPEED_MIN": v_min, "AIRSPEED_CRUISE": v_cruise, "AIRSPEED_MAX": v_max}
     # QHOVER and QLOITER use the maximum mix, QSTABILIZE and QACRO the manual mix (QuadPlane::update_throttle_mix)
     mix = {"ATC_THR_MIX_MAX": THR_MIX_MAX, "ATC_THR_MIX_MAN": THR_MIX_MAX}
-    values = export.fixed(vehicle) | low | slew.smax(vehicle, grid[0, 0], grid[1, 0]) | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | mix | airspeed_params | trans
+    faster = np.max([grid[..., k].max(1) / np.maximum(grid[:, 0, :, k], 1e-9) for k in (0, 2)], axis=(0, 1))  # rate P and D
+    values = export.fixed(vehicle) | low | slew.smax(vehicle, grid[0, 0], grid[1, 0], faster) | {"ATC_ANGLE_MAX": float(f"{cruise_tilt:.3g}")} | mix | airspeed_params | trans
+    if cruise_tilt > ROLL_MAX:
+        values["Q_TAILSIT_RLL_MX"] = ROLL_MAX
     hover_limit = None if hover_good == n else speed[hover_good - 1].sensor
     script = lua.render(vehicle, low, high, GENTLE, speed=[(p.sensor, p.low, p.high) for p in speed[1:]], hover_limit=hover_limit)
     tuned = {"min": grid[0, 0], "max": grid[1, 0]}

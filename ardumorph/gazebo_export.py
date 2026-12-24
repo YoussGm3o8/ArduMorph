@@ -1298,7 +1298,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
                 view_deg = float(math.degrees(spec.incidence))
                 params |= {
                     "Q_TAILSIT_ENABLE": 1 if spec.surfaces else 2,
-                    "Q_TAILSIT_MOTMX": sum(1 << ch for ch in channels),
+                    "Q_TAILSIT_MOTMX": 0 if spec.frame_class == 10 else sum(1 << ch for ch in channels),
                     "Q_TRIM_PITCH": param_export._round(view_deg - 90.0),
                     "Q_TAILSIT_ANGLE": round(min(45.0, view_deg)),
                     "Q_TAILSIT_ANG_VT": round(min(45.0, 0.7 * view_deg)),

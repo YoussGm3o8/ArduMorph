@@ -25,8 +25,10 @@ WINDY = 5.0  # m/s: a wind from another side then changes the fitted lag by up t
 POINTS = 40
 CYCLES = 12  # analysis window of a frequency
 COHERENCE = 0.6
+CHANCE = 0.01  # probability that noise alone has the coherence of a frequency
 MIN_POINTS = 8  # frequencies with sufficient coherence on an axis
 MIN_RATE_HZ = 90.0  # log rate
+MAX_LOST = 0.05  # share of the RATE rows of the hover
 TAU_SCALES = np.geomspace(0.4, 2.5, 90)
 INERTIA_SCALES = np.geomspace(0.4, 2.5, 181)
 BATTERY_MIN_SAMPLES = 100  # BAT rows (10 s at 10 Hz) in the hover window
@@ -73,11 +75,13 @@ def _flight(log, use_att: bool = True, loop_hz: float = 400.0) -> tuple:
     starts, ends = np.flatnonzero(on[1:] & ~on[:-1]), np.flatnonzero(~on[1:] & on[:-1])
     join = t[starts[1:]] - t[ends[:-1] - 1] < 2.0  # a short dip in flight (a fast descent) is not a landing
     starts, ends = starts[np.r_[True, ~join]], ends[np.r_[~join, True]]
-    longest = int(np.argmax(t[ends - 1] - t[starts]))
+    height = logs.height(messages)
+    in_air = np.ones(len(t), bool) if height is None else np.interp(t, *height) > logs.AIRBORNE  # a long idle on the ground is not the flight
+    counts = np.r_[0, np.cumsum(in_air)]
+    longest = int(np.argmax(counts[ends] - counts[starts]))
     run = slice(int(starts[longest]), int(ends[longest]))
     rate = {name: x[run] for name, x in rate.items()}
     throttle, t = rate["AOut"], rate["t"]
-    height = logs.height(messages)
     if height is not None:  # in ground contact the hover throttle and the response are not those of flight
         flies = np.interp(t, *height) > logs.AIRBORNE
         if flies.sum() * np.median(np.diff(t)) < 15:
@@ -151,8 +155,8 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
         if want is not None and key in logged and logged[key] != want:
             warn.append(f"The log has {key} = {logged[key]:g} and the specification gives {want}: is this the log of this vehicle?")
     volts = "Q_M_BAT_VOLT_MAX" if spec.wings else "MOT_BAT_VOLT_MAX"
-    if spec.heli is None and logged.get(volts, 0) > 0 and abs(logged[volts] / (spec.cells * spec.cell_v_max) - 1) > 0.1:
-        warn.append(f"The log has {volts} = {logged[volts]:g} V and the specification gives {spec.cells * spec.cell_v_max:g} V: check battery.cells")
+    if spec.heli is None and logged.get(volts, 0) > 0 and abs(logged[volts] / (spec.cells * spec.cell_v_max) - 1) > 0.03:
+        warn.append(f"The log has {volts} = {logged[volts]:g} V and the specification gives {spec.cells * spec.cell_v_max:g} V: the thrust of the log is for its own voltage. Check battery.cells and battery.cell_v_max, or load the ArduMorph parameter file and fly the hover again")
     if spec.heli is None:
         if logged.get("BATT_MONITOR", 1) == 0 or logged.get(volts, 1) <= 0:
             warn.append(f"The voltage compensation was off in this flight (BATT_MONITOR or {volts} is 0): the measured thrust is that of the pack voltage of this flight, not of a full pack. "
@@ -178,24 +182,19 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
         spec_hz = vehicle.spec.controller.loop_hz
         if abs(log_hz - spec_hz) > max(5.0, 0.1 * spec_hz):
             warn.append(f"Log flew at SCHED_LOOP_RATE = {log_hz:.0f} Hz (spec assumes {spec_hz:.0f} Hz); using logged loop rate for identification.")
-    if "INS_GYRO_FILTER" in logged and logged["INS_GYRO_FILTER"] > 0:
-        log_gyro = float(logged["INS_GYRO_FILTER"])
+    if "INS_GYRO_FILTER" in logged:
+        log_gyro = float(logged["INS_GYRO_FILTER"]) or 1000.0  # 0: no filter
         plant = plant.replace(gyro_hz=np.full(len(plant), log_gyro))
         if abs(log_gyro - vehicle.gyro_filter_hz) > max(5.0, 0.1 * vehicle.gyro_filter_hz):
-            warn.append(f"Log flew with INS_GYRO_FILTER = {log_gyro:.0f} Hz (spec assumes {vehicle.gyro_filter_hz:.0f} Hz); using logged gyro filter.")
+            warn.append(f"Log flew with INS_GYRO_FILTER = {logged['INS_GYRO_FILTER']:.0f} Hz (spec assumes {vehicle.gyro_filter_hz:.0f} Hz); using logged gyro filter.")
     if "INS_HNTCH_ENABLE" in logged:
         if logged["INS_HNTCH_ENABLE"] == 0:
             plant = plant.replace(notch_hz=np.zeros(len(plant)))
             warn.append("Log flew with INS_HNTCH_ENABLE = 0 (harmonic notch disabled); using un-notched plant model.")
-        elif "INS_HNTCH_FREQ" in logged and logged["INS_HNTCH_FREQ"] > 0:
-            mode = float(logged.get("INS_HNTCH_MODE", 1.0))
-            if mode in (0.0, 1.0):  # Modes 2/3/4/5 (RPM/ESC/FFT) treat INS_HNTCH_FREQ as a tracking floor, not hover center
-                log_nhz = float(logged["INS_HNTCH_FREQ"])
-                if mode == 1.0:
-                    ref = max(float(logged.get("INS_HNTCH_REF", hover)), 1e-3)
-                    eff_nhz = log_nhz * math.sqrt(max(hover, 1e-3) / ref)
-                else:
-                    eff_nhz = log_nhz
+        elif logged.get("INS_HNTCH_FREQ", 0) > 0:
+            centres = noise._notches({}, {"INS_HNTCH_REF": hover} | logged, hover, None)[0]["centres"]
+            if centres:  # Modes 2/3/4/5 (RPM/ESC/FFT) treat INS_HNTCH_FREQ as a tracking floor, not hover center
+                eff_nhz = centres[0]
                 spec_nhz = float(plant.notch_hz[0])
                 if spec_nhz > 0 and abs(eff_nhz - spec_nhz) > max(10.0, 0.25 * spec_nhz):
                     plant = plant.replace(notch_hz=np.full(len(plant), eff_nhz))
@@ -204,7 +203,7 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
 
 
 def _response(target, command, rate, dt, freq):
-    """Response of the body rate to the mixer command, and its coherence.
+    """Response of the body rate to the mixer command, and its coherence (0: noise can give this coherence).
 
     The stick input (pilot angle target or rate target) is the reference of the cross spectra: gyro noise and wind then give no bias in the closed loop.
     The spectra are of the sample differences: the large slow motion then does not leak into the high frequencies.
@@ -220,7 +219,11 @@ def _response(target, command, rate, dt, freq):
         r, u, y = (v[active] for v in x)
         power = lambda a, b: abs(np.vdot(a, b)) ** 2 / max(np.vdot(a, a).real * np.vdot(b, b).real, 1e-30)
         response.append(np.vdot(r, y) / (np.vdot(r, u) or np.nan))
-        coherence.append(min(power(r, u), power(r, y)) if active.sum() > 3 else 0.0)
+        # the windows overlap by 7/8: about 4 of them have the data of one independent window. With few of these, noise has a high coherence
+        # too: 1 of 100 is above chance
+        chance = CHANCE ** (1 / max(active.sum() / 4 - 1, 1e-3))
+        both = min(power(r, u), power(r, y)) if active.sum() > 3 else 0.0
+        coherence.append(both if both > 1 - chance else 0.0)
     return np.array(response), np.array(coherence)
 
 
@@ -285,6 +288,8 @@ def measure(vehicle: Vehicle, log) -> Measured:
     at = lambda name: np.interp(grid, flight["t"], flight[name])
 
     plant, plant_dt, warn = _logged_plant(vehicle, logged, hover, dt)
+    if (lost := 1 - len(flight["t"]) / len(grid)) > MAX_LOST:
+        warn = (*warn, f"the log lost {100 * lost:.0f}% of the RATE rows in the hover: the motor lag and the response are less accurate. Use a faster SD card, or a smaller LOG_BITMASK")
     battery = None if vehicle.spec.heli is not None else _battery_resistance(log, flight["t"][0], flight["t"][-1])  # no pack model of a helicopter
     mode = None if vehicle.spec.heli is not None else noise.analyse(log)["mode"]  # the lines of a helicopter: main rotor, tail, gears
     fit_tau = _fits_motor_tau(vehicle.spec)
@@ -393,6 +398,9 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
         response = np.array([*response[:2], 1.0])
         m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear: the propeller torque stays as it was. To measure it, move the yaw stick fully from side to side, four times"))
     prop, spec = vehicle.prop, vehicle.spec
+    if m.misfit is not None and (bad := [name for name, x in zip(("roll", "pitch"), m.misfit) if x > MISFIT]):
+        m = replace(m, warnings=(*m.warnings, f"the {' and '.join(bad)} response of this log is not clear: wind or small stick movements change the inertia and the motor lag that "
+                                 "the calibration gives. Fly the hover again in less wind, and move the sticks more"))
     fit_tau = _fits_motor_tau(spec)
     yaw_torque = _yaw_from_motor_torque(vehicle)
     checks: list[tuple[str, float]] = list(zip(("roll response", "pitch response", "yaw response"), response))
@@ -511,17 +519,18 @@ def _flown_gains(log, logged: dict, prefix: str, start: float, end: float) -> tu
             raise LogError(f"the log has no PID messages of {word} for the whole hover: fly with the LOG_BITMASK of the exported file")
         pid = messages[name]
         t, error, p, i, d = (np.asarray(pid[k], float)[here] for k in ("t", "Err", "P", "I", "D"))
-        error = error * (np.asarray(pid["Dmod"], float)[here] if "Dmod" in pid else 1.0)
+        limiter = np.asarray(pid["Dmod"], float)[here] if "Dmod" in pid else np.ones(len(t))  # of the slew rate: on P and D, not on I (AC_PID::update_all)
         dt = float(np.median(np.diff(t)))
         each_step = logged.get("FSTRATE_ENABLE", 0.0) < 1 and abs(dt * logged.get("SCHED_LOOP_RATE", 1 / dt) - 1) < 0.1  # else the rows do not show the steps of I and D
         steady = (np.abs(np.diff(t) - dt) < 0.2 * dt) & (np.diff(i) != 0)  # a lost sample changes the step of I, and the firmware holds I at a saturated output
-        share, slope, filtered = dt / (dt + 1 / (2 * math.pi * row[3])) if row[3] > 0 else 1.0, np.diff(error, prepend=error[0]) / dt, np.zeros(len(error))
+        step = np.maximum(np.diff(t, prepend=t[0] - dt), 0.5 * dt)  # longer where rows are lost
+        share, slope, filtered = step / (step + (1 / (2 * math.pi * row[3]) if row[3] > 0 else 0.0)), np.diff(error, prepend=error[0]) / step, np.zeros(len(error))
         for n in range(1, len(error)):
-            filtered[n] = filtered[n - 1] + share * (slope[n] - filtered[n - 1])
+            filtered[n] = filtered[n - 1] + share[n] * (slope[n] - filtered[n - 1])
         half = len(t) // 2
         given = row[0]
-        for k, x, y in ((0, error, p), (1, error[1:][steady] * dt, np.diff(i)[steady]), (2, filtered[half // 4:], d[half // 4:]))[: 3 if each_step else 1]:
-            if row[k] > 0:
+        for k, x, y in ((0, error * limiter, p), (1, error[1:][steady] * dt, np.diff(i)[steady]), (2, (filtered * limiter)[half // 4:], d[half // 4:]))[: 3 if each_step else 1]:
+            if row[k] > 0 and len(x) >= 20:  # fewer: I was at its limit, and the gain is the one of the parameters
                 fit = lambda x, y: float(x @ y / max(x @ x, 1e-30))
                 m = len(x) // 2
                 if abs(math.log(max(fit(x[:m], y[:m]), 1e-9) / max(fit(x[m:], y[m:]), 1e-9))) > 0.05:

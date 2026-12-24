@@ -135,7 +135,8 @@ def altitude_hold(vehicle: Vehicle, t: Trim, pos_p: float = POS_P, vel_p: float 
     _, kp, ki = vertical_gains(case.hover)
     omegas = rotor_omegas(vehicle, vehicle.demand(t.command, t.throttle))
     tau = float(np.mean(rotor_taus(vehicle, omegas)))
-    boost = 1 / max(np.cos(t.roll) * np.cos(t.pitch), 0.1)  # angle boost: the firmware divides the throttle by the cosine of the target tilt
+    up = np.cos(t.roll) * np.cos(t.pitch)
+    boost = np.clip(10 * up, 0, 1) / max(up, 0.1)  # angle boost: the firmware divides the throttle by the cosine of the target tilt, and lowers it from 84 deg
     x = np.concatenate([_rotation(t.roll, t.pitch).T @ [t.airspeed, 0.0, 0.0], np.zeros(3), [t.roll, t.pitch]])
     sink = _jacobian(lambda s: (_rotation(s[..., 6], s[..., 7]) @ s[..., :3, None])[..., 0], x, 1e-4)[2]  # sink rate (m/s) for each state
     wv, wa, wt = (2 * np.pi * hz for hz in (VEL_FILTER_HZ, ACC_FILTER_HZ, THROTTLE_FILTER_HZ))
@@ -189,8 +190,9 @@ def side_limit(vehicle: Vehicle) -> float | None:
         return None
     out = []
     for case, payload in ((vehicle.min, 0.0), (vehicle.max, spec.mass_max - spec.mass_min)):
-        free = headroom(vehicle.factors, trim(vehicle, spec.cruise, payload).throttle * vehicle.factors[:, 3])[2]
-        out.append(case.ka[2] * case.inertia[2] * free / (case.mass * G))
+        t = trim(vehicle, spec.cruise, payload)
+        free = headroom(vehicle.factors, vehicle.demand(t.command, t.throttle))[2]  # the pitch trim takes a part of the thrust of some motors
+        out.append(abs(float(t.b[5, 2])) * case.inertia[2] * free / (case.mass * G))
     return float(min(out))
 
 

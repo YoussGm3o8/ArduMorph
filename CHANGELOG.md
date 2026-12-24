@@ -32,6 +32,21 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 
 ### All changes before the release, newest first
 
+- **Tailsitter: roll in the hover (fix, safety).** A tailsitter that leans more than 45 deg for the cruise has `Q_A_ANGLE_MAX` of up to 80 deg. A full roll stick in the hover asked for the same angle. `Q_TAILSIT_RLL_MX` is now 45 deg.
+- **Tailsitter: slew limit (fix).** `Q_A_RAT_*_SMAX` came from the hover gains. It now comes from the highest gains of the airspeed schedule.
+- **Bicopter tailsitter (fix, safety).** `Q_TAILSIT_MOTMX` is 0: the firmware then uses its own motor outputs.
+- **Cruise airspeed near the stall (fix, safety).** The lowest airspeed could be below the stall speed. This is now an error.
+- **Flight time of a QuadPlane (fix).** A cruise motor with its own thrust had the torque of a lift motor. A small one needed 2.6 times its power.
+- **Rotors of different sizes (fix).** The drag and the pitch trim in forward flight use the diameter and the thrust of each rotor.
+- **Airfoils.** An airfoil name that is not NACA has an outline in the 3D view.
+- **Noise analysis: notch corrections (fix, safety).** A notch for each motor got the width of one notch for all motors. The correction is now one notch. A notch with `INS_HNTCH_REF` 0 gets a reference, so that it follows the throttle. A notch at the motors that is too narrow gets a larger width, and no message about motor poles.
+- **Noise analysis: phase of the filters (fix, safety).** A lag of more than 180 deg read as a lead.
+- **Noise analysis: other fixes.** The model of a notch follows the motors in a climb. A log without the first gyro, with a gyro filter of 0, or with a high peak in the gyro batches gives a correct answer. The gyro batches have the time of their samples.
+- **Hover calibration (fix).** The model of the logged notch and gyro filter agrees with the firmware for `INS_HNTCH_REF` 0, `INS_HNTCH_FM_RAT` and `INS_GYRO_FILTER` 0. A long time on the ground before the hover does not stop the calibration. Noise without stick movement is no response.
+- **Hover calibration: warnings.** The command gives a warning if wind hides the roll or pitch response, if the log lost more than 5 % of its rows, or if the voltage of the log is more than 3 % different.
+- **Gains of a flight (fix).** With an active slew rate limiter, the I gain read up to 1.7 times too high and the D gain up to 0.6 times too low.
+- **CG limit of a tailsitter without surfaces (fix, safety).** The limit to the side now counts the pitch trim of the cruise.
+- **Chirps (fix).** A lost PID row does not look like a chirp. A 15 s chirp of a plane at 50 Hz is long enough. A log that ends in an oscillation did not settle.
 - **Calibration (fix, safety).** At a low hover throttle (below about 6 %), the thrust scale was wrong: 0.80 in place of 1.30 for `quad5`. The search now always converges.
 - **Calibration: conditions of the flight.** The command gives a warning if the voltage compensation was off or if the flight had another thrust curve. It uses the parameters of the hover, not those that you set after the landing.
 - **Calibrated files.** `calibrate` writes `calibrated = true`. The app then removes the measured inertia and thrust of a helicopter, vane or tilt frame when you change a part.

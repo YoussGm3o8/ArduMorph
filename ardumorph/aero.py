@@ -38,12 +38,12 @@ TORQUE_DROP = 0.65
 BLADE_WIDTH = 0.17  # mean blade chord over the rotor radius of usual propellers: the specification has no chord (rotor_drag)
 
 
-def rotor_drag(spec, prop, thrust, v, lean):
+def rotor_drag(spec, prop, thrust, v, lean, diameter=None):
     """N, the drag (H-force) of one rotor in the plane of its disc, in level flight at v m/s with the disc leaned forward by lean rad.
 
     Blade elements of a rigid rotor: C_H = mu (sigma Cd / 4 + sigma a lambda theta / 4), theta the mean blade angle. The hover torque
     gives the profile part, C_Q = sigma Cd / 8 + 1.15 lambda C_T, and the thrust gives the blade angle: C_T = sigma a (theta / 3 - lambda / 2) / 2."""
-    radius = 0.5 * spec.prop_diameter
+    radius = 0.5 * (diameter or spec.prop_diameter)
     q_area = RHO * spec.air * math.pi * radius**2
     c_t0, c_q0 = prop.k_t / (q_area * radius**2), prop.k_q / (q_area * radius**3)
     lambda_0 = math.sqrt(0.5 * c_t0)

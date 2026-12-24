@@ -57,9 +57,10 @@ def hard_flying(p, params, dt: float = sim.DT, seed: int = 0):
     return slew_rate(command, dt).max(1)
 
 
-def smax(vehicle, tuned_min, tuned_max) -> dict:
-    """ATC_RAT_x_SMAX of the three axes. tuned_min, tuned_max: [3, 6] rate P, I, D, FLTD, FLTE, angle P at the two mass cases."""
+def smax(vehicle, tuned_min, tuned_max, faster=1.0) -> dict:
+    """ATC_RAT_x_SMAX of the three axes. tuned_min, tuned_max: [3, 6] rate P, I, D, FLTD, FLTE, angle P at the two mass cases, in hover.
+    faster: [3], the highest rate gains of an airspeed schedule over those of the hover. The firmware has one limit for all airspeeds."""
     plants = tune.Plant.cat([tune.axis_plants(vehicle, c) for c in (vehicle.min, vehicle.max)])
     rate = hard_flying(plants, np.concatenate([tuned_min, tuned_max]), vehicle.dt)
-    worst = np.maximum(rate[:3], rate[3:])  # one value for both masses
+    worst = np.maximum(rate[:3], rate[3:]) * faster  # one value for both masses
     return {f"ATC_RAT_{axis}_SMAX": float(f"{np.clip(SMAX_MARGIN * x, *SMAX_RANGE):.4g}") for axis, x in zip(("RLL", "PIT", "YAW"), worst)}

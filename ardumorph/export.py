@@ -7,7 +7,7 @@ import numpy as np
 
 from . import aero, params as table, tune
 from .frames import motor_channels
-from .physics import G, HOVER_MAX, HOVER_MIN, LEAN_THROTTLE, RHO, USABLE, battery_capacity, bicopter_tilts, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings
+from .physics import G, HOVER_MAX, HOVER_MIN, LEAN_THROTTLE, RHO, USABLE, battery_capacity, bicopter_tilts, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings, _thrust_vec
 from .spec import SpecError
 from .sim import INPUT_TC
 
@@ -351,12 +351,14 @@ def level_trim(vehicle: Vehicle, case: MassCase, v: float) -> tuple[float, float
     specification gives the drag area."""
     spec, weight = vehicle.spec, case.mass * G
     plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
+    part = _thrust_vec(vehicle.prop, vehicle.props, np.clip(case.demand, 0.0, 1.0)) * vehicle.derate
+    part = part / part.sum()  # of each rotor in hover
     top = 0.0 if spec.body_drag_area_given else float(spec.body_size[0] * spec.body_size[1])
 
     def balance(lean):
         drag = 0.5 * RHO * spec.air * (spec.body_drag_area + top * math.sin(lean)) * v * v
         thrust = weight * math.cos(lean) + drag * math.sin(lean)
-        rotors = sum(aero.rotor_drag(spec, p, thrust / len(plist), v, lean) for p in plist)
+        rotors = sum(aero.rotor_drag(spec, p, s * thrust, v, lean, r.prop_diameter) for p, s, r in zip(plist, part, spec.rotors))
         return weight * math.sin(lean) - drag * math.cos(lean) - rotors, thrust
 
     lo, hi = 0.0, 0.5 * math.pi

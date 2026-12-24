@@ -148,7 +148,7 @@ def test_each_kind_of_gyro_data_gives_the_motors_and_the_mode(tmp_path, kind, pa
         assert result["mode"] is None and "after the filters" in result["why"] and result["unsure"]
     assert result["wrong"] == "" and result["changes"] == []
     assert bool(result["next"]) == (kind == "rate")  # RATE is a fallback: the next flight can do better
-    assert result["before"] > 2 * result["after"] > 0
+    assert result["after"] > 0 and (result["before"] > 2 * result["after"] if kind in ("raw", "batch") else result["before"] is None)
 
 
 @pytest.mark.parametrize("kind", ["raw", "batch", "rate"])
@@ -543,13 +543,15 @@ def test_frozen_esc_telemetry_gives_no_correction(tmp_path):
 
 @pytest.mark.parametrize("esc", [None, 1.0])
 def test_a_notch_with_the_reference_0_stays_at_its_frequency(tmp_path, esc):
-    """AP_Vehicle::update_dynamic_notch: in all modes. The notch for 40 Hz was the correction, with the reference 0 as before."""
+    """AP_Vehicle::update_dynamic_notch: in all modes. The notch for 40 Hz was the correction, with the reference 0 as before. Without a good
+    telemetry the correction is a notch that follows the throttle."""
     esc = dict(esc=1.0) if esc else SLOW
     params = {"INS_HNTCH_MODE": 3, "INS_HNTCH_REF": 0, "INS_HNTCH_FREQ": 120, "INS_HNTCH_BW": 60}
     result = noise.analyse(hover_log(tmp_path / "a.bin", **esc, blade=0.0, params=params))
     new = {name: x for name, _, x in result["changes"]}
     assert "notch is at 120 Hz" in result["wrong"]
-    assert new["INS_HNTCH_FREQ"] == pytest.approx(79.5 * (0.5 if esc != SLOW else 1), rel=0.02) and new.get("INS_HNTCH_REF") == (1 if esc != SLOW else None)
+    assert new["INS_HNTCH_FREQ"] == pytest.approx(79.5 * (0.5 if esc != SLOW else 1), rel=0.02) and new["INS_HNTCH_REF"] == (1 if esc != SLOW else pytest.approx(0.3, abs=0.02))
+    assert new.get("INS_HNTCH_MODE") == (None if esc != SLOW else 1)
     assert noise.analyse(hover_log(tmp_path / "b.bin", **esc, blade=0.0, params=params | {"INS_HNTCH_FREQ": 80, "INS_HNTCH_BW": 40}))["wrong"] == ""
 
 
