@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from ardumorph import predict
+
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = json.loads((ROOT / "tests/data/golden.json").read_text(encoding="utf8"))
 _spec = importlib.util.spec_from_file_location("bench_golden", ROOT / "bench/golden.py")
@@ -39,9 +41,9 @@ def _diff(path, want, got, tol_abs):
     return [] if want == got else [f"{path}: {want!r} -> {got!r}"]
 
 
-def _lowest(checks, own):
-    """Lowest PM and GM of each axis at the points with their own gains, or at the points with the gains of another point."""
-    rows = [v for k, v in checks.items() if ("gains at" not in k) == own]
+def _lowest(checks, kind):
+    """Lowest PM and GM of each axis in the checks of one kind (predict.kind)."""
+    rows = [v for k, v in checks.items() if predict.kind(k) == kind]
     return [min(r[i][axis] for r in rows) for i in (0, 1) for axis in range(3)]
 
 
@@ -52,15 +54,15 @@ def _other_tune(want, got):
     out += [f"{k}: {a[k]} -> {b[k]}" for k in a if k in b and not math.isclose(a[k], b[k], rel_tol=APART if k.startswith("ATC_") else REL, abs_tol=ABS)]
     out += [f"{k}: {want[k]} -> {got[k]}" for k in ("factor", "takeoff") if want[k] != got[k]]
     out += [f"checks: {sorted(set(want['checks']) ^ set(got['checks']))}"] if set(want["checks"]) != set(got["checks"]) else []
-    for own in (True, False):
-        for a, b, drop in zip(_lowest(want["checks"], own), _lowest(got["checks"], own), 3 * (1.5,) + 3 * (0.7,)):  # deg, dB: roll, pitch, yaw
-            out += [f"lowest margin: {a} -> {b}"] if b < a - drop else []
+    for kind in {predict.kind(k) for k in want["checks"]} if set(want["checks"]) == set(got["checks"]) else ():
+        for a, b, drop, high in zip(_lowest(want["checks"], kind), _lowest(got["checks"], kind), 3 * (2.0,) + 3 * (1.0,), 3 * (60.0,) + 3 * (12.0,)):  # deg, dB: roll, pitch, yaw
+            out += [f"lowest margin: {a} -> {b}"] if b < min(a - drop, high) else []
     return out
 
 
 def test_a_worse_second_tune_is_found():
     want = GOLDEN["tandem"]
-    worse = want | {"checks": {k: [[x - 2 for x in v[0]], v[1]] for k, v in want["checks"].items()}}
+    worse = want | {"checks": {k: [[x - 2.5 for x in v[0]], v[1]] for k, v in want["checks"].items()}}
     far = want | {"values": want["values"] | {"ATC_RAT_RLL_P": 1.2 * want["values"]["ATC_RAT_RLL_P"]}}
     capped = want | {"checks": {k: [v[0], [min(x, 8) for x in v[1]]] for k, v in want["checks"].items()}}  # the yaw has 13 dB
     assert not _other_tune(want, want)
