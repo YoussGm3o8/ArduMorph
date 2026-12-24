@@ -64,7 +64,7 @@ Read the warnings. If one tells you to move the battery, move it and fly the hov
 The log must have the RATE messages at the loop rate. The `LOG_BITMASK` value of section 3 gives them.
 If the log has `BAT` messages and the current changes enough in the hover, `calibrate` also writes `battery.resistance_mohm` (it keeps a value that you gave). The report then shows the pack sag from your pack. The gains do not change.
 
-Hover-log calibration supports multirotors, VTOLs, tailsitters and single-rotor helicopters. The calibration of tandem helicopters is not checked in SITL: do not use it. On vane, tilt-servo, and helicopter frames, `motor.tau_s` stays unchanged. When yaw does not come from motor torque, the yaw error updates `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` only.
+Hover-log calibration supports multirotors, VTOLs, tailsitters and helicopters. On a tandem helicopter it corrects the roll and the yaw, but not the pitch inertia: measure that value or take it from CAD. On vane, tilt-servo, and helicopter frames, `motor.tau_s` stays unchanged. When yaw does not come from motor torque, the yaw error updates `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` only.
 The calibration stops with a message if the log is too short or has too little stick movement.
 It also stops if the log does not agree with the specification.
 

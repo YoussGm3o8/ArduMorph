@@ -90,9 +90,9 @@ def transition_params(vehicle: Vehicle, v_min: float, v_cruise: float, trim_aoa_
         rat_fw = float(np.clip(round(view_deg / max(t_accel * 0.65, 0.90), 1), 10.0, 20.0))
         rat_vt = float(np.clip(round(view_deg / 0.85, 1), 40.0, 65.0))
         out |= {"Q_TAILSIT_RAT_FW": rat_fw, "Q_TAILSIT_RAT_VT": rat_vt}
-        if spec.vtol is None:
-            # Back transition: the firmware holds hover (or cruise) throttle until the nose is up, and the vehicle trades its
-            # speed for height. SITL (wing45, hwing, from 17 m/s): the climb fell from 7-9 m to about 2 m at a quarter of
-            # hover thrust, with 0.3 m loss and no guard trip. Q_TAILSIT_THR_VT is an actuator level (thrust_to_actuator).
-            out["Q_TAILSIT_THR_VT"] = round(100 * float(vehicle.prop.duty(0.25 * vehicle.min.hover)))
+        # Back transition: the firmware holds hover (or cruise) throttle until the nose is up, and the vehicle trades its
+        # speed for height. SITL (wing45, hwing, from 17 m/s): the climb fell from 7-9 m to about 2 m at a quarter of
+        # hover thrust, with 0.3 m loss and no guard trip. tailsitter.toml (elevons): from 4.0 to 1.2 m, with no loss.
+        # Q_TAILSIT_THR_VT is an actuator level (thrust_to_actuator).
+        out["Q_TAILSIT_THR_VT"] = round(100 * float(vehicle.prop.duty(0.25 * vehicle.min.hover)))
     return out

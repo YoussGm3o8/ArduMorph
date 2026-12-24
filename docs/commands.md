@@ -98,7 +98,7 @@ In these flights, `calibrate` wrote the mode to the file. The present version on
 
 The measured mode changes a tune only when the mode is much lower than the estimate. Only the `y6` has a clear gain: 2.1 dB. The changes of the `quad10` and the `hexa15` are not larger than the difference between two flights.
 
-Supports all rotorcraft, VTOLs, tailsitters, and helicopters. The tandem helicopter (class 11) calibration is not checked in SITL, so the app does not offer it. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
+Supports all rotorcraft, VTOLs, tailsitters, and helicopters. The calibration of a tandem helicopter (class 11) corrects the roll and the yaw. Its pitch inertia stays as in the specification, because a hover does not show it. On vane, tilt-servo, and helicopter frames (classes 6, 8, 9, 10, 11), `calibrate` keeps `motor.tau_s` unchanged. When yaw does not come from motor torque (tricopters, SingleCopters, Bicopters, vectored-yaw tiltrotors, helicopters), `calibrate` puts the yaw error into `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` and skip `prop.thrust_max_n`.
 
 ## `design`
 

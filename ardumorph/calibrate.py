@@ -310,6 +310,9 @@ def measure(vehicle: Vehicle, log) -> Measured:
         if fit_inertia and axis < 2:  # the scale is the authority error: the gain and the phase must agree with it (the tail has no flap)
             fit = np.argmin((ratio.real**2 + ratio.imag**2) @ weight)
             ka[:, axis] = scales[fit] * np.exp(gain[fit])
+    if fit_inertia and spec.heli.dual_separation:  # in SITL the fit read 1.42 for a correct specification: the collective has no flap, and the hubs do
+        ka[:, 1] = 1.0
+        warn = (*warn, "the pitch inertia of a tandem helicopter stays as in the specification: a hover does not show it. Give mass.inertia_kgm2 from CAD or from a swing test")
     if fit_inertia:
         return Measured(hover, ka[int(np.argmin(np.abs(np.log(scales))))], 1.0, warn, battery)  # yaw: the gain error of the model as given
     if wing:  # the best airspeed for each lag, the same for roll and pitch

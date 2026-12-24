@@ -1186,15 +1186,13 @@ public class SpecRoundTripTests
         Assert.False(view.FastRateEnabledForTest);
         Assert.False(view.HasWingEnabledForTest);
 
-        // SingleCopter, CoaxCopter, Bicopter, Tricopter and Quad X enable Calibrate from log; the tandem helicopter does not.
-        foreach (var cls in new[] { 8, 9, 10 })
+        // SingleCopter, CoaxCopter, Bicopter, tandem helicopter, Tricopter and Quad X enable Calibrate from log.
+        foreach (var cls in new[] { 8, 9, 10, 11 })
         {
             view.SetFrameByClassForTest(cls);
             Assert.True(view.CalibrateEnabledForTest);
             Assert.Equal(cls == 10, view.HasWingEnabledForTest);
         }
-        view.SetFrameByClassForTest(11);
-        Assert.False(view.CalibrateEnabledForTest);
         view.SetFrameByClassForTest(7);
         Assert.True(view.CalibrateEnabledForTest);
         view.SetFrameByClassForTest(1, 1);

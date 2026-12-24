@@ -667,7 +667,7 @@ public partial class MainView : UserControl
         6 => "Helicopter 500 (Example)", 11 => "Tandem helicopter", 8 => "SingleCopter", 9 => "CoaxCopter", 10 => "Bicopter", -2 => "Fixed-wing plane", _ => "",
     });
 
-    static bool CanCalibrate(int cls) => cls is not (-2 or 11);  // planes have no hover; the tandem helicopter calibration is not flown in SITL
+    static bool CanCalibrate(int cls) => cls != -2;  // planes have no hover
 
     void UpdateModelOnlyBanner() =>  // helicopters, tricopters, SingleCopters, CoaxCopters, Bicopters and planes fly the SITL test flight
         modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 11 || !string.IsNullOrEmpty(VtolKind()) || fastRate.IsChecked == true;  // "": a plane
@@ -725,7 +725,7 @@ public partial class MainView : UserControl
         calibrateBtn.IsEnabled = canCalibrate;
         ToolTip.SetTip(calibrateBtn, canCalibrate
             ? "Calibrate hover thrust, inertia, and motor lag from an ArduPilot DataFlash (.bin) hover log."
-            : "Flight-log calibration (.bin) is not supported for fixed-wing planes and tandem helicopters.");
+            : "Flight-log calibration (.bin) is not supported for fixed-wing planes.");
         UpdateModelOnlyBanner();
         UpdateTuneButtonLabel();
         if (isHeli) Redraw();  // the rotor discs follow the frame, not the check
