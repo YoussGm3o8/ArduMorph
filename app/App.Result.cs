@@ -458,7 +458,8 @@ public partial class MainView
         var (r, problem) = await Long("upload", [files.DeepClone(), JsonValue.Create(device), JsonValue.Create(true)], steps: false);
         outputDrawer.IsVisible = true;
         result.Text = r == null ? $"No comparison with {device}: {problem}" : ChangesText(r, device, undoes);
-        uploadNow = () => UploadTo(device, files, undoes);
+        var vehicle = r?["vehicle"]?.DeepClone();  // the board of this list: another one on the same port is an error
+        uploadNow = () => UploadTo(device, files, undoes, vehicle);
         uploadButton.Content = undoes == null ? $"Upload to {device}" : $"Undo the upload on {device}";
         uploadButton.IsVisible = r != null;  // last: a new text in the drawer hides it
     }
@@ -478,12 +479,12 @@ public partial class MainView
         return text;
     }
 
-    async Task UploadTo(string device, JsonNode files, string? undoes = null)
+    async Task UploadTo(string device, JsonNode files, string? undoes = null, JsonNode? vehicle = null)
     {
         outputDrawer.IsVisible = true;
         result.Text = (undoes == null ? $"Uploading the tune to {device}" : $"Undoing the upload of {undoes} on {device}") + ". The vehicle reboots at the end…";
         var start = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-        var (r, problem) = await Long("upload", [files.DeepClone(), JsonValue.Create(device)], steps: false);
+        var (r, problem) = await Long("upload", [files.DeepClone(), JsonValue.Create(device), JsonValue.Create(false), vehicle?.DeepClone()], steps: false);
         outputDrawer.IsVisible = true;
         result.Text = r != null ? DoneText(r, device, undoes) : (undoes == null ? $"Upload to {device}" : $"The undo on {device}") + $" failed: {problem}";
         if (r != null) return;

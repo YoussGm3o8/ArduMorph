@@ -340,7 +340,7 @@ def _link_errors():
         raise ValueError(str(error)) from error
 
 
-def upload(files: dict | str, device: str, dry_run: bool = False) -> dict:
+def upload(files: dict | str, device: str, dry_run: bool = False, vehicle: str | None = None) -> dict:
     """Load the exported files (name -> text, or the path of their folder) into the flight controller at device: ardumorph.upload.upload.
     dry_run: only compare the tune with the parameters of the vehicle.
     The backup of the old parameters and the undo folder go to ~/ArduMorph/backups: the folder of the files is temporary."""
@@ -356,7 +356,7 @@ def upload(files: dict | str, device: str, dry_run: bool = False) -> dict:
             for name, text in files.items():
                 Path(folder, Path(name).name).write_text(text, encoding="utf-8", newline="\n")
         with _link_errors():
-            return uploader.upload(folder, device, log=lambda *_: None, backup_dir=Path.home() / "ArduMorph" / "backups", dry_run=dry_run)
+            return uploader.upload(folder, device, log=lambda *_: None, backup_dir=Path.home() / "ArduMorph" / "backups", dry_run=dry_run, vehicle_id=vehicle)
 
 
 def undo(device: str | None = None) -> dict | None:

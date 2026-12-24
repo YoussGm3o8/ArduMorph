@@ -521,7 +521,7 @@ public class SpecRoundTripTests
         var view = new MainView(autoCheck: false);
         using var stop = Stopping(view);
         Assert.True(view.Load(dualHeli));
-        Assert.True(view.ModelOnlyBannerVisibleForTest);
+        Assert.False(view.ModelOnlyBannerVisibleForTest);  // it has SITL flights
         view.SetFieldForTest("heli.dual_separation_m", "1350");
         var (rt, err) = view.Read();
         Assert.Null(err);
@@ -549,7 +549,7 @@ public class SpecRoundTripTests
         }
         """)!.AsObject();
         Assert.True(view.Load(tilt));
-        Assert.True(view.ModelOnlyBannerVisibleForTest);
+        Assert.False(view.ModelOnlyBannerVisibleForTest);
         Assert.False(view.FastRateEnabledForTest);
         view.SetFieldForTest("aero.airspeed_max_ms", "30");
         view.SetFieldForTest("vtol.tilt_rate_dps", "65");
@@ -980,9 +980,10 @@ public class SpecRoundTripTests
             if (name != "upload") return Task.FromResult("""{"error":"stub"}""");
             var sent = JsonNode.Parse(args)!.AsArray();
             dry.Add(sent.Count > 2 && (bool)sent[2]!);
+            if (!dry[^1]) Assert.Equal("a1", (string)sent[3]!);  // the board of the comparison
             if ((string)sent[1]! == "COM9") return Task.FromResult("""{"error":"the vehicle did not send its full parameter list"}""");
             return Task.FromResult(dry[^1]
-                ? """{"result":{"set":0,"script":"ardumorph.lua","backup":"C:/b.param","warnings":["BATT_MONITOR is 0"],"changes":[["ATC_RAT_RLL_P",0.13500000536441803,0.1],["AMRF_ENABLE",null,1]]}}"""
+                ? """{"result":{"set":0,"script":"ardumorph.lua","backup":"C:/b.param","warnings":["BATT_MONITOR is 0"],"vehicle":"a1","changes":[["ATC_RAT_RLL_P",0.13500000536441803,0.1],["AMRF_ENABLE",null,1]]}}"""
                 : """{"result":{"set":46,"script":"/APM/scripts/ardumorph.lua"}}""");
         };
         var view = new MainView(autoCheck: false);

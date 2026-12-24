@@ -734,12 +734,15 @@ def _parse_vtol(d: dict, n_rotors: int, has_wings: bool, frame_class: int | None
         tilt_mask=_num(vt, "tilt_mask", "vtol", default=default_mask, integer=True),
         tilt_type=tilt_type,
         tilt_max_deg=tilt_max_deg,
-        tilt_rate_dps=_positive(_num(vt, "tilt_rate_dps", "vtol", default=40.0), "vtol.tilt_rate_dps"),
-        tilt_tau=_positive(_num(vt, "tilt_tau_s", "vtol", default=0.04), "vtol.tilt_tau_s"),
+        tilt_rate_dps=_between(_num(vt, "tilt_rate_dps", "vtol", default=40.0), "vtol.tilt_rate_dps", 10.0, 1000.0),
+        tilt_tau=_between(_num(vt, "tilt_tau_s", "vtol", default=0.04), "vtol.tilt_tau_s", *SERVO_TAU),
         assist_speed=_optional(vt, "assist_speed_ms", "vtol"),
         cruise_motor_thrust=_optional(vt, "cruise_motor_thrust_n", "vtol"),
         tilt_yaw_angle_deg=tilt_yaw_angle_deg,
     )
+
+
+SERVO_TAU = (0.01, 0.25)  # s, first-order lag of a servo: a value outside is in the wrong unit (ms), or it is the time of 60 deg
 
 
 def _parse_heli(d: dict) -> HeliSpec | None:
@@ -764,7 +767,7 @@ def _parse_heli(d: dict) -> HeliSpec | None:
         head_rpm=_positive(_num(h, "head_rpm", "heli"), "heli.head_rpm"),
         cyclic_max=math.radians(_positive(_num(h, "cyclic_max_deg", "heli", default=8.0), "heli.cyclic_max_deg")),
         collective_max=math.radians(_positive(_num(h, "collective_max_deg", "heli", default=12.0), "heli.collective_max_deg")),
-        servo_tau=_positive(_num(h, "servo_tau_s", "heli", default=0.04), "heli.servo_tau_s"),
+        servo_tau=_between(_num(h, "servo_tau_s", "heli", default=0.04), "heli.servo_tau_s", *SERVO_TAU),
         rotor_height=_positive(_num(h, "rotor_height_m", "heli", default=0.2), "heli.rotor_height_m"),
         tail_arm=_optional(h, "tail_arm_m", "heli"),
         tail_thrust_max=_optional(h, "tail_thrust_max_n", "heli"),
@@ -790,25 +793,25 @@ def _parse_aux_actuators(d: dict):
         vanes = VanesSpec(
             area=_positive(_num(vn, "area_m2", "vanes"), "vanes.area_m2"),
             arm=_positive(_num(vn, "arm_m", "vanes"), "vanes.arm_m"),
-            max_deflection=math.radians(_positive(_num(vn, "max_deg", "vanes", default=30.0), "vanes.max_deg")),
-            tau_servo=_positive(_num(vn, "tau_s", "vanes", default=0.04), "vanes.tau_s"),
+            max_deflection=math.radians(_between(_num(vn, "max_deg", "vanes", default=30.0), "vanes.max_deg", 5.0, 45.0)),
+            tau_servo=_between(_num(vn, "tau_s", "vanes", default=0.04), "vanes.tau_s", *SERVO_TAU),
             aspect=_positive(_num(vn, "aspect", "vanes", default=1.5), "vanes.aspect"),
-            count=_num(vn, "count", "vanes", default=4, integer=True),
+            count=int(_between(_num(vn, "count", "vanes", default=4, integer=True), "vanes.count", 4, 4)),  # the model and the mixer have 4
         )
     yaw_servo = None
     if "yaw_servo" in d:
         ys = d["yaw_servo"]
         yaw_servo = YawServoSpec(
             max_deflection=math.radians(_between(_num(ys, "max_deg", "yaw_servo", default=30.0), "yaw_servo.max_deg", 10, 80)),
-            tau_servo=_positive(_num(ys, "tau_s", "yaw_servo", default=0.04), "yaw_servo.tau_s"),
+            tau_servo=_between(_num(ys, "tau_s", "yaw_servo", default=0.04), "yaw_servo.tau_s", *SERVO_TAU),
             motor_index=_num(ys, "motor_index", "yaw_servo", default=2, integer=True),
         )
     tilt = None
     if "tilt" in d:
         tl = d["tilt"]
         tilt = TiltSpec(
-            max_deflection=math.radians(_positive(_num(tl, "max_deg", "tilt", default=35.0), "tilt.max_deg")),
-            tau_servo=_positive(_num(tl, "tau_s", "tilt", default=0.04), "tilt.tau_s"),
+            max_deflection=math.radians(_between(_num(tl, "max_deg", "tilt", default=35.0), "tilt.max_deg", 5.0, 60.0)),
+            tau_servo=_between(_num(tl, "tau_s", "tilt", default=0.04), "tilt.tau_s", *SERVO_TAU),
             mask=_num(tl, "mask", "tilt", default=3, integer=True),
             cg_below_rotors_m=_optional(tl, "cg_below_rotors_m", "tilt"),
         )

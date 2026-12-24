@@ -847,3 +847,48 @@ def test_values_are_the_same_only_when_the_firmware_stores_the_same_number():
     assert not upload._same(180222.0, 180223) and not upload._same(1114110.0, 1114111) and not upload._same(2.0e-5, 2.05e-5)
     for value in (0.1, 2.05e-5, 1114111, 0.008753, 53.35):
         assert upload._same(struct.unpack("f", struct.pack("f", value))[0], value)
+
+
+def test_a_new_tune_switches_the_schedule_and_the_guard_on_again(monkeypatch, tmp_path):
+    """AutoTune saves AMRF_ENABLE = 0 and the chirp procedure AMRF_OSC = 1000000. The flight controller keeps both: a new tune then flew with no
+    mass schedule or no guard, and the upload said that the vehicle was ready. An undo keeps the old values."""
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link, after_reboot={"AMRF_ENABLE", "AMRF_OSC"})
+    (tmp_path / "ardumorph.lua").write_text('local DATA = {\n    osc = 5,\n}\nparam:add_table(KEY, "AMRF_", 3)', encoding="utf-8")
+    monkeypatch.setattr(upload, "_put_script", lambda *_: "scripts/ardumorph.lua")
+    saved = {"AMRF_ENABLE": 0.0, "AMRF_OSC": 1e6}
+    link.param_fetch_one = lambda name: setattr(link, "pending", (name, link.values.get(name, saved[name])))
+    lines = []
+    assert upload.upload(tmp_path, "fake", log=lines.append)["warnings"] == []
+    assert link.values["AMRF_ENABLE"] == 1 and link.values["AMRF_OSC"] == 5
+    assert any("AMRF_OSC: 1e+06 -> 5" in line for line in lines)
+
+
+@pytest.mark.parametrize("firmware,frame", [({"Q_ENABLE"}, 1), ({"H_COL_MAX"}, 1), (set(), 6)])
+def test_a_tune_for_another_firmware_sets_nothing(monkeypatch, tmp_path, firmware, frame):
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ", "FRAME_CLASS"} | firmware)
+    _setup(monkeypatch, tmp_path, link)
+    with (tmp_path / "ardumorph.param").open("a", encoding="utf-8") as f:
+        f.write(f"FRAME_CLASS,{frame}\n")
+    with pytest.raises(RuntimeError, match="this tune is for .*Nothing was set"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None)
+    assert link.values == {}
+
+
+def test_another_board_than_the_one_of_the_comparison_gets_nothing(monkeypatch, tmp_path):
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    seen = upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)["vehicle"]
+    link.uid = "b2"
+    with pytest.raises(RuntimeError, match="not the vehicle of the comparison.*Nothing was set"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None, vehicle_id=seen)
+    assert link.values == {}
+
+
+def test_an_upload_resets_what_an_earlier_setup_left_in_the_rate_loop(monkeypatch, tmp_path):
+    names = {"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ", "ATC_RAT_RLL_FF", "FSTRATE_ENABLE", "INS_HNTC2_ENABLE"}
+    link = ListingLink(names, current=dict.fromkeys(names, 1.0))
+    _setup(monkeypatch, tmp_path, link)
+    r = upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)
+    assert ["ATC_RAT_RLL_FF", 1.0, 0.0] in [list(c) for c in r["changes"]] and ["FSTRATE_ENABLE", 1.0, 0.0] in [list(c) for c in r["changes"]]
+    assert any("INS_HNTC2_ENABLE" in w for w in r["warnings"])

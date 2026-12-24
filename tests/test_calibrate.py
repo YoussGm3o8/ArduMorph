@@ -608,7 +608,7 @@ def test_a_yaw_response_that_the_log_does_not_show_changes_no_propeller_torque(m
     measured = lambda misfit: calibrate.Measured(hover=v.min.hover * hover, ka=np.array([xy, xy, 0.3]), tau=1.0, misfit=np.array([0.1, 0.35, misfit]))
     monkeypatch.setattr(calibrate, "measure", lambda _v, _log: measured(0.5))
     out, m = calibrate.calibrate(d, "unused.bin")
-    assert "torque_scale" not in out["prop"] and "yaw response" in m.warnings[-1]
+    assert "torque_scale" not in out["prop"] and any("yaw response" in w for w in m.warnings)
     ratio = np.array(out["mass"]["inertia_kgm2"]) / v.min.inertia
     assert ratio[2] == pytest.approx(math.sqrt(ratio[0] * ratio[1]), rel=0.02)
 
@@ -977,3 +977,18 @@ def test_the_yaw_of_a_tailsitter_comes_from_its_elevons():
     motors = {k: x for k, x in biplane.items() if k not in ("surfaces", "vtol")}
     assert not calibrate._yaw_from_motor_torque(analyze(parse_spec(biplane)))
     assert calibrate._yaw_from_motor_torque(analyze(parse_spec(motors)))
+
+
+def test_a_forgotten_payload_and_the_log_of_another_vehicle_give_a_warning(tmp_path):
+    """A hover with 0.5 kg more than mass.min_kg gave a thrust 0.69 times too low and gains that were too high, with no message about the weight."""
+    d = example("quad10")
+    heavy = d | {"mass": d["mass"] | {"min_kg": 1.45}}
+    hover_log(tmp_path / "heavy.bin", heavy, ka=np.ones(3), tau=1.0)
+    assert any("Was the payload off?" in w for w in calibrate.calibrate(d, tmp_path / "heavy.bin")[1].warnings)
+    hover_log(tmp_path / "right.bin", d, ka=np.ones(3), tau=1.0)
+    assert not any("payload" in w for w in calibrate.calibrate(d, tmp_path / "right.bin")[1].warnings)
+    v = analyze(parse_spec(d))
+    logged = {"FRAME_CLASS": 2.0, "FRAME_TYPE": 1.0, "MOT_BAT_VOLT_MAX": 25.2}
+    texts = calibrate._logged_plant(v, logged, v.min.hover, 1 / 400)[2]
+    assert sum("FRAME_CLASS" in w or "battery.cells" in w for w in texts) == 2
+    assert calibrate._logged_plant(v, {"FRAME_CLASS": 1.0, "FRAME_TYPE": 1.0, "MOT_BAT_VOLT_MAX": 16.8}, v.min.hover, 1 / 400)[2] == ()

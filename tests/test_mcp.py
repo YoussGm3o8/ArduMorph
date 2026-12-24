@@ -91,7 +91,7 @@ def test_an_upload_needs_the_token_of_a_preview_of_the_same_files_and_device(mon
     """A bare confirm=true from the agent is no proof that the user saw anything: the token ties the upload to one preview."""
     seen = []
     changes = [["SCR_HEAP_SIZE", 65536.0, 131072.0], ["A", None, 0.123456], ["LOG_BITMASK", 176126.0, 65535.0]]
-    monkeypatch.setattr(upload, "upload", lambda folder, device, **kw: seen.append((device, kw["dry_run"])) or {"set": 3, "script": "ardumorph.lua", "removed": None, "undo": "u", "backup": "b", "warnings": [], "changes": changes})
+    monkeypatch.setattr(upload, "upload", lambda folder, device, **kw: seen.append((device, kw["dry_run"])) or {"set": 3, "script": "ardumorph.lua", "removed": None, "undo": "u", "backup": "b", "warnings": [], "changes": changes, "vehicle": "a1"})
     param = tmp_path / "ardumorph.param"
     param.write_text("A,1\n", encoding="utf-8")
     where = {"out_dir": str(tmp_path), "device": "COM3"}

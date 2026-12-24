@@ -51,15 +51,15 @@ def scheduled(vehicle: Vehicle, case: MassCase, tuned) -> dict:
 def notch(vehicle: Vehicle, esc_telemetry: bool) -> dict:
     """Harmonic notch on the rotor frequency.
 
-    Governed helicopters hold constant head RPM: use MODE 3 (RPM sensor) or MODE 0 (fixed frequency), REF = 1.0.
+    Governed helicopters hold constant head RPM: use MODE 0 (fixed frequency). MODE 3 follows the ESC, which gives the speed of the motor, not of the head.
     Multirotors: MODE 3 follows ESC RPM (FREQ = 0.5 * hover_hz); MODE 1 scales FREQ with sqrt(throttle / REF).
     """
     lo = vehicle.min
     is_heli = vehicle.spec.heli is not None
     blades = vehicle.spec.heli.blades if is_heli else vehicle.spec.prop_blades
     if is_heli:
-        mode = 3 if esc_telemetry else 0
-        hz = min(max(0.5 * lo.hover_hz if esc_telemetry else lo.hover_hz, 10.0), 495.0)
+        mode = 0
+        hz = min(max(lo.hover_hz, 10.0), 495.0)
         bw = min(max(hz / 2, 5.0), 250.0)
         ref = 1.0
     elif not esc_telemetry and vehicle.props is not None and len(vehicle.spec.rotors) > 1:
@@ -115,8 +115,10 @@ def fixed(vehicle: Vehicle) -> dict:
     if spec.controller.fast_rate:
         div = max(1, min(10, round(spec.controller.gyro_rate_hz / spec.controller.loop_hz)))
         out |= {"FSTRATE_ENABLE": 1, "FSTRATE_DIV": div}
-    elif spec.controller.loop_hz != 400.0 or spec.wings:  # ArduPlane defaults SCHED_LOOP_RATE to 300 Hz with Q_ENABLE
+    else:  # always: an earlier tune can have another rate, and ArduPlane defaults to 300 Hz with Q_ENABLE
         out["SCHED_LOOP_RATE"] = int(round(spec.controller.loop_hz))
+    if spec.heli is not None and spec.heli.dual_separation:
+        out["ATC_HOVR_ROL_TRM"] = 0  # the firmware default is 3 deg of roll against the thrust of a tail rotor
     if not spec.wings:
         out["LOG_BITMASK"] = LOG_BITMASK
     elif spec.rotors:

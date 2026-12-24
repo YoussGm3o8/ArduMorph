@@ -298,8 +298,10 @@ def test_traditional_and_tandem_helicopter():
     raw_teet = {**raw_heli, "heli": {**raw_heli["heli"], "head_type": "teetering"}}
     v_teet = physics.analyze(parse_spec(raw_teet))
     assert heli.vehicle.min.ka[0] > 3.0 * v_teet.min.ka[0]
+    # ESC telemetry gives the speed of the motor, not of the head: the notch stays at the head speed
     raw_rpm = {**raw_heli, "esc": {"telemetry": True}}
-    assert export.notch(physics.analyze(parse_spec(raw_rpm)), True)["INS_HNTCH_MODE"] == 3
+    assert export.notch(physics.analyze(parse_spec(raw_rpm)), True) == export.notch(heli.vehicle, False)
+    assert "ATC_HOVR_ROL_TRM" not in heli.values and export.fixed(physics.analyze(parse_spec(example("heli_tandem"))))["ATC_HOVR_ROL_TRM"] == 0
 
     checked = app.check(raw_heli)
     assert checked["motors"] == [] and checked["prop_m"] == pytest.approx(0.97)
@@ -1067,3 +1069,46 @@ def test_rotor_speed_beyond_the_zero_thrust_speed_balances_the_clamped_propeller
     assert w < pr.kv * (pr.volts - pr.resistance * pr.no_load_current)  # below the no-load speed
     motor = ((pr.volts - w / pr.kv) / pr.resistance - pr.no_load_current) / pr.kv
     assert motor == pytest.approx(float(aero.inflow_torque(pr.k_q, w, v_axial, pitch)), rel=1e-9)
+
+
+def _with(name, table, **values):
+    d = example(name)
+    return d | {table: d.get(table, {}) | values}
+
+
+@pytest.mark.parametrize("name", ["quad10", "deadcat7", "hexa15", "y6"])
+def test_a_motor_lag_far_from_the_model_is_refused_or_warned(name):
+    """A tau_s 10 times too small gave gains with a phase margin of 0 to 3 deg on the vehicle with the lag of the model, and no message."""
+    v = physics.analyze(parse_spec(example(name)))
+    model = physics._lag_ratios(parse_spec(_with(name, "motor", tau_s=0.05)), v.props or [v.prop] * len(v.spec.rotors), v.min.hover * v.factors[:, 3])[0][2]
+    for factor in (0.1, 7.0):
+        with pytest.raises(SpecError, match="does not fit this motor"):
+            physics.analyze(parse_spec(_with(name, "motor", tau_s=factor * model)))
+    text = "far from the"
+    assert any(text in w for w in physics.warnings(physics.analyze(parse_spec(_with(name, "motor", tau_s=0.25 * model)))))
+    assert not any(text in w for w in physics.warnings(physics.analyze(parse_spec(_with(name, "motor", tau_s=1.8 * model)))))
+
+
+@pytest.mark.parametrize("name,table,key", [("heli500", "heli", "servo_tau_s"), ("coax", "vanes", "tau_s"), ("tricopter", "yaw_servo", "tau_s"),
+                                            ("bicopter", "tilt", "tau_s"), ("tiltrotor", "vtol", "tilt_tau_s")])
+def test_a_servo_time_constant_in_the_wrong_unit_is_an_error(name, table, key):
+    for value in (0.0004, 40.0):
+        with pytest.raises(SpecError, match=key):
+            parse_spec(_with(name, table, **{key: value}))
+
+
+def test_a_rotor_torque_that_the_yaw_control_cannot_hold_is_an_error():
+    """A tail rotor with 0.5 N needed 139 % of its thrust in hover, and the tune had no message. The tune also gets the travel that is left."""
+    with pytest.raises(SpecError, match="tail rotor cannot control the yaw"):
+        physics.analyze(parse_spec(_with("heli500", "heli", tail_thrust_max_n=0.5)))
+    with pytest.raises(SpecError, match="vanes cannot control the yaw"):
+        physics.analyze(parse_spec(_with("single", "vanes", area_m2=0.1 * example("single")["vanes"]["area_m2"])))
+    v = physics.analyze(parse_spec(example("heli500")))
+    assert v.max.sat[2] < v.min.sat[2] < 0.9
+
+
+def test_almost_no_roll_control_gives_a_warning():
+    d = example("plane")
+    d["surfaces"] = [s | ({"span_fraction": [0.0, 0.05]} if s["type"] == "aileron" else {}) for s in d["surfaces"]]
+    assert any("Low roll control" in w for w in physics.warnings(physics.analyze(parse_spec(d))))
+    assert not any("Low roll control" in w for w in physics.warnings(physics.analyze(parse_spec(example("plane")))))

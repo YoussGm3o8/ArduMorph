@@ -467,7 +467,7 @@ def _vectored_yaw(spec: Spec, t_hover: np.ndarray, cg: np.ndarray, j: np.ndarray
     max_rad = math.radians(vt.tilt_yaw_angle_deg if vt.tilt_yaw_angle_deg is not None else 30.0)
     channels = motor_channels(spec.frame_class, len(spec.rotors))
     tilt_idx = [i for i, ch in enumerate(channels) if vt.tilt_mask & (1 << ch)]
-    ka_y = sum(float(t_hover[i]) * math.sin(max_rad) * abs(float(spec.rotors[i].position[1] - cg[1])) for i in tilt_idx) / j[2]
+    ka_y = sum(float(t_hover[i]) * max_rad * abs(float(spec.rotors[i].position[1] - cg[1])) for i in tilt_idx) / j[2]
     return ka_y, vt.tilt_tau
 
 
@@ -681,6 +681,13 @@ def _tricopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=
     return np.array([ka_rp[0], ka_rp[1], ka_y]), np.array([tr, tp, tau_s]), sat, tau_m, 0.0
 
 
+def _yaw_share(share: float, what: str, keys: str) -> float:
+    """The part of the yaw control that holds the torque of the rotor in hover. Above 0.8, not enough is left to control the yaw."""
+    if share > 0.8:
+        raise SpecError(f"{what} cannot control the yaw: the torque of the rotor needs {100 * share:.0f} % of its travel in hover (the limit is 80 %). Check {keys}")
+    return share
+
+
 def _vane_copter_case(spec, b, slope, factors, t_hover, x, j, tau_m, tau_z_rot):
     vn, d_prop = spec.vanes, spec.prop_diameter
     area = vn.area if vn else 0.35 * d_prop**2
@@ -702,7 +709,9 @@ def _vane_copter_case(spec, b, slope, factors, t_hover, x, j, tau_m, tau_z_rot):
         ka = np.array([2 * f_vane * arm_v / j[0], 2 * f_vane * arm_v / j[1], ka_y])
         return ka, np.array([tau_s, tau_s, tau_m]), np.array([act, act, min(room_y, 1.0)]), tau_s, tau_z_rot
     ka = np.array([2 * f_vane * arm_v / j[0], 2 * f_vane * arm_v / j[1], 4 * f_vane * (0.5 * arm_v) / j[2]])
-    return ka, np.array([tau_s, tau_s, tau_s]), np.full(3, act), tau_s, 0.0
+    # the vanes also hold the torque of the one propeller: its reaction moment over the moment of a full command
+    share = _yaw_share(abs(float(b[2] @ t_hover)) / (4 * f_vane * act * (0.5 * arm_v)), "The vanes", "vanes.area_m2, vanes.arm_m and vanes.max_deg")
+    return ka, np.array([tau_s, tau_s, tau_s]), np.array([act, act, act * (1 - share)]), tau_s, 0.0
 
 
 def bicopter_tilts(spec) -> bool:
@@ -716,7 +725,7 @@ def _bicopter_case(spec, b, slope, factors, t_hover, x, cg, j, tau_m, tau_axes=N
     ka_r = float(b[0] @ (slope * factors[:, 0])) / j[0]
     arm_z = float(cg[2] - np.mean([r.position[2] for r in spec.rotors]))  # spec._place_bicopter_rotors: tilt.cg_below_rotors_m at minimum mass
     arm_y = max(float(np.mean([abs(r.position[1] - cg[1]) for r in spec.rotors])), 0.08)
-    ka = np.array([ka_r, float(t_hover.sum()) * math.sin(max_deg) * arm_z / j[1], float(t_hover.sum()) * math.sin(max_deg) * arm_y / j[2]])
+    ka = np.array([ka_r, float(t_hover.sum()) * max_deg * arm_z / j[1], float(t_hover.sum()) * max_deg * arm_y / j[2]])
     room_r = float((np.minimum(x, 1 - x) / np.maximum(np.abs(factors[:, 0]), 1e-9)).min())
     tr = tau_axes[0] if tau_axes is not None else tau_m
     return ka, np.array([tr, tau_s, tau_s]), np.array([min(room_r, 1.0), 1.0, 1.0]), tau_m, 0.0
@@ -820,6 +829,7 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         # one tail rotor for both masses: 3 times the tail thrust of the hover at maximum mass (as sitl._HeliRotor)
         w_max = spec.mass_max * G
         t_tail = h.tail_thrust_max or 3.0 * w_max * math.sqrt(w_max / (2 * RHO * area_disk)) / (omega * FIGURE_OF_MERIT) / tail_arm
+        tail_share = _yaw_share(t_tail_hover / t_tail, "The tail rotor", "heli.tail_thrust_max_n, heli.tail_arm_m and heli.head_rpm")
         ka_y = t_tail * tail_arm / j[2]
         damp_r = moment_per_rad * tau_flap / j[0]
         damp_p = moment_per_rad * tau_flap / j[1]
@@ -844,7 +854,7 @@ def _heli_mass_case(spec: Spec, payload: float, gyro_filter_hz: float, dt: float
         twr,
         (tau_cyclic + tau_loop + tau_filt) / tau_cyclic,
     ])
-    sat = np.array([1.0, sat_p if h.dual_separation else 1.0, 1.0])
+    sat = np.array([1.0, sat_p if h.dual_separation else 1.0, 1.0 if h.dual_separation else 1.0 - tail_share])
     return MassCase(mass, cg, j, hover, h.head_rpm / 60.0, tau_cyclic, 0.0, ka, sat, twr, invariants,
                     tau_axes=tau_axes, damping=damping, ff=ff, tau_flap=flap)
 
@@ -864,6 +874,29 @@ def free_rotor_tau(spec: Spec, prop: Propulsion, props, x) -> float | None:
     plist = [prop] * len(spec.rotors) if props is None else props
     taus = [float(pr.tau(float(pr.omega(pr.duty(xi))))) for r, pr, xi in zip(spec.rotors, plist, x) if r.tau_motor is None]
     return float(np.mean(taus)) if taus else None
+
+
+LAG_REFUSED, LAG_WARNED = (0.15, 6.0), (1 / 3, 3.0)  # motor.tau_s / the value of the model
+
+
+def _lag_ratios(spec: Spec, props, x) -> list[tuple[str, float, float]]:
+    """(key, given time constant, model time constant at the demands x) of the motors with a tau_s in the specification."""
+    if spec.heli is not None or not spec.rotors:
+        return []
+    model = [float(p.tau(float(p.omega(p.duty(xi))))) for p, xi in zip(props, x)]
+    out = [(f"motors[{i}].tau_s", r.tau_motor, model[i]) for i, r in enumerate(spec.rotors) if r.tau_motor is not None]
+    free = [t for r, t in zip(spec.rotors, model) if r.tau_motor is None]
+    if spec.tau_motor is not None and free:
+        out.insert(0, ("motor.tau_s", spec.tau_motor, float(np.mean(free))))
+    return out
+
+
+def _check_lags(spec: Spec, props, x):
+    """A motor lag far from the model gives a tune with no phase margin on the real vehicle."""
+    for name, given, model in _lag_ratios(spec, props, x):
+        if not LAG_REFUSED[0] <= given / model <= LAG_REFUSED[1]:
+            raise SpecError(f"{name} = {given:g} s does not fit this motor and propeller: the model gives {model:.3f} s. The value is the time constant (63 % of a step) "
+                            "in seconds. Remove it, or measure it with a hover log (ardumorph calibrate)")
 
 
 def _check_lengths(spec: Spec):
@@ -904,6 +937,7 @@ def analyze(spec: Spec) -> Vehicle:
 
     prop = propulsion(spec)
     props = _rotor_props(spec, prop)
+    props_model = [replace(p) for p in (props or [prop] * len(spec.rotors))]  # before motor.tau_s changes the rotor inertia
     derate = _coax_derate(spec)
     mass, cg, _ = mass_properties(spec, 0.0)
     b = effectiveness(spec, prop, cg, derate, props)
@@ -938,6 +972,7 @@ def analyze(spec: Spec) -> Vehicle:
         props = plist
     # half of the lowest hover rotor frequency, inside the firmware range; INS_GYRO_FILTER is an integer parameter
     gyro_filter_hz = float(min(max(GYRO_FILTER_MIN, round(0.5 * lo.hover_hz)), GYRO_FILTER_MAX))
+    _check_lags(spec, props_model, lo.hover * factors[:, 3])
     lo = case_fn(spec, prop, factors, derate, 0.0, gyro_filter_hz, props, dt)
     hi = case_fn(spec, prop, factors, derate, spec.mass_max - spec.mass_min, gyro_filter_hz, props, dt)
     arms = [np.linalg.norm(r.position[:2]) for r in spec.rotors]
@@ -986,6 +1021,7 @@ def site_loop_gain(vehicle: Vehicle) -> np.ndarray:
     return np.maximum(air.min.ka / sea.min.ka, air.max.ka / sea.max.ka) * density_correction(spec)
 
 
+ROLL_RATE_MIN = 40.0  # deg/s, steady roll rate at full control travel. The examples have 90 or more
 YAW_STABILITY = 0.02  # 1/rad, yaw moment coefficient per sideslip angle, at least. The examples have 0.04 to 0.08
 
 
@@ -1045,6 +1081,12 @@ def warnings(vehicle: Vehicle) -> list[str]:
                 out.append(f"The stator diameter of {1000 * spec.stator_diameter:g} mm does not fit a propeller of {spec.prop_diameter / 0.0254:g} in. "
                            "Check motor.stator_diameter_mm: a 2212 motor has 22 mm.")
         if spec.rotors and spec.heli is None:
+            base = propulsion(spec)
+            for name, given, model in _lag_ratios(spec, _rotor_props(spec, base) or [base] * len(spec.rotors), vehicle.min.hover * vehicle.factors[:, 3]):
+                if not LAG_WARNED[0] <= given / model <= LAG_WARNED[1]:
+                    out.append(f"{name} = {given:g} s is far from the {model:.3f} s of the model of this motor and propeller. A wrong value gives a tune with almost no phase margin. "
+                               "Remove it if you did not measure it.")
+                    break
             uneven = [b for b in (_balance(vehicle, case) for case in (vehicle.min, vehicle.max)) if b[1] > UNBALANCED or (b[0] > 0.8 and b[1] > 1.15)]
             if uneven:
                 largest, ratio, where = max(uneven)
@@ -1123,6 +1165,10 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append(f"Pitch trim: at AIRSPEED_MIN ({v_min:.1f} m/s) in a 45 deg turn at {'maximum' if heavy >= light else 'minimum'} mass, {need}. "
                        "Move the CG aft (a smaller static margin), give the wing reflex "
                        "or a larger elevator, or set aero.airspeed_min_ms higher.")
+        roll_dps = min(fixedwing.max_roll_rate(vehicle, v_min))
+        if roll_dps < ROLL_RATE_MIN:
+            out.append(f"Low roll control: at AIRSPEED_MIN ({v_min:.1f} m/s), full travel of the ailerons or elevons gives {roll_dps:.0f} deg/s. Less than {ROLL_RATE_MIN:g} deg/s is not "
+                       "sufficient in gusts. Check span_fraction, chord_fraction and max_deg of the surfaces.")
         try:
             alpha = fixedwing._level_aoa(vehicle, vehicle.max.cg, vehicle.max.mass, spec.cruise)
             stiff = fixedwing._aero_stiffness(vehicle, vehicle.max.cg, np.eye(3), spec.cruise, alpha)[2]  # N m per rad

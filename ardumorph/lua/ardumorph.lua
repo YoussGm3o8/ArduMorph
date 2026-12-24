@@ -531,6 +531,7 @@ end
 
 local function update()
     if ENABLE:get() < 1 then
+        for _, s in ipairs(scheduled) do s.last = nil end  -- AutoTune, QuickTune or the user can change the gains: write all of them again later
         return update, 1000
     end
     if quicktune_switch() then  -- switch at tune or save: QuickTune owns the gains (and its save would store our scheduled values)
@@ -592,6 +593,7 @@ local function update()
         gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
         osc_time, osc_level, osc_body, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
         ogs, stick.time, stick.run = new_gyro_state(), 0, 0
+        for _, s in ipairs(scheduled) do s.last = nil end
         lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
         if dynamic_mixer and (cg_loaded[1] ~= 0 or cg_loaded[2] ~= 0) then
             load_factors()
@@ -601,5 +603,10 @@ local function update()
     return update, 1000 / UPDATE_HZ
 end
 
+if ENABLE:get() < 1 then
+    gcs:send_text(4, "ArduMorph is off: AMRF_ENABLE=0, no schedule, no guard")
+elseif OSC:get() > 2 * DATA.osc then
+    gcs:send_text(4, "ArduMorph: AMRF_OSC is high, the guard is off")
+end
 gcs:send_text(6, "ArduMorph adapter loaded")
 return update, 1000

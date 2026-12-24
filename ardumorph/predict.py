@@ -93,6 +93,8 @@ def predict(spec: Spec, model: dict | None = None, iters: int = 300, first_fligh
     """first_flight: a lower loop bandwidth. It keeps more margin when the specification has errors. progress: refer to tune.tune.
     profile: "standard" (45 deg, 6 dB) or "sport" (35 deg, 4.5 dB and less motor-noise weight: faster disturbance rejection,
     hotter motors). Sport needs a calibrated multirotor specification: less margin is safe only with smaller model errors."""
+    if iters < 1:
+        raise ValueError(f"iters must be 1 or more, got {iters}")
     if profile not in tune.PROFILES:
         raise ValueError(f"unknown profile {profile!r}: use {' or '.join(tune.PROFILES)}")
     if profile != "standard":

@@ -31,8 +31,8 @@ ArduMorph computes flight-ready PID gains, harmonic notch filters, VTOL transiti
 
 | Firmware | Vehicle class | Support | Validation |
 |---|---|---|---|
-| **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) | **SITL-verified** (100+ unseen frames) |
-| **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer | **SITL-verified** (`deadcat7`, `tquad`) |
+| **ArduCopter 4.7** | Standard multirotors | All 40 standard matrix frames (Quad, Hexa, Octa, OctaQuad, Y6, DodecaHexa, Deca) | **SITL-verified**: quad, hexa, X8 and Y6. The other frames use the same mixer rules and have no flight |
+| **ArduCopter 4.7** | Custom multirotors | Arbitrary `[[motors]]` layouts with canted axes, heterogeneous props, and `FRAME_CLASS = 17` Lua mixer | **SITL-verified** (`deadcat7`, `tquad` and 100 random layouts of 4 to 8 motors) |
 | **ArduCopter 4.7** | Non-matrix rotorcraft | Tricopter (`class = 7`), SingleCopter (`8`), CoaxCopter (`9`), Bicopter (`10`) | **SITL-verified** (full test flight, 45 deg and 6 dB or more) |
 | **ArduCopter-Heli 4.7** | Helicopters | Traditional single-rotor (`class = 6`) and tandem dual-rotor (`11`) (`arducopter-heli` build) | **SITL-verified**: single rotor and tandem |
 | **ArduPlane 4.7** | Fixed-wing planes | Conventional planes, flying wings, and V-tail aircraft with `[[surfaces]]` | SITL cruise flight with measured roll and pitch margins (`plane`, `flying_wing`); V-tail planes: model-space only |
@@ -61,14 +61,20 @@ Generate a first-flight parameter file, Lua script, and margin report from a TOM
 uv run ardumorph predict examples/quad10.toml --first-flight
 ```
 
-1. Load the parameters and the script over USB: `uv run --extra upload ardumorph upload quad10_ardumorph/ COM3` (or load `ardumorph.param` in Mission Planner and copy `ardumorph.lua` to `APM/scripts` on the SD card).
-2. Check that the `ArduMorph adapter loaded` message appears after the reboot.
-3. Hover **30 s (minimum 25 s airborne)** in AltHold with four crisp roll, pitch, and yaw stick doublets, then calibrate from the `.bin` log:
+> **Remove the propellers before the bench work.** These steps are the short form. Read the [flight test procedure](docs/flight-test.md) before the first flight.
+
+1. Do the usual ArduPilot setup: frame, accelerometer, compass, radio, ESC calibration, battery monitor and failsafes.
+2. Load the parameters and the script over USB: `uv run --extra upload ardumorph upload quad10_ardumorph/ COM3` (or load `ardumorph.param` in Mission Planner and copy `ardumorph.lua` to `APM/scripts` on the SD card).
+3. Check that the `ArduMorph adapter loaded` message appears after the reboot.
+4. With Motor Test, check the order and the direction of each motor. Then install the propellers.
+5. Hover **30 s (minimum 25 s airborne)** in AltHold, at 5 m or higher, without payload, with four crisp roll, pitch, and yaw stick doublets, then calibrate from the `.bin` log:
 
 ```sh
 uv run ardumorph calibrate examples/quad10.toml flight.bin
 uv run ardumorph predict examples/quad10_calibrated.toml
 ```
+
+6. Load the final tune in the same way as in step 2.
 
 ### Generated Outputs
 

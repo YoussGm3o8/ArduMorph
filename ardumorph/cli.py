@@ -41,7 +41,7 @@ def _calibrate(args):
     out, m = calibrate.calibrate(given, args.log)
     new = Path(args.out or path.with_name(f"{path.stem}_calibrated.toml"))
     new.write_text(spec.to_toml(out), encoding="utf-8")
-    print(f"hover throttle {m.hover:.3f}")
+    print(f"hover throttle {m.hover:.3f}, the model gives {physics.at_site(physics.analyze(spec.parse_spec(given))).min.hover:.3f}")
     for i, (axis, ka) in enumerate(zip(("roll", "pitch", "yaw"), m.ka)):
         print(f"{axis} response {ka:.2f} x the model" + (" (not clear)" if m.misfit is not None and m.misfit[i] > calibrate.MISFIT else ""))
     print(f"motor time constant {m.tau:.2f} x the model")

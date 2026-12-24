@@ -351,7 +351,7 @@ tail servo (tricopter)  ka_y = T_tail * sin(servo_max) * |x_tail - x_cg| / I_z
 vane force              f_v  = 0.5 * rho * v_s^2 * A_v * a_v * vane_max,   v_s = sqrt(T_hover / (rho * pi * (D/2)^2))
 vane lift slope         a_v  = 2 * pi * AR / (2 + sqrt(4 + AR^2))
 vane roll and pitch     ka   = 2 * f_v * arm_v / (I_axis * u_act),   u_act = constrain(hover throttle, 0.5, 1)
-bicopter tilt           ka_p = T_hover * sin(tilt_max) * h_cg / I_y,   ka_y = T_hover * sin(tilt_max) * y_arm / I_z
+bicopter tilt           ka_p = T_hover * tilt_max * h_cg / I_y,   ka_y = T_hover * tilt_max * y_arm / I_z   (tilt_max in rad: the servo angle is proportional to the command)
 ```
 
 The SingleCopter and CoaxCopter mixers of the firmware (`AP_MotorsSingle`, `AP_MotorsCoax`) divide the vane commands by `u_act`.

@@ -145,6 +145,14 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
     plant = tune.axis_plants(vehicle, vehicle.min)
     plant_dt = vehicle.dt
     warn: list[str] = []
+    spec = vehicle.spec
+    prefix = "Q_" if spec.wings else ""
+    for key, want in ((f"{prefix}FRAME_CLASS", spec.frame_class or 17), (f"{prefix}FRAME_TYPE", spec.frame_type if spec.frame_class else None)):
+        if want is not None and key in logged and logged[key] != want:
+            warn.append(f"The log has {key} = {logged[key]:g} and the specification gives {want}: is this the log of this vehicle?")
+    volts = "Q_M_BAT_VOLT_MAX" if spec.wings else "MOT_BAT_VOLT_MAX"
+    if spec.heli is None and logged.get(volts, 0) > 0 and abs(logged[volts] / (spec.cells * spec.cell_v_max) - 1) > 0.1:
+        warn.append(f"The log has {volts} = {logged[volts]:g} V and the specification gives {spec.cells * spec.cell_v_max:g} V: check battery.cells")
     if logged.get("FSTRATE_ENABLE", 0.0) >= 1.0:
         # FSTRATE runs the inner rate PID faster than SCHED_LOOP_RATE (400 Hz): never overwrite plant_dt with SCHED_LOOP_RATE.
         log_hz = 1.0 / rate_dt
@@ -394,6 +402,9 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
             raise LogError(f"the {name} in the log does not agree with the specification ({value:.2f} times the model). "
                            "Check the weight, the motor and the propeller, and use a log of a flight without payload")
 
+    if scale is not None and not 0.85 <= scale <= 1.15:
+        m = replace(m, warnings=(*m.warnings, f"the hover throttle was {m.hover:.2f} and the model gives {air.min.hover:.2f}: the calibration changes the thrust to {scale:.2f} times the model. "
+                                 "A payload in this flight or a wrong mass.min_kg gives the same difference, and then the new gains are wrong. Was the payload off? Weigh the vehicle as it flew"))
     if scale is not None:
         out["prop"]["thrust_max_n"] = float(f"{scale * prop.k_t * prop.omega(1.0) ** 2:.4g}")
         if vehicle.props is not None:

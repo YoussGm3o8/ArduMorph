@@ -4,6 +4,8 @@
 
 Each release has a zip for Windows, Linux and macOS. The zip contains the app, a private Python and ArduMorph. You do not install anything else.
 
+The first release is not published yet. Until then, use the command line install below.
+
 1. Download `ardumorph-desktop-<system>.zip` from the [releases](https://github.com/YoussGm3o8/ArduMorph/releases).
 2. Extract the full zip into a new folder. Do not move the app out of this folder: it uses the `python` folder next to it.
 3. Start `ArduMorph`.
@@ -37,8 +39,7 @@ uv run ardumorph --help
 To install PyTorch for surrogate model training or `pymavlink` for SITL/Gazebo verification:
 
 ```sh
-uv sync --extra torch
-uv sync --extra sitl    # or: pip install 'ardumorph[sitl]'
+uv sync --extra torch --extra sitl    # or: pip install ".[torch,sitl]"
 ```
 
 To use ArduMorph from an AI agent, refer to [`ardumorph mcp`](commands.md#mcp).

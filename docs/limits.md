@@ -6,6 +6,7 @@ Every exported tune satisfies these frequency-domain margins over six plant vari
 
 The margins apply to the gains that ardumorph.lua flies at each mass. A helicopter flies one gain set at all masses, so that set meets the full limits at minimum, middle and maximum mass. A motor-only tailsitter tune that touches the ground in the large-disturbance check is an error: ArduMorph writes no files.
 
+- The sport profile has its own limits: `35 deg` and `4.5 dB`.
 - Minimum phase margin: `45 deg` (`25 deg` for cross-mass or cross-airspeed transition checks).
 - Minimum gain margin: `6 dB` (`3 dB` for cross-mass or cross-airspeed transition checks).
 

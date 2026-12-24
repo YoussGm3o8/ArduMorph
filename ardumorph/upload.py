@@ -248,6 +248,48 @@ def _battery_warning(current, values) -> list[str]:
     return []
 
 
+# Parameters that change the loops of a multirotor and that a tune of ArduMorph does not write: what is left of an earlier setup -> 0
+RESET = ("FSTRATE_ENABLE", "ATC_RAT_RLL_FF", "ATC_RAT_PIT_FF", "ATC_RAT_YAW_FF")
+
+
+def _check_firmware(current, values):
+    """Stop before the first set when the tune is for another firmware: the sets that the firmware knows would stay."""
+    plane, heli = "Q_ENABLE" in current, any(name.startswith("H_") for name in current)
+    for_plane = "Q_ENABLE" in values or "RLL_RATE_P" in values
+    for_heli = values.get("FRAME_CLASS") in (6, 11, 13) and not for_plane
+    has, needs = ("ArduPlane" if plane else "ArduCopter-Heli" if heli else "ArduCopter"), ("ArduPlane" if for_plane else "ArduCopter-Heli" if for_heli else "ArduCopter")
+    if ("ATC_RAT_RLL_P" in values or for_plane) and has != needs:
+        raise RuntimeError(f"this tune is for {needs}, and the vehicle has {has}: install the {needs} 4.7 firmware, or connect the right vehicle")
+
+
+def _leftovers(current, values) -> tuple[dict, list[str]]:
+    """({name: 0} of the old parameters that the upload resets, warnings)."""
+    if "ATC_RAT_RLL_P" not in values or values.get("FRAME_CLASS") in (6, 11, 13):
+        return {}, []
+    reset = {name: 0.0 for name in RESET if name not in values and current.get(name, 0) != 0}
+    second = current.get("INS_HNTC2_ENABLE", 0) != 0 and "INS_HNTC2_ENABLE" not in values
+    return reset, ["INS_HNTC2_ENABLE is 1: the tune does not include the delay of a second notch filter. Set it to 0, or look at the margins in the log of the first flight"] * second
+
+
+def _script_state(m, script: str, log) -> list[str]:
+    """The flight controller keeps AMRF_ENABLE = 0 (AutoTune and QuickTune save it) and a high AMRF_OSC (the chirp procedure): with them, a new
+    tune flies with no mass schedule or no oscillation guard. Set both to the values of the script. Returns the warnings."""
+    osc = re.search(r"\bosc\s*=\s*([0-9.]+)", script)
+    wanted, warnings = {"AMRF_ENABLE": 1.0} | ({"AMRF_OSC": float(osc[1])} if osc else {}), []
+    for name, value in wanted.items():
+        m.param_fetch_one(name)
+        ack = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=2.0)
+        was = ack.param_value if ack is not None and _ours(m, ack) else None
+        if was is not None and _same(was, value):
+            continue
+        answer = _set(m, name, value)
+        if answer is None or not _same(answer, value):
+            warnings.append(f"{name} could not be set to {value:g}: do not fly this tune before it has this value")
+        elif was is not None:
+            log(f"{name}: {was:g} -> {value:g} (saved by AutoTune, QuickTune or a chirp test)")
+    return warnings
+
+
 def _reboot(m, device, baud):
     from pymavlink import mavutil
 
@@ -322,12 +364,13 @@ def _put_script(m, script: bytes, log, folders=SCRIPT_DIRS) -> str:
 WAIT = {"Q_FRAME_CLASS": ("Q_TILT_TYPE",)}
 
 
-def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=False) -> dict:
+def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=False, vehicle_id=None) -> dict:
     """Set every parameter of out_dir/ardumorph.param, write out_dir/ardumorph.lua, and reboot. The vehicle must be disarmed.
     The vehicle ends with the script of out_dir, or with none: without out_dir/ardumorph.lua, an old one on the vehicle is removed.
     Before the first set, all parameters of the vehicle go to backup_dir (default out_dir) and the changes go to the log. A folder
     undo_<time> there gets the old values of the changed parameters and the old script: an upload of that folder is the undo.
     After an upload that did not finish, the next one to this vehicle continues its undo folder: the undo goes back to before the first try.
+    vehicle_id: the "vehicle" of the dry run that the user approved. Another board on the same port is an error.
     dry_run: only the backup and the log, nothing is set, no script, no reboot. The result then has the name of the script and "changes": [[name, old or None, new]].
     Returns {"set": n, "script": remote path or None, "removed": remote path of the script that is removed or None, "backup": path or None,
     "undo": path or None, "warnings": [text]}."""
@@ -339,6 +382,8 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
         if m.motors_armed():
             raise RuntimeError("the vehicle is armed: disarm before the upload")
         vehicle, warnings = _known_id(m), []
+        if vehicle_id not in (None, vehicle):
+            raise RuntimeError("this is not the vehicle of the comparison: compare again")
         info = _undo_info(out, warnings.append)
         folder = Path(backup_dir or (out.parent if info else out))
         if info and info["vehicle"] != vehicle:
@@ -368,6 +413,10 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                 current = _list_after_reboot(m, current.keys())
         if info:  # also the values that a failed upload in between changed
             values = {name: value for name, value in kept.items() if name in current} | values
+        else:
+            _check_firmware(current, values)
+            reset, texts = _leftovers(current, values)
+            values, warnings = values | reset, warnings + texts
         backup, changes = _backup(current, folder, log), _changes(current, values)
         warnings += _battery_warning(current, values)
         for name, was, new in changes:
@@ -382,7 +431,7 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
             if removed:
                 log(f"an upload also removes {removed}: this folder has no ardumorph.lua")
             return {"set": 0, "script": "ardumorph.lua" if script is not None else None, "removed": removed, "backup": backup, "undo": None,
-                    "warnings": warnings, "changes": changes}
+                    "warnings": warnings, "changes": changes, "vehicle": vehicle}
         if m.motors_armed():  # before the undo folder: the newest one is for the last upload that set something
             raise RuntimeError("the vehicle is armed: disarm it and upload again")
         path, last = _save_undo(current, values, old_script, script is not None, folder, vehicle, str(out.resolve()) if info else None, failed, kept)
@@ -432,6 +481,11 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                             "for example \"Insufficent memory loading\"")
             log(f"warning: {warnings[-1]}")
         else:
+            if starts and not info:  # an undo brings the old state back
+                state_warnings = _script_state(m, script.decode("utf-8", "replace"), log)
+                warnings += state_warnings
+                for text in state_warnings:
+                    log(f"warning: {text}")
             log("rebooted: the vehicle is ready")
         m.close()
         return {"set": len(values), "script": remote, "removed": removed, "backup": backup, "undo": undo if path.resolve() != out.resolve() else None, "warnings": warnings}

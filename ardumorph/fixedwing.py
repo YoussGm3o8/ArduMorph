@@ -276,6 +276,17 @@ def turn_trim(vehicle: Vehicle, airspeed: float) -> list[float]:
     return [pitch_trim(vehicle, payload, airspeed, BANK_LOAD) for payload in (0.0, vehicle.spec.mass_max - vehicle.spec.mass_min)]
 
 
+def max_roll_rate(vehicle: Vehicle, airspeed: float) -> list[float]:
+    """deg/s, the steady roll rate of a full roll command at minimum and maximum mass. inf without roll surfaces (the tune gives the error)."""
+    out = []
+    for payload in (0.0, vehicle.spec.mass_max - vehicle.spec.mass_min):
+        mass, cg, inertia = mass_properties(vehicle.spec, payload)
+        ka = _surface_effectiveness(vehicle, cg, inertia, airspeed)[0][0]
+        damping = _aero_damping(vehicle, cg, inertia, airspeed, 0.0)[0]
+        out.append(math.degrees(ka / max(damping, 1e-6)) if ka > 0 else math.inf)
+    return out
+
+
 def _airspeed_bounds(vehicle: Vehicle) -> tuple[float, float, float]:
     spec = vehicle.spec
     cruise = spec.cruise

@@ -23,5 +23,6 @@ ArduMorph computes PID rate gains, angle gains, filter settings, and onboard Lua
 
 - [Install ArduMorph](install.md)
 - [Follow the user guide](guide.md)
+- [Do the first flight](flight-test.md)
 - [Write an airframe specification](spec.md)
 - [Configure wings, planes, and VTOLs](wing.md)

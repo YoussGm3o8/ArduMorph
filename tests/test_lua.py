@@ -1413,3 +1413,28 @@ def test_the_script_loads_in_the_memory_that_the_tune_asks_for(name):
     kb = runtime.eval("function(text) collectgarbage() collectgarbage('stop') local before = collectgarbage('count') "
                       "assert(load(text)) return collectgarbage('count') - before end")(p.script)
     assert 1.2 * 1024 * kb < p.values["SCR_HEAP_SIZE"]
+
+
+def test_lua_writes_all_gains_again_after_it_was_off():
+    """With one mass, the script writes a gain only when its own value changes. After QuickTune (AMRF_ENABLE = 0) the gains of QuickTune stayed
+    when the user set AMRF_ENABLE to 1. The same applies after a landing. At its start, the script tells that it is off or has no guard."""
+    d = example("quad10")
+    d["mass"] = {k: v for k, v in d["mass"].items() if k != "max_kg"}
+    p = predict.predict(spec.parse_spec(d), iters=20)
+    init = "state.fw_type = 2\n" + _seed_params(p, plane=False)
+    out = _run_lua(p.script, """
+    state.armed, state.flying = true, true
+    for _ = 1, 50 do update() end
+    local want = state.params["ATC_RAT_RLL_P"]
+    state.params["AMRF_ENABLE"] = 0
+    update()
+    state.params["ATC_RAT_RLL_P"] = 2.5 * want
+    state.params["AMRF_ENABLE"] = 1
+    for _ = 1, 3 do update() end
+    local again = state.params["ATC_RAT_RLL_P"]
+    state.params["ATC_RAT_RLL_P"] = 2.5 * want
+    state.armed, state.flying = false, false
+    for _ = 1, 3 do update() end
+    print(string.format('{"want":%.5f,"again":%.5f,"landed":%.5f}', want, again, state.params["ATC_RAT_RLL_P"]))
+    """, init=init)
+    assert out["again"] == pytest.approx(out["want"], rel=1e-3) and out["landed"] == pytest.approx(out["want"], rel=1e-3)

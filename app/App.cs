@@ -188,7 +188,7 @@ public partial class MainView : UserControl
     readonly WrapPanel stats = new() { Orientation = Orientation.Horizontal, ItemSpacing = 32, LineSpacing = UiTheme.SpaceSm, Margin = new Thickness(UiTheme.SpaceLg, UiTheme.SpaceLg, UiTheme.SpaceLg, 0) };
     (string Label, string Value, string Note)[] statItems = [];  // the key figures of the airframe, above the drawing
     readonly TextBlock about = new() { Classes = { "muted" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.Medium, Text = "Model-space verified only (not yet SITL- or flight-verified for this vehicle class). Bench-verify motor/surface directions and hover cautiously." };
+    readonly TextBlock modelOnlyText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeight.Medium, Text = "This vehicle type has no SITL flight: only the model checked its tune. Check the directions of the motors and the surfaces on the bench, then hover with care." };
     readonly Border modelOnlyBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
     readonly TextBlock facts = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     readonly Border factsBanner = new() { Padding = UiTheme.PadBar, IsVisible = false };
@@ -669,8 +669,8 @@ public partial class MainView : UserControl
 
     static bool CanCalibrate(int cls) => cls != -2;  // planes have no hover
 
-    void UpdateModelOnlyBanner() =>  // helicopters, tricopters, SingleCopters, CoaxCopters, Bicopters and planes fly the SITL test flight
-        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 11 || !string.IsNullOrEmpty(VtolKind()) || fastRate.IsChecked == true;  // "": a plane
+    void UpdateModelOnlyBanner() =>  // the other classes fly in SITL (docs/results.md, section 2)
+        modelOnlyBanner.IsVisible = Frames[FrameIdx].Class is 10 && !string.IsNullOrEmpty(VtolKind()) || fastRate.IsChecked == true;
 
     bool HasField(string path)
     {

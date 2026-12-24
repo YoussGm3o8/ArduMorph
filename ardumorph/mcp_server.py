@@ -235,7 +235,7 @@ def preview_upload(
     files = _files(out_dir)
     r = app.upload(str(Path(out_dir).expanduser()), device, dry_run=True)  # not _short: the user approves these values
     token = secrets.token_hex(4)
-    PREVIEWS[token] = (device, files)
+    PREVIEWS[token] = (device, files, r["vehicle"])
     changes = [[name, *(x if x is None else float(f"{x:.7g}") for x in values)] for name, *values in r["changes"]]  # a float32 has 7 digits
     return {k: r[k] for k in ("script", "removed", "backup", "warnings")} | {"changes": changes, "token": token}
 
@@ -249,10 +249,10 @@ def upload_tune(
     """Set the parameters on the flight controller, write ardumorph.lua and reboot it. The vehicle must be disarmed, with its propellers off.
     "undo" is a folder with the old parameters and the old script. To undo the upload, give this folder as out_dir to preview_upload, then to upload_tune."""
     files = _files(out_dir)
-    if PREVIEWS.get(token) != (device, files):
+    if PREVIEWS.get(token, ())[:2] != (device, files):
         raise ValueError("nothing was set: no preview_upload of these files on this device has this token. Call preview_upload and show the user the changes")
-    del PREVIEWS[token]  # one upload for one preview
-    return {k: v for k, v in app.upload(str(Path(out_dir).expanduser()), device, dry_run=False).items() if k != "changes"}
+    vehicle = PREVIEWS.pop(token)[2]  # one upload for one preview
+    return {k: v for k, v in app.upload(str(Path(out_dir).expanduser()), device, dry_run=False, vehicle=vehicle).items() if k != "changes"}
 
 
 def server() -> MCPServer:

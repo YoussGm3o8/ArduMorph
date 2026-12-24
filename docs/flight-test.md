@@ -47,7 +47,7 @@ This tune has more margin than the final tune. Thus small errors in the specific
 
 1. Install the propellers.
 2. Select ALT_HOLD.
-3. Arm the vehicle and take off to 2 m to 5 m.
+3. Arm the vehicle and take off to 5 m or higher. The calibration refuses a hover below 3 m: the ground changes the thrust.
 4. Hover for **30 seconds (minimum 25 seconds airborne)**. The Lua script starts with the maximum-mass gains. After approximately 3 seconds of steady hover, it uses the minimum-mass gains.
 5. Move the roll stick quickly from side to side, approximately half way, four times. Do the same with pitch, then with yaw.
 6. Hover for a few seconds, then land.
@@ -107,7 +107,7 @@ In SITL, AutoTune from the ArduMorph gains gave 1.3 to 2.0 times the disturbance
 The settle time after a payload drop increased from 0.3 to 0.8 s to 1.0 to 2.5 s. In three of nine test flights, the vehicle touched the ground in a chirp.
 To use the ArduMorph gains again, set `AMRF_ENABLE` to 1 and restart.
 
-QuickTune (the applet `VTOL-quicktune.lua` with `QUIK_ENABLE`, or the `QWIK_ENABLE` of ArduPlane) also writes the rate gains, and its save stores them. The script saves `AMRF_ENABLE = 0` when you are armed and flying, `QUIK_ENABLE` or `QWIK_ENABLE` is 1 or more, and its RC switch is at the tune or save position. Switch low gives no change. The gains that QuickTune saved then stay. To use the ArduMorph gains again, set `AMRF_ENABLE` to 1: they replace the QuickTune gains. Set `QUIK_RC_FUNC` to an option other than 300: the feel dial uses 300, and a dial that is not low looks like the tune switch.
+QuickTune (the applet `VTOL-quicktune.lua` with `QUIK_ENABLE`, or the `QWIK_ENABLE` of ArduPlane) also writes the rate gains, and its save stores them. The script saves `AMRF_ENABLE = 0` when you are armed and flying, `QUIK_ENABLE` or `QWIK_ENABLE` is 1 or more, and its RC switch is at the tune or save position. Switch low gives no change. The gains that QuickTune saved then stay. To use the ArduMorph gains again, set `AMRF_ENABLE` to 1. The script then writes all of its gains again. Set `QUIK_RC_FUNC` to an option other than 300: the feel dial uses 300, and a dial that is not low looks like the tune switch.
 
 ## 5. Payload flight
 
