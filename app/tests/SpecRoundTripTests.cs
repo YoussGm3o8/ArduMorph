@@ -748,6 +748,41 @@ public class SpecRoundTripTests
     }
 
     [AvaloniaFact]
+    public async Task ATuneOfTheOldOptionsOrTheOldAirframeCannotBeUploaded()
+    {
+        var root = RepoRoot();
+        var prevTuner = App.Tuner;
+        MainView? view = null;
+        Action during = () => { };
+        App.Tuner = (name, _, _, _, _) =>
+        {
+            during();
+            return Task.FromResult(name == "upload" ? """{"result":{"set":0,"script":null,"warnings":[],"vehicle":"a1","changes":[]}}""" : """{"result":null,"error":"stub"}""");
+        };
+        view = new MainView(autoCheck: false);
+        try
+        {
+            Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quad10.toml"))));
+            var files = JsonNode.Parse("""{"ardumorph.param":"ATC_RAT_RLL_P,0.1\n"}""")!.AsObject();
+            during = () => view.SetFieldForTest("mass.min_kg", "1.7");  // the parameter list of the vehicle takes some seconds
+            await view.InvokeCompareForTest("COM3", files);
+            Assert.Null(view.UploadButtonForTest);
+            Assert.Contains("changed during the comparison", view.ResultTextForTest);
+            during = () => view.SetFirstFlightForTest(!view.FirstFlightCheckedForTest);
+            await view.InvokeTuneForTest();
+            Assert.Contains("Tune options changed during tuning", view.ResultTextForTest);
+            during = () => { };
+            await view.InvokeCompareForTest("COM3", files);
+            Assert.Equal("Upload to COM3", view.UploadButtonForTest);
+        }
+        finally
+        {
+            App.Tuner = prevTuner;
+            view.StopTimers();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task AnEditDuringATuneLeavesTheMessageInView()
     {
         var root = RepoRoot();
@@ -1121,7 +1156,7 @@ public class SpecRoundTripTests
             Assert.Contains("Phase margin: 40° (min 35°)", view.SafetyTextForTest);  // the sport floor, not 45 deg
             Assert.Contains("Gain margin: 5.0 dB (min 4.5 dB)", view.SafetyTextForTest);
             view.SetFirstFlightForTest(true);
-            Assert.Equal("Tune again", view.TuneButtonTextForTest);  // after a tune
+            Assert.Equal("First-flight tune", view.TuneButtonTextForTest);  // the sport tune is gone: it is not what the options say
             await view.InvokeTuneForTest();
             Assert.Equal("standard", profile);
             view.SetFrameByClassForTest(6);

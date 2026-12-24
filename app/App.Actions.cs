@@ -351,14 +351,15 @@ public partial class MainView
         var vanesOrTilt = cls is 8 or 9 or 10;
         var isTiltrotor = string.Equals((string?)Get(d, "vtol.type"), "tiltrotor", StringComparison.Ordinal);
         var first = firstFlight.IsChecked == true;
-        var mine = edits;
+        var mine = (edits, optionChanges);
         outputDrawer.IsVisible = true;
         result.Text = "Computing tune…";
         var profile = sport.IsChecked == true ? "sport" : "standard";
         var (r, problem, wrong) = await LongAsk("tune", [d, JsonValue.Create(first), model == null ? null : JsonValue.Create(model), JsonValue.Create(profile)], true);
-        if (mine != edits) problem = "Airframe changed during tuning. Run tune again.";
+        var stale = mine != (edits, optionChanges);
+        if (stale) problem = $"{(mine.edits != edits ? "Airframe" : "Tune options")} changed during tuning. Run tune again.";
         else if (r == null) MarkWrong(problem, wrong);  // some limits are in the tune only
-        if (r == null || mine != edits) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
+        if (r == null || stale) { outputDrawer.IsVisible = true; result.Text = problem; return; }  // an edit closed the drawer
 
         var factor = (double?)r["factor"] ?? 1.0;
         marginWarn = r["disturbance"] is JsonObject checkedDist && checkedDist["ok"]?.GetValue<bool>() != true;
@@ -536,6 +537,7 @@ public partial class MainView
         var (r, problem) = await Long("train", [JsonValue.Create((int)count), JsonValue.Create((long)start), JsonValue.Create(path)]);
         if (r == null) { trained.Text = problem; return; }
         model = (string)r["path"]!;
+        TuneOptionChanged();
         trained.Text = $"Active model: {model}";
     }
 
@@ -544,6 +546,7 @@ public partial class MainView
         var picked = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [new("ArduMorph model") { Patterns = ["*.npz"] }] });
         if (picked.Count == 0 || picked[0].TryGetLocalPath() is not string path) return;
         model = path;
+        TuneOptionChanged();
         trained.Text = $"Active model: {path}";
     }
 

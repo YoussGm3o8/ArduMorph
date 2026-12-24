@@ -148,7 +148,7 @@ public partial class MainView : UserControl
     string? model, lastReport, lastSummary;
     bool loading, darkMode, explicitMotors, showingReport, calibratedFromLog;
     readonly bool autoCheck;
-    int round, edits, selected = -1;
+    int round, edits, optionChanges, selected = -1;  // optionChanges: gentle, sport and the model file, which a tune also depends on
     CancellationTokenSource stopping = new();
     CancellationTokenSource? checkCts;
 
@@ -822,11 +822,11 @@ public partial class MainView : UserControl
             "Fills chemistry, cells, capacity, rating, mass and size. Data from FPV-DB (fpv-db.com, CC BY 4.0) and OpenCopterCalc (MIT). A LiPo C rating from a shop is often a burst rate.");
         foreach (var (box, part) in new[] { (motorCatalog, "motor"), (propCatalog, "propeller"), (batteryCatalog, "battery") })
             TellMisses(box, part);
-        firstFlight.IsCheckedChanged += (_, _) => UpdateTuneButtonLabel();
+        firstFlight.IsCheckedChanged += (_, _) => TuneOptionChanged();
         sport.IsCheckedChanged += (_, _) =>
         {
             if (sport.IsChecked == true) firstFlight.IsChecked = false;
-            UpdateTuneButtonLabel();
+            TuneOptionChanged();
         };
         for (var i = 0; i < Fields.Length; i++)
         {

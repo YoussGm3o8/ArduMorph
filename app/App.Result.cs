@@ -37,6 +37,19 @@ public partial class MainView
 
     static TabItem Tab(string header) => new() { Header = header, FontSize = 15, FontWeight = FontWeight.SemiBold, MinHeight = 36, Padding = new Thickness(UiTheme.SpaceMd, 0) };
 
+    // The tune on view is for the old options: a user who then exports it gets other gains than the options say.
+    void TuneOptionChanged()
+    {
+        optionChanges++;
+        if (renderTune != null && !loading)
+        {
+            result.Text = "";
+            outputDrawer.IsVisible = false;
+            ClearTune();
+        }
+        else UpdateTuneButtonLabel();
+    }
+
     void ClearTune()
     {
         renderTune = null;
@@ -453,10 +466,12 @@ public partial class MainView
     // files: name -> text, or the path of an undo folder. undoes: the time of the upload that this one undoes
     async Task CompareWith(string device, JsonNode files, string? undoes = null)
     {
+        var mine = (edits, optionChanges);
         outputDrawer.IsVisible = true;
         result.Text = $"Reading the parameters of {device}…";
         var (r, problem) = await Long("upload", [files.DeepClone(), JsonValue.Create(device), JsonValue.Create(true)], steps: false);
         outputDrawer.IsVisible = true;
+        if (undoes == null && mine != (edits, optionChanges)) { result.Text = "Airframe or tune options changed during the comparison. Run tune again."; return; }
         result.Text = r == null ? $"No comparison with {device}: {problem}" : ChangesText(r, device, undoes);
         var vehicle = r?["vehicle"]?.DeepClone();  // the board of this list: another one on the same port is an error
         uploadNow = () => UploadTo(device, files, undoes, vehicle);
