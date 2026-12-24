@@ -236,21 +236,23 @@ The plant gets the servo pulses only, so the firmware does the mixing. The table
 
 | Vehicle | Flight | Phase margin | Gain margin |
 |---|---|---:|---:|
-| `heli_tandem`, tune of 2026-12-22 | both masses, calm | **19.5 deg** | **3.1 dB** |
-| `heli_tandem`, new tune, calibrated from one hover | both masses, gusts, HELI_SEEDS | HELI_PM deg | HELI_GM dB |
-| `heli500`, calibrated from one hover | both masses, gusts, 2 seeds | HELI5_PM deg | HELI5_GM dB |
-| `tailsitter`, hover | maximum mass, calm | 50.5 deg | 15.7 dB |
-| `tailsitter`, hover | maximum mass, gusts | 45.5 deg | 10.3 dB |
-| `tailsitter`, cruise at 17.4 m/s | maximum mass, calm | 64.1 deg | 19.1 dB |
-| `tailsitter`, cruise at 17.4 m/s | maximum mass, gusts | 64.5 deg | 8.7 dB |
+| `heli_tandem`, tune before this fix | both masses, calm | **19.5 deg** | **3.1 dB** |
+| `heli_tandem`, new tune, calibrated from one hover | both masses, gusts, 4 seeds | 55.4 deg | 10.4 dB |
+| `heli500`, calibrated from one hover | both masses, gusts, 2 seeds | 58.6 deg | 9.2 dB |
+| `tailsitter`, hover | maximum mass, calm | 66.4 deg | 15.9 dB |
+| `tailsitter`, hover | maximum mass, gusts, 3 seeds | 53.2 deg | 8.5 dB |
+| `tailsitter`, cruise at 18 m/s | maximum mass, calm | 63.3 deg | 19.3 dB |
+| `tailsitter`, cruise at 18 m/s, roll only | maximum mass, gusts, 3 seeds | 62.2 deg | 15.6 dB |
+
+In gusts, the noise hid the pitch chirp of the cruise on all three seeds. The pitch margin in cruise is thus from calm air only.
 
 - **Tandem helicopter.** The old model had three faults. The pitch authority did not follow `H_DCP_SCALER` and the travel of the collective. The blade flap was not in the yaw lag. The roll had one lag in place of a servo and a flap.
-- **Elevons in the propeller wash.** ArduPlane moves the elevons with the hover pitch and yaw outputs. On the biplane of `tandem.toml` with elevons, the wash increases the yaw authority 2.7 times. A tune without the wash had 34.6 deg of yaw phase margin in SITL. A tune with it had 47.2 deg.
-- **Transitions of `tailsitter`.** The forward transition loses 2.3 m in calm air and 2.8 m in gusts. The back transition climbs 1.2 m. Before the new `Q_TAILSIT_THR_VT`, it climbed 4.0 m. The firmware ends the back transition on its time limit ("Transition VTOL done, timeout").
-- **Pitch trim.** A test vehicle with its CG too far forward held its elevons at the stop. The trim check gave 62 % of the travel, because it did not include the lift that raised elevons take away. The new check gives 116 %, and the report has a warning.
+- **Elevons in the propeller wash.** ArduPlane moves the elevons with the hover pitch and yaw outputs. On the biplane of `tandem.toml` with elevons, the wash increases the yaw authority 2.7 times. A tune without the wash had 34.6 deg of yaw phase margin in SITL. With the wash, and a D gain for the lag of the elevons, `tailsitter` has 64 to 67 deg.
+- **Transitions of `tailsitter`.** The forward transition loses 1.5 m in calm air and 2.6 to 4.8 m in gusts. The back transition climbs 1.6 m in calm air and 2.5 m or less in gusts. Before the new `Q_TAILSIT_THR_VT`, it climbed 4.0 m. The firmware ends the back transition on its time limit ("Transition VTOL done, timeout").
+- **Pitch trim.** A test vehicle with its CG too far forward held its elevons at the stop. The trim check gave 62 % of the travel, because it did not include the lift that raised elevons take away. The new check finds that the wing stalls before the elevons can hold the trim, and the report has a warning.
 - **Climb damping of the helicopter plant.** It was approximately 30 times too high: the inflow factor was not in the formula. The margins of `heli500` stay above the limits with the correct value.
 - **Limits of this test.** The rear rotor does not fly in the wash of the front rotor. The random plants of the helicopters have errors in the inertia, but not in the thrust. The wash adds force on the control surfaces only, not on the wing.
-- Commands: `python bench/flights.py --set frames --vehicles heli_tandem,heli500 --method calibrated --plant gust --seeds 0,1 --out runs/heli`, `python bench/flights.py --set wings --vehicles tailsitter --method cruise --plant calm,gust --seeds 0,1 --out runs/ts` and `ardumorph sitl examples/tailsitter.toml`.
+- Commands: `python bench/flights.py --set frames --vehicles heli_tandem,heli500 --method calibrated --plant gust --seeds 0,1,2,3 --out runs/heli`, `python bench/flights.py --set wings --vehicles tailsitter --method cruise --plant calm,gust --seeds 0,1 --out runs/ts` and `ardumorph sitl examples/tailsitter.toml`. Data: `docs/data/tandem-tailsitter-flights-2026-12-23.csv`.
 
 Forward flight in the SITL plant, ArduPlane 4.7.3, 2026-12-18. Chirps on the roll and pitch surface commands in CRUISE (0.1 to 20 Hz, 3 deg), calm air.
 Each cell gives minimum / maximum mass. "Before" is the tune before the pitch model fix of the same day, on the same vehicle. The roll gains did not change.
