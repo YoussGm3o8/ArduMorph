@@ -1475,6 +1475,26 @@ def test_lua_guard_level_does_not_start_from_a_spike_at_the_lift_off():
     assert out["gr"] < 1
 
 
+@pytest.mark.parametrize("steady", [12, 28, 32, 40])
+def test_lua_guard_learns_a_high_steady_slew_rate(steady):
+    """The level had a cap at its start, and it learns only below 3 times itself: with a steady slew rate of 32 it stayed at 10, and a gust cut the roll to 0.32."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=40)
+    out = _run_lua(p.script, """
+    state.armed, state.flying = true, false
+    update()
+    state.flying, state.throttle, state.gyro_len, state.srate = true, 0.35, 0.02, {%g, 0.2, 0.2}
+    for _ = 1, 25 * 30 do update() end
+    local level = state.logs[#state.logs].vals[10]
+    for i = 1, 25 * 10 do
+        local t = 2 * math.pi * i / 25
+        state.gyro_dc = 0.2 * math.sin(2.0 * t) + 0.2 * math.sin(1.3 * t + 1) + 0.1 * math.sin(3.1 * t)
+        update()
+    end
+    print(string.format('{"gust":%%.3f,"level":%%.2f}', state.logs[#state.logs].vals[3], level))
+    """ % steady, init="state.fw_type = 2\n" + _seed_params(p, plane=False))
+    assert out["gust"] == 1 and out["level"] == pytest.approx(steady, rel=0.02)
+
+
 def test_lua_a_landing_with_the_script_off_still_ends_the_flight():
     """AutoTune sets AMRF_ENABLE = 0 in the air. The landing then did not clear the CG trim of the mixer: the next flight started with it."""
     d = example("quad10")

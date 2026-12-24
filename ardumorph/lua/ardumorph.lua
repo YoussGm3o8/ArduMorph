@@ -204,6 +204,7 @@ local function new_gyro_state()  -- per axis of the attitude controller unless n
             raw = zeros(),  -- (rad/s)^2, mean square AC body rate
             power = zeros(),  -- (rad/s)^2, raw, but 0 during a manoeuvre and until it ends
             level = {},  -- (rad/s)^2, power in normal flight, learned like osc_level
+            first = {}, first_time = {},  -- lowest slew rate since the start of osc_level, and s of quiet flight since then
             wind = {},  -- slew rate of each axis in a gust, until osc_level has a value from quiet flight
             buf = {},  -- body rate in the frame of the attitude controller
             fast = 0,  -- (rad/s)^2, 0.2 s mean square AC body rate of all axes, for the fast trip and the movement test
@@ -402,8 +403,15 @@ local function update_guard(flying)
             if osc_flying >= OSC_WARMUP and quiet then
                 if osc_level[axis] == nil then
                     osc_level[axis] = math.min(value, 2 * OSC:get())  -- the first value can be a spike of the lift-off
+                    ogs.first[axis], ogs.first_time[axis] = value, 0
                 elseif value < limit then  -- an oscillation under the body-rate gate of quiet flight does not become the level
                     osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
+                end
+                if ogs.first[axis] then  -- a spike decays in 1 s: the lowest value of 2 s is the steady slew rate of this vehicle, also when it is high
+                    ogs.first[axis], ogs.first_time[axis] = math.min(ogs.first[axis], value), ogs.first_time[axis] + DT
+                    if ogs.first_time[axis] >= 2 then
+                        osc_level[axis], ogs.first[axis] = math.max(osc_level[axis], ogs.first[axis]), nil
+                    end
                 end
                 -- a gyro oscillation under the body-rate gate of quiet flight does not become the level
                 -- the first value (after 0.5 s of calm) starts the level (as osc_level), whatever its size: hover vibration of 4.5 deg/s RMS is above the floor

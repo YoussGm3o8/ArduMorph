@@ -1,5 +1,6 @@
 """Short flights in ArduCopter and ArduPlane SITL. Run with: pytest -m sitl (needs ARDUMORPH_SITL_BIN)."""
 
+import json
 import math
 import tomllib
 from dataclasses import replace
@@ -84,6 +85,7 @@ def test_a_tandem_helicopter_and_a_surface_tailsitter_fly_quick_sticks(name):
             s.pump(1.5)
         s.pump(3)
         end, alt = s.sim_time, s.alt
+        assert json.dumps(s.lowest < 2.0) == "false"  # a NumPy value here stopped the result file of a wing flight
         s.land()
         att = logs.read(s.log_path(), ["ATT"])["ATT"]
     w = (att["t"] >= start) & (att["t"] <= end)

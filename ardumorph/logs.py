@@ -288,7 +288,7 @@ def margins(loop) -> tuple[float, float]:
     """Phase margin (deg) and gain margin (dB) of a measured open-loop response.
 
     The gain margin is infinite when the response does not cross -180 deg in the measured band.
-    A margin is NaN (not measured) when noise hides the crossing that sets it: a frequency with low coherence is NaN.
+    A margin is NaN (not measured) when noise hides the crossing that sets it, or the top of the band: a frequency with low coherence is NaN.
     """
     if np.isfinite(loop).sum() < 2:
         raise NoCrossover("noise hides the measured band: the coherence is too low")
@@ -298,7 +298,7 @@ def margins(loop) -> tuple[float, float]:
     if min(pm[0], near_pm[0]) >= 180.0:
         raise NoCrossover("the measured band has no gain crossover: the chirp band does not cover the loop crossover")
     return (float(pm[0]) if near_pm[0] > pm[0] - 1e-9 else math.nan,
-            math.nan if near_gm[0] < min(gm[0], 60.0) - 1e-9 else float(gm[0]) if gm[0] < 60.0 else math.inf)
+            math.nan if near_gm[0] < min(gm[0], 60.0) - 1e-9 else float(gm[0]) if gm[0] < 60.0 else math.inf if np.isfinite(loop[-1]) else math.nan)
 
 
 RATE_BAND = np.radians(2.0)  # rad/s: smallest rate error band of settle_time

@@ -251,3 +251,14 @@ def test_a_log_that_ends_in_the_oscillation_did_not_settle():
     t = np.arange(0, 12, 0.01)
     rate = np.where(t > 10, 1.0, 0.0)
     assert logs.settle_time(logs.AxisData(t, 0 * t, rate, 0 * t, 0 * t), 10.0) == math.inf
+
+
+def test_noise_at_the_top_of_the_chirp_band_hides_the_gain_margin():
+    """All frequencies above 6 Hz are hidden: nothing shows if the response crosses -180 deg there. The margin was infinite."""
+    s = 2j * np.pi * np.geomspace(0.4, 40, 100)
+    loop = 30 * (1 + 2 / s) / (s * (0.04 * s + 1)) * np.exp(-0.012 * s)
+    pm, gm = logs.margins(loop)
+    assert gm == pytest.approx(8.5, abs=0.2)
+    loop[np.abs(s) > 2 * np.pi * 6] = np.nan
+    low, hidden = logs.margins(loop)
+    assert low == pytest.approx(pm, abs=0.1) and math.isnan(hidden)
