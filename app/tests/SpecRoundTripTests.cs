@@ -195,6 +195,21 @@ public class SpecRoundTripTests
         Assert.True(view.Load(calibrated));
         Assert.False(view.FirstFlightCheckedForTest);
 
+        // A calibrated helicopter, vane or tilt frame has no motor.tau_s: the mark of `calibrate` tells it, also when the file opens again.
+        var bicopter = LoadTomlAsJson(root, Path.Combine(root, "examples", "bicopter.toml"));
+        bicopter["calibrated"] = true;
+        bicopter["prop"]!["thrust_max_n"] = 15.0;
+        bicopter["mass"]!["inertia_kgm2"] = new JsonArray(0.02, 0.02, 0.03);
+        Assert.True(view.Load(bicopter));
+        Assert.False(view.FirstFlightCheckedForTest);
+        Assert.True((bool)view.Read().Spec!["calibrated"]!);
+        view.SetFieldForTest("motor.kv", "700");
+        var edited = view.Read().Spec!;
+        Assert.Null(edited["prop"]!["thrust_max_n"]);  // measured with the old motor
+        Assert.Null(edited["mass"]!["inertia_kgm2"]);
+        Assert.Null(edited["calibrated"]);
+        Assert.True(view.FirstFlightCheckedForTest);
+
         // A winged spec switched to SingleCopter or CoaxCopter loses its wings (no QuadPlane 8/9).
         Assert.True(view.Load(LoadTomlAsJson(root, Path.Combine(root, "examples", "quadplane.toml"))));
         view.SetFrameByClassForTest(8);
@@ -1366,7 +1381,7 @@ public class SpecRoundTripTests
             "motors": [{"index": 3, "diameter_in": 14, "kv": 420}]
         }
         """)!.AsObject();
-        Assert.True(view.Load(tri));
+        Assert.True(view.Load(tri.DeepClone().AsObject()));  // Load changes its argument
         await view.InvokeCheckForTest();
         Assert.Equal([(1, "A"), (2, "B"), (4, "D")], view.ShownMotorsForTest);
 
@@ -1382,6 +1397,17 @@ public class SpecRoundTripTests
         Assert.Equal(14.0, AsDouble(motors[2]!["diameter_in"]), 4);
         Assert.Equal(420.0, AsDouble(motors[2]!["kv"]), 4);
         Assert.Null(motors[2]!["index"]);
+
+        // A new size without a check: the positions of the last check are those of the old size.
+        Assert.True(view.Load(tri.DeepClone().AsObject()));  // Load changes its argument
+        await view.InvokeCheckForTest();
+        view.SetFieldForTest("frame.size_m", "900");
+        view.SetFrameByClassForTest(0);
+        Assert.Equal("Tricopter", view.FrameNameForTest);
+        Assert.Contains("did not change", view.FactsForTest);
+        await view.InvokeCheckForTest();
+        view.SetFrameByClassForTest(0);
+        Assert.Equal("Custom layout", view.FrameNameForTest);
     }
 
     [AvaloniaFact]

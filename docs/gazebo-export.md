@@ -95,7 +95,7 @@ The motors of a tiltrotor tilt with their mounts in Gazebo. The control surfaces
 
     ```sh
     ~/ardumorph-sitl/ardupilot/build/sitl/bin/arducopter \
-      --model JSON --speedup 1 -I0 \
+      --model JSON --speedup 1 -I0 --home -35.363262,149.165237,0,0 \
       --defaults ~/ardumorph-sitl/ardupilot/Tools/autotest/default_params/copter.parm,quad10.param
     ```
 
@@ -105,7 +105,7 @@ The motors of a tiltrotor tilt with their mounts in Gazebo. The control surfaces
 
     ```sh
     ~/ardumorph-sitl/ardupilot/build/sitl/bin/arducopter \
-      --model JSON --speedup 1 -I0 \
+      --model JSON --speedup 1 -I0 --home -35.363262,149.165237,0,0 \
       --defaults ~/ardumorph-sitl/ardupilot/Tools/autotest/default_params/copter.parm,quad10.param,quad10_ardumorph/ardumorph.param
     ```
 
@@ -115,7 +115,8 @@ The motors of a tiltrotor tilt with their mounts in Gazebo. The control surfaces
 - **Rotors:** Each rotor link has `izz` equal to `rotor_inertia` and two `LiftDrag` blades calibrated to static thrust `k_t * omega^2` and reaction torque `k_q * omega^2`. The blade angle comes from the propeller pitch: the thrust is zero at the same airspeed as in `ardumorph sitl` for a vehicle with a wing. For a vehicle without a wing, `ardumorph sitl` has no such loss, so Gazebo has less thrust in a fast climb. The `ArduPilotPlugin` velocity controller uses the motor resistance, `kv`, battery voltage, and no-load current to match steady speed and rotor lag.
 - **Wings and control surfaces:** Each wing uses a `LiftDrag` system with the Helmbold lift slope, 15 deg stall angle, and induced drag. Two plates at 45 deg to the flight direction have the drag of the body and `cd0` of the wings. This drag is correct to an angle of attack of 45 deg. In sideslip and in backward flight it is too low. After the stall, the lift decreases in a straight line to zero at 90 deg. This is less lift than a real wing has at 45 deg (0.4 against about 1 for `tandem`). Control surfaces use position-controlled joints linked to `LiftDrag`. Planes use 3-point tricycle landing gear with a 5 deg nose-up static pitch attitude. Flying wings (elevons, no tail) use taildragger gear with an 8 deg nose-up static pitch attitude.
 - **Tiltrotors and non-matrix rotorcraft:** Tilted rotors and tricopter tail yaw servos mount on revolute joints. Each joint is the first-order servo lag of the specification (damping = P x tau_s), on a light link.
-- **Helicopters:** The export uses H1 non-CCPM swashplate mixing (`H_SW_TYPE = 1`) with an effective-height two-axis cyclic gimbal, a variable-pitch collective main rotor, and a variable-pitch tail rotor. This is a physics approximation of blade flapping and hub stiffness.
+- **Control surfaces:** Each hinge is the first-order servo lag of the specification.
+- **Helicopters:** The export uses H1 non-CCPM swashplate mixing (`H_SW_TYPE = 1`) with an effective-height two-axis cyclic gimbal, a variable-pitch collective main rotor, and a variable-pitch tail rotor. This is a physics approximation of blade flapping and hub stiffness. The main rotor has the drag torque of the hover, and a damping moment is the lag of the disk behind the body. In a check flight, `heli500` with its ArduMorph tune held its attitude within 0.3 deg.
 - **Tailsitters:** The model spawns in hover attitude with its rotors vertical. The IMU and `modelXYZToAirplaneXForwardZDown` rotate by the wing incidence so ArduPlane sees the fixed-wing frame.
 
 ## Supported vehicle kinds
@@ -124,6 +125,7 @@ The motors of a tiltrotor tilt with their mounts in Gazebo. The control surfaces
 |---|---|
 | Matrix multirotors (standard and custom `FRAME_CLASS = 17`) | Supported. Custom frames require `ardumorph.lua` for the mixer. |
 | Tricopters (`FRAME_CLASS = 7`), Bicopters (`10`) | Supported. Each yaw or tilt joint is the first-order servo lag of the specification, on a light link. |
+| Bicopter tailsitters without tilt servos (`Q_FRAME_CLASS = 10`) | Not supported: the elevons have no propeller wash in Gazebo, and only they pitch the vehicle in hover. Use `ardumorph sitl`. |
 | SingleCopters (`FRAME_CLASS = 8`), CoaxCopters (`9`) | Not supported: the Gazebo `LiftDrag` system has no rotor downwash, so the vanes give no force in hover. Use `ardumorph sitl`. |
 | Single-rotor helicopters (`FRAME_CLASS = 6`) | Supported with `arducopter-heli` (H1 swashplate and cyclic-gimbal approximation). |
 | Tandem helicopters (`FRAME_CLASS = 11`) | Not supported: the export has one rotor head. |

@@ -259,7 +259,7 @@ def load_spec(path) -> Spec:
 
 
 KEYS = {
-    "spec": {"name", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero",
+    "spec": {"name", "calibrated", "frame", "mass", "battery", "motor", "prop", "esc", "motors", "wing", "wings", "aero",
              "surfaces", "vtol", "heli", "vanes", "yaw_servo", "tilt", "controller", "site"},
     "site": {"altitude_m", "temperature_c"},
     "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "airfoil", "zero_lift_deg", "cl_max", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
@@ -999,6 +999,8 @@ def parse_spec(d: dict, default_name: str = "vehicle") -> Spec:
     telemetry = d.get("esc", {}).get("telemetry", False)
     if not isinstance(telemetry, bool):
         raise SpecError("esc.telemetry must be true or false")
+    if not isinstance(d.get("calibrated", False), bool):
+        raise SpecError("calibrated must be true or false")
 
     inch = 0.0254
     rotors = _parse_rotors(motors, prop, motor)

@@ -401,7 +401,7 @@ local function update_guard(flying)
             local ac_limit = math.max(ac_min * ac_min, OSC_RATIO * OSC_RATIO * (ogs.level[axis] or 0))
             if osc_flying >= OSC_WARMUP and quiet then
                 if osc_level[axis] == nil then
-                    osc_level[axis] = value
+                    osc_level[axis] = math.min(value, 2 * OSC:get())  -- the first value can be a spike of the lift-off
                 elseif value < limit then  -- an oscillation under the body-rate gate of quiet flight does not become the level
                     osc_level[axis] = osc_level[axis] + DT / OSC_TC * (value - osc_level[axis])
                 end
@@ -468,11 +468,18 @@ local function update_cg(steady)
     end
 end
 
+-- QuickTune writes the rate gains while its RC switch is at tune (and saves them at save): the applet VTOL-quicktune.lua (QUIK_, option
+-- QUIK_RC_FUNC, default 300 as the dial) and the QWIK_ of ArduPlane (option 181). Another script adds its table after ours loads: bind late, retry every 2 s.
+-- dial: position of the feel dial, 0 = gentle, 1 = tuned
+local quicktune = {tick = 0, dial = 1, {"QUIK_ENABLE", "QUIK_RC_FUNC", 300}, {"QWIK_ENABLE", nil, 181}}
+
 local function apply()
-    local dial = 1
-    if dial_channel then
-        dial = (dial_channel:norm_input_ignore_trim() + 1) / 2  -- 0 = gentle, 1 = tuned
+    if dial_channel and rc:has_valid_input() then  -- without RC input the channel reads low: the dial stays where it was
+        local q = quicktune[1]
+        local shared = q.enable and (q.enable:get() or 0) >= 1 and (q.func and q.func:get() or q[3]) == DIAL_OPTION  -- the switch of QuickTune, not a dial
+        quicktune.dial = shared and 1 or (dial_channel:norm_input_ignore_trim() + 1) / 2
     end
+    local dial = quicktune.dial
     local k, f = segment()
     -- a lift-off that the script did not see (enabled in flight) gets no takeoff gains
     airborne = not arming:is_armed() and -1 or lifted and (airborne < 0 and TAKEOFF_TIME or airborne + DT) or 0
@@ -509,10 +516,6 @@ local function apply()
     end
 end
 
--- QuickTune writes the rate gains while its RC switch is at tune (and saves them at save): the applet VTOL-quicktune.lua (QUIK_, option
--- QUIK_RC_FUNC, default 300 as the dial) and the QWIK_ of ArduPlane (option 181). Another script adds its table after ours loads: bind late, retry every 2 s.
-local quicktune = {tick = 0, {"QUIK_ENABLE", "QUIK_RC_FUNC", 300}, {"QWIK_ENABLE", nil, 181}}
-
 local function quicktune_switch()
     quicktune.tick = quicktune.tick + 1
     for _, q in ipairs(quicktune) do
@@ -530,6 +533,19 @@ local function quicktune_switch()
 end
 
 local function update()
+    if armed_prev and not arming:is_armed() then  -- the flight ended (also with the script off): once, so that no table is allocated on each update
+        armed_prev = false
+        -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
+        guard = {RLL = 1, PIT = 1, YAW = 1}
+        gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
+        osc_time, osc_level, osc_body, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
+        ogs, stick.time, stick.run = new_gyro_state(), 0, 0
+        for _, s in ipairs(scheduled) do s.last = nil end
+        lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
+        if dynamic_mixer and (cg_loaded[1] ~= 0 or cg_loaded[2] ~= 0) then
+            load_factors()
+        end
+    end
     if ENABLE:get() < 1 then
         for _, s in ipairs(scheduled) do s.last = nil end  -- AutoTune, QuickTune or the user can change the gains: write all of them again later
         return update, 1000
@@ -556,8 +572,9 @@ local function update()
     local flying = vehicle:get_likely_flying()
     if PLANE then  -- above LIFTOFF_HEIGHT, a short drop of the flying flag does not stop the schedule
         local rel_d = ahrs:get_relative_position_D_home()
-        if rel_d ~= nil then
-            flying = -rel_d > LIFTOFF_HEIGHT or (lifted and flying)
+        if rel_d ~= nil then  -- without a home: from the barometer. The height alone is no flight: the pad can be higher than home
+            local above = -rel_d > LIFTOFF_HEIGHT
+            flying = lifted and (above or flying) or (above and flying)
         else
             -- no-GPS / indoor fallback when relative home altitude is unavailable
             flying = flying and (lifted or motors:get_throttle() > math.min(0.25, 0.7 * DATA.u_min))
@@ -586,18 +603,6 @@ local function update()
     elseif arming:is_armed() then
         armed_prev = true
         update_guard(false)
-    elseif armed_prev then  -- the flight ended: once, so that no table is allocated on each update
-        armed_prev = false
-        -- a new flight starts with the maximum-mass gains (or lambda = 0 for helis) and no CG trim
-        guard = {RLL = 1, PIT = 1, YAW = 1}
-        gstate = {trips = {RLL = 0, PIT = 0, YAW = 0}, why = {RLL = "slew", PIT = "slew", YAW = "slew"}}
-        osc_time, osc_level, osc_body, osc_flying, vtol_off = {RLL = 0, PIT = 0, YAW = 0}, {}, 0, 0, 0
-        ogs, stick.time, stick.run = new_gyro_state(), 0, 0
-        for _, s in ipairs(scheduled) do s.last = nil end
-        lambda, hover, trim_lp, cg, airspeed, airspeed_raw, airspeed_valid, no_airspeed = INIT_LAMBDA, INIT_HOVER, {0, 0}, {0, 0}, 0, 0, false, false
-        if dynamic_mixer and (cg_loaded[1] ~= 0 or cg_loaded[2] ~= 0) then
-            load_factors()
-        end
     end
     apply()
     return update, 1000 / UPDATE_HZ

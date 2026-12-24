@@ -992,3 +992,42 @@ def test_a_forgotten_payload_and_the_log_of_another_vehicle_give_a_warning(tmp_p
     texts = calibrate._logged_plant(v, logged, v.min.hover, 1 / 400)[2]
     assert sum("FRAME_CLASS" in w or "battery.cells" in w for w in texts) == 2
     assert calibrate._logged_plant(v, {"FRAME_CLASS": 1.0, "FRAME_TYPE": 1.0, "MOT_BAT_VOLT_MAX": 16.8}, v.min.hover, 1 / 400)[2] == ()
+
+
+@pytest.mark.parametrize("name,hover,scale", [("quad5", 0.036, 1.44), ("quad5", 0.045, 1.30), ("quad5", 0.06, 1.12)])
+def test_the_thrust_scale_is_correct_at_a_low_hover_throttle(monkeypatch, name, hover, scale):
+    """The thrust curve does not go through zero at a low throttle. The earlier repeated correction did not converge there: 0.80 in place of 1.30."""
+    d = example(name)
+    d["mass"]["max_kg"] = d["mass"]["min_kg"]
+    v = analyze(parse_spec(d))
+    monkeypatch.setattr(calibrate, "measure", lambda *_: calibrate.Measured(hover, np.ones(3), 1.0))
+    out, _ = calibrate.calibrate(d, None)
+    assert out["prop"]["thrust_max_n"] / (v.prop.k_t * v.prop.omega(1.0) ** 2) == pytest.approx(scale, abs=0.015)
+    assert out["calibrated"] is True  # the app then knows that the inertia and the thrust are from a flight
+
+
+def _params(path, rows):
+    """PARM rows (time in s, name, value) at the end of a log."""
+    path.write_bytes(path.read_bytes() + _pack_message(52, "PARM", "QNf", ["TimeUS", "Name", "Value"], [(int(t * 1e6), n.encode().ljust(16, b"\0"), v) for t, n, v in rows]))
+
+
+def test_a_flight_without_voltage_compensation_or_with_another_thrust_curve_gives_a_warning(tmp_path):
+    """MOT_BAT_VOLT_MAX is 0 in a new ArduPilot: the throttle of the log is then that of the pack voltage, not of the full pack."""
+    d = example("quad10")
+    v = analyze(parse_spec(d))
+    log = tmp_path / "a.bin"
+    hover_log(log, d)
+    base = log.read_bytes()
+    good = [(1.0, "BATT_MONITOR", 4), (1.0, "MOT_BAT_VOLT_MAX", 16.8), (1.0, "MOT_THST_EXPO", v.prop.expo)]
+
+    def texts(*rows):
+        log.write_bytes(base)
+        _params(log, [*good, *rows])
+        return " ".join(calibrate.measure(v, log).warnings)
+
+    assert "compensation" not in texts() and "MOT_THST_EXPO" not in texts()
+    assert "voltage compensation was off" in texts((1.1, "BATT_MONITOR", 0))
+    assert "voltage compensation was off" in texts((1.1, "MOT_BAT_VOLT_MAX", 0))
+    assert "MOT_THST_EXPO" in texts((1.1, "MOT_THST_EXPO", v.prop.expo - 0.2))
+    assert "MOT_SPIN_MIN" in texts((1.1, "MOT_SPIN_MIN", 0.02))
+    assert "voltage compensation was off" not in texts((60.0, "BATT_MONITOR", 0))  # after the landing

@@ -24,6 +24,7 @@ from .spec import Spec
 
 # Blade LiftDrag calibration constants (iris-style 2-blade rotor with VELOCITY joint control).
 _BLADE_ALPHA_STALL = 1.40
+_BLADE_A0 = 0.1  # rad, of the variable-pitch blades of a helicopter
 _BLADE_RADIUS_FRAC = 0.70  # centre of pressure at 70% of blade radius
 _BLADE_AREA_FACTOR = 0.03  # blade area = factor * prop_diameter^2
 
@@ -31,8 +32,8 @@ _BLADE_AREA_FACTOR = 0.03  # blade area = factor * prop_diameter^2
 _HINGE_MASS = 1.0e-4
 _HINGE_INERTIA = np.diag([1.0e-7, 1.0e-7, 1.0e-7])
 
-# Articulated rotor tilt / yaw-servo links: a light link, and a joint that is the first-order servo lag of the specification
-# (damping = _SERVO_P x tau_s, no derivative term). The servo reaction torque goes into the body: a heavy nacelle (1e-3 kg m^2)
+# Servo joints (tilt, yaw servo, control surfaces, blade pitch): a light link, and a joint that is the first-order servo lag of the specification
+# (damping = _SERVO_P x tau_s, no derivative term). A derivative term on a hinge of 1e-7 kg m^2 moved an elevon at 20 rad/s, on each physics step. The servo reaction torque goes into the body: a heavy nacelle (1e-3 kg m^2)
 # on a stiff joint (p 15, d 0.25) gave the tricopter a 20 to 23 Hz roll mode.
 _NACELLE_MASS = 0.02
 _NACELLE_INERTIA = np.diag([2.0e-5, 2.0e-5, 2.0e-5])
@@ -203,8 +204,8 @@ def _position_control_xml(
     offset: float,
     servo_min: float = 1000.0,
     servo_max: float = 2000.0,
-    p_gain: float = 10.0,
-    d_gain: float = 0.05,
+    p_gain: float = _SERVO_P,
+    d_gain: float = 0.0,
     cmd_max: float = 2.5,
 ) -> str:
     return (
@@ -324,13 +325,13 @@ def _surface_plan(spec: Spec) -> list[dict]:
             plan.append({
                 "name": f"aileron_{si}_left", "wing": surf.wing, "side": 1.0,
                 "channel": 0, "function": 4, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": 2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": 2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
             plan.append({
                 "name": f"aileron_{si}_right", "wing": surf.wing, "side": -1.0,
                 "channel": 0, "function": 4, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
         elif surf.kind == "elevon":
@@ -338,27 +339,27 @@ def _surface_plan(spec: Spec) -> list[dict]:
             plan.append({
                 "name": f"elevon_{si}_left", "wing": surf.wing, "side": 1.0,
                 "channel": 0, "function": 77, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
             plan.append({
                 "name": f"elevon_{si}_right", "wing": surf.wing, "side": -1.0,
                 "channel": 1, "function": 78, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
         elif surf.kind == "elevator":
             plan.append({
                 "name": f"elevator_{si}", "wing": surf.wing, "side": 0.0,
                 "channel": 1, "function": 19, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
         elif surf.kind == "rudder":
             plan.append({
                 "name": f"rudder_{si}", "wing": surf.wing, "side": 0.0,
                 "channel": 3, "function": 21, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection,
+                "max_deflection": surf.max_deflection, "tau": surf.tau_servo,
                 # as sitl.py: the sign follows the side the fin leans to (the y of its lift normal)
                 "multiplier": (2.0 if math.sin(w.dihedral) >= 0.0 else -2.0) * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
@@ -369,7 +370,7 @@ def _surface_plan(spec: Spec) -> list[dict]:
                 plan.append({
                     "name": f"ruddervator_{si}_{name}", "wing": surf.wing, "side": side,
                     "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
-                    "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                    "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                     "offset": -0.5, "rad_to_cl": cl_delta,
                 })
         elif surf.kind == "ruddervator":
@@ -379,7 +380,7 @@ def _surface_plan(spec: Spec) -> list[dict]:
             plan.append({
                 "name": f"ruddervator_{si}", "wing": surf.wing, "side": 0.0,
                 "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
-                "max_deflection": surf.max_deflection, "multiplier": -2.0 * surf.max_deflection,
+                "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
     return plan
@@ -394,14 +395,15 @@ def _controlled_blade_lift_drag_xml(
     spin: int,
     control_joint: str,
 ) -> str:
-    """Two diametrically opposite variable-pitch LiftDrag blades driven by a collective/tail pitch joint."""
+    """Two diametrically opposite variable-pitch LiftDrag blades driven by a collective/tail pitch joint. The drag coefficient is
+    cda x the angle of attack: _BLADE_A0 gives a drag torque in hover, and no lift (cla = 0)."""
     out = []
     for sign in (1.0, -1.0):
         cp = (sign * r_cp, 0.0, 0.0)
         fwd = (0.0, sign * float(spin), 0.0)
         out.append(
             '<plugin filename="gz-sim-lift-drag-system" name="gz::sim::systems::LiftDrag">'
-            "<a0>0.0</a0>"
+            f"<a0>{_BLADE_A0:.6g}</a0>"
             f"<alpha_stall>{_BLADE_ALPHA_STALL:.6g}</alpha_stall>"
             "<cla>0.0</cla>"
             f"<cda>{cda:.8g}</cda>"
@@ -465,7 +467,12 @@ def _add_heli_elements(
     m_g = min(0.002, 0.015 * min_ij / max(h_eff**2, 0.01))
     i_g = np.diag([5.0e-4, 5.0e-4, 5.0e-4])
     m_main = min(0.005, 0.03 * min_ij / max(h_eff**2, 0.01))
-    j_main = max(0.001, min(0.05 * float(inertia_total_flu[2, 2]), h.blades * i_blade))
+    # the drag torque of the hover, which the tail rotor holds, and the head speed control: 3 % of droop at this torque
+    q_hover = thrust_hover * math.sqrt(thrust_hover / (2.0 * physics.RHO * area_disk)) / (omega * physics.FIGURE_OF_MERIT)
+    rotor_p = q_hover / (0.03 * omega)  # N m per rad/s
+    # the lowest rotor inertia that this control holds at the 1 ms step. A rotor on a gimbal is a gyroscope, and the blades of a real one flap
+    j_main = 2.0e-3 * rotor_p
+    tau_flap = 16.0 * i_blade / (physics.RHO * h.blade_chord * 5.73 * r_tip**4 * omega)  # s, as physics._heli_mass_case
     i_main = np.diag([0.51 * j_main, 0.51 * j_main, j_main])
 
     # Cyclic roll gimbal (SERVO1 = Motor1, fn 33) -> cyclic pitch gimbal (SERVO2 = Motor2, fn 34).
@@ -485,11 +492,11 @@ def _add_heli_elements(
             f"<parent>{parent}</parent><child>{lname}</child>"
             f"<axis><xyz>{axis}</xyz>"
             f"<limit><lower>{-lim:.6g}</lower><upper>{lim:.6g}</upper><effort>20</effort><velocity>20</velocity></limit>"
-            "<dynamics><damping>0.04</damping></dynamics>"
+            f"<dynamics><damping>{12.0 * (h.servo_tau + tau_flap):.6g}</damping></dynamics>"  # the servo, then the disk follows the blade pitch
             "</axis></joint>"
         )
         plugins_xml.append(_apply_joint_force_xml(jname))
-        controls_xml.append(_position_control_xml(ch, jname, mult, -0.5, p_gain=12.0, d_gain=0.15, cmd_max=10.0))
+        controls_xml.append(_position_control_xml(ch, jname, mult, -0.5, p_gain=12.0, cmd_max=10.0))
         _servo(params, ch, 33 + ch)
 
     # Collective pitch dummy joint (SERVO3 = Motor3, fn 35).
@@ -504,11 +511,11 @@ def _add_heli_elements(
         "<parent>base_link</parent><child>collective_link</child>"
         "<axis><xyz>0 1 0</xyz>"
         f"<limit><lower>{col_min_rad - 0.1:.6g}</lower><upper>{col_max_rad + 0.1:.6g}</upper><effort>5</effort><velocity>20</velocity></limit>"
-        "<dynamics><damping>0.02</damping></dynamics>"
+        f"<dynamics><damping>{_SERVO_P * h.servo_tau:.6g}</damping></dynamics>"
         "</axis></joint>"
     )
     plugins_xml.append(_apply_joint_force_xml("collective_joint"))
-    controls_xml.append(_position_control_xml(2, "collective_joint", col_span, col_min_rad / col_span, p_gain=10.0, d_gain=0.05, cmd_max=2.5))
+    controls_xml.append(_position_control_xml(2, "collective_joint", col_span, col_min_rad / col_span))
     _servo(params, 2, 35)
 
     # Main rotor disc spinning at head_rpm driven by SERVO8 (HeliRSC, fn 31, setpoint 70%).
@@ -529,20 +536,21 @@ def _add_heli_elements(
     r_cp = _BLADE_RADIUS_FRAC * r_tip
     blade_area = _BLADE_AREA_FACTOR * h.rotor_diameter**2
     rad_to_cl = t_max / (physics.RHO * (omega * r_cp) ** 2 * blade_area * col_max_rad)
-    plugins_xml.append(_controlled_blade_lift_drag_xml("rotor_main", r_cp, blade_area, rad_to_cl, 0.002, -1, "collective_joint"))
+    cda = q_hover / (physics.RHO * blade_area * omega**2 * r_cp**3 * _BLADE_A0)
+    plugins_xml.append(_controlled_blade_lift_drag_xml("rotor_main", r_cp, blade_area, rad_to_cl, cda, -1, "collective_joint"))
     plugins_xml.append(_apply_joint_force_xml("rotor_main_joint"))
     rsc_setpoint = 0.70
     controls_xml.append(
         '<control channel="7">'
         "<jointName>rotor_main_joint</jointName>"
         "<useForce>1</useForce>"
-        f"<multiplier>{-omega / rsc_setpoint:.8g}</multiplier>"
+        f"<multiplier>{-(omega + q_hover / rotor_p) / rsc_setpoint:.8g}</multiplier>"  # a proportional control: the target is higher by the droop
         "<offset>0</offset>"
         "<servo_min>1000</servo_min><servo_max>2000</servo_max>"
         "<type>VELOCITY</type>"
-        "<p_gain>0.5</p_gain><i_gain>0</i_gain><d_gain>0</d_gain>"
+        f"<p_gain>{rotor_p:.6g}</p_gain><i_gain>0</i_gain><d_gain>0</d_gain>"
         "<i_max>0</i_max><i_min>0</i_min>"
-        "<cmd_max>4.0</cmd_max><cmd_min>-4.0</cmd_min>"
+        f"<cmd_max>{max(4.0, 3 * q_hover):.6g}</cmd_max><cmd_min>{-max(4.0, 3 * q_hover):.6g}</cmd_min>"
         "<rotorVelocitySlowdownSim>1</rotorVelocitySlowdownSim>"
         "</control>"
     )
@@ -574,11 +582,11 @@ def _add_heli_elements(
         "<parent>base_link</parent><child>tail_pitch_link</child>"
         "<axis><xyz>0 1 0</xyz>"
         f"<limit><lower>{-tail_max_rad - 0.1:.6g}</lower><upper>{tail_max_rad + 0.1:.6g}</upper><effort>5</effort><velocity>20</velocity></limit>"
-        "<dynamics><damping>0.02</damping></dynamics>"
+        f"<dynamics><damping>{_SERVO_P * h.servo_tau:.6g}</damping></dynamics>"
         "</axis></joint>"
     )
     plugins_xml.append(_apply_joint_force_xml("tail_pitch_joint"))
-    controls_xml.append(_position_control_xml(3, "tail_pitch_joint", 2.0 * tail_max_rad, -0.5, p_gain=10.0, d_gain=0.05, cmd_max=2.5))
+    controls_xml.append(_position_control_xml(3, "tail_pitch_joint", 2.0 * tail_max_rad, -0.5))
     _servo(params, 3, 36)
 
     links_xml.append(
@@ -612,6 +620,18 @@ def _add_heli_elements(
         "<cmd_max>1.0</cmd_max><cmd_min>-1.0</cmd_min>"
         "<rotorVelocitySlowdownSim>1</rotorVelocitySlowdownSim>"
         "</control>"
+    )
+
+    # The disk stays behind a body that turns by tau_flap x the rate: this moment damps roll and pitch, and the rate loops need it. The climb and
+    # the yaw change the inflow of the main and the tail rotor. The hydrodynamics system gives a force that is linear in the speed of a link
+    tail_hover = q_hover / tail_arm
+    damp_yaw = tail_hover / max(math.sqrt(max(tail_hover, 0.1) / (2.0 * physics.RHO * math.pi * (0.2 * r_tip) ** 2)), 1.0) * tail_arm**2
+    damp_tilt = (thrust_hover * h.rotor_height + hub_k) * tau_flap
+    plugins_xml.append(
+        '<plugin filename="gz-sim-hydrodynamics-system" name="gz::sim::systems::Hydrodynamics">'
+        "<link_name>base_link</link_name><disable_added_mass>true</disable_added_mass><disable_coriolis>true</disable_coriolis>"
+        f"<zW>{-physics.rotor_damping(h, thrust_hover, 0.0)[0]:.6g}</zW><kP>{-damp_tilt:.6g}</kP><mQ>{-damp_tilt:.6g}</mQ><nR>{-damp_yaw:.6g}</nR>"
+        "</plugin>"
     )
 
     params |= {
@@ -665,7 +685,7 @@ def _add_vane_elements(
             f"<parent>base_link</parent><child>{lname}</child>"
             "<axis><xyz>0 1 0</xyz>"
             f"<limit><lower>{-max_rad:.6g}</lower><upper>{max_rad:.6g}</upper><effort>5</effort><velocity>20</velocity></limit>"
-            "<dynamics><damping>0.02</damping></dynamics>"
+            f"<dynamics><damping>{_SERVO_P * (vn.tau_servo if vn else 0.04):.6g}</damping></dynamics>"
             "</axis></joint>"
         )
         plugins_xml.append(_apply_joint_force_xml(jname))
@@ -1013,7 +1033,7 @@ def _build_model_and_params(vehicle: physics.Vehicle, payload: float, meshes: lo
                 "<axis><xyz>0 1 0</xyz>"
                 f"<limit><lower>{-s['max_deflection']:.6g}</lower><upper>{s['max_deflection']:.6g}</upper>"
                 "<effort>5</effort><velocity>20</velocity></limit>"
-                "<dynamics><damping>0.02</damping></dynamics>"
+                f"<dynamics><damping>{_SERVO_P * s['tau']:.6g}</damping></dynamics>"
                 "</axis></joint>"
             )
             plugins_xml.append(_apply_joint_force_xml(jname))
@@ -1351,7 +1371,7 @@ def _world_sdf(name: str, spawn_z: float) -> str:
         "    <spherical_coordinates>\n"
         "      <latitude_deg>-35.363262</latitude_deg>\n"
         "      <longitude_deg>149.165237</longitude_deg>\n"
-        "      <elevation>584</elevation>\n"
+        "      <elevation>0</elevation>\n"  # the lift and the thrust are those of sea level: SITL starts at the same altitude (--home)
         "      <heading_deg>0</heading_deg>\n"
         "      <surface_model>EARTH_WGS84</surface_model>\n"
         "    </spherical_coordinates>\n"
@@ -1419,13 +1439,13 @@ def _readme(spec: Spec, kind: str, payload: float) -> str:
         f"   gz sim -r {name}_world.sdf\n"
         f"   # Headless: gz sim -s -r {name}_world.sdf\n\n"
         "2. Start ArduPilot SITL (without sim_vehicle.py):\n"
-        f"   ~/ardumorph-sitl/ardupilot/build/sitl/bin/{binary} --model JSON --speedup 1 -I0 \\\n"
+        f"   ~/ardumorph-sitl/ardupilot/build/sitl/bin/{binary} --model JSON --speedup 1 -I0 --home -35.363262,149.165237,0,0 \\\n"
         f"     --defaults {defaults_arg}\n\n"
         "3. Test with an ArduMorph tune on top:\n"
-        f"   ~/ardumorph-sitl/ardupilot/build/sitl/bin/{binary} --model JSON --speedup 1 -I0 \\\n"
+        f"   ~/ardumorph-sitl/ardupilot/build/sitl/bin/{binary} --model JSON --speedup 1 -I0 --home -35.363262,149.165237,0,0 \\\n"
         f"     --defaults {defaults_arg},/path/to/{name}_ardumorph/ardumorph.param\n"
         f"{extra}\n"
-        "Supported vehicle kinds: matrix multirotors, tricopters, single/coax/bicopters, helicopters,\n"
+        "Supported vehicle kinds: matrix multirotors, tricopters, bicopters, single-rotor helicopters,\n"
         "fixed-wing planes, QuadPlanes, tiltrotors, and tailsitters.\n"
     )
 
@@ -1466,6 +1486,8 @@ def export(spec: Spec, out_dir: str | Path, payload: float = 0.0, shape=None) ->
     if spec.heli is not None and spec.heli.dual_separation:
         raise ValueError("the Gazebo export has one rotor head: a tandem helicopter does not fly in Gazebo")
     kind = _vehicle_kind(spec)
+    if kind == "tailsitter" and spec.frame_class == 10 and spec.tilt is None:
+        raise ValueError("Gazebo has no propeller wash on the elevons, and this tailsitter hovers with them only: fly it with `ardumorph sitl`")
     vehicle = physics.analyze(spec)
     if shape is not None:
         if kind not in ("multirotor", "tiltrotor", "quadplane"):

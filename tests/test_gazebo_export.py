@@ -727,3 +727,36 @@ def test_a_surface_on_part_of_an_offset_panel_sits_on_its_span_as_in_the_aero_st
             checked += 1
     assert checked >= 2
 
+@pytest.mark.parametrize(("name", "part", "tau"), [("flying_wing", "elevon", lambda s: s.surfaces[0].tau_servo), ("quadplane", "aileron", lambda s: s.surfaces[0].tau_servo),
+                                                   ("heli500", "collective", lambda s: s.heli.servo_tau), ("heli500", "tail_pitch", lambda s: s.heli.servo_tau)])
+def test_hinges_are_the_servo_lag_of_the_specification(tmp_path, name, part, tau):
+    """The derivative term on a hinge of 1e-7 kg m^2 was not stable at the 1 ms step: in Gazebo, an elevon moved at 20 rad/s all the time, and its lag was 3 ms, not 35 ms."""
+    spec = load_spec(EXAMPLES / f"{name}.toml")
+    root = ET.parse(gazebo_export.export(spec, tmp_path / "m")["model"]).getroot()
+    controls = root.find("./model/plugin[@name='ArduPilotPlugin']").findall("control")
+    joints = [j for j in root.findall("./model/joint") if j.attrib["name"].startswith(part)]
+    assert joints
+    for joint in joints:
+        control = next(c for c in controls if c.findtext("jointName") == joint.attrib["name"])
+        assert float(control.findtext("d_gain")) == 0.0
+        assert float(joint.findtext("axis/dynamics/damping")) == pytest.approx(float(control.findtext("p_gain")) * tau(spec))
+
+
+def test_the_main_rotor_of_a_helicopter_has_the_drag_torque_of_its_hover(tmp_path):
+    """The drag coefficient was cda x 0 in hover: the tail rotor had nothing to hold."""
+    spec = load_spec(EXAMPLES / "heli500.toml")
+    root = ET.parse(gazebo_export.export(spec, tmp_path / "m")["model"]).getroot()
+    blades = [p for p in root.findall("./model/plugin") if p.findtext("link_name") == "rotor_main" and p.find("cda") is not None]
+    omega, radius, weight = spec.heli.head_rpm * math.pi / 30, spec.heli.rotor_diameter / 2, spec.mass_min * physics.G
+    torque = sum(0.5 * physics.RHO * float(b.findtext("area")) * (omega * abs(float(b.findtext("cp").split()[0]))) ** 2 * float(b.findtext("cda")) * float(b.findtext("a0"))
+                 * abs(float(b.findtext("cp").split()[0])) for b in blades)
+    damping = next(p for p in root.findall("./model/plugin") if p.find("kP") is not None)
+    assert all(float(damping.findtext(k)) < 0 for k in ("zW", "kP", "mQ", "nR"))  # the rate loops need the lag of the disk
+    induced = weight * math.sqrt(weight / (2 * physics.RHO * math.pi * radius**2))
+    assert len(blades) == 2 and torque == pytest.approx(induced / physics.FIGURE_OF_MERIT / omega, rel=0.01)
+
+
+def test_a_vehicle_that_the_view_cannot_show_gives_a_clear_error(tmp_path):
+    gazebo = pytest.importorskip("ardumorph.gazebo", exc_type=RuntimeError)  # the Gazebo bindings are for Linux
+    with pytest.raises(ValueError, match="vehicles with lift motors"):
+        gazebo.Viewer(physics.analyze(load_spec(EXAMPLES / "heli500.toml")), tmp_path)

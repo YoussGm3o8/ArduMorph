@@ -118,7 +118,7 @@ public partial class MainView : UserControl
     static readonly string[] SurfaceTypes = ["aileron", "elevator", "rudder", "elevon", "ruddervator"];
     static readonly string[] HeliHeads = ["fbl", "teetering"];
     static readonly (string Key, string Label)[] Chemistries = [("lipo", "LiPo"), ("lihv", "LiHV"), ("liion", "Li-ion"), ("semisolid", "Semi-solid"), ("lifepo4", "LiFePO4")];
-    static readonly string[] Measured = ["motor.tau_s", "mass.inertia_kgm2", "prop.thrust_max_n", "prop.torque_scale"];
+    static readonly string[] Measured = ["calibrated", "motor.tau_s", "mass.inertia_kgm2", "prop.thrust_max_n", "prop.torque_scale"];
     static readonly string[] MotorGeometryPaths = ["motor.kv", "motor.stator_diameter_mm", "motor.stator_height_mm"];
     static readonly int Prop = Array.FindIndex(Fields, f => f.Path == "prop.diameter_in");
     static readonly bool Desktop = !OperatingSystem.IsBrowser();
@@ -213,7 +213,7 @@ public partial class MainView : UserControl
     readonly Grid viewportArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
 
     MotorGeom[] shown = [];
-    (MotorGeom[] Motors, int Frame) placed = ([], -1);  // the motors of the last check without an error, for a change to the custom layout
+    (MotorGeom[] Motors, int Frame, string Size) placed = ([], -1, "");  // the motors of the last check without an error, for a change to the custom layout
     double shownProp = 0.254, k = 1, yaw = 1.0, tilt = 0.5;
     bool shownLetters, shownLua;
     JsonArray? shownWings, wingSections;  // the wings of the form, and their sections from the last check
@@ -768,6 +768,9 @@ public partial class MainView : UserControl
     }
 
     // The frame that was selected before stays, with all its values.
+    // the fields that place the motors of a standard frame: a blank size comes from the propeller
+    string SizeText() => string.Join("|", Fields.Zip(boxes).Where(f => f.First.Path is "frame.size_m" or "prop.diameter_in").Select(f => f.Second[0].Text));
+
     void KeepFrame(int before, string why)
     {
         loading = true;
@@ -810,10 +813,10 @@ public partial class MainView : UserControl
                 return;
             }
             var hadRows = explicitMotors;  // a frame with its own motor table: the rows already have the positions and the parts of each motor
-            var motors = placed.Frame == before ? placed.Motors : shown;
+            var motors = placed.Frame == before && placed.Size == SizeText() ? placed.Motors : [];
             if (cls == 0 && !loading && !hadRows && motors.Length == 0 && Frames[before].Class is not (0 or 6 or 11 or -2))
             {
-                KeepFrame(before, "Correct the marked fields first.");  // the custom layout starts from the motors of the last check
+                KeepFrame(before, "Wait for the check of the last change, or correct the marked fields.");  // the custom layout starts from the motors of the last check
                 return;
             }
             if (!loading) { explicitMotors = false; ForgetStep(); }

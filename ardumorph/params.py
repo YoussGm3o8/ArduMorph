@@ -16,6 +16,7 @@ RANGES = {
     "INS_HNTCH_ATT": (5.0, 50.0),  # dB
     "INS_HNTCH_REF": (0.0, 1.0),
     "INS_HNTCH_HMNCS": (0, 65535),
+    "INS_HNTCH_OPTS": (0, 0),
     "MOT_THST_EXPO": (-1.0, 1.0),
     "MOT_THST_HOVER": (0.125, 0.6875),
     "MOT_HOVER_LEARN": (0, 2),

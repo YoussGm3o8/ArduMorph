@@ -15,7 +15,7 @@ import numpy as np
 from . import aero, logs, noise, sim, tune
 from .fixedwing import hover_wash
 from .flight import side_limit
-from .physics import Vehicle, _level_hover, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, rotor_omegas, site_loop_gain
+from .physics import SPIN_MAX, SPIN_MIN, Vehicle, _level_hover, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, rotor_omegas, site_loop_gain
 from .spec import Spec, SpecError, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
@@ -153,6 +153,15 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
     volts = "Q_M_BAT_VOLT_MAX" if spec.wings else "MOT_BAT_VOLT_MAX"
     if spec.heli is None and logged.get(volts, 0) > 0 and abs(logged[volts] / (spec.cells * spec.cell_v_max) - 1) > 0.1:
         warn.append(f"The log has {volts} = {logged[volts]:g} V and the specification gives {spec.cells * spec.cell_v_max:g} V: check battery.cells")
+    if spec.heli is None:
+        if logged.get("BATT_MONITOR", 1) == 0 or logged.get(volts, 1) <= 0:
+            warn.append(f"The voltage compensation was off in this flight (BATT_MONITOR or {volts} is 0): the measured thrust is that of the pack voltage of this flight, not of a full pack. "
+                        "Set BATT_MONITOR, load the ArduMorph parameter file and fly the hover again")
+        curve = volts.removesuffix("BAT_VOLT_MAX")
+        for name, want in (("THST_EXPO", vehicle.prop.expo), ("SPIN_MIN", SPIN_MIN), ("SPIN_MAX", SPIN_MAX)):
+            if abs(logged.get(curve + name, want) - want) > 0.05:
+                warn.append(f"The log has {curve}{name} = {logged[curve + name]:.2f} and the model has {want:.2f}: with another thrust curve, the measured thrust and response are not correct. "
+                            "Load the ArduMorph parameter file and fly the hover again")
     if logged.get("FSTRATE_ENABLE", 0.0) >= 1.0:
         # FSTRATE runs the inner rate PID faster than SCHED_LOOP_RATE (400 Hz): never overwrite plant_dt with SCHED_LOOP_RATE.
         log_hz = 1.0 / rate_dt
@@ -265,11 +274,11 @@ def _air_damping(vehicle: Vehicle, airspeed: float) -> np.ndarray:
 
 def measure(vehicle: Vehicle, log) -> Measured:
     """Hover throttle, authority and thrust time constant of a vehicle without payload."""
-    logged = logs.read_params(log)
     spec = vehicle.spec  # ATT is in the hover frame unless the vehicle is a tailsitter (it hovers nose up)
     tailsitter = (spec.vtol is not None and spec.vtol.kind == "tailsitter") or (bool(spec.wings) and spec.vtol is None and bool(spec.rotors))
-    use_att = not tailsitter and logged.get("Q_TAILSIT_ENABLE", 0.0) == 0.0
+    use_att = not tailsitter and logs.read_params(log).get("Q_TAILSIT_ENABLE", 0.0) == 0.0
     flight, hover, att_des = _flight(log, use_att=use_att, loop_hz=spec.controller.loop_hz)
+    logged, _ = noise._flown(logs.read(log, ("PARM",)), flight["t"][0], flight["t"][-1])  # not a value that the user set after the landing
     freq = np.geomspace(*BAND, POINTS)
     dt = float(np.median(np.diff(flight["t"])))
     grid = np.arange(flight["t"][0], flight["t"][-1], dt)
@@ -374,7 +383,7 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     if not vehicle.spec.rotors and vehicle.spec.heli is None:
         raise LogError("hover calibration requires lift rotors or a helicopter")
     m = measure(vehicle, log)
-    out = copy.deepcopy(d)
+    out = copy.deepcopy(d) | {"calibrated": True}
     # a flight at [site]: the model of the vehicle in that air, with the density correction of the firmware. The fields are for sea level.
     air = at_site(vehicle)
     response = m.ka / (air.min.ka / vehicle.min.ka * density_correction(vehicle.spec))
@@ -393,10 +402,12 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     # thrust: the hover throttle of the model must be the measured value (skipped for helicopters, which have no thrust_max_n)
     scale = None
     if spec.heli is None:
-        # the weight that the model holds level at this throttle, with the trim for the CG. The throttle is almost linear in the weight
-        b, held = effectiveness(spec, air.prop, vehicle.min.cg, vehicle.derate, air.props), vehicle.min.mass
-        for _ in range(8):
-            held *= m.hover / air.min.correction / float(_level_hover(spec, air.prop, air.props, b, vehicle.factors, held)[0][3])
+        # the weight that the model holds level at this throttle, with the trim for the CG
+        b, light, heavy = effectiveness(spec, air.prop, vehicle.min.cg, vehicle.derate, air.props), vehicle.min.mass / 8, vehicle.min.mass * 8
+        for _ in range(30):  # bisection: at a low throttle the thrust curve does not go through zero
+            held = math.sqrt(light * heavy)
+            high = float(_level_hover(spec, air.prop, air.props, b, vehicle.factors, held)[0][3]) * air.min.correction > m.hover
+            light, heavy = (light, held) if high else (held, heavy)
         scale = vehicle.min.mass / held
         checks.insert(0, ("hover throttle", scale))
 

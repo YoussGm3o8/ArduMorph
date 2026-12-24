@@ -206,7 +206,7 @@ def analyze_log(
     log: Log, spec: Annotated[str | None, Field(description="The specification of the vehicle, as text or a path: then a hover log without a chirp also gives margins")] = None,
 ) -> dict:
     """Measure a flight with the tune: gain cuts of the oscillation guard, rate errors, the lowest Dmod (below 1: the slew limiter worked), failed transitions with the reason
-    and, with SYSID chirps, the phase margin "pm" (deg, 45 or more is good) and gain margin "gm" (dB, 6 or more is good). null: the response has no crossing in the band of the chirp, or the measurement is not valid.
+    and, with SYSID chirps, the phase margin "pm" (deg, 45 or more is good) and gain margin "gm" (dB, 6 or more is good). null: the response has no crossing in the band of the chirp. "not measured": noise hides it, so it can be low.
     "noise" has the motor noise and the filters. A change of a parameter there is right only if the "Check first" line before it is true: ask the user.
     "flown" (with spec) has the margins without a chirp as [low, high]. "verdict": good, near (the limit), unknown (wind), high (gains), low (gains, or I or angle P is too high) or wrong (too little margin): for these three, calibrate_airframe, then tune_airframe.
     The numbers are for calm air. They do not include an ESC with more than about 7 ms of delay or a frame that is softer than usual."""

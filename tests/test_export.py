@@ -161,6 +161,7 @@ def test_the_notch_of_unequal_rotors_covers_all_of_them_and_keeps_q_above_zero(k
     hzs = physics.hover_frequencies(v)
     out = export.notch(v, False)
     hz, bw = out["INS_HNTCH_FREQ"], out["INS_HNTCH_BW"]
+    assert out["INS_HNTCH_OPTS"] == 0  # an old option (a notch for each motor) has a longer delay than the model
     assert hz > 0.5 * bw
     assert hz - bw / 2 <= hzs.min() and hz + bw / 2 >= hzs.max()
 

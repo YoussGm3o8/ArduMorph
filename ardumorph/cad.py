@@ -599,6 +599,7 @@ def apply(d: dict, g: Geometry) -> dict:
     _set_propeller(d.setdefault("prop", {}), g)
     for table, key in (("motor", "tau_s"), ("mass", "inertia_kgm2")):
         d.get(table, {}).pop(key, None)
+    d.pop("calibrated", None)
     d["aero"] = {"body_drag_area_m2": round(g.drag_area, 5)}
     return d
 
@@ -668,6 +669,7 @@ def _apply_vtol(d: dict, g: Geometry) -> dict:
         w |= found | {"position_m": [round(float(v), 4) for v in np.array(found["position_m"]) - origin]}
     for table, key in (("motor", "tau_s"), ("mass", "inertia_kgm2")):
         d.get(table, {}).pop(key, None)
+    d.pop("calibrated", None)
     return d
 
 

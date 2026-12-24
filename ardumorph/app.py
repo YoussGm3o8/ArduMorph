@@ -242,13 +242,13 @@ def calibrate(d: dict, log: str) -> dict:
 def analyze_log(d: dict | None, log: str) -> dict:
     """logs.summary of the dataflash log at the path log, for the Log tab. d: the specification of the vehicle: then "calibration" has the
     result of calibrate(), with the margins of the gains that flew, or "calibration_problem" tells why not. A gain margin that is infinite (no crossing in the band of
-    the chirp) or a margin that is not a number becomes null: JSON has no such numbers. noise_text: the lines of noise.text."""
+    the chirp) becomes null: JSON has no such number. A margin that noise hides becomes "not measured". noise_text: the lines of noise.text."""
     from . import logs, noise
 
     out = logs.summary(log)
     out["noise_text"] = [line[:1].upper() + line[1:] for line in noise.text(out["noise"])]
     for row in out["surfaces"] + out["axes"]:
-        row |= {k: row[k] if math.isfinite(row[k]) else None for k in ("pm", "gm") if k in row}
+        row |= {k: "not measured" if math.isnan(row[k]) else row[k] if math.isfinite(row[k]) else None for k in ("pm", "gm") if k in row}
     if d is not None:
         try:
             out["calibration"] = calibrate(d, log)

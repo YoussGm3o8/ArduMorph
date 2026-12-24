@@ -83,6 +83,10 @@ inertia_kgm2 = [0.025, 0.030, 0.048]  # Optional measured diagonal [Ixx, Iyy, Iz
 bending_hz = 45.0               # Optional measured bending mode of the arms, 5 to 400 Hz; default: 15 / arm length in metres
 ```
 
+## `calibrated`
+
+`ardumorph calibrate` writes `calibrated = true` at the top of the file. The desktop app then knows that the inertia, the thrust and the motor lag come from a flight, and removes them when you change the airframe. Delete this line and these values when you change the airframe in a text editor.
+
 ## `[motor]`, `[prop]`, `[battery]`, `[esc]`
 
 Omit `[motor]`, `[prop]`, and `[battery]` for pure fixed-wing planes (`[[surfaces]]` without `[[motors]]`) or helicopters (`[heli]`).

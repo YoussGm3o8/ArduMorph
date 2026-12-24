@@ -67,12 +67,13 @@ def _same(a, b) -> bool:
 def _set(m, name, value, tries=3, wait=1.5):
     """The value that the vehicle answers, or None: an unknown name gets no answer. A PARAM_VALUE with the old value (sent
     before the set and still in the buffer) or from another system is not the answer: the answer is the first value that
-    matches, else the last value from the vehicle in the wait (the value that it keeps)."""
+    matches, else the last value from the vehicle after all tries (the value that it keeps)."""
+    seen = None
     for _ in range(tries):
         if m.motors_armed():  # the parameter list and the sets take minutes on a radio link
             raise RuntimeError("the vehicle is armed: disarm it and upload again")
         m.param_set_send(name, value)
-        seen, end = None, time.time() + wait
+        end = time.time() + wait
         while time.time() < end:
             ack = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True,
                                timeout=max(0.05, end - time.time()))
@@ -82,9 +83,7 @@ def _set(m, name, value, tries=3, wait=1.5):
                 if _same(ack.param_value, value):
                     return ack.param_value
                 seen = ack.param_value
-        if seen is not None:
-            return seen
-    return None
+    return seen
 
 
 def _param_values(m, timeout=60.0, quiet=3.0):
@@ -177,12 +176,13 @@ def _changes(current, values) -> list[list]:
 
 def _saved_gains(script: str) -> dict:
     """The saved values of the parameters that this ardumorph.lua sets in RAM (mass schedule, feel dial): DATA.low and DATA.input_tc, as in
-    ardumorph.param. Not the vertical gains of a script for one mass: it does not set them, and the firmware learns the hover throttle."""
+    ardumorph.param. Not the vertical gains of a script for one mass and one airspeed: it does not set them, and the firmware learns the hover throttle."""
+    fixed = re.search(r"^    speed = \{\}", script, re.M)
     tables = [dict(re.findall(r"(\w+) = (-?[\d.e+-]+)", row)) for row in re.findall(r"^    (?:low|high) = \{(.*)\}", script, re.M)]
     if len(tables) != 2:
         return {}
     low, high = tables
-    saved = {name: value for name, value in low.items() if high.get(name) != value or not name.endswith(("_THST_HOVER", "_D_ACC_P", "_D_ACC_I"))}
+    saved = {name: value for name, value in low.items() if high.get(name) != value or not fixed or not name.endswith(("_THST_HOVER", "_D_ACC_P", "_D_ACC_I"))}
     tc = re.search(r'^    input_tc = ([\d.e+-]+),(?s:.*?)input_tc = "(\w+)"', script, re.M)
     if tc:
         saved[tc[2]] = tc[1]
@@ -198,11 +198,13 @@ def _write(path, text):
 
 def _undo_info(folder, warn=lambda _text: None) -> dict | None:
     """undo.json of an undo folder, or None: {"vehicle": ID of the board, "when": time of the last try, "finished": the upload is complete,
-    "absent": names that the firmware did not have, "undoes": the undo folder that this upload loads, or None, "script": the upload writes or replaces one}."""
+    "absent": names that the firmware did not have, "undoes": the undo folder that this upload loads, or None, "script": the upload writes or replaces one,
+    "state": {name: old value} of the parameters of ardumorph.lua that the upload changed}."""
     path = Path(folder) / "undo.json"
     try:
         info = json.loads(path.read_text(encoding="utf-8"))
-        return {key: info[key] for key in ("vehicle", "when", "finished", "absent", "undoes", "script")}
+        return ({key: info[key] for key in ("vehicle", "when", "finished", "absent", "undoes", "script")}
+                | {"state": {name: float(info["state"][name]) for name in ("AMRF_ENABLE", "AMRF_OSC") if name in info.get("state", {})}})
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError):
@@ -249,7 +251,8 @@ def _battery_warning(current, values) -> list[str]:
 
 
 # Parameters that change the loops of a multirotor and that a tune of ArduMorph does not write: what is left of an earlier setup -> 0
-RESET = ("FSTRATE_ENABLE", "ATC_RAT_RLL_FF", "ATC_RAT_PIT_FF", "ATC_RAT_YAW_FF")
+RESET = ("FSTRATE_ENABLE", "ATC_RAT_RLL_FF", "ATC_RAT_PIT_FF", "ATC_RAT_YAW_FF", "Q_A_RAT_RLL_FF", "Q_A_RAT_PIT_FF", "Q_A_RAT_YAW_FF")
+CHIRP_OSC = 1000.0  # AMRF_OSC above this is that of a chirp flight (docs/flight-test.md: 1000000). A user can set a lower one for a vehicle with much vibration
 
 
 def _check_firmware(current, values):
@@ -264,30 +267,46 @@ def _check_firmware(current, values):
 
 def _leftovers(current, values) -> tuple[dict, list[str]]:
     """({name: 0} of the old parameters that the upload resets, warnings)."""
-    if "ATC_RAT_RLL_P" not in values or values.get("FRAME_CLASS") in (6, 11, 13):
+    if not {"ATC_RAT_RLL_P", "Q_A_RAT_RLL_P", "RLL_RATE_P"} & values.keys():
         return {}, []
-    reset = {name: 0.0 for name in RESET if name not in values and current.get(name, 0) != 0}
+    heli = values.get("FRAME_CLASS") in (6, 11, 13)  # its loops use the feedforward
+    reset = {} if heli else {name: 0.0 for name in RESET if name not in values and current.get(name, 0) != 0}
     second = current.get("INS_HNTC2_ENABLE", 0) != 0 and "INS_HNTC2_ENABLE" not in values
     return reset, ["INS_HNTC2_ENABLE is 1: the tune does not include the delay of a second notch filter. Set it to 0, or look at the margins in the log of the first flight"] * second
 
 
-def _script_state(m, script: str, log) -> list[str]:
-    """The flight controller keeps AMRF_ENABLE = 0 (AutoTune and QuickTune save it) and a high AMRF_OSC (the chirp procedure): with them, a new
-    tune flies with no mass schedule or no oscillation guard. Set both to the values of the script. Returns the warnings."""
-    osc = re.search(r"\bosc\s*=\s*([0-9.]+)", script)
-    wanted, warnings = {"AMRF_ENABLE": 1.0} | ({"AMRF_OSC": float(osc[1])} if osc else {}), []
-    for name, value in wanted.items():
-        m.param_fetch_one(name)
-        ack = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=2.0)
-        was = ack.param_value if ack is not None and _ours(m, ack) else None
-        if was is not None and _same(was, value):
-            continue
+def _state_changes(current, script: bytes | None, undo: dict | None) -> list[list]:
+    """[[name, old, new]] of the parameters of ardumorph.lua. The flight controller keeps AMRF_ENABLE = 0 (AutoTune and QuickTune save it) and a
+    high AMRF_OSC (the chirp procedure): with them, a new tune flies with no mass schedule or no oscillation guard. undo: the values that an undo brings back."""
+    if script is None:
+        return []
+    wanted = undo
+    if wanted is None:
+        osc = re.search(rb"\bosc\s*=\s*([0-9.]+)", script)
+        wanted = {"AMRF_ENABLE": 1.0} | ({"AMRF_OSC": float(osc[1])} if osc and current.get("AMRF_OSC", 0) >= CHIRP_OSC else {})
+    return [[name, current[name], value] for name, value in wanted.items() if name in current and not _same(current[name], value)]
+
+
+def _script_state(m, script: bytes, undo: dict | None, log) -> tuple[dict, list[str]]:
+    """Make the changes of _state_changes when the script runs. Returns ({name: old value}, warnings)."""
+    current, warnings = {}, []
+    for name in ("AMRF_ENABLE", "AMRF_OSC"):
+        for _ in range(3):
+            m.param_fetch_one(name)
+            ack = m.recv_match(type="PARAM_VALUE", condition=f"PARAM_VALUE.param_id=='{name}'", blocking=True, timeout=2.0)
+            if ack is not None and _ours(m, ack):
+                current[name] = ack.param_value
+                break
+        else:
+            warnings.append(f"{name} could not be read: examine it before you fly this tune")
+    changes = _state_changes(current, script, undo)
+    for name, was, value in changes:
         answer = _set(m, name, value)
         if answer is None or not _same(answer, value):
             warnings.append(f"{name} could not be set to {value:g}: do not fly this tune before it has this value")
-        elif was is not None:
-            log(f"{name}: {was:g} -> {value:g} (saved by AutoTune, QuickTune or a chirp test)")
-    return warnings
+        else:
+            log(f"{name}: {was:g} -> {value:g} ({'the value before the upload' if undo else 'saved by AutoTune, QuickTune or a chirp test'})")
+    return {name: was for name, was, _ in changes}, warnings
 
 
 def _reboot(m, device, baud):
@@ -350,7 +369,7 @@ def _put_script(m, script: bytes, log, folders=SCRIPT_DIRS) -> str:
             ftp.cmd_mkdir([folder])
             ftp.process_ftp_reply("CreateDirectory", timeout=6)  # an existing folder gives an error: no problem
             ftp.cmd_put([f.name, f"{folder}/ardumorph.lua"])
-            if ftp.process_ftp_reply("CreateFile", timeout=30).return_code == 0:
+            if ftp.process_ftp_reply("CreateFile", timeout=120).return_code == 0:
                 return f"{folder}/ardumorph.lua"
             log(f"no write to {folder}, next folder")
     finally:
@@ -412,12 +431,14 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                 m = _reboot(m, device, baud)
                 current = _list_after_reboot(m, current.keys())
         if info:  # also the values that a failed upload in between changed
-            values = {name: value for name, value in kept.items() if name in current} | values
+            values, own = kept | values, values  # a name that the failed upload hides (its function is off) comes back after a reboot
         else:
             _check_firmware(current, values)
             reset, texts = _leftovers(current, values)
             values, warnings = values | reset, warnings + texts
         backup, changes = _backup(current, folder, log), _changes(current, values)
+        if dry_run:  # an upload makes and logs these after the last reboot, when the new script runs
+            changes += _state_changes(current, script, info and info["state"])
         warnings += _battery_warning(current, values)
         for name, was, new in changes:
             log(f"{name}: {new:g}" if was is None else f"{name}: {was:g} -> {new:g}")
@@ -456,6 +477,11 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                 break
             log(f"{len(missing)} parameters need a reboot first ({', '.join(missing[:4])}{', ...' if len(missing) > 4 else ''})")
             m = _reboot(m, device, baud)
+        gone = [name for name in missing if info and name not in own]
+        if gone:
+            missing = [name for name in missing if name in own]
+            warnings.append(f"the vehicle does not have {', '.join(gone)} now: the values of before the failed upload are in {failed[0][0]}")
+            log(f"warning: {warnings[-1]}")
         if missing or wrong:
             raise RuntimeError(f"the firmware does not have {len(missing)} parameters ({', '.join(missing)}); "
                                f"{len(wrong)} have another value ({', '.join(f'{n} = {a:g}' for n, a in wrong.items())})")
@@ -481,8 +507,13 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
                             "for example \"Insufficent memory loading\"")
             log(f"warning: {warnings[-1]}")
         else:
-            if starts and not info:  # an undo brings the old state back
-                state_warnings = _script_state(m, script.decode("utf-8", "replace"), log)
+            if starts:
+                was, state_warnings = _script_state(m, script, info and info["state"], log)
+                if was:
+                    try:
+                        _write(path / "undo.json", json.dumps(last | {"finished": True, "state": was}))
+                    except OSError as error:
+                        state_warnings.append(f"an undo will not bring back {', '.join(f'{name} = {x:g}' for name, x in was.items())}: undo.json was not written ({error})")
                 warnings += state_warnings
                 for text in state_warnings:
                     log(f"warning: {text}")

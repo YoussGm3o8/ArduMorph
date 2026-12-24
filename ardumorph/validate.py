@@ -31,11 +31,13 @@ def test_flight(vehicle, values: dict, script: str | None, run_dir, crossover_hz
             start = s.sim_time
             s.sysid(axis, chirp_magnitude(values, case, axis), f_start, f_stop, seconds)
             marks[f"chirp_{name}_{logs.AXES[axis]}"] = (start, s.sim_time, f_start, f_stop)
-            if s.alt < 0.5:  # the firmware does not hold the altitude in a chirp
-                raise RuntimeError(f"the vehicle is on the ground after the {logs.AXES[axis]} chirp")
+            if s.lowest < 0.5:  # the firmware does not hold the altitude in a chirp
+                raise RuntimeError(f"the vehicle was on the ground in the {logs.AXES[axis]} chirp")
         start = s.sim_time
         s.doublets()
         marks[f"doublet_{name}"] = (start, s.sim_time)
+        if s.lowest < 0.5:
+            raise RuntimeError("the vehicle was on the ground in the doublets or after the payload drop")
 
     with sitl.Sitl(vehicle, run_dir, values, script, instance=instance, speedup=speedup, plane=plane, rough=rough) as s:
         if script:
@@ -218,7 +220,7 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
     """
     vehicle = prediction.vehicle
     dt = vehicle.dt  # the rate loop of the firmware; with controller.fast_rate the log is slower (SCHED_LOOP_RATE)
-    worst_db = worst_deg = worst_step = 0.0
+    worst_step, errors = 0.0, []
     for case, mass_case in (("max", vehicle.max), ("min", vehicle.min)):
         plant = tune.axis_plants(vehicle, mass_case, delay=SITL_DELAY)
         flown = "min" if vehicle.spec.heli is not None else case  # the adapter holds a helicopter at lambda = 0: minimum-mass gains
@@ -241,8 +243,9 @@ def replica_error(prediction: Prediction, flight: dict) -> dict:
             one = plant[axis:axis + 1]
             model = sim.loop_gain(one, prediction.tuned[flown][axis:axis + 1], sim.plant_response(sim.discretize(one, dt), z), z, dt)[0]
             near = (np.abs(model) > 0.5) & (np.abs(model) < 2)  # within 6 dB of crossover
-            worst_db = max(worst_db, float(np.nanmax(np.abs(20 * np.log10(np.abs(measured[near] / model[near]))), initial=0)))
-            worst_deg = max(worst_deg, float(np.nanmax(np.abs(np.degrees(np.angle(measured[near] / model[near]))), initial=0)))
+            errors.append((measured / model)[near & np.isfinite(measured)])
+    ratio = np.concatenate(errors)
+    worst_db, worst_deg = (float(np.abs(x).max()) if len(ratio) else math.nan for x in (20 * np.log10(np.abs(ratio)), np.degrees(np.angle(ratio))))
     return {"replica_gain_error_db": worst_db, "replica_phase_error_deg": worst_deg, "replica_step_error": worst_step}
 
 
@@ -346,8 +349,9 @@ def wing_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0) -> dic
         s.pump(5)
         transitions = fly_transitions(s, prediction)
         s.pump(8)
+        crashed = s.lowest < 2.0
         s.land()
-        flown = {"log": str(s.log_path()), "points": points, "chirps": chirps, "transits": transits, "marks": marks,
+        flown = {"log": str(s.log_path()), "crashed": crashed, "points": points, "chirps": chirps, "transits": transits, "marks": marks,
                  "transitions": transitions, "texts": s.texts}
     (Path(run_dir) / "flight.json").write_text(json.dumps(flown, indent=1))
     return flown
@@ -390,10 +394,7 @@ def measure_wing(prediction: Prediction, flown: dict) -> dict:
         row = {key: c[key] for key in ("mass", "point", "axis", "airspeed", "tilt_deg", "magnitude")}
         row["lost_rows"] = float((dt[dt > 1.5 * np.median(dt)] - np.median(dt)).sum() / (c["window"][1] - c["window"][0]))
         row["rate_peak_deg_s"] = float(np.degrees(np.abs(data.rate).max()))
-        try:
-            row["pm"], row["gm"] = logs.margins(logs.open_loop(data, c["chirp"])[1])
-        except logs.NoCrossover:
-            row["pm"] = row["gm"] = math.nan
+        row["pm"], row["gm"] = chirp_margins(data, c["chirp"])
         w = (adapter["t"] > c["window"][0]) & (adapter["t"] < c["window"][1])
         row["script_mass_factor"], row["script_airspeed"] = float(adapter["Lam"][w].mean()), float(adapter["Spd"][w].mean())
         # the gains that the script used: its interpolation on airspeed and mass
@@ -409,7 +410,7 @@ def measure_wing(prediction: Prediction, flown: dict) -> dict:
         name = ("hover" if k == 0 else f"{speed[k].trims[m].airspeed:.1f} m/s") + (", maximum mass" if m else ", minimum mass")
         row["design_pm"], row["design_gm"] = (float(v[axis]) for v in prediction.checks[name])
         chirps.append(row)
-    measured = [c for c in chirps if c["pm"] == c["pm"]]
+    measured = {key: [c[key] for c in chirps if c[key] == c[key]] for key in ("pm", "gm")}
     # the change of airspeed to a point: a point above the stall is on the other side of the stall from hover
     rate = logs.read(log, ["RATE"])["RATE"]
     for p, transit in zip(flown["points"], flown.get("transits", [])):
@@ -417,9 +418,9 @@ def measure_wing(prediction: Prediction, flown: dict) -> dict:
         p["transit_rate_peak_deg_s"] = float(max(np.abs(rate[key][w]).max() for key in ("R", "P", "Y"))) if w.any() else math.nan
     out = {"chirps": chirps, "points": flown["points"],
            "points_not_reached": sum(not p["reached"] for p in flown["points"]),
-           "axes_not_measured": len(chirps) - len(measured),
-           "pm_min": min(c["pm"] for c in measured) if measured else math.nan,
-           "gm_min": min(c["gm"] for c in measured) if measured else math.nan}
+           "crashed": flown.get("crashed", False),
+           "axes_not_measured": sum(c["pm"] != c["pm"] or c["gm"] != c["gm"] for c in chirps),
+           "pm_min": min(measured["pm"], default=math.nan), "gm_min": min(measured["gm"], default=math.nan)}
     if "drop_climb_m" in flown["marks"]:
         out["drop_climb_m"] = flown["marks"]["drop_climb_m"]
     out["transitions"] = flown.get("transitions", [])
@@ -478,12 +479,12 @@ def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, trans
             s.doublets(step=250, seconds=2.0)
             marks["doublet_cruise"] = (start, s.sim_time)
             s.pump(4.0)
-            crashed = s.alt < 2.0
+            crashed = s.lowest < 2.0  # also when it touched the ground and climbed again
             cruise_alt = float(s.alt)
             cruise_speed = float(np.linalg.norm(s.airframe.vel))
             if not crashed:
                 chirps = cruise_chirps(s, vehicle)
-                crashed = s.alt < 2.0
+                crashed = s.lowest < 2.0
         else:
             s.takeoff(ALTITUDE)
             s.pump(8.0)
@@ -493,7 +494,7 @@ def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, trans
             s.pump(15.0)  # with the 8 s above, the mass schedule settles
             hover = hover_chirps(s, prediction)
             s.pump(4.0)
-            crashed = s.alt < 2.0
+            crashed = s.lowest < 2.0
             if transitions and not crashed:
                 s.rc[1] = s.rc[2] = 1500
                 for mode in ("FBWB", "QHOVER"):
@@ -518,7 +519,7 @@ def plane_flight(prediction: Prediction, run_dir, instance=0, speedup=8.0, trans
                             marks["doublet_cruise"] = (start, s.sim_time)
                             s.pump(3.0)
                             chirps = cruise_chirps(s, vehicle)
-                crashed = crashed or (s.alt < 2.0)
+                crashed = s.lowest < 2.0
         s.land()
         flown = {
             "log": str(s.log_path()), "marks": marks, "transitions": trans, "chirps": chirps, "hover_chirps": hover,
@@ -533,6 +534,7 @@ def measure_plane(prediction: Prediction, flown: dict) -> dict:
     att = logs.read(flown["log"], ["ATT"]).get("ATT")
     out = {
         "crashed": flown["crashed"],
+        "payload_kg": flown["payload_kg"],  # the margins and the transitions are those of this payload only
         "cruise_alt_m": flown["cruise_alt_m"],
         "cruise_speed_ms": flown["cruise_speed_ms"],
         "transitions": flown.get("transitions", []),

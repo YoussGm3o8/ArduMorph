@@ -108,9 +108,9 @@ public partial class MainView
 
     static JsonNode? Get(JsonObject d, string path) => path.Split('.').Aggregate((JsonNode?)d, (node, key) => node is JsonObject o ? o[key] : null);
 
-    // Only a log gives motor.tau_s. An inertia can come from CAD and a thrust from a thrust stand: that vehicle has not flown. A helicopter, vane or
-    // tilt frame has no motor.tau_s after a calibration, so a file of one starts with the gentle tune (calibratedFromLog knows it in the same session).
-    static bool IsCalibrated(JsonObject d) => Get(d, "motor.tau_s") != null;
+    // `calibrate` writes calibrated = true. Only a log gives motor.tau_s, also in an older file. An inertia can come from CAD and a thrust from a
+    // thrust stand: that vehicle has not flown.
+    static bool IsCalibrated(JsonObject d) => Get(d, "motor.tau_s") != null || Get(d, "calibrated") is JsonValue v && v.TryGetValue(out bool yes) && yes;
 
     static void Set(JsonObject d, string path, JsonNode? value)
     {
@@ -380,7 +380,8 @@ public partial class MainView
         loading = true;
         try
         {
-            placed = ([], -1);
+            placed = ([], -1, "");
+            notice = null;  // what an edit of the vehicle before changed
             preset.SelectedIndex = -1;  // the callers that load an example set it again
             motorCatalog.Index = -1;  // a new specification: the motor of the catalog shows again only when it is picked
             propCatalog.Index = batteryCatalog.Index = -1;

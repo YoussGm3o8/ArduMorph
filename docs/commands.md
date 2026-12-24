@@ -35,6 +35,7 @@ ardumorph upload OUT_DIR DEVICE [--baud 115200] [--dry-run]
 - The undo folder has only parameters that the vehicle had before the upload. A parameter that came with the tune (for example `INS_HNTCH_FREQ`) keeps its value, but the firmware does not use it while its function is off.
 - The vehicle ends with the script of `OUT_DIR`, or with no ArduMorph script. If `OUT_DIR` has no `ardumorph.lua`, the command removes the old `ardumorph.lua` from the vehicle. It does not change other files on the SD card.
 - The command prints each change as `NAME: old -> new`. It warns when `BATT_MONITOR` is 0 and the tune sets `MOT_BAT_VOLT_MAX`: the voltage compensation does not work without a battery monitor.
+- An upload of a tune also sets `AMRF_ENABLE` to 1 (AutoTune and QuickTune set it to 0) and `AMRF_OSC` back from the value of a chirp flight (1000 or more). It keeps a lower value that you set. An undo brings the old values back. `--dry-run` shows these changes when the script runs on the vehicle.
 - If the upload fails, the error message tells what the vehicle has now: new parameters, the old script or the new script. It also gives the undo command and the path of the backup.
 - After a failed upload or undo, start it again. The second try uses the same undo folder, so the undo goes back to the values before the first try.
 - For this, the command must know the ID of the board. If the ID does not arrive, the command stops and sets nothing. It looks for the failed upload only in the folder of its backups: `OUT_DIR`, or `~/ArduMorph/backups` in the app.

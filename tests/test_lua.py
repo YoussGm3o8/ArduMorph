@@ -1438,3 +1438,78 @@ def test_lua_writes_all_gains_again_after_it_was_off():
     print(string.format('{"want":%.5f,"again":%.5f,"landed":%.5f}', want, again, state.params["ATC_RAT_RLL_P"]))
     """, init=init)
     assert out["again"] == pytest.approx(out["want"], rel=1e-3) and out["landed"] == pytest.approx(out["want"], rel=1e-3)
+
+
+def test_lua_plane_on_a_high_pad_is_not_flying():
+    """get_relative_position_D_home never gives nil: without a home it gives the barometer altitude. A height above 1 m alone counted as a flight, so
+    a QuadPlane that stood armed on a roof went to the minimum-mass gains before the take-off."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    out = _run_lua(p.script, """
+    state.armed, state.flying, state.in_vtol, state.throttle, state.airspeed, state.rel_d = true, false, true, 0.08, 0.0, -1.5
+    for _ = 1, 100 do update() end
+    local ground = state.logs[#state.logs].vals[1]
+    state.flying, state.throttle = true, 0.28
+    for _ = 1, 25 do update() end
+    state.flying = false  -- a short drop of the flag in flight
+    for _ = 1, 75 do update() end
+    print(string.format('{"ground":%.4f,"air":%.4f}', ground, state.logs[#state.logs].vals[1]))
+    """, init="state.fw_type = 3\n" + _seed_params(p, plane=True))
+    assert out["ground"] == 1.0 and out["air"] < 0.85
+
+
+def test_lua_guard_level_does_not_start_from_a_spike_at_the_lift_off():
+    """The first value of the slew-rate level was any value: 25 from one correction at 1 s made the limit 75, and a violent oscillation got no cut."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    out = _run_lua(p.script, """
+    state.armed, state.flying = true, false
+    update()
+    state.flying, state.throttle, state.srate = true, 0.35, {25, 0.2, 0.2}
+    for _ = 1, 27 do update() end
+    state.srate = {40, 0.2, 0.2}
+    for i = 1, 25 * 8 do
+        state.gyro_dc = 1.2 * math.sin(2 * math.pi * 4 * i / 25)
+        update()
+    end
+    print(string.format('{"gr":%.3f}', state.logs[#state.logs].vals[3]))
+    """, init="state.fw_type = 2\n" + _seed_params(p, plane=False))
+    assert out["gr"] < 1
+
+
+def test_lua_a_landing_with_the_script_off_still_ends_the_flight():
+    """AutoTune sets AMRF_ENABLE = 0 in the air. The landing then did not clear the CG trim of the mixer: the next flight started with it."""
+    d = example("quad10")
+    v = physics.analyze(spec.parse_spec(d))
+    d.pop("frame")
+    d["motors"] = [{"position_m": [round(float(x), 4) for x in r.position], "spin": "ccw" if r.spin > 0 else "cw"} for r in v.spec.rotors]
+    p = predict.predict(spec.parse_spec(d), iters=20)
+    out = _run_lua(p.script, """
+    state.armed, state.flying = true, false
+    update()
+    state.flying, state.throttle, state.roll_cmd = true, 0.4, 0.1
+    for _ = 1, 25 * 20 do update() end
+    local function spread() local t = state.loaded_factors.th; return math.max(table.unpack(t)) - math.min(table.unpack(t)) end
+    local flight = spread()
+    state.params["AMRF_ENABLE"] = 0
+    update()
+    state.armed, state.flying = false, false
+    update()
+    print(string.format('{"flight":%.4f,"landed":%.4f}', flight, spread()))
+    """, init="state.fw_type = 2\n" + _seed_params(p, plane=False))
+    assert out["flight"] > 0.05 and out["landed"] < 0.01
+
+
+@pytest.mark.parametrize("change", ["state.rc_valid = false", "state.params['QUIK_ENABLE'] = 1; state.params['QUIK_RC_FUNC'] = 300; state.aux = {[300] = 0}"])
+def test_lua_feel_dial_needs_rc_input_and_a_switch_of_its_own(change):
+    """Without RC input the channel reads low, and the switch of QuickTune (option 300 too) is low in normal flight: both were the most gentle feel."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quad10.toml"), iters=60)
+    out = _run_lua(p.script, f"""
+    state.armed, state.flying, state.throttle = true, true, 0.4
+    for _ = 1, 120 do update() end
+    local tuned = state.params["ATC_ANG_RLL_P"]
+    {change}
+    for _ = 1, 60 do update() end
+    state.dial_norm = -1.0
+    for _ = 1, 5 do update() end
+    print(string.format('{{"tuned":%.4f,"after":%.4f}}', tuned, state.params["ATC_ANG_RLL_P"]))
+    """, init="state.fw_type = 2\nstate.dial_norm = 1.0\n" + _seed_params(p, plane=False))
+    assert out["after"] == pytest.approx(out["tuned"], rel=1e-3)

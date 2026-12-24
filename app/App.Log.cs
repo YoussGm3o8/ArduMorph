@@ -150,7 +150,7 @@ public partial class MainView
 
         // null: the response does not cross the limit line in the band of the chirp
         TextBlock Margin(JsonNode? x, double limit, string unit) =>
-            x is JsonValue v ? Figure(F((double)v, "0.0") + unit, (double)v < limit ? UiTheme.ErrFg(darkMode) : null) : Figure("No crossing", muted);
+            x == null ? Figure("No crossing", muted) : AsDouble(x) is double v ? Figure(F(v, "0.0") + unit, v < limit ? UiTheme.ErrFg(darkMode) : null) : Figure("Not measured", UiTheme.WarnFg(darkMode));
     }
 
     static string Title(JsonNode? axis) => (string)axis! is { Length: > 0 } s ? char.ToUpperInvariant(s[0]) + s[1..] : "";

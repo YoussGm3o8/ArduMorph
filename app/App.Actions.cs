@@ -325,7 +325,7 @@ public partial class MainView
                     boxes[i][0].PlaceholderText = c["estimated"]?[Fields[i].Path] is JsonNode v
                         ? Show(double.Parse(((double)v * Fields[i].Scale).ToString("G2", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
                         : "auto";  // a blank field: ArduMorph uses its own value
-            placed = (Motors(c), FrameIdx);
+            placed = (Motors(c), FrameIdx, SizeText());
             Draw(placed.Motors, (double)c["prop_m"]!, false, (bool)c["lua_mixer"]!);
         }
         finally

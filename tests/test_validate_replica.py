@@ -1,6 +1,7 @@
 """The firmware replica check: with logs that the model itself made, the replica error is zero at any loop rate."""
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -81,8 +82,6 @@ def test_the_point_model_of_a_wing_flight_uses_the_loop_rate():
 def test_the_heli_replica_check_uses_the_gains_that_fly(monkeypatch):
     """The adapter holds a helicopter at lambda = 0: the minimum-mass gains fly at every mass. Before, the replica check
     compared the maximum-mass segment with the maximum-mass gains, which never fly."""
-    from types import SimpleNamespace
-
     p = predict(parse_spec(example("heli500")), iters=40)
     used = []
     t = np.arange(0, 2, 0.0025)
@@ -94,3 +93,41 @@ def test_the_heli_replica_check_uses_the_gains_that_fly(monkeypatch):
     validate.replica_error(p, {"log": "x", "marks": marks})
     low = p.tuned["min"]
     assert used and all(any(np.allclose(u[:5], row[:5]) for row in low) for u in used)  # column 5: the angle P, off in the rollout
+    monkeypatch.setattr(logs, "open_loop", lambda *a: (np.array([1.0, 2.0]), np.full(2, np.nan + 0j)))  # noise hides the whole band
+    assert np.isnan(validate.replica_error(p, {"log": "x", "marks": marks})["replica_gain_error_db"])  # it was 0: a perfect replica
+
+
+def test_a_ground_contact_in_a_transition_is_a_crash(tmp_path, monkeypatch):
+    """Before, only the altitude at the end counted: a vehicle that hit the ground and climbed again passed."""
+    class Fake:
+        is_pure_plane, payload, sim_time, on_tick, lowest = False, 0.4, 0.0, None, 20.0
+
+        def __init__(self, *_, **__):
+            self.rc, self.texts, self.alt, self.airframe = [1500] * 8, [], 60.0, SimpleNamespace(vel=np.zeros(3))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def pump(self, seconds):
+            for alt in (60.0, self.lowest, 60.0):
+                self.sim_time += seconds / 3
+                self.alt = alt
+                if self.on_tick:
+                    self.on_tick()
+
+        def __getattr__(self, name):
+            return lambda *_, **__: "x.bin"
+
+    monkeypatch.setattr(validate.sitl, "Sitl", Fake)
+    monkeypatch.setattr(validate, "hover_chirps", lambda *_: [])
+    monkeypatch.setattr(validate, "cruise_chirps", lambda *_: [])
+    p = SimpleNamespace(vehicle=None, values={}, script="")
+    assert not validate.plane_flight(p, tmp_path)["crashed"]
+    monkeypatch.setattr(Fake, "lowest", 0.0)
+    flown = validate.plane_flight(p, tmp_path)
+    assert flown["crashed"]
+    monkeypatch.setattr(validate.logs, "read", lambda *_: {})
+    assert validate.measure_plane(p, flown)["payload_kg"] == 0.4

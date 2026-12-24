@@ -1013,7 +1013,7 @@ class Sitl:
         self.mav.wait_heartbeat(timeout=60)
         self.mav.mav.request_data_stream_send(self.mav.target_system, self.mav.target_component, mavutil.mavlink.MAV_DATA_STREAM_ALL, 20, 1)
         self.rc = [1500, 1500, 1000, 1500, 1000, 1000, 1000, 1000]
-        self.sim_time, self.texts, self.on_tick = 0.0, [], None
+        self.sim_time, self.texts, self.on_tick, self.lowest = 0.0, [], None, math.inf  # lowest: m, since the end of takeoff()
         return self
 
     def __exit__(self, *exc):
@@ -1047,6 +1047,7 @@ class Sitl:
                     self.sim_time = msg.time_boot_ms / 1000
                     with self.mav_lock:
                         self.mav.mav.rc_channels_override_send(self.mav.target_system, self.mav.target_component, *self.rc)
+                    self.lowest = min(self.lowest, self.alt)
                     if self.on_tick:
                         self.on_tick()
                 elif kind == "STATUSTEXT":
@@ -1124,6 +1125,7 @@ class Sitl:
             self.rc[2] = 1500
             self.mode("FBWB")
             self.pump(4.0)
+            self.lowest = self.alt
             return
         self.mode(self.hover_mode)
         self.arm()
@@ -1134,6 +1136,7 @@ class Sitl:
         self.pump(until=lambda: self.alt >= altitude, timeout=60)
         self.rc[2] = 1500
         self.pump(4.0)
+        self.lowest = self.alt
 
     def stabilize_hover(self):
         """Switch to STABILIZE and hold altitude with the throttle stick (SYSID needs a manual-throttle mode)."""

@@ -82,6 +82,7 @@ def notch(vehicle: Vehicle, esc_telemetry: bool) -> dict:
         "INS_HNTCH_ATT": 40,
         "INS_HNTCH_REF": ref,
         "INS_HNTCH_HMNCS": 1 | 1 << (blades - 1),  # rotation frequency and blade-pass frequency
+        "INS_HNTCH_OPTS": 0,  # one notch on the mean rotor speed. An old option, such as a notch for each motor, adds delay that the model does not have
     }
 
 
@@ -95,7 +96,7 @@ def fixed(vehicle: Vehicle) -> dict:
         "ATC_INPUT_TC": INPUT_TC,
         "INS_GYRO_FILTER": int(vehicle.gyro_filter_hz),
         "SCR_ENABLE": 1,
-        "SCR_HEAP_SIZE": 163840 if wing_schedule else 131072,  # the script needs 131 KB and 104 KB in SITL (64 bit), less on a flight controller (32 bit)
+        "SCR_HEAP_SIZE": 172032 if wing_schedule else 139264,  # the script needs 134 KB and 107 KB in SITL (64 bit), less on a flight controller (32 bit)
     }
     if spec.heli is None:
         out |= {

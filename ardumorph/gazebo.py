@@ -138,6 +138,8 @@ class Viewer:
         course: NED points [[north, east], ...] of a line on the ground, drawn below each vehicle.
         follow: the camera follows the first vehicle. The default is a free camera that starts with a view of the full course.
         """
+        if not vehicle.spec.rotors:
+            raise ValueError("the Gazebo view is for vehicles with lift motors: fly a helicopter or a plane with `ardumorph sitl`")
         self.vehicle, self.gui, self.colours, self.camera_follows = vehicle, gui, colours, follow
         self.world_file = Path(run_dir) / "world.sdf"
         spec = vehicle.spec

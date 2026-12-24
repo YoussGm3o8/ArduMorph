@@ -103,7 +103,7 @@ def test_fast_rate_and_custom_loop_rate_export():
     fixed_fast = export.fixed(v)
     assert fixed_fast["FSTRATE_ENABLE"] == 1 and fixed_fast["FSTRATE_DIV"] == 2
     assert "SCHED_LOOP_RATE" not in fixed_fast
-    assert fixed_fast["SCR_HEAP_SIZE"] == 131072
+    assert fixed_fast["SCR_HEAP_SIZE"] == 139264
 
     d["controller"] = {"loop_hz": 250, "fast_rate": False}
     v_slow = physics.analyze(parse_spec(d))

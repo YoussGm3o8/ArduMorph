@@ -392,3 +392,21 @@ def test_bytes_that_look_like_a_format_row_do_not_change_the_messages(tmp_path):
     path.write_bytes(head(40, 204, b"ISBD", b"QHHaaa", b"TimeUS,N,seqno,x,y,z") + head(41, 12, b"RCIN", b"Qf", b"TimeUS,C1") + head(42, 12, b"RCOU", b"Qf", b"TimeUS,C1") + b"".join(rows))
     out = logs.read(path, ("ISBD", "RCIN", "RCOU"))
     assert [len(out[name]["t"]) for name in ("ISBD", "RCIN", "RCOU")] == [300, 300, 300]
+
+
+def test_a_crossing_that_noise_hides_is_not_an_infinite_margin():
+    """A bin with low coherence is NaN. At the phase crossing, the gain margin was infinite: it is not measured."""
+    loop = true_loop(np.geomspace(3.0, 90.0, 60))
+    pm, gm = logs.margins(loop)
+    at = int(np.flatnonzero((loop.imag[:-1] * loop.imag[1:] < 0) & (loop.real[1:] < 0))[0])
+    for hidden in (slice(at, at + 1), slice(at - 1, at + 3)):
+        x = loop.copy()
+        x[hidden] = np.nan
+        assert logs.margins(x)[0] == pm and np.isnan(logs.margins(x)[1])
+    at = int(np.flatnonzero((np.abs(loop[:-1]) > 1) & (np.abs(loop[1:]) < 1))[0])
+    x = loop.copy()
+    x[at - 1:at + 2] = np.nan
+    assert np.isnan(logs.margins(x)[0]) and logs.margins(x)[1] == gm
+    x = loop.copy()
+    x[5] = x[-1] = np.nan  # not at a crossing
+    assert logs.margins(x) == (pm, gm)

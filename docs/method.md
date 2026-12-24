@@ -281,6 +281,7 @@ The 10 % is the error of the change with speed. The error of the hover time come
 | `INS_HNTCH_BW` | Half of `INS_HNTCH_FREQ`. |
 | `INS_HNTCH_ATT` | 40 dB. |
 | `INS_HNTCH_HMNCS` | Rotation frequency and blade-pass frequency. |
+| `INS_HNTCH_OPTS` | 0: one notch. An old value, such as a notch for each motor, adds delay that the model does not have. |
 
 In mode 1 the firmware moves the notch with the square root of throttle divided by `INS_HNTCH_REF`.
 The SITL physics model has no ESC telemetry. SITL flights always use the mode 1 values.
@@ -313,7 +314,7 @@ The altitude loop has no chirp yet. Vehicles with a wing and helicopters do not 
 | `PSC_D_ACC_P`, `PSC_D_ACC_I` | 0.1 and 0.2 times `MOT_THST_HOVER`. |
 | `ATC_ACC_R_MAX`, `ATC_ACC_P_MAX`, `ATC_ACC_Y_MAX` | `0.5 * ka * sat`. Maximum 1800, 1800 and 720 deg/s^2. |
 | `ATC_INPUT_TC` | 0.15 s. |
-| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 131072 (163840 for a motor-only tailsitter, because its script is larger). The script needs 104 KB (131 KB) in SITL. A 32-bit flight controller needs about 70 KB (85 KB, calculated). Boards with 256 KB of RAM, for example fmuv3, may not have 128 KB free: the vehicle then does not arm (`Scripting: out of memory`). Set `SCR_HEAP_SIZE` to 98304 on such a board. Omitted on rotorless fixed-wing planes. |
+| `SCR_ENABLE`, `SCR_HEAP_SIZE` | 1, 139264 (172032 for a motor-only tailsitter, because its script is larger). The script needs 107 KB (134 KB) in SITL. A 32-bit flight controller needs about 70 KB (85 KB, calculated). Boards with 256 KB of RAM, for example fmuv3, may not have 128 KB free: the vehicle then does not arm (`Scripting: out of memory`). Set `SCR_HEAP_SIZE` to 98304 on such a board. Omitted on rotorless fixed-wing planes. |
 | `FRAME_CLASS`, `FRAME_TYPE` | From `[frame]`. Without `[frame]`: `FRAME_CLASS` = 17. |
 
 Values in the parameter file have 4 significant digits and a maximum of 9 decimal places.
@@ -767,7 +768,7 @@ For a fixed-mass multirotor, the script does not change these three parameters. 
 ### 3. Oscillation guard
 
 The firmware calculates the slew rate of each rate controller output.
-For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level initializes after 1.0 s airborne (`OSC_WARMUP = 1.0 s`), avoiding ground-idle zero bias.
+For each axis, the script keeps a level of the slew rate: a low-pass value with a time constant of 5 s. The level initializes after 1.0 s airborne (`OSC_WARMUP = 1.0 s`), avoiding ground-idle zero bias. The first value is 2 times `AMRF_OSC` at most, because it can be a spike of the lift-off.
 The limit is 3 times the level, or `AMRF_OSC` if `AMRF_OSC` is higher.
 The level updates only while the 1 s RMS body rate is below 6 deg/s. After a takeoff into wind there is no such time. Until the first quiet flight, the level comes from the slew rate while the axis moves slower than about 5 Hz (a gust). It is 0.6 of `AMRF_OSC` at most, so the limit is 9 at most.
 A leaky timer (`osc_time`) counts up while the slew rate exceeds the limit and decays at `-dt` otherwise (so beating oscillations still trip the guard). When it reaches 1.5 s, the script cuts the gains of that axis. Past the 1.0 s airborne warmup, during severe divergence (0.2 s RMS body rate 45 deg/s or more and slew rate above 5 times the limit), the guard fast-trips in 0.4 s instead of 1.5 s. In the first 3 s after lift-off, the normal 1.5 s path does not count time. The normal path also counts only while the vehicle moves: 0.2 s RMS body rate above 6 deg/s. After one sharp gust the firmware slew-rate signal holds its peak for 0.3 s and decays with a 1 s time constant. In SITL (`tandem`, a 4 m/s updraft that stops in one step) it stayed above the limit for 1.55 s after the vehicle was calm, and the guard cut the pitch gains. With the motion check the guard does not trip in that flight. With 20 dB of extra loop gain it still trips on `quad5`, `quad10`, `hexa15` and `deadcat7`.
@@ -837,7 +838,7 @@ ATC_ACC_x_MAX = tuned * (0.5 + 0.5 * dial)
 ATC_INPUT_TC  = 0.15 * (2 - dial)
 ```
 
-Without this channel, the dial is 1.
+Without this channel, the dial is 1. Without RC input, the dial keeps its last value. If QuickTune is on and uses option 300 too, the channel is its switch, and the dial is 1.
 
 ### Script parameters
 

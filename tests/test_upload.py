@@ -892,3 +892,80 @@ def test_an_upload_resets_what_an_earlier_setup_left_in_the_rate_loop(monkeypatc
     r = upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)
     assert ["ATC_RAT_RLL_FF", 1.0, 0.0] in [list(c) for c in r["changes"]] and ["FSTRATE_ENABLE", 1.0, 0.0] in [list(c) for c in r["changes"]]
     assert any("INS_HNTC2_ENABLE" in w for w in r["warnings"])
+
+
+def _script_vehicle(monkeypatch, tmp_path, **saved):
+    """A vehicle whose ardumorph.lua runs, with saved values of the script parameters."""
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ", "AMRF_ENABLE", "AMRF_OSC"})
+    _setup(monkeypatch, tmp_path, link)
+    link.values |= {"SCR_ENABLE": 1.0} | saved
+    script = 'local DATA = {\n    osc = 5,\n}\nparam:add_table(KEY, "AMRF_", 3)'
+    (tmp_path / "ardumorph.lua").write_text(script, encoding="utf-8")
+    monkeypatch.setattr(upload, "_put_script", lambda *_: "scripts/ardumorph.lua")
+    monkeypatch.setattr(upload, "_old_script", lambda *_: ("scripts/ardumorph.lua", script.encode()))
+    link.param_fetch_one = lambda name: setattr(link, "pending", (name, link.values[name]))
+    return link
+
+
+def test_the_comparison_shows_the_script_parameters_and_the_undo_restores_them(monkeypatch, tmp_path):
+    link = _script_vehicle(monkeypatch, tmp_path, AMRF_ENABLE=0.0, AMRF_OSC=1e6)
+    shown = [list(c) for c in upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)["changes"]]
+    assert ["AMRF_ENABLE", 0.0, 1.0] in shown and ["AMRF_OSC", 1e6, 5.0] in shown
+    undo = upload.upload(tmp_path, "fake", log=lambda *_: None)["undo"]
+    assert (link.values["AMRF_ENABLE"], link.values["AMRF_OSC"]) == (1, 5)
+    shown = [list(c) for c in upload.upload(undo, "fake", log=lambda *_: None, dry_run=True)["changes"]]
+    assert ["AMRF_ENABLE", 1.0, 0.0] in shown and ["AMRF_OSC", 5.0, 1e6] in shown
+    redo = upload.upload(undo, "fake", log=lambda *_: None)["undo"]
+    assert (link.values["AMRF_ENABLE"], link.values["AMRF_OSC"]) == (0, 1e6)
+    upload.upload(redo, "fake", log=lambda *_: None)
+    assert (link.values["AMRF_ENABLE"], link.values["AMRF_OSC"]) == (1, 5)
+
+
+def test_a_guard_limit_that_the_user_raised_for_a_rough_vehicle_stays(monkeypatch, tmp_path):
+    """docs/flight-test.md: AMRF_OSC = 1.5 times the hover SRate for a vehicle with much vibration."""
+    link = _script_vehicle(monkeypatch, tmp_path, AMRF_ENABLE=1.0, AMRF_OSC=30.0)
+    assert not any("AMRF" in c[0] for c in upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)["changes"])
+    assert upload.upload(tmp_path, "fake", log=lambda *_: None)["warnings"] == []
+    assert link.values["AMRF_OSC"] == 30
+
+
+def test_an_upload_to_a_quadplane_resets_the_feedforward_and_names_a_second_notch(monkeypatch, tmp_path):
+    names = {"Q_ENABLE", "Q_A_RAT_RLL_P", "Q_A_RAT_RLL_FF", "Q_A_RAT_YAW_FF", "INS_HNTC2_ENABLE", "SCR_ENABLE"}
+    link = ListingLink(names, current=dict.fromkeys(names, 1.0))
+    _setup(monkeypatch, tmp_path, link)
+    (tmp_path / "ardumorph.param").write_text("Q_ENABLE,1\nQ_A_RAT_RLL_P,0.1\nSCR_ENABLE,1\n", encoding="utf-8")
+    r = upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=True)
+    changes = [list(c) for c in r["changes"]]
+    assert ["Q_A_RAT_RLL_FF", 1.0, 0.0] in changes and ["Q_A_RAT_YAW_FF", 1.0, 0.0] in changes
+    assert any("INS_HNTC2_ENABLE" in w for w in r["warnings"])
+
+
+def test_a_dropped_set_with_a_late_old_value_is_sent_again(monkeypatch):
+    """The answer to an earlier question arrived in place of the lost set: the upload stopped with a half-written tune."""
+    link = FakeLink({"A"})
+    answers = [_msg(param_value=0.1), None, _msg(param_value=0.2)]
+    sent = []
+    link.param_set_send = lambda *x: sent.append(x)
+    link.recv_match = lambda **_: answers.pop(0)
+    assert upload._set(link, "A", 0.2) == 0.2 and len(sent) == 2
+
+
+def test_an_undo_brings_back_a_value_that_a_failed_upload_hides(monkeypatch, tmp_path):
+    """The failed upload switched the notch off, and its frequency is not in the list then: the undo switched the notch on with the new frequency."""
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    monkeypatch.setattr(upload, "_old_script", lambda *_: (None, None))
+    link.values |= {"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "INS_HNTCH_ENABLE": 1.0, "INS_HNTCH_FREQ": 80.0}
+    (tmp_path / "ardumorph.param").write_text("ATC_RAT_RLL_P,0.18\n", encoding="utf-8")
+    undo = upload.upload(tmp_path, "fake", log=lambda *_: None)["undo"]
+    (tmp_path / "ardumorph.param").write_text("INS_HNTCH_ENABLE,0\nINS_HNTCH_FREQ,120\nNOT_THERE,1\n", encoding="utf-8")
+
+    def reboot(m, *_):
+        m.known = m.known - {"INS_HNTCH_FREQ"} if m.values["INS_HNTCH_ENABLE"] == 0 else m.known | {"INS_HNTCH_FREQ"}
+        return m
+
+    monkeypatch.setattr(upload, "_reboot", reboot)
+    with pytest.raises(RuntimeError, match="NOT_THERE"):
+        upload.upload(tmp_path, "fake", log=lambda *_: None)
+    upload.upload(undo, "fake", log=lambda *_: None)
+    assert link.values == {"ATC_RAT_RLL_P": 0.135, "SCR_ENABLE": 1.0, "INS_HNTCH_ENABLE": 1.0, "INS_HNTCH_FREQ": 80.0}
