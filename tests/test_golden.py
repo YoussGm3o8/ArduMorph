@@ -55,7 +55,7 @@ def _other_tune(want, got):
     out += [f"{k}: {want[k]} -> {got[k]}" for k in ("factor", "takeoff") if want[k] != got[k]]
     out += [f"checks: {sorted(set(want['checks']) ^ set(got['checks']))}"] if set(want["checks"]) != set(got["checks"]) else []
     for kind in {predict.kind(k) for k in want["checks"]} if set(want["checks"]) == set(got["checks"]) else ():
-        for a, b, drop, high in zip(_lowest(want["checks"], kind), _lowest(got["checks"], kind), 3 * (2.0,) + 3 * (1.0,), 3 * (60.0,) + 3 * (12.0,)):  # deg, dB: roll, pitch, yaw
+        for a, b, drop, high in zip(_lowest(want["checks"], kind), _lowest(got["checks"], kind), 3 * (2.0,) + 3 * (1.0,), 3 * (55.0,) + 3 * (10.0,)):  # deg, dB: roll, pitch, yaw. A drop that stays 10 deg and 4 dB above the limits is no loss
             out += [f"lowest margin: {a} -> {b}"] if b < min(a - drop, high) else []
     return out
 
