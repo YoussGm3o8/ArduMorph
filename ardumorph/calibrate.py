@@ -15,7 +15,7 @@ import numpy as np
 from . import aero, logs, noise, sim, tune
 from .fixedwing import hover_wash
 from .flight import side_limit
-from .physics import G, Vehicle, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, rotor_omegas, site_loop_gain
+from .physics import Vehicle, _level_hover, _thrust_vec, analyze, at_site, density_correction, effectiveness, free_rotor_tau, pack_ends, rotor_omegas, site_loop_gain
 from .spec import Spec, SpecError, parse_spec
 
 BAND = (0.5, 8.0)  # Hz: the stick movement is in this band
@@ -393,8 +393,11 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
     # thrust: the hover throttle of the model must be the measured value (skipped for helicopters, which have no thrust_max_n)
     scale = None
     if spec.heli is None:
-        up = effectiveness(spec, prop, vehicle.min.cg, vehicle.derate, vehicle.props)[3]
-        scale = vehicle.min.mass * G / float(up @ _thrust_vec(air.prop, air.props, m.hover / air.min.correction * vehicle.factors[:, 3]))
+        # the weight that the model holds level at this throttle, with the trim for the CG. The throttle is almost linear in the weight
+        b, held = effectiveness(spec, air.prop, vehicle.min.cg, vehicle.derate, air.props), vehicle.min.mass
+        for _ in range(8):
+            held *= m.hover / air.min.correction / float(_level_hover(spec, air.prop, air.props, b, vehicle.factors, held)[0][3])
+        scale = vehicle.min.mass / held
         checks.insert(0, ("hover throttle", scale))
 
     for name, value in checks:

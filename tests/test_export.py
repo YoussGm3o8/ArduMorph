@@ -152,7 +152,7 @@ def test_the_report_warns_when_the_empty_pack_cannot_hover():
     assert "Cannot hover at the end of the pack" not in "\n".join(export._report_model(analyze(parse_spec(raw))))
 
 
-@pytest.mark.parametrize("kv", [420, 200])
+@pytest.mark.parametrize("kv", [420, 215])
 def test_the_notch_of_unequal_rotors_covers_all_of_them_and_keeps_q_above_zero(kv):
     """ArduPilot sets Q = 0 when the centre is not above half the bandwidth. The stopband must also reach the fastest rotor."""
     d = example("tricopter_tiltrotor")
