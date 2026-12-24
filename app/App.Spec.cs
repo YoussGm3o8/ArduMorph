@@ -154,7 +154,8 @@ public partial class MainView
         if (isHeli)
         {
             Set(d, "heli.head_type", JsonValue.Create(HeliHeads[Math.Max(0, heliHead.SelectedIndex)]));
-            if (cls != 11) Set(d, "heli.dual_separation_m", null);
+            if (cls != 11)
+                foreach (var key in new[] { "heli.dual_separation_m", "heli.h_dcp_scaler", "heli.collective_travel_deg" }) Set(d, key, null);
         }
         else
             d.Remove("heli");

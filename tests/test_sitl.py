@@ -1,6 +1,7 @@
 """Short flights in ArduCopter and ArduPlane SITL. Run with: pytest -m sitl (needs ARDUMORPH_SITL_BIN)."""
 
 import math
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -67,6 +68,26 @@ def test_wing_setup_parameters_exist_in_arduplane():
         s.wait_ready()
         for name, value in export.firmware_values(prediction.vehicle, values).items():
             assert s.get_param(name) == pytest.approx(value, rel=1e-3, abs=1e-6), name
+
+
+@pytest.mark.sitl
+@pytest.mark.parametrize("name", ["heli_tandem", "tailsitter"])
+def test_a_tandem_helicopter_and_a_surface_tailsitter_fly_quick_sticks(name):
+    prediction = predict(load_spec(ROOT / f"examples/{name}.toml"), iters=150)
+    with sitl.Sitl(prediction.vehicle, ROOT / f"local/sitl/pytest_{name}", prediction.values, prediction.script, payload=0.0, speedup=8, instance=5) as s:
+        s.takeoff(20)
+        s.pump(8)
+        start = s.sim_time
+        s.doublets()
+        for pwm in (1700, 1300, 1500):  # yaw
+            s.rc[3] = pwm
+            s.pump(1.5)
+        s.pump(3)
+        end, alt = s.sim_time, s.alt
+        s.land()
+        att = logs.read(s.log_path(), ["ATT"])["ATT"]
+    w = (att["t"] >= start) & (att["t"] <= end)
+    assert 15 < alt < 27 and max(abs(att["Des" + a][w] - att[a][w]).max() for a in ("Roll", "Pitch")) < 6.0
 
 
 def test_airframe_rough_perturbations_and_small_frame_flex():
@@ -435,11 +456,7 @@ def test_heli_plant_collective_range_follows_the_spec(deg):
     assert 0.2 < af.heli.col_hover(af.mass) < 0.8
 
 
-TANDEM = {
-    "name": "tandem_heli", "frame": {"class": 11, "type": 0}, "mass": {"min_kg": 3.8, "max_kg": 4.8},
-    "heli": {"rotor_diameter_m": 0.95, "blades": 2, "blade_chord_m": 0.045, "blade_mass_kg": 0.07, "head_rpm": 2100, "cyclic_max_deg": 8,
-             "collective_max_deg": 12, "servo_tau_s": 0.03, "rotor_height_m": 0.14, "dual_separation_m": 0.90},
-}
+TANDEM = tomllib.loads((ROOT / "examples/heli_tandem.toml").read_text(encoding="utf-8"))
 
 
 def _tandem_pwm(af, roll=0.0, pitch=0.0, yaw=0.0):
@@ -506,13 +523,8 @@ def test_tandem_keys_are_checked():
 
 
 def _biplane(surfaces=True):
-    import tomllib
-
-    d = tomllib.loads((ROOT / "examples/tandem.toml").read_text(encoding="utf-8"))
-    if surfaces:
-        d["vtol"] = {"type": "tailsitter"}
-        d["surfaces"] = [{"type": "elevon", "wing": i, "span_fraction": [0.1, 0.95], "chord_fraction": 0.25, "max_deg": 20.0, "tau_s": 0.04} for i in (0, 1)]
-    return d
+    d = tomllib.loads((ROOT / "examples/tailsitter.toml").read_text(encoding="utf-8"))
+    return d if surfaces else {k: x for k, x in d.items() if k not in ("surfaces", "vtol")}
 
 
 def test_elevons_in_the_propeller_wash_add_hover_yaw_and_the_plant_agrees():
@@ -528,7 +540,7 @@ def test_elevons_in_the_propeller_wash_add_hover_yaw_and_the_plant_agrees():
     hover = [float(v.prop.omega(v.prop.duty(v.min.hover)))] * 4
     for axis, right in ((1, 1.0), (2, -1.0)):
         for item in af._surface_items:
-            item["act_l"].angle = fixedwing.MIXING_GAIN * math.radians(20)
+            item["act_l"].angle = fixedwing.MIXING_GAIN * math.radians(25)
             item["act_r"].angle = right * item["act_l"].angle
         acc = np.array(af._wash_loads(hover, af.cg.tolist(), (0.0, 0.0, 0.0))[3:]) / v.min.inertia
         assert abs(acc[axis]) == pytest.approx(add[axis], rel=0.02) and abs(np.delete(acc, axis)).max() < 1e-6
@@ -543,8 +555,6 @@ def test_elevons_in_the_propeller_wash_add_hover_yaw_and_the_plant_agrees():
 
 def test_pitch_trim_counts_the_lift_of_the_elevons():
     """In SITL this nose-heavy flying wing held its elevons at the stop at 18 m/s. Without the lift that raised elevons take away, the trim read 62 %."""
-    import tomllib
-
     from ardumorph import fixedwing, physics
     from ardumorph.spec import parse_spec
 

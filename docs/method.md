@@ -385,9 +385,19 @@ tail rotor yaw      ka_y      = T_tail * l_tail / I_z,   T_tail = 3 * Q_main / l
 On a single rotor, the tip-path plane follows the servo with the flapping lag, and the body rate drives it back.
 The tuner plant has one state for the servo and one for the flap (`sim.Plant.tau_flap`).
 The flap and the hub make a resonance: about 7 Hz with a damping ratio of 0.5 on `heli500`. A single lumped lag does not have it.
-A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw. Its model keeps the lumped lag.
+A tandem helicopter (`dual_separation_m`) uses differential collective for pitch and differential cyclic for yaw (`AP_MotorsHeli_Dual::mix_tandem`):
+
+```
+collective change of each rotor   d_theta = 0.45 * H_DCP_SCALER * collective_travel    (for a pitch output of 1)
+pitch                             ka_p    = (T_max / collective_max) * d_theta * (separation / 2) / I_y
+yaw                               ka_y    = T * (separation / 2) * cyclic_max * 4500 / H_CYC_MAX / I_z
+climb damping of one rotor        dT/dw   = 2 a s rho (Omega R) A lambda / (16 lambda + a s)
+```
+
+Roll and yaw tilt the rotor disks, so they have the servo lag and the flapping lag. Pitch has the servo lag only.
+The yaw has almost no damping. The tuner gives it a D gain, as the ArduPilot defaults for a dual helicopter do.
 The tuner uses the bounds of `AC_AttitudeControl_Heli` (`tune.heli_bounds`) and no surrogate start: it starts from the analytic gains.
-The feed-forward is damping / ka, between 0.05 and 0.5. The tail rotor has zero yaw FF, as the firmware default.
+The feed-forward is damping / ka, between 0.05 and 0.5 (from 0 on a tandem helicopter). The tail rotor has zero yaw FF, as the firmware default.
 The calibration from a hover log fits one inertia scale per axis on a single rotor. The scale moves the authority and the rotor damping together, because both are moments over the inertia.
 Below the flap frequency, the rate response is ka / damping and does not show the inertia. A fit of ka only found 1.06 for a roll inertia error of 1.3 in SITL. The joint fit finds 1.38 (calibrated inertia 0.94 of the true value).
 The tail has no flap: its fit is the gain error only. The tandem helicopter has no calibration.

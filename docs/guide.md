@@ -27,12 +27,15 @@ Examples included in the repository:
 - `examples/y6.toml`: Coaxial Y6B hexacopter.
 - `examples/tricopter.toml`: Tricopter with tail yaw servo.
 - `examples/heli500.toml`: 500-class collective-pitch helicopter.
+- `examples/heli_tandem.toml`: Tandem helicopter with two collective-pitch rotors.
 - `examples/plane.toml`: Conventional 3-axis fixed-wing plane.
 - `examples/flying_wing.toml`: Tailless elevon flying wing.
 - `examples/quadplane.toml`: Lift+cruise QuadPlane.
 - `examples/tiltrotor.toml`: Dual-front tiltrotor with V-tail.
 - `examples/bicopter_tiltrotor.toml`: Bicopter tiltrotor (`Q_TILT_TYPE = 3`) with V-tail.
 - `examples/wing45.toml`: Motors-only QuadPlane tailsitter.
+- `examples/tandem.toml`: Motors-only biplane tailsitter.
+- `examples/tailsitter.toml`: Biplane tailsitter with elevons in the propeller wash.
 
 ## 2. Generate the first-flight tune
 

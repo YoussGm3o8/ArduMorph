@@ -95,6 +95,8 @@ public partial class MainView : UserControl
         ("heli", "Tail rotor arm", "mm", "heli.tail_arm_m", 1000, 1, NumericKind.UnsignedFloat, "Distance from main mast to tail rotor (mm)."),
         ("heli", "Hub stiffness", "N·m/rad", "heli.hub_stiffness_nm_rad", 1, 1, NumericKind.UnsignedFloat, "Optional measured main-hub flapping stiffness (N·m/rad). Blank estimates from head type."),
         ("heli_dual", "Dual rotor separation", "mm", "heli.dual_separation_m", 1000, 1, NumericKind.UnsignedFloat, "Center-to-center distance between the two main rotor masts on a dual-rotor helicopter (mm)."),
+        ("heli_dual", "H_DCP_SCALER", "", "heli.h_dcp_scaler", 1, 1, NumericKind.UnsignedFloat, "The H_DCP_SCALER parameter of the flight controller. It sets the pitch authority. Blank is the firmware default, 0.25."),
+        ("heli_dual", "Collective per 1000 µs", "°", "heli.collective_travel_deg", 1, 1, NumericKind.UnsignedFloat, "Blade pitch change when a collective servo output moves by 1000 µs: (H_COL_ANG_MAX - H_COL_ANG_MIN) x 1000 / (H_COL_MAX - H_COL_MIN)."),
     ];
     static readonly (string Key, double Scale)[] WingColumns =
         [("span_m", 1000), ("area_m2", 1), ("mass_kg", 1000), ("incidence_deg", 1), ("dihedral_deg", 1), ("sweep_deg", 1), ("position_m", 1000), ("position_m", 1000), ("position_m", 1000)];

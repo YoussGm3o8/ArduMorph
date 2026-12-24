@@ -46,7 +46,7 @@ _PLAIN = {
     "heli.head_rpm": "the head RPM", "heli.cyclic_max_deg": "the cyclic pitch limit",
     "heli.collective_max_deg": "the collective pitch limit", "heli.servo_tau_s": "the swash servo lag",
     "heli.rotor_height_m": "the rotor height", "heli.tail_arm_m": "the tail boom arm",
-    "heli.dual_separation_m": "the dual rotor separation", "heli.head_type": "the rotor head type",
+    "heli.dual_separation_m": "the dual rotor separation", "heli.h_dcp_scaler": "H_DCP_SCALER", "heli.collective_travel_deg": "the collective servo travel", "heli.head_type": "the rotor head type",
     "yaw_servo.max_deg": "the tail servo max angle", "yaw_servo.tau_s": "the tail servo lag",
     "tilt.max_deg": "the tilt servo max angle", "tilt.tau_s": "the tilt servo lag",
     "tilt.cg_below_rotors_m": "the CG depth below rotors",
