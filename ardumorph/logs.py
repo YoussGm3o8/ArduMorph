@@ -218,6 +218,9 @@ FORWARD = ("a plane has margins in the log only after a chirp on the surfaces: S
            "Refer to section 6 of the flight test guide (docs/flight-test.md), Plane in forward flight")
 
 
+NOT_FLOWN = "the rate controllers did not run in this flight, as in the MANUAL mode. Fly in FBWA, FBWB or CRUISE, and analyze that log"
+
+
 def surface_data(path, axis: str, window=None) -> AxisData:
     """The surface command of a Plane in forward flight, in degrees, for a chirp on SID_AXIS 22 (roll) or 23 (pitch).
 
@@ -381,7 +384,7 @@ def summary(path) -> dict:
     slew rate went above ATC_RAT_x_SMAX. transitions: the failed ones (_transitions). surfaces: the chirps on the control surfaces of a Plane, {"axis", "pm", "gm"}.
     axes: {"axis", "tracking"} and "pm", "gm" with a chirp on the mixer. An axis with no rate controller has no "tracking".
     noise: noise.analyse, the motor noise and the gyro filters.
-    An axis with "problem" has data that cannot be used. note: only for a Plane that did not hover (forward_data): where the margins are."""
+    An axis with "problem" has data that cannot be used. note: only for a Plane that did not hover: where the margins are (forward_data), or that its controllers did not run."""
     from . import noise
 
     vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
@@ -436,6 +439,9 @@ def summary(path) -> dict:
         row = {"axis": axis}
         out["axes"].append(row)
         if not runs[index] and any(runs):  # a flying wing has no yaw rate controller
+            continue
+        if forward and pids[index] is not None and not any(runs):  # MANUAL: the messages are there, so LOG_BITMASK is correct
+            out["note"] = NOT_FLOWN
             continue
         try:
             if forward and any(runs):

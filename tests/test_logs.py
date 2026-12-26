@@ -271,8 +271,8 @@ def test_analyze_reports_the_axes_that_the_log_has(tmp_path, capsys, names, othe
         logs.axis_data(p, "yaw")
 
 
-def plane_log(path, bits=True, yaw=0.0):
-    """A log of a plane without VTOL: ArduPlane writes no RATE message for it. bits: with the PID messages. yaw: Dmod of the yaw axis."""
+def plane_log(path, bits=True, yaw=0.0, runs=True):
+    """A log of a plane without VTOL: ArduPlane writes no RATE message for it. bits: with the PID messages. yaw: Dmod of the yaw axis. runs: False in MANUAL, Dmod is 0."""
     def pack(num, name, cols, codes, rows):
         rs = struct.Struct("<" + codes)
         head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), codes.replace("16s", "N").encode(), ",".join(cols).encode())
@@ -283,7 +283,7 @@ def plane_log(path, bits=True, yaw=0.0):
     if bits:
         for i, (name, size, error, dmod) in enumerate((("PIDR", 20.0, 5.0, 0.7), ("PIDP", 10.0, 2.0, 1.0), ("PIDY", 0.0, 0.0, yaw))):
             data += pack(52 + i, name, ["TimeUS", "Tar", "Act", "P", "I", "D", "FF", "DFF", "Dmod"], "Qffffffff",
-                         [(int(1e6 * x), size * np.sin(x), size * np.sin(x) - error * np.cos(x), 0.0, 0.0, 0.0, 0.0, 0.0, dmod if k != 500 else 0.5 * dmod)
+                         [(int(1e6 * x), size * np.sin(x), size * np.sin(x) - error * np.cos(x), 0.0, 0.0, 0.0, 0.0, 0.0, runs * (dmod if k != 500 else 0.5 * dmod))
                           for k, x in enumerate(t)])
     path.write_bytes(data)
     return path
@@ -307,6 +307,15 @@ def test_analyze_reads_a_plane_that_does_not_hover(tmp_path, capsys):
 def test_analyze_shows_the_yaw_rate_controller_of_a_plane_that_uses_it(tmp_path):
     s = logs.summary(plane_log(tmp_path / "plane.bin", yaw=1.0))
     assert s["dmod"]["yaw"] == 0.5 and "tracking" in s["axes"][2]
+
+
+def test_a_plane_log_of_a_manual_flight_does_not_name_the_bits(tmp_path, capsys):
+    """The log has the PID messages, but no controller ran. The command said that they are missing."""
+    from ardumorph import cli
+
+    cli.main(["analyze", str(plane_log(tmp_path / "plane.bin", runs=False))])
+    out = capsys.readouterr().out
+    assert "LOG_BITMASK" not in out and "Dmod" not in out and "did not run in this flight, as in the MANUAL mode" in out
 
 
 def test_a_plane_log_without_the_pid_messages_names_the_bits(tmp_path):

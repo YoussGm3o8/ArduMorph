@@ -148,7 +148,7 @@ def _analyze(args):
         else:
             print(f"{a['axis']}: the log has no rate controller on this axis")
     if "note" in s:
-        print(f"margins: {s['note']}")
+        print(f"{'margins' if s['note'] == logs.FORWARD else 'Check'}: {s['note']}")
 
 
 def _sitl(args):
