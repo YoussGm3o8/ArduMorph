@@ -3,6 +3,7 @@
 import copy
 import json
 import math
+import re
 import subprocess
 import sys
 import tomllib
@@ -56,7 +57,7 @@ def test_the_hover_demand_carries_the_weight_without_a_moment():
 @pytest.mark.parametrize("name", ALL)
 def test_an_example_has_none_of_these_warnings(name):
     v = vehicle(name)
-    assert not said(v, "Balance") and not said(v, "Motor data") and not said(v, "Thrust data") and not said(v, "Stall in a turn")
+    assert not said(v, "Weak yaw control") and not said(v, "Balance") and not said(v, "Motor data") and not said(v, "Thrust data") and not said(v, "Stall in a turn")
 
 
 def test_more_thrust_than_the_power_can_make():
@@ -212,6 +213,28 @@ def test_a_vane_arm_that_is_too_long_is_refused(name, arm):
 def test_a_wrong_size_does_not_hide_the_propellers_that_touch():
     v = vehicle("quad10", mass={"body_size_m": [0.016, 0.01, 0.005]}, prop={"diameter_in": 20.0, "pitch_in": 10.0})
     assert said(v, "Body size") and said(v, "The propellers of motors")
+
+
+def _same_spin(axis, d, swap=()):
+    """The parts of quad10 with the same spin at each end (axis pitch) or on each side (axis roll), and the motors d (m) off a square."""
+    xy = [(0.202 + d / 2, 0.202 - d / 2), (-0.202 + d / 2, -0.202 - d / 2), (0.202 - d / 2, -0.202 - d / 2), (-0.202 - d / 2, 0.202 - d / 2)]
+    quad = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    del quad["frame"]
+    quad["motors"] = [{"position_m": [x, y, 0.0] if axis == "pitch" else [y, x, 0.0], "spin": "cw" if (i % 2 == 0) != (i in swap) else "ccw"}
+                      for i, (x, y) in enumerate(xy)]
+    return analyze(parse_spec(quad))
+
+
+@pytest.mark.parametrize("axis", ["pitch", "roll"])
+def test_a_layout_that_can_hardly_tell_yaw_from_pitch_is_refused_or_has_a_warning(axis):
+    """A square quad with the same spin at each end is singular. A few cm off square had a tune, no reason, and 21 deg of pitch error at takeoff."""
+    names = r"Swap the spin direction of motors (1 and 4|2 and 3)"
+    for d in (0.0, 0.02, 0.05):
+        with pytest.raises(SpecError, match=f"cannot control the yaw: yaw and {axis} need almost the same motor pattern.*{names}"):
+            _same_spin(axis, d)
+    text = said(_same_spin(axis, 0.10), "Weak yaw control")
+    assert len(text) == 1 and re.search(names, text[0])
+    assert not said(_same_spin(axis, 0.10, swap=(0, 3)), "Weak yaw control")
 
 
 def test_a_size_that_ardumorph_estimates_has_no_warning():
