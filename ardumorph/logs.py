@@ -98,7 +98,7 @@ def _messages(data: bytes, at: np.ndarray, size: np.ndarray, last: bool) -> tupl
 
 def _scan(path, types: tuple[str, ...]) -> dict:
     """The messages of the given types in a dataflash file: {name: Table}."""
-    size, layout, rows = np.zeros(256, int), {}, {}
+    size, layout, rows, formats = np.zeros(256, int), {}, {}, 0
     size[_FMT] = _FMT_SIZE
     data = b""
     with open(path, "rb") as file:
@@ -114,6 +114,7 @@ def _scan(path, types: tuple[str, ...]) -> dict:
                 name, codes, columns = (x.rstrip(b"\0").decode("ascii", "replace") for x in (name, codes, columns))
                 if not (name.isalnum() and codes.isalpha()):
                     continue  # not a format row: data of another message with the same first bytes
+                formats += 1
                 columns = columns.split(",")
                 dtype = None
                 if columns != [""] and len(columns) == len(codes) and all(c in _FORMATS for c in codes) and len(set(columns)) == len(columns):
@@ -135,6 +136,8 @@ def _scan(path, types: tuple[str, ...]) -> dict:
                 break
             data = data[rest:]
     del data
+    if not formats:  # each log starts with them
+        raise ValueError(f"{path} is not a dataflash log: use the .bin file from the SD card, not a telemetry log (.tlog) or a text file")
     return {name: Table(np.concatenate(rows.pop(number)).view(dtype), scales) for number, (name, dtype, scales) in layout.items() if rows[number]}  # pop: frees the parts
 
 
@@ -197,6 +200,25 @@ def axis_data(path, axis: str, window=None) -> AxisData:
     if window is not None:
         k &= (rate["t"] >= window[0]) & (rate["t"] <= window[1])
     return AxisData(rate["t"][k], np.radians(rate[des])[k], np.radians(rate[act])[k], pid_sum[k], rate[out][k])
+
+
+def forward_data(path, axis: str) -> AxisData:
+    """The rate controller of a Plane in forward flight, at the rate of its PID messages. Commands in degrees of surface.
+
+    Only the QuadPlane code of ArduPlane writes RATE, and only in a hover: a plane without VTOL has only these messages, and at 10 to 25 Hz
+    without LOG_BITMASK bit 20. That is sufficient for the rate error, not for the margins."""
+    pid = read(path, tuple(_PID.values())).get(_PID[axis])
+    if pid is None:
+        raise ValueError(f"the log has no {_PID[axis]} messages; set LOG_BITMASK bit 0, 1 or 20 (Plane)")
+    out = sum(pid[k] for k in ("P", "I", "D", "FF", "DFF") if k in pid)
+    return AxisData(pid["t"], np.radians(pid["Tar"]), np.radians(pid["Act"]), out, out)
+
+
+FORWARD = ("a plane has margins in the log only after a chirp on the surfaces: SID_AXIS 22 (roll) or 23 (pitch), with a firmware build that has system identification. "
+           "Refer to section 6 of the flight test guide (docs/flight-test.md), Plane in forward flight")
+
+
+NOT_FLOWN = "the rate controllers did not run in this flight, as in the MANUAL mode. Fly in FBWA, FBWB or CRUISE, and analyze that log"
 
 
 def surface_data(path, axis: str, window=None) -> AxisData:
@@ -362,7 +384,7 @@ def summary(path) -> dict:
     slew rate went above ATC_RAT_x_SMAX. transitions: the failed ones (_transitions). surfaces: the chirps on the control surfaces of a Plane, {"axis", "pm", "gm"}.
     axes: {"axis", "tracking"} and "pm", "gm" with a chirp on the mixer. An axis with no rate controller has no "tracking".
     noise: noise.analyse, the motor noise and the gyro filters.
-    An axis with "problem" has data that cannot be used."""
+    An axis with "problem" has data that cannot be used. note: only for a Plane that did not hover: where the margins are (forward_data), or that its controllers did not run."""
     from . import noise
 
     vtol = ("PIQR", "PIQP", "PIQY")  # a QuadPlane: PIDR is the fixed-wing controller
@@ -374,7 +396,10 @@ def summary(path) -> dict:
         out["guard"] = [{"axis": names.get(a, a), "factor": float(f), "t": float(t), "why": w}
                         for t, a, w, f in zip(g["t"], g["Axis"], g["Why"], g["Fac"])]
     pids = [found.get(name) for name in (vtol if any(name in found for name in vtol) else ("PIDR", "PIDP", "PIDY"))]
-    out["dmod"] = {axis: float(p["Dmod"].min()) for axis, p in zip(AXES, pids) if p is not None and len(p.get("Dmod", ())) > 0}
+    # Dmod is 0 while the controller of the axis does not run: the yaw rate controller of a Plane is off by default (YAW_RATE_ENABLE)
+    runs = [p is not None and ("Dmod" not in p or bool((p["Dmod"] > 0).any())) for p in pids]
+    out["dmod"] = {axis: float(p["Dmod"][p["Dmod"] > 0].min()) for axis, p, on in zip(AXES, pids, runs) if on and "Dmod" in p}
+    forward = "RATE" not in found and not any(name in found for name in vtol) and "Q_ENABLE" in read_params(path)  # each ArduPlane has Q_ENABLE
 
     def window(i):
         """From the start of chirp i to its end: the next chirp, TR (the whole chirp with its fades, after the 1 s wait of
@@ -413,9 +438,16 @@ def summary(path) -> dict:
     for index, axis in enumerate(AXES):
         row = {"axis": axis}
         out["axes"].append(row)
-        if pids[index] is None and any(p is not None for p in pids):  # a flying wing has no yaw rate controller
+        if not runs[index] and any(runs):  # a flying wing has no yaw rate controller
+            continue
+        if forward and pids[index] is not None and not any(runs):  # MANUAL: the messages are there, so LOG_BITMASK is correct
+            out["note"] = NOT_FLOWN
             continue
         try:
+            if forward and any(runs):
+                row["tracking"] = {k: v for k, v in tracking(forward_data(path, axis)).items() if k.startswith("rate")}  # the command step needs the loop rate
+                out["note"] = FORWARD
+                continue
             row["tracking"] = tracking(axis_data(path, axis))
             row |= chirp(np.flatnonzero(number == 10 + index), axis, axis, axis_data)  # mixer axes are 10, 11, 12
         except ValueError as error:

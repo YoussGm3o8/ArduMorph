@@ -146,7 +146,9 @@ def _analyze(args):
         if "tracking" in a or "problem" in a:
             print(f"{a['axis']}: {', '.join(f'{k} {v:.4g}' for k, v in a.get('tracking', {}).items())}, {margins(a)}")
         else:
-            print(f"{a['axis']}: the log has no rate controller messages")
+            print(f"{a['axis']}: the log has no rate controller on this axis")
+    if "note" in s:
+        print(f"{'margins' if s['note'] == logs.FORWARD else 'Check'}: {s['note']}")
 
 
 def _sitl(args):

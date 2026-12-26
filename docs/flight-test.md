@@ -197,6 +197,7 @@ Without it, the `SID_AXIS` parameters do not exist.
     ```
 
 3. Read the line for each axis. It shows the rate error, the command noise and the measured margins.
+   A plane without VTOL has the rate error in each log, but margins only after a chirp on the surfaces ([Plane in forward flight](#plane-in-forward-flight)). That chirp needs a firmware build with system identification.
 
 The analysis reads the chirp settings from the log (`SIDS` message). It uses the band from 1.5 times `SID_F_START_HZ` to 0.9 times `SID_F_STOP_HZ`.
 If the lean angle goes above the limit, the firmware stops the chirp (`SystemID Stopped` message). Decrease `SID_MAGNITUDE` and fly again.
