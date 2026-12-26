@@ -381,7 +381,7 @@ def test_upload_sets_every_parameter_and_starts_the_script(tmp_path):
         assert out["script"] == "scripts/ardumorph.lua"
         assert not [w for w in out["warnings"] if "did not start" in w]
         assert out["backup"] and len(upload.read_param_file(out["backup"])) > 500  # all parameters of the vehicle before the set
-        assert (ROOT / "local/sitl/pytest_upload/scripts/ardumorph.lua").read_text(encoding="utf-8") == p.script
+        assert (ROOT / "local/sitl/pytest_upload/scripts/ardumorph.lua").read_text(encoding="utf-8") == (tmp_path / "ardumorph.lua").read_text(encoding="utf-8")
         m = upload._connect(device, 115200)
         values = upload.read_param_file(tmp_path / "ardumorph.param")
         for name in ("FRAME_CLASS", "SCR_ENABLE", "MOT_THST_EXPO", "INS_HNTCH_FREQ"):  # the running script changes the gains
