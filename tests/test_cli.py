@@ -31,18 +31,6 @@ def test_bad_spec_gives_an_error_message(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
-def test_design_writes_a_specification_that_loads(tmp_path, capsys):
-    from ardumorph.spec import load_spec
-
-    out = tmp_path / "new.toml"
-    cli.main(["design", "--hover-min", "15", "--payload-kg", "0.3", "--rotors", "4", "--cells", "4", "-o", str(out)])
-    assert "option 1: 4 motors" in capsys.readouterr().out
-    assert load_spec(out).cells == 4
-    with pytest.raises(SystemExit) as exit_info:
-        cli.main(["design", "--hover-min", "60", "--takeoff-kg", "0.5", "--payload-kg", "0.4", "--rotors", "4", "--cells", "4"])
-    assert "no design meets" in exit_info.value.code
-
-
 @pytest.mark.parametrize("payload", ["99", "nan", "-1"])
 def test_gazebo_export_refuses_a_payload_that_is_not_in_the_specification(tmp_path, payload):
     """Before, a payload of 99 kg gave a 100 kg model of a vehicle of 2.1 kg, and nan gave the empty vehicle."""
@@ -104,3 +92,15 @@ def test_each_module_loads_first():
               "    importlib.import_module('ardumorph.' + name)\n")
     done = subprocess.run([sys.executable, "-c", script, *names], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-600:]
+
+
+def test_design_writes_a_specification_that_loads(tmp_path, capsys):
+    from ardumorph.spec import load_spec
+
+    out = tmp_path / "new.toml"
+    cli.main(["design", "--hover-min", "15", "--payload-kg", "0.3", "--rotors", "4", "--cells", "4", "-o", str(out)])
+    assert "option 1: 4 motors" in capsys.readouterr().out
+    assert load_spec(out).cells == 4
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["design", "--hover-min", "60", "--takeoff-kg", "0.5", "--payload-kg", "0.4", "--rotors", "4", "--cells", "4"])
+    assert "no design meets" in exit_info.value.code

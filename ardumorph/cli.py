@@ -231,19 +231,19 @@ def _mcp(args):
     mcp_server.server().run()
 
 
-def _count(text: str) -> int:
-    """A whole number of 0 or more."""
-    value = int(text)
-    if value < 0:
-        raise argparse.ArgumentTypeError("use 0 or more")
-    return value
-
-
 def _positive_count(text: str) -> int:
     """A whole number of 1 or more."""
     value = int(text)
     if value < 1:
         raise argparse.ArgumentTypeError("use 1 or more")
+    return value
+
+
+def _count(text: str) -> int:
+    """A whole number of 0 or more."""
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("use 0 or more")
     return value
 
 
