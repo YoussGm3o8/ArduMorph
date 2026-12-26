@@ -59,6 +59,7 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 - **App (fix).** A change to a custom layout does not use the motor positions of an older size.
 - **Off-centre CG (fix, safety).** The thrust to weight, the control room, the currents and the lean limit used the mean motor demand. For a quad with a 1 kg payload 175 mm from the middle, the report gave 1.97 and the true value was 1.41. They now use the demand of each motor.
 - **Helicopter inertia (fix).** The pitch inertia of a traditional helicopter was 0.6 of a measured one. The default now comes from the X-Cell .60.
+- **Battery capacity (new).** The report warns when `battery.capacity_mah` is more than a pack of that mass can have (450 Wh/kg). One zero too many gave a hover time of hours, with no message.
 - **Motor Test letters (fix, safety).** The letters of tricopters, bicopters, SingleCopters and CoaxCopters were wrong. ArduPilot also gives letters to their servos.
 - **App: old tunes (fix, safety).** A change of the airframe or of the tune options now removes the old tune. The app no longer offers its upload.
 - **App: CAD inertia (fix, safety).** An inertia from CAD made the app think that the vehicle had flown, and the default was the full tune. Now only a motor time constant from a log does this. The file of a calibrated helicopter, vane or tilt frame also starts with **Gentle first flight** on.
