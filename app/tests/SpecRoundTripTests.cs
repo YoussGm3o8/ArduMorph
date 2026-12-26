@@ -1964,6 +1964,27 @@ public class SpecRoundTripTests
         Assert.Contains("wing number", view.Read().Error);
     }
 
+    [Fact]
+    public async Task ExportRemovesTheScriptOfAnOlderTune()
+    {
+        // An export of a plane (no script) over a quad left the script of the quad, and an upload of the folder loaded it.
+        var dir = Directory.CreateTempSubdirectory("ardumorph").FullName;
+        try
+        {
+            var script = Path.Combine(dir, "ardumorph.lua");
+            Assert.DoesNotContain("Removed", await MainView.WriteFiles(dir, new JsonObject { ["ardumorph.param"] = "A,1", ["ardumorph.lua"] = "-- quad" }));
+            Assert.Equal("-- quad", File.ReadAllText(script));
+            Assert.Contains("Removed ardumorph.lua", await MainView.WriteFiles(dir, new JsonObject { ["ardumorph.param"] = "A,2" }));
+            Assert.False(File.Exists(script));
+            Assert.Equal("A,2", File.ReadAllText(Path.Combine(dir, "ardumorph.param")));
+            Assert.DoesNotContain("Removed", await MainView.WriteFiles(dir, new JsonObject { ["ardumorph.param"] = "A,3" }));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     [AvaloniaFact]
     public async Task ACheckOfTheOldValuesDoesNotPassAsTheNewAirframe()
     {

@@ -62,13 +62,13 @@ def test_check_rejects_bad_values():
 
 
 def test_a_vehicle_with_a_wing_gets_arduplane_names(tmp_path):
-    from ardumorph import lua
+    from ardumorph import lua, upload
 
     v = analyze(load_spec(EXAMPLES / "wing45.toml"))
     low = export.scheduled(v, v.min, TUNED)
     values = export.fixed(v) | low
     export.write(tmp_path, v, values, lua.render(v, low, low, {"angle_p": 1, "accel": 1, "input_tc": 1}), "report")
-    names = {line.split(",")[0]: float(line.split(",")[1].split()[0]) for line in (tmp_path / "ardumorph.param").read_text().splitlines()}
+    names = upload.read_param_file(tmp_path / "ardumorph.param")
     assert names["Q_A_RAT_RLL_P"] == values["ATC_RAT_RLL_P"] and names["Q_M_THST_HOVER"] == values["MOT_THST_HOVER"]
     assert names["Q_TAILSIT_ENABLE"] == 2 and names["Q_TRIM_PITCH"] == pytest.approx(-45) and names["SCHED_LOOP_RATE"] == 400
     assert not any(n.startswith(("ATC_", "MOT_", "PSC_", "FRAME_")) for n in names)
