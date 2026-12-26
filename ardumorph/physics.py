@@ -4,6 +4,7 @@ Inertia, mixer factors, propulsion operating points, filter seeds and the
 dimensionless morphology invariants. Formulas are in docs/method.md.
 """
 
+import itertools
 import math
 import re
 from dataclasses import dataclass, replace
@@ -300,6 +301,67 @@ def effectiveness(spec: Spec, prop: Propulsion, cg, derate, props=None):
 
 _LAYOUT = "Check the motor positions, the spin directions and the thrust directions"  # the next step in an error message
 _STRONGER = "Use less weight, a larger propeller, more cells or a stronger motor"
+
+
+YAW_REFUSED, YAW_WEAK = 0.15, 0.5  # independent_yaw. A quad10 with 0.12 (SITL): 21 deg of pitch error at takeoff, with 0.21: 11 deg, with 1: 4 deg
+
+
+def independent_yaw(b: np.ndarray) -> tuple[float, str]:
+    """(the part of the yaw row of B that roll, pitch and thrust cannot make: 0 to 1, the row that is most like yaw)."""
+    rows = b[[0, 1, 3]] / np.maximum(np.linalg.norm(b[[0, 1, 3]], axis=1), 1e-12)[:, None]
+    yaw = b[2] / max(np.linalg.norm(b[2]), 1e-12)
+    share = np.linalg.lstsq(rows.T, yaw, rcond=None)[0]
+    return float(np.linalg.norm(yaw - share @ rows)), ("roll", "pitch", "thrust")[int(np.argmax(np.abs(share)))]
+
+
+def _spin_swap(b: np.ndarray, other: np.ndarray) -> str:
+    """The fewest motors that must turn the other way for an independent yaw, or "". other: B with each motor in the other direction."""
+    best, n = (0.0, ()), b.shape[1]
+    for count in range(1, n // 2 + 1):
+        for swap in itertools.combinations(range(n), count):
+            part = independent_yaw(np.where(np.isin(np.arange(n), swap), other, b))[0]
+            if part > 1.1 * best[0]:  # one more motor must be worth it
+                best = (part, swap)
+    names = [str(i + 1) for i in best[1]]
+    return "" if best[0] < YAW_WEAK else f"Swap the spin direction of motor{'s' if len(names) > 1 else ''} {', '.join(names[:-1])}{' and ' if len(names) > 1 else ''}{names[-1]}"
+
+
+def _motor_yaw(spec: Spec, b: np.ndarray) -> float:
+    """independent_yaw of the motors, or 1 when servos or vanes make the yaw."""
+    vectored = spec.vtol is not None and spec.vtol.kind == "tiltrotor" and spec.vtol.tilt_type == 2
+    if len(spec.rotors) < 4 or spec.frame_class in NON_MATRIX_FRAMES or vectored:
+        return 1.0
+    if np.linalg.matrix_rank(b[[0, 1, 3]], tol=1e-3 * np.linalg.norm(b[3])) < 3:  # no roll or no pitch: mixer_factors refuses the layout
+        return 1.0
+    return independent_yaw(b)[0]
+
+
+def _weak_yaw(spec: Spec, prop: Propulsion, cg, derate, props=None) -> str:
+    """What is wrong with a motor layout that has a weak independent yaw, and what to do."""
+    b = effectiveness(spec, prop, cg, derate, props)
+    part, axis = independent_yaw(b)
+    why = "most of the motors turn the same way" if axis == "thrust" else "the motors at one end or on one side turn the same way"
+    swap = _spin_swap(b, effectiveness(replace(spec, rotors=[replace(r, spin=-r.spin) for r in spec.rotors]), prop, cg, derate, props))
+    return (f"yaw and {axis} need almost the same motor pattern, because {why}. Only {100 * part:.0f} % of the yaw torque of the "
+            f"motors is independent of roll, pitch and thrust (a normal X has 100 %). {swap or _LAYOUT}")
+
+
+def _washed(spec: Spec) -> bool:
+    """True for a tailsitter with control surfaces: in the propeller wash they also make yaw in a hover (_with_wash)."""
+    return bool(spec.surfaces) and spec.vtol is not None and spec.vtol.kind == "tailsitter"
+
+
+def _yaw_part(vehicle: Vehicle) -> float:
+    """The part of the hover yaw that is independent of roll, pitch and thrust: that of the motors (_motor_yaw), and all of the elevons."""
+    spec, case = vehicle.spec, vehicle.min
+    part = _motor_yaw(spec, effectiveness(spec, vehicle.prop, case.cg, vehicle.derate, vehicle.props))
+    if part >= YAW_WEAK or not _washed(spec):
+        return part
+    from . import fixedwing
+
+    add, _ = fixedwing.hover_wash(spec, _thrust_vec(vehicle.prop, vehicle.props, case.demand) * vehicle.derate, case.cg, case.inertia)
+    elevons = float(np.clip(add[2] / case.ka[2], 0.0, 1.0))
+    return elevons + (1.0 - elevons) * part
 
 
 def _coax_derate(spec: Spec):
@@ -976,6 +1038,12 @@ def analyze(spec: Spec) -> Vehicle:
     derate = _coax_derate(spec)
     mass, cg, _ = mass_properties(spec, 0.0)
     b = effectiveness(spec, prop, cg, derate, props)
+    if spec.frame_class is not None:
+        mixer_factors(spec, b)  # its errors come first: a wrong number of motors or a wrong spin for the frame
+    yaw_part = _motor_yaw(spec, b)
+    # the elevons of a tailsitter count below (_yaw_part), but they do not help a layout that has no inverse
+    if yaw_part < (1e-6 if _washed(spec) else YAW_REFUSED):
+        raise SpecError(f"the motor layout cannot control the yaw: {_weak_yaw(spec, prop, cg, derate, props)}")
     factors = mixer_factors(spec, b)
     if spec.frame_class is None and props is not None:
         # Mixed props: one unit of motor output gives a different thrust on each motor. The Lua mixer sends the factors
@@ -1015,6 +1083,8 @@ def analyze(spec: Spec) -> Vehicle:
     if spec.frame_class in (8, 9):
         arm = max(arm, spec.vanes.arm if spec.vanes else 0.5 * spec.prop_diameter, 0.1)
     vehicle = Vehicle(spec, prop, factors, derate, arm, gyro_filter_hz, lo, hi, props=props, dt=dt)
+    if yaw_part < YAW_REFUSED and _yaw_part(vehicle) < YAW_REFUSED:
+        raise SpecError(f"the motor layout cannot control the yaw: {_weak_yaw(spec, prop, cg, derate, props)}")
     empty, full = _balance(vehicle, lo), _balance(vehicle, hi)
     largest, ratio, where = max(empty, full)
     if largest > 0.95 and ratio > 1.15:  # a low thrust on all motors has its own message
@@ -1070,6 +1140,8 @@ def warnings(vehicle: Vehicle) -> list[str]:
         if key not in spec.estimated and not low <= density <= 8000.0:  # steel
             out.append(f"{name} size: {1000 * mass:.0f} g in a box of {' x '.join(f'{1000 * x:.0f}' for x in size)} mm is {density / 1000:.{0 if density > 1e4 else 3}f} times the density of water. "
                        f"Check {key} (in metres) and the weights{': the inertia comes from them' if spec.inertia is None else ''}.")
+    if spec.rotors and _yaw_part(vehicle) < YAW_WEAK:
+        out.append(f"Weak yaw control: {_weak_yaw(spec, vehicle.prop, vehicle.min.cg, vehicle.derate, vehicle.props)}.")
     for i, w in enumerate(spec.wings):
         if not 0.3 <= w.span**2 / w.area <= 60.0:
             out.append(f"Wing shape: wing {i + 1} has a span of {w.span:g} m and a mean chord of {w.area / w.span:.3g} m. Check span_m (in metres) and area_m2 (in square metres).")
