@@ -760,3 +760,57 @@ def test_a_vehicle_that_the_view_cannot_show_gives_a_clear_error(tmp_path):
     gazebo = pytest.importorskip("ardumorph.gazebo", exc_type=RuntimeError)  # the Gazebo bindings are for Linux
     with pytest.raises(ValueError, match="vehicles with lift motors"):
         gazebo.Viewer(physics.analyze(load_spec(EXAMPLES / "heli500.toml")), tmp_path)
+
+
+_EXTRA = {"aileron": {"type": "aileron", "wing": 0, "span_fraction": [0.92, 0.99], "chord_fraction": 0.25, "max_deg": 22.0, "tau_s": 0.035},
+          "elevator": {"type": "elevator", "wing": 0, "span_fraction": [0.0, 0.25], "chord_fraction": 0.25, "max_deg": 22.0, "tau_s": 0.035},
+          "rudder": {"type": "rudder", "wing": 2, "span_fraction": [0.1, 0.9], "chord_fraction": 0.3, "max_deg": 22.0, "tau_s": 0.035}}
+
+
+def _two_kinds(case):
+    if case == "ruddervator + rudder":
+        raw = example("plane")
+        raw["wings"] = [raw["wings"][0], {"span_m": 0.65, "area_m2": 0.11, "incidence_deg": 0.0, "dihedral_deg": 38.0, "position_m": [-0.68, 0.0, -0.05], "mass_kg": 0.08},
+                        {"span_m": 0.2, "area_m2": 0.02, "incidence_deg": 0.0, "dihedral_deg": 90.0, "position_m": [-0.68, 0.0, -0.1], "mass_kg": 0.02}]
+        raw["surfaces"] = [raw["surfaces"][0] | {"type": "aileron"}, {"type": "ruddervator", "wing": 1, "span_fraction": [0.15, 0.95], "chord_fraction": 0.3}, _EXTRA["rudder"]]
+        return raw
+    raw = example("flying_wing")
+    kinds = case.split(" + ")
+    raw["surfaces"] = [raw["surfaces"][0] if k == "elevon" else _EXTRA[k] for k in kinds]
+    return raw
+
+
+@pytest.mark.parametrize("case, want", [
+    ("elevon + aileron", {1: 77, 2: 78, 3: 70, 4: 4}),
+    ("aileron + elevon", {1: 4, 2: 78, 3: 70, 4: 77}),
+    ("elevon + elevator", {1: 77, 2: 78, 3: 70, 4: 19}),
+    ("elevon + aileron + elevator", {1: 77, 2: 78, 3: 70, 4: 4, 5: 19}),
+    ("ruddervator + rudder", {1: 4, 2: 79, 3: 70, 4: 80, 5: 21}),
+])
+def test_two_kinds_of_surface_do_not_share_a_servo(tmp_path, case, want):
+    """Elevons and ailerons both use SERVO1. Before, the last surface of the specification took the channel, so the left elevon had no servo.
+    The parameters, the Gazebo model and the SITL plant must have the same free channel for it."""
+    from ardumorph import export, sitl
+    from ardumorph.upload import read_param_file
+
+    spec = parse_spec(_two_kinds(case))
+    assert {int(k[5:-9]): f for k, f in export.servo_functions(spec).items() if f} == want
+    values = read_param_file(gazebo_export.export(spec, tmp_path)["param"])
+    assert {int(k[5:-9]): int(v) for k, v in values.items() if k.startswith("SERVO") and k.endswith("_FUNCTION") and v} == want
+    plan = gazebo_export._surface_plan(spec)
+    assert {(p["channel"] + 1, p["function"]) for p in plan} == {(ch, fn) for ch, fn in want.items() if fn != 70}
+    plant = sitl.Airframe(physics.analyze(spec), 0.0)
+    assert {f: ch + 1 for f, ch in plant.servo_functions.items()} == {fn: ch for ch, fn in want.items()}
+    assert len(plant._surface_items) == len(spec.surfaces)
+
+
+def test_a_moved_surface_servo_comes_after_the_motors_and_tilt_servos():
+    """Four lift motors on SERVO5 to 8 and three surface kinds on SERVO1, 2 and 4: a second surface on a taken channel must not take a motor."""
+    from ardumorph import export
+
+    raw = example("quadplane")
+    before = export.servo_functions(parse_spec(raw))
+    raw["surfaces"].append({"type": "elevon", "wing": 0, "span_fraction": [0.1, 0.3], "chord_fraction": 0.25})
+    after = export.servo_functions(parse_spec(raw))
+    assert {k: after[k] for k, f in before.items() if f} == {k: f for k, f in before.items() if f}
+    assert {77, 78} <= set(after.values()) and len([f for f in after.values() if f]) == len([f for f in before.values() if f]) + 2

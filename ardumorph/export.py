@@ -162,15 +162,23 @@ _SURFACE_SERVOS = {"aileron": {1: 4}, "elevator": {2: 19}, "rudder": {4: 21}, "e
 
 
 def servo_functions(spec) -> dict[str, int]:
-    """Canonical SERVOx_FUNCTION mapping for SITL and firmware setup, derived from spec frame, VTOL, and surfaces."""
+    """Canonical SERVOx_FUNCTION mapping for SITL and firmware setup, derived from spec frame, VTOL, and surfaces.
+    Two kinds of surface can have the same usual channel, for example elevons and ailerons. Then the first one in the
+    specification keeps it, and the other one gets the first free channel after the motors and the tilt servos have theirs."""
     if spec.wings and (not spec.rotors or spec.surfaces or spec.vtol is not None):
         out = {f"SERVO{i}_FUNCTION": 0 for i in (1, 2, 3, 4)}
         is_plane_or_qp = (not spec.rotors) or (spec.vtol is not None and spec.vtol.kind == "quadplane")
         if is_plane_or_qp:
             out["SERVO3_FUNCTION"] = 70  # Throttle
+        moved = []  # functions whose usual channel is taken
         for s in spec.surfaces:
             for ch, fn in _SURFACE_SERVOS.get(s.kind, {}).items():
-                out[f"SERVO{ch}_FUNCTION"] = fn
+                if fn in out.values() or fn in moved:
+                    continue
+                if out[f"SERVO{ch}_FUNCTION"]:
+                    moved.append(fn)
+                else:
+                    out[f"SERVO{ch}_FUNCTION"] = fn
         if spec.rotors:
             if spec.frame_class == 10:
                 out["SERVO5_FUNCTION"] = 73  # ThrottleLeft
@@ -218,6 +226,11 @@ def servo_functions(spec) -> dict[str, int]:
                 if next_ch > 16:
                     raise SpecError(f"frame needs SERVO{next_ch}_FUNCTION for the tricopter tail servo, beyond ArduPilot's 16 servo channels")
                 out[f"SERVO{next_ch}_FUNCTION"] = 39  # Motor7 tail yaw servo
+        for fn in moved:
+            free = next((ch for ch in range(1, 17) if not out.get(f"SERVO{ch}_FUNCTION")), None)
+            if free is None:
+                raise SpecError("the control surfaces need more than ArduPilot's 16 servo channels")
+            out[f"SERVO{free}_FUNCTION"] = fn
         return out
     if spec.frame_class == 7:
         return {"SERVO1_FUNCTION": 33, "SERVO2_FUNCTION": 34, "SERVO3_FUNCTION": 0, "SERVO4_FUNCTION": 36, "SERVO7_FUNCTION": 39}

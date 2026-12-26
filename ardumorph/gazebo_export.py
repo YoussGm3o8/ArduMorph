@@ -315,50 +315,51 @@ def _fixed_drag_xml(spec: Spec, cp_flu: np.ndarray) -> str:
 def _surface_plan(spec: Spec) -> list[dict]:
     """Assign ArduPlane servo channels and control-surface joint specs for all spec.surfaces."""
     plan = []
+    channel = {fn: int(key[5:-9]) - 1 for key, fn in param_export.servo_functions(spec).items()}  # function -> 0-based channel
     for si, surf in enumerate(spec.surfaces):
         w = spec.wings[surf.wing]
         aspect = w.span**2 / w.area
         cla = 2.0 * math.pi * aspect / (2.0 + math.sqrt(4.0 + aspect**2))
         cl_delta = cla * fixedwing.glauert_tau_f(surf.chord_fraction)
         if surf.kind == "aileron":
-            # Split into left (+Y_flu) and right (-Y_flu) joints driven by channel 0 (SERVO1 = Aileron, fn 4).
+            # Split into left (+Y_flu) and right (-Y_flu) joints driven by one channel (Aileron, fn 4; usually SERVO1).
             plan.append({
                 "name": f"aileron_{si}_left", "wing": surf.wing, "side": 1.0,
-                "channel": 0, "function": 4, "span_fraction": surf.span_fraction,
+                "channel": channel[4], "function": 4, "span_fraction": surf.span_fraction,
                 "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": 2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
             plan.append({
                 "name": f"aileron_{si}_right", "wing": surf.wing, "side": -1.0,
-                "channel": 0, "function": 4, "span_fraction": surf.span_fraction,
+                "channel": channel[4], "function": 4, "span_fraction": surf.span_fraction,
                 "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
         elif surf.kind == "elevon":
-            # Left elevon: channel 0 (SERVO1 = ElevonLeft, fn 77); Right elevon: channel 1 (SERVO2 = ElevonRight, fn 78).
+            # Left elevon: ElevonLeft (fn 77, usually SERVO1); right elevon: ElevonRight (fn 78, usually SERVO2).
             plan.append({
                 "name": f"elevon_{si}_left", "wing": surf.wing, "side": 1.0,
-                "channel": 0, "function": 77, "span_fraction": surf.span_fraction,
+                "channel": channel[77], "function": 77, "span_fraction": surf.span_fraction,
                 "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
             plan.append({
                 "name": f"elevon_{si}_right", "wing": surf.wing, "side": -1.0,
-                "channel": 1, "function": 78, "span_fraction": surf.span_fraction,
+                "channel": channel[78], "function": 78, "span_fraction": surf.span_fraction,
                 "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
         elif surf.kind == "elevator":
             plan.append({
                 "name": f"elevator_{si}", "wing": surf.wing, "side": 0.0,
-                "channel": 1, "function": 19, "span_fraction": surf.span_fraction,
+                "channel": channel[19], "function": 19, "span_fraction": surf.span_fraction,
                 "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
         elif surf.kind == "rudder":
             plan.append({
                 "name": f"rudder_{si}", "wing": surf.wing, "side": 0.0,
-                "channel": 3, "function": 21, "span_fraction": surf.span_fraction,
+                "channel": channel[21], "function": 21, "span_fraction": surf.span_fraction,
                 "max_deflection": surf.max_deflection, "tau": surf.tau_servo,
                 # as sitl.py: the sign follows the side the fin leans to (the y of its lift normal)
                 "multiplier": (2.0 if math.sin(w.dihedral) >= 0.0 else -2.0) * surf.max_deflection,
@@ -366,20 +367,20 @@ def _surface_plan(spec: Spec) -> list[dict]:
             })
         elif surf.kind == "ruddervator" and abs(float(w.position[1])) <= 1e-3:
             # one centered V-tail wing: the left half (+Y_flu) on VTAIL_LEFT (79), the right half on VTAIL_RIGHT (80)
-            for name, side, ch, fn in (("left", 1.0, 1, 79), ("right", -1.0, 3, 80)):
+            for name, side, fn in (("left", 1.0, 79), ("right", -1.0, 80)):
                 plan.append({
                     "name": f"ruddervator_{si}_{name}", "wing": surf.wing, "side": side,
-                    "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
+                    "channel": channel[fn], "function": fn, "span_fraction": surf.span_fraction,
                     "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                     "offset": -0.5, "rad_to_cl": cl_delta,
                 })
         elif surf.kind == "ruddervator":
-            # Left V-tail (y_flu > 0 or first): channel 1 (fn 79 VTailLeft); Right V-tail: channel 3 (fn 80 VTailRight).
+            # Left V-tail (y_flu > 0): VTailLeft (fn 79, usually SERVO2); right V-tail: VTailRight (fn 80, usually SERVO4).
             is_left = float(_flu(w.position)[1]) > 0.0
-            ch, fn = (1, 79) if is_left else (3, 80)
+            fn = 79 if is_left else 80
             plan.append({
                 "name": f"ruddervator_{si}", "wing": surf.wing, "side": 0.0,
-                "channel": ch, "function": fn, "span_fraction": surf.span_fraction,
+                "channel": channel[fn], "function": fn, "span_fraction": surf.span_fraction,
                 "max_deflection": surf.max_deflection, "tau": surf.tau_servo, "multiplier": -2.0 * surf.max_deflection,
                 "offset": -0.5, "rad_to_cl": cl_delta,
             })
