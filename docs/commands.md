@@ -145,6 +145,7 @@ ardumorph analyze LOG
 ```
 
 For a Plane chirp on the control surfaces (`SID_AXIS` 22 for roll, 23 for pitch), the command prints the forward-flight margins.
+A normal log of a plane without VTOL gives the rate error of roll and pitch, from the `PIDR` and `PIDP` messages. It does not give margins: refer to [Plane in forward flight](flight-test.md#plane-in-forward-flight).
 
 The command also prints the cuts of the oscillation guard (the `AMRG` log message), with time and reason.
 It prints the lowest `Dmod` of each axis from the PID log messages.

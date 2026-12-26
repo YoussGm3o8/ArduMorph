@@ -46,6 +46,7 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 - **Hover calibration: warnings.** The command gives a warning if wind hides the roll or pitch response, if the log lost more than 5 % of its rows, or if the voltage of the log is more than 3 % different.
 - **Gains of a flight (fix).** With an active slew rate limiter, the I gain read up to 1.7 times too high and the D gain up to 0.6 times too low.
 - **CG limit of a tailsitter without surfaces (fix, safety).** The limit to the side now counts the pitch trim of the cruise.
+- **Log of a plane (fix).** `analyze` reads the log of a plane without VTOL: it shows the rate error of roll and pitch, and tells which chirp gives the margins. Before, it stopped and told you to set `LOG_BITMASK` bits, and no bit helps. A `Dmod` of 0 (the yaw rate controller is off) is not shown any more. A file that is not a dataflash log has its own message.
 - **Chirps (fix).** A lost PID row does not look like a chirp. A 15 s chirp of a plane at 50 Hz is long enough. A log that ends in an oscillation did not settle.
 - **Calibration (fix, safety).** At a low hover throttle (below about 6 %), the thrust scale was wrong: 0.80 in place of 1.30 for `quad5`. The search now always converges.
 - **Calibration: conditions of the flight.** The command gives a warning if the voltage compensation was off or if the flight had another thrust curve. It uses the parameters of the hover, not those that you set after the landing.

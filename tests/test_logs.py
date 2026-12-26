@@ -266,9 +266,61 @@ def test_analyze_reports_the_axes_that_the_log_has(tmp_path, capsys, names, othe
     out = capsys.readouterr().out
     assert "slew limiter: lowest Dmod roll 1.00, pitch 0.50" in out
     assert "roll: rate_error_rms_deg_s 0" in out and "pitch: rate_error_rms_deg_s 0" in out
-    assert "yaw: the log has no rate controller messages" in out
+    assert "yaw: the log has no rate controller on this axis" in out
     with pytest.raises(ValueError, match="no RATE or P"):
         logs.axis_data(p, "yaw")
+
+
+def plane_log(path, bits=True, yaw=0.0):
+    """A log of a plane without VTOL: ArduPlane writes no RATE message for it. bits: with the PID messages. yaw: Dmod of the yaw axis."""
+    def pack(num, name, cols, codes, rows):
+        rs = struct.Struct("<" + codes)
+        head = struct.pack("<2sBBB4s16s64s", b"\xa3\x95", 128, num, 3 + rs.size, name.encode(), codes.replace("16s", "N").encode(), ",".join(cols).encode())
+        return head + b"".join(b"\xa3\x95" + bytes([num]) + rs.pack(*r) for r in rows)
+
+    data = pack(50, "PARM", ["TimeUS", "Name", "Value"], "Q16sf", [(1, b"Q_ENABLE", 0.0), (1, b"INS_GYRO_FILTER", 20.0)])
+    t = np.arange(1, 1001) * 0.1  # 10 Hz, the default of ArduPlane
+    if bits:
+        for i, (name, size, error, dmod) in enumerate((("PIDR", 20.0, 5.0, 0.7), ("PIDP", 10.0, 2.0, 1.0), ("PIDY", 0.0, 0.0, yaw))):
+            data += pack(52 + i, name, ["TimeUS", "Tar", "Act", "P", "I", "D", "FF", "DFF", "Dmod"], "Qffffffff",
+                         [(int(1e6 * x), size * np.sin(x), size * np.sin(x) - error * np.cos(x), 0.0, 0.0, 0.0, 0.0, 0.0, dmod if k != 500 else 0.5 * dmod)
+                          for k, x in enumerate(t)])
+    path.write_bytes(data)
+    return path
+
+
+def test_analyze_reads_a_plane_that_does_not_hover(tmp_path, capsys):
+    """Before, the command stopped and told the user to set LOG_BITMASK bits. No bit gives a plane without VTOL the RATE message."""
+    from ardumorph import cli
+
+    p = plane_log(tmp_path / "plane.bin")
+    cli.main(["analyze", str(p)])
+    out = capsys.readouterr().out
+    s = logs.summary(p)
+    errors = {a["axis"]: a["tracking"]["rate_error_rms_deg_s"] for a in s["axes"] if "tracking" in a}
+    assert errors == {"roll": pytest.approx(5.0 / np.sqrt(2), rel=0.02), "pitch": pytest.approx(2.0 / np.sqrt(2), rel=0.02)}
+    assert "LOG_BITMASK" not in out and "SID_AXIS 22 (roll) or 23 (pitch)" in out
+    assert "lowest Dmod roll 0.35, pitch 0.50\n" in out  # without the yaw rate controller, which does not run: it showed 0.00
+    assert "yaw: the log has no rate controller on this axis" in out
+
+
+def test_analyze_shows_the_yaw_rate_controller_of_a_plane_that_uses_it(tmp_path):
+    s = logs.summary(plane_log(tmp_path / "plane.bin", yaw=1.0))
+    assert s["dmod"]["yaw"] == 0.5 and "tracking" in s["axes"][2]
+
+
+def test_a_plane_log_without_the_pid_messages_names_the_bits(tmp_path):
+    with pytest.raises(ValueError, match="no RATE or PIDR messages; set LOG_BITMASK"):
+        logs.summary(plane_log(tmp_path / "plane.bin", bits=False))
+
+
+@pytest.mark.parametrize("content", [b"", b'name = "quad10"\nframe = "quad_x"\n', b"\xfe\x09\x00" * 400])
+def test_a_file_that_is_not_a_dataflash_log_is_named(tmp_path, content):
+    """Before, a specification and an empty file told the user to change LOG_BITMASK."""
+    p = tmp_path / "file.toml"
+    p.write_bytes(content)
+    with pytest.raises(ValueError, match="file.toml is not a dataflash log"):
+        logs.summary(p)
 
 
 def test_a_log_with_no_usable_data_is_an_error(monkeypatch):
