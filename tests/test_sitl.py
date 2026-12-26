@@ -72,6 +72,25 @@ def test_wing_setup_parameters_exist_in_arduplane():
 
 
 @pytest.mark.sitl
+def test_the_guard_does_not_cut_a_tailsitter_after_an_aborted_transition():
+    """FBWB for 4 s and back to QHOVER, two times: the target attitude makes a step at the end of the transition, with no oscillation."""
+    prediction = predict(load_spec(ROOT / "examples" / "tailsitter.toml"), iters=150)
+    with sitl.Sitl(prediction.vehicle, ROOT / "local/sitl/pytest_abort", prediction.values, prediction.script, speedup=8, instance=5) as s:
+        s.pump(3)
+        s.takeoff(30)
+        s.pump(10)
+        for _ in range(2):
+            s.mode("FBWB")
+            s.pump(4)
+            s.mode("QHOVER")
+            s.pump(8)
+        s.land()
+        texts = [str(text) for text in s.texts]
+    assert any("Transition FW done" in text for text in texts)
+    assert not [text for text in texts if " osc, factor" in text]
+
+
+@pytest.mark.sitl
 @pytest.mark.parametrize("name", ["heli_tandem", "tailsitter"])
 def test_a_tandem_helicopter_and_a_surface_tailsitter_fly_quick_sticks(name):
     prediction = predict(load_spec(ROOT / f"examples/{name}.toml"), iters=150)

@@ -209,7 +209,8 @@ local function new_gyro_state()  -- per axis of the attitude controller unless n
             buf = {},  -- body rate in the frame of the attitude controller
             fast = 0,  -- (rad/s)^2, 0.2 s mean square AC body rate of all axes, for the fast trip and the movement test
             calm_time = 0,  -- s of continuous calm (no turn, no pilot input)
-            turn_time = 0}  -- s since the vehicle turned above AC.TURN
+            turn_time = 0,  -- s since the vehicle turned above AC.TURN
+            switch_time = OSC_DELAY}  -- ArduPlane: s since the last change between a VTOL mode and a fixed-wing mode (at lift-off, osc_flying does the blanking)
 end
 local ogs = new_gyro_state()
 local osc_flying = 0     -- s since lift-off
@@ -344,6 +345,7 @@ end
 -- shows in the gyro at a lower frequency, but with a low slew rate at the rate controller output).
 -- Both counts wait AC.HOLD after a pilot input on roll, pitch or yaw, or a turn above AC.TURN: they lift the slew rate and the AC body rate.
 -- The pilot input holds the count off for AC.STICK_CAP at most. The severe path (fast trip) never waits for the pilot.
+-- Both counts also wait OSC_DELAY after a change between a VTOL mode and a fixed-wing mode (ogs.switch_time).
 local function guard_event(axis, why)
     logger:write("AMRG", "Axis,Why,Fac", "nNf", axis, why, guard[axis])
 end
@@ -440,7 +442,7 @@ local function update_guard(flying)
             if value > 5 * limit and severe_body and not steady and osc_flying >= OSC_WARMUP then
                 osc_time[axis] = osc_time[axis] + DT * (OSC_HOLD / OSC_FAST_HOLD)
                 gstate.why[axis] = "fast"
-            elseif osc_flying > OSC_DELAY and calm and (slew or (ogs.power[axis] > ac_limit and ogs.diff[axis] > AC.DIFF * ogs.raw[axis])) then
+            elseif osc_flying > OSC_DELAY and ogs.switch_time >= OSC_DELAY and calm and (slew or (ogs.power[axis] > ac_limit and ogs.diff[axis] > AC.DIFF * ogs.raw[axis])) then
                 -- the vehicle must move: the firmware slew-rate estimate holds its peak 0.3 s and decays in 1 s after one sharp gust
                 osc_time[axis] = osc_time[axis] + DT
                 gstate.why[axis] = slew and "slew" or "ac"
@@ -592,6 +594,15 @@ local function update()
     if arming:is_armed() and lifted then
         armed_prev = true
         update_airspeed()
+        -- A transition turns the target attitude of a tailsitter by up to 90 deg in one step. The slew rate goes to 20 and decays in
+        -- some seconds, with no oscillation. Q assist runs in most of a transition, so an aborted one has no VTOL_EXIT of fixed-wing
+        -- flight that restarts the blanking. This timer restarts it on each change of the mode. Not on a change of Q assist: assist
+        -- that comes and goes in a gust would hold the guard off.
+        if PLANE and quadplane and quadplane.in_vtol_mode then
+            local vtol = quadplane:in_vtol_mode()
+            ogs.switch_time = (ogs.vtol ~= nil and vtol ~= ogs.vtol) and 0 or ogs.switch_time + DT
+            ogs.vtol = vtol
+        end
         if vtol_active() then
             vtol_off = 0
             local steady, tilt = quasi_static()

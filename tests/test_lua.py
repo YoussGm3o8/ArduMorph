@@ -285,6 +285,77 @@ def test_lua_freezes_hover_and_lambda_in_quadplane_fw_cruise_and_resets_guard_bl
     assert out["gr_b"] == pytest.approx(1.0)  # fresh post-cruise OSC_DELAY blanking prevented false trip
 
 
+ABORTED_TRANSITION = """
+    state.armed = true
+    state.flying = true
+    state.rel_d = -30
+    state.throttle = 0.4
+    for _ = 1, 25 * 10 do update() end  -- hover: the levels are learned and the blanking of the lift-off is over
+    state.in_vtol, state.in_assist = false, true  -- FBWB: Q assist runs in all of the aborted transition
+    for _ = 1, 25 * 4 do update() end
+    local function pitch() return state.logs[#state.logs].vals[4] end
+    local function slew_tail(seconds)  -- the target attitude jumps: the slew rate goes to 20 and decays with 1 s while the vehicle turns
+        for i = 1, 25 * seconds do
+            state.srate = {0.2, math.max(0.2, 20 * math.exp(-i / 25)), 0.2}
+            state.gyro_pitch = 0.5 * math.exp(-i / 50)
+            update()
+        end
+    end
+"""
+
+
+def test_lua_guard_ignores_the_attitude_step_of_an_aborted_transition():
+    """SITL, examples/tailsitter.toml: FBWB for 4 s, then QHOVER. Q assist ran all the time, so the guard had no new blanking, and it cut the
+    pitch gains two times with no oscillation."""
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = ABORTED_TRANSITION + """
+    for _ = 1, 2 do
+        state.in_vtol, state.in_assist = true, false
+        slew_tail(5)
+        state.in_vtol, state.in_assist = false, true
+        for _ = 1, 25 * 4 do update() end
+    end
+    print(string.format('{"pitch":%.3f,"n":%d}', pitch(), #state.amrg))
+    """
+    out = _run_lua(p.script, scenario, init=init)
+    assert out["pitch"] == pytest.approx(1.0) and out["n"] == 0
+
+
+@pytest.mark.parametrize("change, longest", [
+    ("", 1.9),  # no change of mode
+    ("state.in_assist = i % 10 < 5", 1.9),  # Q assist that comes and goes gives no new blanking
+    ("if i == 1 then state.in_vtol = false end", 4.9)])  # one blanking of 3 s, then 1.5 s of count
+def test_lua_guard_still_cuts_an_oscillation_near_a_mode_change(change, longest):
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = ABORTED_TRANSITION + """
+    state.in_vtol = true
+    for _ = 1, 25 * 10 do update() end
+    state.srate, state.gyro_pitch = {0.2, 12, 0.2}, 0.4
+    local cut = 99
+    for i = 1, 25 * 10 do
+        CHANGE
+        update()
+        if #state.amrg > 0 then cut = i / 25 break end
+    end
+    print(string.format('{"cut":%.2f}', cut))
+    """.replace("CHANGE", change)
+    assert 1.0 < _run_lua(p.script, scenario, init=init)["cut"] < longest
+
+
+def test_lua_guard_fast_trips_a_severe_oscillation_just_after_a_mode_change():
+    p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
+    init = "state.fw_type = 3\n" + _seed_params(p, plane=True)
+    scenario = ABORTED_TRANSITION + """
+    state.in_vtol, state.in_assist = true, false
+    state.srate, state.gyro_pitch = {0.2, 60, 0.2}, 2.0
+    for _ = 1, 25 * 1 do update() end
+    print(string.format('{"pitch":%.3f}', pitch()))
+    """
+    assert _run_lua(p.script, scenario, init=init)["pitch"] <= 0.65
+
+
 def test_lua_plane_no_gps_liftoff_fallback():
     p = predict.predict(spec.load_spec(EXAMPLES / "quadplane.toml"), iters=60)
     # High-TWR VTOL with u_min = 0.22 must detect liftoff below 0.25 throttle when GPS rel_d is nil
