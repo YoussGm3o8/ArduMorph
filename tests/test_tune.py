@@ -79,6 +79,19 @@ def test_tuned_loops_meet_margins_and_improve(plants):
     assert ((result.params >= lo * 0.9999) & (result.params <= hi * 1.0001)).all()
 
 
+def test_the_last_bits_of_a_gradient_do_not_change_the_tune(plants, monkeypatch):
+    """Another processor gives other last bits. They must not add up over the steps."""
+    want = tune.tune(plants, iters=100).params
+    exact, rng = tune._step, np.random.default_rng(0)
+
+    def other_processor(*args):
+        now, x, g = exact(*args)
+        return now, x, g * (1 + 1e-12 * rng.standard_normal(g.shape))
+
+    monkeypatch.setattr(tune, "_step", other_processor)
+    assert np.array_equal(tune.tune(plants, iters=100).params, want)
+
+
 def test_the_gradient_on_a_device_is_the_same(plants):
     """The PyTorch gradient with the problem on a device (the GPU path of the training)."""
     pytest.importorskip("torch")

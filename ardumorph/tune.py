@@ -61,6 +61,9 @@ NOMINAL_DELAY = 0.002  # s: output latency of the flight controller and ESC
 SLOW_MOTOR = 1.35  # robustness case: motor time constant times this (rotor inertia error, battery sag, ESC); SITL: +20 to 40 % is common
 HIGH_GAIN = 1.2  # robustness case: control authority times this (thrust, torque and inertia errors of about 15 %)
 LEARNING_RATE = 0.1  # Adam, on the log of each parameter
+# The last bits of the linear algebra depend on the processor. Hundreds of steps make them larger, and two computers can end on two different tunes.
+# Thus each step ends on a point of this grid, and the next step starts from equal numbers. The grid is much finer than a digit of the output (1e-3)
+GRID = 1e-5
 SOFT = 2.0  # deg and dB: temperature of the soft minimum of the margins in the loss
 STEPS = 4096  # scenario length in loop steps; long enough for slow integrators to settle
 REF_STEPS = 800  # costs are means over 2 s
@@ -708,8 +711,9 @@ def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, de
         fold = _fold(q)
         step = lambda params, hi: _step(q, fold, params, hi)
     lo, hi = bounds(p.yaw, _yaw_d(p)) if bounds_override is None else bounds_override
-    z = encode(initial_guess(p, q.dt) if init is None else init, lo, hi)
+    snap = lambda z: np.clip(np.round(z / GRID) * GRID, z_lo, z_hi)  # on the grid, and inside the bounds
     z_lo, z_hi = encode(lo, lo, hi), encode(hi, lo, hi)
+    z = snap(encode(initial_guess(p, q.dt) if init is None else init, lo, hi))
     mean, square = np.zeros_like(z), np.zeros_like(z)  # Adam
 
     history = []
@@ -729,7 +733,7 @@ def tune(p: Plant, init=None, iters=400, pair=None, q: Problem | None = None, de
         mean, square = 0.9 * mean + 0.1 * g, 0.999 * square + 0.001 * g**2
         rate = LEARNING_RATE / 20 + (LEARNING_RATE - LEARNING_RATE / 20) * (1 + math.cos(math.pi * it / iters)) / 2  # cosine decay
         move = rate * (mean / (1 - 0.9 ** (it + 1))) / (np.sqrt(square / (1 - 0.999 ** (it + 1))) + 1e-8)
-        z = np.clip(z - move, z_lo, z_hi)  # inside the bounds
+        z = snap(z - move)
     return _best(history, q)
 
 
