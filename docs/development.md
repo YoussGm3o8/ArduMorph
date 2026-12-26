@@ -46,7 +46,7 @@ Set `ARDUMORPH_SHOTS` to a folder to get an image of each screen and the numbers
 
 ## Golden snapshot
 
-`tests/data/golden.json` holds the parameters and margins that `predict` gives for each example. `tests/test_golden.py` compares them with a small tolerance.
+`tests/data/golden.json` holds the parameters and margins that `predict` gives for each example. `tests/test_golden.py` compares them with a small tolerance. Each processor must give the same tune: the last bits of the calculation differ, and the tuner removes them after each step (`GRID` in `tune.py`).
 
 After a deliberate model change, write the snapshot again. Name the cases to update only those. Give the reason for each change in the pull request.
 

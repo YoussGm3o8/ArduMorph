@@ -6,7 +6,7 @@
 
 The full snapshot is for refactors and speed work on one machine: the outputs must be identical. The tracked
 snapshot has only parameters and margins: tests/test_golden.py compares them with a tolerance, because the last
-bits change between platforms and numpy versions.
+bits change between platforms and numpy versions. The tuner removes these bits after each step (tune.GRID).
 """
 import json
 import sys
