@@ -25,7 +25,7 @@ ardumorph upload OUT_DIR DEVICE [--baud 115200] [--dry-run]
 ```
 
 - `OUT_DIR`: The output folder of `predict`, or an undo folder.
-- `DEVICE`: A serial port (`COM3`, `/dev/ttyACM0`) or a network link (`udp:0.0.0.0:14550`, `tcp:127.0.0.1:5760`).
+- `DEVICE`: A serial port (`COM3`, `/dev/ttyACM0`) or a network link (`udpin:0.0.0.0:14550`, `tcp:127.0.0.1:5760`).
 - The vehicle must be disarmed. The command sets each parameter and reads it back, reboots for new parameters, writes the script with MAVFTP and reboots.
 - Before the first set, the command writes all parameters of the vehicle to `OUT_DIR/backup_<date>_<time>.param` (Mission Planner format). The desktop app writes it to `~/ArduMorph/backups`.
 - The command also writes the folder `undo_<date>_<time>` next to the backup. It contains the old values of the changed parameters, the old `ardumorph.lua` of the vehicle and the ID of the board. If the command cannot save the old script, it stops and sets nothing.
@@ -252,8 +252,9 @@ Generate synthetic multirotors and train the 5-MLP ensemble warm-start surrogate
 ardumorph train [--vehicles 5000] [--seed 0] [--chunk 84] [--device cuda] [--work local/train] [--model MODEL.npz]
 ```
 
-- `--work`: The folder of the dataset. A second run with the same `--vehicles` and `--seed` uses the dataset again.
-- `--model`: The output file. The default replaces the model of the installed package.
+- `--vehicles`: 1 or more. The shipped model has 5000.
+- `--work`: The folder of the dataset. A second run with the same `--vehicles` and `--seed` uses the dataset again. The name of the file also has a code of the tuner and the plant model: after a change in these, the command makes a new dataset.
+- `--model`: The output file. The default replaces the model of the installed package. With fewer than 1000 vehicles, the default is `surrogate.npz` in the `--work` folder: such a model is only a test of the command.
 
 ## `sitl`
 

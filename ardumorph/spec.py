@@ -9,16 +9,12 @@ from pathlib import Path
 
 import numpy as np
 
-
-class SpecError(ValueError):
-    pass
+from .errors import SpecError
+from .frames import NON_MATRIX_FRAMES, STANDARD_FRAMES, frame_motors, motor_channels  # noqa: F401
 
 
 class TuneError(RuntimeError):
     """No gain set meets the margin limits."""
-
-
-from .frames import NON_MATRIX_FRAMES, STANDARD_FRAMES, frame_motors, motor_channels  # noqa: E402, F401
 
 
 @dataclass

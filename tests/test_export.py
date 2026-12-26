@@ -197,3 +197,10 @@ def test_the_lean_limit_of_the_full_pack_includes_the_battery_sag():
     lean = float(re.search(r"\| Lean limit that holds altitude, full / empty pack \(deg\) \| (\d+) / (\d+) \|", text)[1])
     assert lean < math.degrees(math.acos(v.min.hover / 0.8)) - 3
     assert 0.8 * ends.twr_full * math.cos(math.radians(lean)) == pytest.approx(1.0, abs=0.06)
+
+
+def test_only_a_file_with_two_sets_of_gains_names_the_minimum_mass_set():
+    """A plane has one set of gains and no script. Before, each line of its parameter file named a minimum-mass set."""
+    vehicle = analyze(load_spec(EXAMPLES / "quad10.toml"))
+    text = lambda script: export.files(vehicle, {"ATC_RAT_RLL_P": 0.1}, script, "")["ardumorph.param"]
+    assert "# ArduMorph, minimum-mass set\n" in text("-- script") and "minimum-mass" not in text("")

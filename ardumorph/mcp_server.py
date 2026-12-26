@@ -226,7 +226,7 @@ def _files(out_dir: str) -> dict:
 @_tool(ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
 def preview_upload(
     out_dir: OutDir = "",
-    device: Annotated[str, Field(description="COM3, /dev/ttyACM0, udp:0.0.0.0:14550 or tcp:host:port. Empty: list the serial ports")] = "",
+    device: Annotated[str, Field(description="COM3, /dev/ttyACM0, udpin:0.0.0.0:14550 or tcp:host:port. Empty: list the serial ports")] = "",
 ) -> dict:
     """Compare the tune with the parameters of the connected vehicle: "changes" is [[name, old or null, new]], "script" is the Lua script
     that the upload writes, and "removed" is the old script that it removes. It saves a backup of all the parameters of the vehicle and sets nothing. "token" is for upload_tune."""

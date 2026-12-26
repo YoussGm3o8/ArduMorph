@@ -24,7 +24,7 @@ For a vehicle with a wing, refer to [wing.md](wing.md). Winged vehicles also sup
 
 1. Remove the propellers.
 2. Load `out/ardumorph.param` with the ground station.
-3. Copy `out/ardumorph.lua` to the `APM/scripts` folder on the SD card. The command `ardumorph upload` does steps 2 to 4, and you can undo it (refer to [guide.md](guide.md)).
+3. Copy `out/ardumorph.lua` to the `APM/scripts` folder on the SD card. A plane or a flying wing without lift motors has no script: skip this step and step 5. The command `ardumorph upload` does steps 2 to 4, and you can undo it (refer to [guide.md](guide.md)).
 4. Restart the flight controller.
 5. Make sure that the message `ArduMorph adapter loaded` shows.
 6. Do the motor test of the ground station (for helicopters on `arducopter-heli`, skip Motor Test and bench-verify swashplate cyclic/collective directions, pitch range, tail rotor direction, and head-speed governor blades-off).

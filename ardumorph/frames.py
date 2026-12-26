@@ -2,7 +2,7 @@
 
 import math
 
-from .spec import SpecError
+from .errors import SpecError
 
 
 def _polar(entries, lower=(), top_scale=1.0):

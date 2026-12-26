@@ -4,6 +4,8 @@ The model maps the morphology encoding mu (7 values in [-1, 1]) of one mass case
 dimensionless tuned parameters of roll, pitch and yaw. Only the training needs PyTorch.
 """
 
+import ast
+import hashlib
 import math
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from .spec import SpecError, parse_spec, wing_axes, prop_mass as estimated_prop_
 
 MODEL_FILE = "surrogate.npz"
 ENSEMBLE = 5
+DATASET_SOURCES = ("aero", "errors", "frames", "physics", "sim", "spec", "surrogate", "tune")  # the modules that make the dataset
 # model outputs per axis: roll and pitch use P, I, D, FLTD, angle P; yaw uses P, I, FLTE, angle P
 USED = np.array([[1, 1, 1, 1, 0, 1], [1, 1, 1, 1, 0, 1], [1, 1, 0, 0, 1, 1]], dtype=bool)
 
@@ -173,6 +176,12 @@ def make_dataset(count: int, seed: int, device: str, chunk: int = 84, iters: int
         oks.append(result.ok.reshape(-1, 6).all(1))
         progress(f"tuned {min(start + chunk, count)}/{count} vehicles, {int(np.concatenate(oks).sum())} inside the margin limits")
     return {"invariants": invariants_of(vehicles).reshape(-1, 2, 7), "targets": np.concatenate(targets), "ok": np.concatenate(oks)}
+
+
+def tuner_code() -> str:
+    """A short code of the source that makes the dataset. It changes with the statements of the source, not with the comments."""
+    trees = [ast.dump(ast.parse((Path(__file__).parent / f"{name}.py").read_text(encoding="utf-8"))) for name in DATASET_SOURCES]
+    return hashlib.sha256("".join(trees).encode()).hexdigest()[:8]
 
 
 # --- model ------------------------------------------------------------------
