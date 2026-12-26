@@ -37,3 +37,35 @@ def test_design_writes_a_specification_that_loads(tmp_path, capsys):
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["design", "--hover-min", "60", "--takeoff-kg", "0.5", "--payload-kg", "0.4", "--rotors", "4", "--cells", "4"])
     assert "no design meets" in exit_info.value.code
+
+
+def _error(*args):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([str(a) for a in args])
+    assert isinstance(exit_info.value.code, str) and "\n" not in exit_info.value.code
+    return exit_info.value.code
+
+
+def test_a_folder_or_a_wrong_file_gives_one_line_and_not_a_traceback(tmp_path):
+    copy = tmp_path / "quad10.toml"
+    copy.write_text(SPEC.read_text())
+    for command in ("predict", "analyze"):
+        assert _error(command, tmp_path) == f"error: '{tmp_path}' is a folder, give a file"
+    assert _error("calibrate", copy, tmp_path) == f"error: '{tmp_path}' is a folder, give a file"
+    assert _error("predict", tmp_path / "no.toml") == f"error: '{tmp_path / 'no.toml'}': no such file or directory"
+
+
+def test_predict_checks_the_output_folder_before_the_tune(tmp_path, monkeypatch):
+    copy = tmp_path / "quad10.toml"
+    copy.write_text(SPEC.read_text())
+    from ardumorph import predict
+    monkeypatch.setattr(predict, "predict", lambda *args, **kwargs: pytest.fail("the tune started"))
+    assert "is a file, and predict writes a folder" in _error("predict", copy, "-o", copy)
+    assert copy.read_text() == SPEC.read_text()
+
+
+def test_an_output_folder_inside_a_file_gives_one_line(tmp_path):
+    copy = tmp_path / "quad10.toml"
+    copy.write_text(SPEC.read_text())
+    assert _error("predict", copy, "-o", copy / "out", "--iters", "1").startswith("error: ")
+    assert _error("gazebo-export", copy, copy).startswith("error: ")
