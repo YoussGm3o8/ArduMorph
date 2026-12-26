@@ -550,6 +550,9 @@ def _solve_hover_throttle(spec: Spec, mass: float, up: np.ndarray, factors: np.n
     if max_lift <= mass * G:
         raise SpecError(f"the vehicle cannot lift {weight}: maximum thrust is {max_lift / G:.2f} kg. "
                         + ("Is the weight in kilograms? Check it" if mass * G > 30 * max_lift else _STRONGER))
+    if lift(0.0) >= mass * G:  # a hover throttle below zero: the notch and the vertical gains have no value there
+        raise SpecError(f"the vehicle cannot descend at {weight}: with the motors at idle (MOT_SPIN_MIN = {SPIN_MIN}) the thrust is already {lift(0.0) / G:.2f} kg, "
+                        f"so the hover throttle is below zero. The motors are much too strong. Check battery.cells ({spec.cells}), motor.kv ({spec.kv:g}) and the propeller")
     lo, hi = 0.0, 1.0
     for _ in range(50):
         mid = 0.5 * (lo + hi)

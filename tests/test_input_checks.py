@@ -209,6 +209,14 @@ def test_a_vane_arm_that_is_too_long_is_refused(name, arm):
         vehicle(name, vanes={"arm_m": arm})
 
 
+def test_motors_that_lift_the_vehicle_at_idle_are_refused_with_the_reason():
+    """14S on a 920 KV motor with a 10 in propeller: the message was "INS_HNTCH_REF = -0.03813 is outside the firmware range"."""
+    d = {"name": "notch_ref", "frame": {"class": 1, "type": 1, "size_m": 0.45}, "mass": {"min_kg": 1.1, "max_kg": 1.5}, "battery": {"cells": 14, "cell_v_max": 4.35},
+         "motor": {"kv": 920, "stator_diameter_mm": 22, "stator_height_mm": 12}, "prop": {"diameter_in": 10, "pitch_in": 4.5, "blades": 2}}
+    with pytest.raises(SpecError, match=r"hover throttle is below zero.*battery.cells \(14\), motor.kv \(920\) and the propeller"):
+        analyze(parse_spec(d))
+
+
 def test_a_wrong_size_does_not_hide_the_propellers_that_touch():
     v = vehicle("quad10", mass={"body_size_m": [0.016, 0.01, 0.005]}, prop={"diameter_in": 20.0, "pitch_in": 10.0})
     assert said(v, "Body size") and said(v, "The propellers of motors")
