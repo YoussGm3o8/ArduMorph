@@ -37,9 +37,13 @@ def _calibrate(args):
     from . import calibrate, noise, physics, spec
 
     path = Path(args.spec)
+    new = Path(args.out or path.with_name(f"{path.stem}_calibrated.toml"))
+    if new.resolve() == path.resolve():
+        raise ValueError("-o is the file of the specification: give another path. A second calibration of the result would correct it twice")
+    if new.exists() and not args.force:
+        raise ValueError(f"{new} exists: give another path with -o, or --force to replace it. Values that you changed by hand in it would be lost")
     given = tomllib.loads(path.read_text(encoding="utf-8"))
     out, m = calibrate.calibrate(given, args.log)
-    new = Path(args.out or path.with_name(f"{path.stem}_calibrated.toml"))
     new.write_text(spec.to_toml(out), encoding="utf-8")
     print(f"hover throttle {m.hover:.3f}, the model gives {physics.at_site(physics.analyze(spec.parse_spec(given))).min.hover:.3f}")
     for i, (axis, ka) in enumerate(zip(("roll", "pitch", "yaw"), m.ka)):
@@ -258,6 +262,7 @@ def main(argv=None):
     p.add_argument("spec", help="airframe specification (TOML)")
     p.add_argument("log", help="dataflash log (.bin) of the hover flight")
     p.add_argument("-o", "--out", help="calibrated specification; default: <spec>_calibrated.toml")
+    p.add_argument("--force", action="store_true", help="replace the calibrated specification if it exists")
     p.set_defaults(run=_calibrate)
 
     p = sub.add_parser("train", help="make the dataset and train the surrogate model")

@@ -228,6 +228,30 @@ def test_the_calibrate_command_writes_the_calibrated_specification(tmp_path, cap
     assert "Make the final tune" in capsys.readouterr().out
 
 
+def test_calibrate_does_not_replace_a_file_of_the_user(tmp_path, monkeypatch):
+    """Before: it replaced the calibrated file with the changes that the user made by hand, and the specification with -o SPEC."""
+    from ardumorph import cli
+
+    copy, new, log = tmp_path / "my.toml", tmp_path / "my_calibrated.toml", tmp_path / "hover.bin"
+    copy.write_text(SPEC.read_text())
+    hover_log(log, example("quad10"))
+    run = ["calibrate", str(copy), str(log)]
+    cli.main(run)
+    new.write_text(edited := "# my value\n" + new.read_text())
+    with monkeypatch.context() as m, pytest.raises(SystemExit) as exit_info:
+        m.setattr(calibrate, "calibrate", lambda *args: pytest.fail("the calibration started"))
+        cli.main(run)
+    assert "my_calibrated.toml exists" in exit_info.value.code and "--force" in exit_info.value.code
+    assert new.read_text() == edited
+    cli.main([*run, "--force"])
+    assert "# my value" not in new.read_text()
+    for out in (copy, tmp_path / "." / "my.toml"):
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main([*run, "-o", str(out), "--force"])  # --force does not help: the result would be calibrated twice
+        assert "is the file of the specification" in exit_info.value.code
+    assert copy.read_text() == SPEC.read_text()
+
+
 @pytest.mark.parametrize("before_s,level", [(35.0, 0.08), (12.0, 1.0)])
 def test_calibration_ignores_long_ground_idle(tmp_path, before_s, level):
     """Before the hover: a long armed idle above 0.05, or a 12 s climb at full throttle (the SITL helicopter climbs on
