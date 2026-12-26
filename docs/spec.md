@@ -69,7 +69,7 @@ thrust_max_n = 12.0
 tau_s = 0.04
 ```
 
-Motors next to each other must turn opposite ways. If both front motors turn one way and both rear motors the other way, a yaw command and a pitch command need almost the same motor pattern. ArduMorph measures how much of the yaw torque is independent of roll, pitch and thrust: a normal X has 100 %. It refuses a layout below 15 %, and gives a warning below 50 %. The message names the motors that must turn the other way.
+Motors next to each other must turn opposite ways. If both front motors turn one way and both rear motors the other way, a yaw command and a pitch command need almost the same motor pattern. ArduMorph measures how much of the yaw torque is independent of roll, pitch and thrust: a normal X has 100 %. It refuses a layout below 15 %, and gives a warning below 50 %. The message names the motors that must turn the other way. The elevons of a tailsitter count as independent yaw.
 
 ## `[mass]`
 

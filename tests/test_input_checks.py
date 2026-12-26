@@ -237,6 +237,28 @@ def test_a_layout_that_can_hardly_tell_yaw_from_pitch_is_refused_or_has_a_warnin
     assert not said(_same_spin(axis, 0.10, swap=(0, 3)), "Weak yaw control")
 
 
+def test_motors_that_all_turn_the_same_way_have_the_correct_reason():
+    """The yaw then has the pattern of the thrust. The message named the pitch and "one end or one side"."""
+    with pytest.raises(SpecError, match="yaw and thrust need almost the same motor pattern, because most of the motors turn the same way.*Swap the spin direction of motors (1 and 2|3 and 4)"):
+        _same_spin("pitch", 0.0, swap=(1, 3))
+
+
+def test_the_elevons_of_a_tailsitter_count_as_independent_yaw():
+    """The motors on each side turn the same way and 10 % of their yaw is independent, but the elevons in the propeller wash make most of the yaw."""
+    d = tomllib.loads((EXAMPLES / "tailsitter.toml").read_text(encoding="utf-8"))
+    del d["frame"]
+    for m in d["motors"]:
+        x, y, z = m["position_m"]
+        m["spin"] = "ccw" if y > 0 else "cw"
+        m["position_m"] = [x + 0.03 * (y > 0) * math.copysign(1, x), y + 0.03 * math.copysign(1, x) * math.copysign(1, y), z]
+    v = analyze(parse_spec(d))
+    motors = physics._motor_yaw(v.spec, physics.effectiveness(v.spec, v.prop, v.min.cg, v.derate, v.props))
+    assert motors < physics.YAW_REFUSED and physics._yaw_part(v) > physics.YAW_WEAK and not said(v, "Weak yaw control")
+    del d["surfaces"]
+    with pytest.raises(SpecError, match="cannot control the yaw: yaw and roll"):
+        analyze(parse_spec(d))
+
+
 def test_a_size_that_ardumorph_estimates_has_no_warning():
     v = vehicle("quad5", mass={"body_size_m": None}, battery={"size_m": None})
     small = physics.replace(v.spec, body_size=v.spec.body_size / 4, battery_size=v.spec.battery_size / 4)
