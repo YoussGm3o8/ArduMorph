@@ -334,9 +334,11 @@ def measure(vehicle: Vehicle, log) -> Measured:
                 target = att_sig  # exogenous pilot angle target avoids ALT_HOLD angle-loop gust feedback bias
             if wing or target is not att_sig:  # also with a wing: its side motion through the air acts below 1 Hz
                 band_mask = freq >= FALLBACK_MIN_HZ
-        part = _stick_time(target, dt)
-        response, coherence = _response(np.radians(target[part]), command[part], np.radians(rate[part]), dt, freq)
-        good = band_mask & (coherence > COHERENCE) & np.isfinite(response)
+        for part in (_stick_time(target, dt), slice(None)):  # one large movement can hide the others from _stick_time: then the whole hover
+            response, coherence = _response(np.radians(target[part]), command[part], np.radians(rate[part]), dt, freq)
+            good = band_mask & (coherence > COHERENCE) & np.isfinite(response)
+            if good.sum() >= MIN_POINTS:
+                break
         if good.sum() < MIN_POINTS and axis == 2 and spec.heli is None:  # roll and pitch are still good: the yaw is not clear (calibrate)
             ka[:, axis], error[:, axis] = 1.0, np.inf
             continue

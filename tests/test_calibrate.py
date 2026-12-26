@@ -1033,7 +1033,7 @@ def test_a_flight_without_voltage_compensation_or_with_another_thrust_curve_give
     assert "voltage compensation was off" not in texts((60.0, "BATT_MONITOR", 0))  # after the landing
 
 
-def gusty_log(path, d, seed, gust=1.0, stick_deg=10.0, att_hz=400):
+def gusty_log(path, d, seed, gust=1.0, stick_deg=10.0, att_hz=400, large_deg=0.0):
     """The pilot moves one stick at a time for 8 s in a hover of 40 s, as docs/flight-test.md says, and gusts turn the vehicle all the time (rad/s^2 RMS).
     The log has the pilot target (ATT.DesRoll and DesPitch), as in ALT_HOLD. The vehicle is that of the specification times KA and TAU."""
     vehicle = analyze(parse_spec(d))
@@ -1048,6 +1048,7 @@ def gusty_log(path, d, seed, gust=1.0, stick_deg=10.0, att_hz=400):
 
     turns = np.stack([(t > start) & (t < start + 8) for start in (4, 16, 28)])
     angle = np.radians(stick_deg) * band(0.5, 6.0) * turns
+    angle[:2] += np.radians(large_deg) * np.clip(1 - np.abs(t - 37) / 0.5, 0, 1)  # one large roll and pitch movement, 1 s before the landing
     params = predict(parse_spec(d), iters=20).tuned["min"]
     angle_error, error, command, gyro = sim.rollout(true, sim.discretize(true), params, angle, np.gradient(angle, sim.DT, axis=1), gust * band(0.2, 5.0), np.zeros((3, n)))
     deg, columns = np.degrees, {"TimeUS": (t + 1) * 1e6}
@@ -1069,6 +1070,16 @@ def test_strong_gusts_between_the_stick_movements_do_not_change_the_calibration(
     gusty_log(path, d, seed, gust=20.0, att_hz=10)
     m = calibrate.measure(analyze(parse_spec(d)), path)
     assert m.ka[:2] / KA[:2] == pytest.approx([1.0, 1.0], abs=0.17) and m.tau / TAU == pytest.approx(1.0, abs=0.17)
+
+
+@pytest.mark.parametrize("att_hz", [400, 10])
+def test_one_large_stick_movement_does_not_hide_the_others(tmp_path, att_hz):
+    """Gentle stick movements, and one large movement before the landing. Only the large one is above STICK_SHARE of the largest: with that part
+    alone, the calibration refused a log in almost calm air and named the wind."""
+    d, path = example("quad10"), tmp_path / "hover.bin"
+    gusty_log(path, d, 1, stick_deg=5.0, att_hz=att_hz, large_deg=45.0)
+    m = calibrate.measure(analyze(parse_spec(d)), path)
+    assert m.ka[:2] / KA[:2] == pytest.approx([1.0, 1.0], abs=0.05) and m.tau / TAU == pytest.approx(1.0, abs=0.05)
 
 
 def test_the_response_of_an_axis_comes_from_the_part_with_its_stick_movement():

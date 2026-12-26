@@ -67,7 +67,7 @@ If the log has `BAT` messages and the current changes enough in the hover, `cali
 
 Hover-log calibration supports multirotors, VTOLs, tailsitters and helicopters. On a tandem helicopter it corrects the roll and the yaw, but not the pitch inertia: measure that value or take it from CAD. On vane, tilt-servo, and helicopter frames, `motor.tau_s` stays unchanged. When yaw does not come from motor torque, the yaw error updates `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` only.
 The calibration stops with a message if the log is too short or has too little stick movement, or if the wind hides the response of the roll or the pitch.
-It uses only the part of the hover where the stick of each axis moves, so wind before and after the stick movements does no harm.
+It uses only the part of the hover where the stick of each axis moves, so wind before and after the stick movements does no harm. If one large movement hides the others, it uses the whole hover.
 It also stops if the log does not agree with the specification.
 
 If the vehicle oscillates:
