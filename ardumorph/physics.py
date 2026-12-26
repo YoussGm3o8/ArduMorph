@@ -575,6 +575,9 @@ UNBALANCED = 1.5  # largest motor demand / mean demand in hover: at most 1.4 on 
 USABLE = 0.8  # share of the capacity that a flight uses
 
 
+MAX_WH_PER_KG = 450.0  # the best semi-solid packs in data/batteries.json have about 360 at the nominal voltage, and 400 on the label
+
+
 def battery_capacity(spec: Spec) -> float:
     """Ah of the pack: battery.capacity_mah, or an estimate from the cell mass."""
     if spec.battery_capacity is not None:
@@ -1075,6 +1078,11 @@ def warnings(vehicle: Vehicle) -> list[str]:
             out.append(f"Wing shape: wing {i + 1} has a span of {w.span:g} m and a mean chord of {w.area / w.span:.3g} m. Check span_m (in metres) and area_m2 (in square metres).")
     if spec.wings and spec.cd0 > 0.15:
         out.append(f"Drag: cd0 = {spec.cd0:g} is very high. An airframe has 0.02 to 0.08.")
+    if spec.battery_capacity is not None and "battery.mass_kg" not in spec.estimated:
+        energy = spec.battery_capacity * spec.cells * 0.5 * (spec.cell_v_max + spec.cell_v_min) / spec.battery_mass  # Wh/kg
+        if energy > MAX_WH_PER_KG:
+            out.append(f"Battery capacity: {1000 * spec.battery_capacity:.0f} mAh with {spec.cells} cells in {1000 * spec.battery_mass:.0f} g is {energy:.0f} Wh/kg. A LiPo pack has 100 to 200, "
+                       "and the best packs about 400. Check battery.capacity_mah, battery.cells and battery.mass_kg (in kg): the hover time comes from them.")
     if spec.rotors or spec.heli is not None:
         touching = []
         for i, a in enumerate(spec.rotors):

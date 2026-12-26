@@ -1,6 +1,7 @@
 """Layer 1 checks against closed-form cases (paper Phase 1: error < 2 %)."""
 
 import copy
+import json
 import math
 import tomllib
 from pathlib import Path
@@ -317,6 +318,26 @@ def test_a_pack_that_cannot_carry_the_hover_current_is_warned():
     hover = physics.pack_ends(v, v.max).hover_current_empty
     d["battery"]["c_rating"] = 0.8 * hover / 5.0
     assert any("continuous" in w for w in physics.warnings(analyze(parse_spec(d))))
+
+
+def test_a_capacity_that_does_not_fit_the_battery_mass_is_warned():
+    """One zero too many (52000 mAh in a 0.47 kg pack) gave a hover time of 282 min in the report, with no message."""
+    d = example("quad10")
+    warned = lambda: [w for w in physics.warnings(analyze(parse_spec(d))) if w.startswith("Battery capacity")]
+    assert not warned()  # the capacity is an estimate from the mass
+    d["battery"]["capacity_mah"] = 5200
+    assert not warned()
+    d["battery"]["capacity_mah"] = 52000
+    assert len(warned()) == 1 and "52000 mAh" in warned()[0] and "470 g" in warned()[0]
+
+
+def test_no_pack_of_the_catalog_has_a_capacity_warning():
+    """The catalog has semi-solid packs with 400 Wh/kg on the label."""
+    from ardumorph.spec import CHEMISTRIES
+
+    packs = json.loads((Path(physics.__file__).parent / "data/batteries.json").read_text(encoding="utf-8"))["items"]
+    energy = [p["capacity_mah"] / 1000 * p["cells"] * sum(CHEMISTRIES[p["chemistry"]][:2]) / 2 / p["mass_kg"] for p in packs]
+    assert len(energy) > 500 and 300 < max(energy) < 0.9 * physics.MAX_WH_PER_KG
 
 
 def test_a_high_battery_resistance_gives_a_smooth_thrust_curve():
