@@ -65,7 +65,7 @@ uv run ardumorph predict examples/quad10.toml --first-flight
 
 1. Do the usual ArduPilot setup: frame, accelerometer, compass, radio, ESC calibration, battery monitor and failsafes.
 2. Load the parameters and the script over USB: `uv run --extra upload ardumorph upload quad10_ardumorph/ COM3` (or load `ardumorph.param` in Mission Planner and copy `ardumorph.lua` to `APM/scripts` on the SD card).
-3. Check that the `ArduMorph adapter loaded` message appears after the reboot.
+3. Check that the `ArduMorph adapter loaded` message appears after the reboot. A plane or a flying wing has no `ardumorph.lua`, and no message.
 4. With Motor Test, check the order and the direction of each motor. Then install the propellers.
 5. Hover **30 s (minimum 25 s airborne)** in AltHold, at 5 m or higher, without payload, with four crisp roll, pitch, and yaw stick doublets, then calibrate from the `.bin` log:
 

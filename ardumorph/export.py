@@ -273,7 +273,8 @@ def param_file(values: dict, comment: str) -> str:
 
 def files(vehicle: Vehicle, values: dict, script: str, report: str) -> dict:
     """The output files: name -> text."""
-    out = {"ardumorph.param": param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set")}
+    # with the script there are two sets of gains, and the script has the other one
+    out = {"ardumorph.param": param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set" if script else "ArduMorph")}
     if script:
         out["ardumorph.lua"] = script
     out["report.md"] = report

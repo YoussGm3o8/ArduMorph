@@ -98,19 +98,19 @@ Examples (ArduMorph / baseline):
 
 | Quantity | `hexa15`, `amc` | `quad10`, `amc` | `quad5`, `amc` | `tquad`, `amc`, stock plus mixer |
 |---|---|---|---|---|
-| Rate error with payload (deg/s RMS) | 1.9 / 5.7 | 2.3 / 2.8 | 0.9 / 0.5 | 3.3 / 6.3 |
-| Rate error without payload (deg/s RMS) | 1.9 / 4.2 | 1.9 / 1.8 | 0.7 / 0.5 | 2.9 / 3.5 |
-| Body rate after the drop, peak (deg/s) | 32 / 58 | 33 / 48 | 37 / 37 | 37 / 63 |
-| Altitude change after the drop (m) | 0.28 / 0.94 | 0.31 / 0.85 | 0.18 / 0.10 | 0.26 / 0.71 |
+| Rate error with payload (deg/s RMS) | 2.5 / 6.8 | 1.5 / 2.0 | 0.7 / 0.5 | 3.4 / 6.2 |
+| Rate error without payload (deg/s RMS) | 1.6 / 2.9 | 0.9 / 1.1 | 0.5 / 0.3 | 2.7 / 2.9 |
+| Body rate after the drop, peak (deg/s) | 35 / 62 | 39 / 44 | 53 / 39 | 38 / 62 |
+| Altitude change after the drop (m) | 0.28 / 0.91 | 0.31 / 0.84 | 0.19 / 0.09 | 0.26 / 0.72 |
 
 The two vehicles fly the same path: the position controller of the firmware is the same for the two.
 The differences are in the attitude control and at the payload drop.
-The default gains are good for a 10 inch quad. In this simulation they are also good for a 5 inch quad.
+The default gains are good for a 10 inch quad. In this simulation they give lower numbers than ArduMorph on a 5 inch quad.
 The reason: the plant is rigid and has no gyro noise, so high gains fly well.
 ArduMorph is better on the large vehicle and on the airframe with no standard frame.
 `tquad` is a plus quad with a long rear arm. Its baseline flies with the standard plus mixer (`--stock-frame 1,0`).
 
-The numbers of the quad and hexa examples are from an earlier version of the course. Run the command for current numbers.
+The numbers are from ArduCopter 4.7.3, one flight each (2026-12-26). They come from the flight simulation and not from Gazebo, which only shows the vehicles. Run the command for the numbers of your vehicle.
 
 The comparison is for vehicles without a wing.
 

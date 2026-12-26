@@ -72,6 +72,9 @@ def _calibrate(args):
     print(f"Wrote {new}. {'Make' if m.bending_hz is None else 'Confirm the bending mode first, then make'} the final tune: ardumorph predict {new}")
 
 
+TRAIN_MIN = 1000  # vehicles: a model of fewer does not replace the model of the installed package
+
+
 def _train(args):
     import torch
 
@@ -80,7 +83,7 @@ def _train(args):
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
-    dataset = work / f"dataset_{args.vehicles}_{args.seed}.npz"
+    dataset = work / f"dataset_{args.vehicles}_{args.seed}_{surrogate.tuner_code()}.npz"  # a changed tuner gives other gains
     if dataset.is_file():
         data = dict(np.load(dataset))
         print(f"Loaded {dataset}")
@@ -88,9 +91,12 @@ def _train(args):
         data = surrogate.make_dataset(args.vehicles, args.seed, device, chunk=args.chunk)
         np.savez(dataset, **data)
     model = surrogate.train(data)
-    path = args.model if args.model.endswith(".npz") else args.model + ".npz"  # np.savez_compressed adds it
+    path = args.model or str(work / "surrogate.npz" if args.vehicles < TRAIN_MIN else Path(__file__).parent / "data" / surrogate.MODEL_FILE)
+    path = path if path.endswith(".npz") else path + ".npz"  # np.savez_compressed adds it
     np.savez_compressed(path, **model)
     print(f"Wrote {path}: {model['vehicles']} vehicles, {len(data['ok']) - model['vehicles']} dropped (margin limits not met)")
+    if not args.model and args.vehicles < TRAIN_MIN:
+        print(f"The installed model did not change: {args.vehicles} vehicles are too few for it. To use this one, give --model or {TRAIN_MIN} vehicles or more")
 
 
 def _design(args):
@@ -233,6 +239,14 @@ def _count(text: str) -> int:
     return value
 
 
+def _positive_count(text: str) -> int:
+    """A whole number of 1 or more."""
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("use 1 or more")
+    return value
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -261,12 +275,12 @@ def main(argv=None):
     p.set_defaults(run=_calibrate)
 
     p = sub.add_parser("train", help="make the dataset and train the surrogate model")
-    p.add_argument("--vehicles", type=int, default=5000)
+    p.add_argument("--vehicles", type=_positive_count, default=5000)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--chunk", type=int, default=84, help="vehicles tuned together; lower it if GPU memory is short")
     p.add_argument("--device")
     p.add_argument("--work", default="local/train", help="directory for the dataset")
-    p.add_argument("--model", default=str(Path(__file__).parent / "data" / "surrogate.npz"))
+    p.add_argument("--model", help=f"output file; default: the model of the installed package, or surrogate.npz in the work folder with fewer than {TRAIN_MIN} vehicles")
     p.set_defaults(run=_train)
 
     p = sub.add_parser("analyze", help="tracking metrics and SYSID margins from a dataflash log")

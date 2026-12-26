@@ -1477,8 +1477,9 @@ def _match_shape(spec: Spec, shape) -> SimpleNamespace:
 def export(spec: Spec, out_dir: str | Path, payload: float = 0.0, shape=None) -> dict[str, Path]:
     """Write a self-contained Gazebo Harmonic model, world, setup .param, and README.txt. shape: cad.read of a STEP file of the vehicle.
     It gives the look and the ground contact only: the physics in flight are those of the specification."""
-    if payload < 0:
-        raise ValueError(f"payload must be >= 0, got {payload}")
+    largest = spec.mass_max - spec.mass_min
+    if not 0 <= payload <= largest + 1e-6:  # also false for nan
+        raise ValueError(f"payload must be from 0 to {largest:.3g} kg (mass.max_kg minus mass.min_kg), got {payload:g}")
     # the Gazebo LiftDrag system sees the link speed, not the rotor downwash: a vane in hover gives no force. The heli
     # elements have one head. Use the SITL plant (ardumorph sitl) for these frames
     if spec.frame_class in (8, 9):

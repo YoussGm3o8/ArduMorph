@@ -437,7 +437,7 @@ public partial class MainView
             var (r, error) = await Call("ports", []);
             foreach (var (sub, _) in both) sub.Items.Clear();
             var targets = (r as JsonArray)?.Select(x => ($"USB {(string)x!}", (string)x!)).ToList() ?? [];
-            targets.Add(("Telemetry over the network (udp:0.0.0.0:14550)", "udp:0.0.0.0:14550"));
+            targets.Add(("Telemetry over the network (udpin:0.0.0.0:14550)", "udpin:0.0.0.0:14550"));
             targets.Add(("SITL (tcp:127.0.0.1:5760)", "tcp:127.0.0.1:5760"));
             foreach (var (label, device) in targets)
                 foreach (var (sub, run) in both)
