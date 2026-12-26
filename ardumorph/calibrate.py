@@ -24,6 +24,10 @@ HOVER_AIRSPEED = np.array([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0])  #
 WINDY = 5.0  # m/s: a wind from another side then changes the fitted lag by up to a third
 POINTS = 40
 CYCLES = 12  # analysis window of a frequency
+STICK_SHARE = 0.3  # share of the largest stick movement of an axis: above this, the stick moves
+STICK_MARGIN = 2.0  # s: the response after a stick movement, and the start of the analysis windows
+STICK_RATE = 6.0  # deg/s: a rate target with more movement than this has stick movement, not only wind
+LAG_PRIOR = 0.1  # with a wing, almost equal fits have a small lag with a low airspeed or a large lag with a high one: this prefers the lag of the specification
 COHERENCE = 0.6
 CHANCE = 0.01  # probability that noise alone has the coherence of a frequency
 MIN_POINTS = 8  # frequencies with sufficient coherence on an axis
@@ -202,6 +206,15 @@ def _logged_plant(vehicle: Vehicle, logged: dict, hover: float, rate_dt: float) 
     return plant, plant_dt, tuple(warn)
 
 
+def _stick_time(target, dt) -> slice:
+    """The part of the hover where the stick of one axis moves, with STICK_MARGIN before and after it. The rest of the log has only wind on
+    this axis. When the target is that of the rate (the ATT messages are too slow for the pilot target), it has the answer of the angle
+    controller to the wind: that is not the response of the vehicle."""
+    moved = np.abs(target - np.median(target))
+    on, margin = np.flatnonzero(moved >= STICK_SHARE * moved.max()), int(STICK_MARGIN / dt)
+    return slice(max(on[0] - margin, 0), on[-1] + margin)
+
+
 def _response(target, command, rate, dt, freq):
     """Response of the body rate to the mixer command, and its coherence (0: noise can give this coherence).
 
@@ -314,18 +327,24 @@ def measure(vehicle: Vehicle, log) -> Measured:
     att_keys = ("DesRoll", "DesPitch")
     for axis, (name, fields) in enumerate(logs._RATE.items()):
         target, rate, command = (at(f) for f in fields)
-        band_mask = np.ones(len(freq), dtype=bool)
+        band_mask, att_sig = np.ones(len(freq), dtype=bool), None
         if axis < 2:
             att_sig = np.interp(grid, flight["t"], att_des[att_keys[axis]]) if att_des is not None else None
             if att_sig is not None and float(np.std(att_sig)) > 1.0:
                 target = att_sig  # exogenous pilot angle target avoids ALT_HOLD angle-loop gust feedback bias
             if wing or target is not att_sig:  # also with a wing: its side motion through the air acts below 1 Hz
                 band_mask = freq >= FALLBACK_MIN_HZ
-        response, coherence = _response(np.radians(target), command, np.radians(rate), dt, freq)
-        good = band_mask & (coherence > COHERENCE) & np.isfinite(response)
+        for part in (_stick_time(target, dt), slice(None)):  # one large movement can hide the others from _stick_time: then the whole hover
+            response, coherence = _response(np.radians(target[part]), command[part], np.radians(rate[part]), dt, freq)
+            good = band_mask & (coherence > COHERENCE) & np.isfinite(response)
+            if good.sum() >= MIN_POINTS:
+                break
         if good.sum() < MIN_POINTS and axis == 2 and spec.heli is None:  # roll and pitch are still good: the yaw is not clear (calibrate)
             ka[:, axis], error[:, axis] = 1.0, np.inf
             continue
+        if good.sum() < MIN_POINTS and np.std(target) > (1.0 if target is att_sig else STICK_RATE):  # the pilot moved the stick
+            raise LogError(f"the {name} response is not clear in the log: the stick moved, but the wind hides the response, or the movement was too slow. "
+                           f"Fly the hover again in less wind, and move the {name} stick quickly from side to side, four times")
         if good.sum() < MIN_POINTS:
             raise LogError(f"not sufficient {name} movement in the log. Move the {name} stick quickly from side to side, four times, and fly again")
         weight = coherence[good] / (1 - np.minimum(coherence[good], 0.99))
@@ -346,9 +365,12 @@ def measure(vehicle: Vehicle, log) -> Measured:
         ka, error = (x.reshape(len(scales), len(HOVER_AIRSPEED), 3) for x in (ka, error))
         at = np.argmin(error[:, :, :2].sum(2), axis=1)
         ka, error = (x[np.arange(len(scales)), at] for x in (ka, error))
-        if HOVER_AIRSPEED[at[int(np.argmin(error[:, :2].sum(1)))]] >= WINDY:
+        prior = LAG_PRIOR * np.log(scales) ** 2
+        if HOVER_AIRSPEED[at[int(np.argmin(error[:, :2].sum(1) + prior))]] >= WINDY:
             warn = (*warn, "the hover had a strong wind on the wing: the motor lag is less accurate. Fly the hover again in less wind")
-    best = int(np.argmin(error[:, :2].sum(1))) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
+    else:
+        prior = 0.0
+    best = int(np.argmin(error[:, :2].sum(1) + prior)) if fit_tau else 0  # roll and pitch: yaw has the torque of the rotor inertia
     return Measured(hover, ka[best], float(scales[best]), warn, battery, np.sqrt(error[best]), mode, _balance(vehicle, flight, hover, logs.read(log, ("AMRF",)).get("AMRF")))
 
 
@@ -398,7 +420,8 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
         response = np.array([*response[:2], 1.0])
         m = replace(m, warnings=(*m.warnings, "the yaw response of this log is not clear: the propeller torque stays as it was. To measure it, move the yaw stick fully from side to side, four times"))
     prop, spec = vehicle.prop, vehicle.spec
-    if m.misfit is not None and (bad := [name for name, x in zip(("roll", "pitch"), m.misfit) if x > MISFIT]):
+    bad = [name for name, x in zip(("roll", "pitch"), m.misfit) if x > MISFIT] if m.misfit is not None else []
+    if bad:
         m = replace(m, warnings=(*m.warnings, f"the {' and '.join(bad)} response of this log is not clear: wind or small stick movements change the inertia and the motor lag that "
                                  "the calibration gives. Fly the hover again in less wind, and move the sticks more"))
     fit_tau = _fits_motor_tau(spec)
@@ -421,7 +444,8 @@ def calibrate(d: dict, log) -> tuple[dict, Measured]:
 
     for name, value in checks:
         if not LIMIT[0] <= value <= LIMIT[1]:
-            raise LogError(f"the {name} in the log does not agree with the specification ({value:.2f} times the model). "
+            wind = "The response in this log is not clear, and wind can give the same difference: fly the hover again in less wind first. " if bad and name != "hover throttle" else ""
+            raise LogError(f"the {name} in the log does not agree with the specification ({value:.2f} times the model). {wind}"
                            "Check the weight, the motor and the propeller, and use a log of a flight without payload")
 
     if scale is not None and not 0.85 <= scale <= 1.15:
