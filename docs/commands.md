@@ -46,12 +46,13 @@ ardumorph upload OUT_DIR DEVICE [--baud 115200] [--dry-run]
 Extract hover throttle, axis authority, inertia, and motor lag from an ArduPilot `.bin` dataflash log:
 
 ```sh
-ardumorph calibrate SPEC LOG [-o OUT_SPEC]
+ardumorph calibrate SPEC LOG [-o OUT_SPEC] [--force]
 ```
 
 - `SPEC`: Path to input `.toml` specification.
 - `LOG`: Dataflash `.bin` file with `RATE` messages at 90 Hz or faster (`ATT` at 25 Hz or faster is used for roll/pitch desired-angle regression when present; otherwise falls back to `RATE.RDes/PDes` above 1 Hz).
-- `-o`, `--out`: Output `.toml` path (default: `<spec>_calibrated.toml`).
+- `-o`, `--out`: Output `.toml` path (default: `<spec>_calibrated.toml`). It cannot be `SPEC`. The command stops if the file exists, because it can have values that you changed by hand.
+- `--force`: Replace the output file if it exists.
 
 If the log has `BAT` messages, `calibrate` also fits the pack resistance: `BAT.Volt` against `BAT.Curr` in the hover window, with a slow trend removed (the pack drains). It writes `battery.resistance_mohm` only when the current varies enough and the fit is good. A value that you gave stays, and the command prints the measured value next to it. The resistance changes the report (sag, hover time), not the gains. The command does not use `BAT.Res` of the firmware: it is a filtered estimate with a cap from the first samples.
 

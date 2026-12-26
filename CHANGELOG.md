@@ -49,6 +49,7 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 - **Chirps (fix).** A lost PID row does not look like a chirp. A 15 s chirp of a plane at 50 Hz is long enough. A log that ends in an oscillation did not settle.
 - **Calibration (fix, safety).** At a low hover throttle (below about 6 %), the thrust scale was wrong: 0.80 in place of 1.30 for `quad5`. The search now always converges.
 - **Calibration: conditions of the flight.** The command gives a warning if the voltage compensation was off or if the flight had another thrust curve. It uses the parameters of the hover, not those that you set after the landing.
+- **An existing calibrated file (fix, safety).** `calibrate` replaced `<spec>_calibrated.toml` with no message, and accepted `-o` with the path of the specification itself. It now stops: give another path, or `--force` for an existing output. It never writes over the specification.
 - **Calibrated files.** `calibrate` writes `calibrated = true`. The app then removes the measured inertia and thrust of a helicopter, vane or tilt frame when you change a part.
 - **Margins that noise hides (fix, safety).** If noise hid the crossing of a chirp or the top of its band, the gain margin was infinite. It is now "not measured".
 - **Notch options (fix).** The tune sets `INS_HNTCH_OPTS` to 0. An old option, such as a notch for each motor, took up to 7 dB of gain margin.
