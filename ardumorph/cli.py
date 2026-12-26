@@ -14,8 +14,11 @@ def _predict(args):
     from .predict import predict
     from .spec import load_spec
 
-    result = predict(load_spec(args.spec), iters=args.iters, first_flight=args.first_flight, profile=args.profile)
-    out = Path(args.out or f"{result.vehicle.spec.name}_ardumorph")
+    spec = load_spec(args.spec)
+    out = Path(args.out or f"{spec.name}_ardumorph")
+    if out.is_file():  # before the tune, which takes some time
+        raise ValueError(f"'{out}' is a file, and predict writes a folder: give another path with -o")
+    result = predict(spec, iters=args.iters, first_flight=args.first_flight, profile=args.profile)
     written = export.files(result.vehicle, result.values, result.script, result.report)
     export.write(out, result.vehicle, result.values, result.script, result.report)
     print(result.report)
@@ -233,6 +236,17 @@ def _count(text: str) -> int:
     return value
 
 
+def _file_error(error: OSError) -> str:
+    """One line for a file or a folder that the command cannot use."""
+    if error.filename is None:  # not a file: a serial port, a network link
+        return str(error)
+    if Path(error.filename).is_dir():  # Windows tells "permission denied" for a folder
+        return f"'{error.filename}' is a folder, give a file"
+    if isinstance(error, (FileExistsError, NotADirectoryError)):
+        return f"'{error.filename}' is a file, or is in a file: give a folder"
+    return f"'{error.filename}': {(error.strerror or str(error)).lower()}"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ardumorph", description="Zero-shot tuning for ArduPilot 4.7 multirotors, helicopters, planes, and VTOLs")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -325,7 +339,9 @@ def main(argv=None):
     upset.use_workers()  # this entry point has a __main__ guard (and so has the console script)
     try:
         args.run(args)
-    except (ValueError, RuntimeError, FileNotFoundError, ImportError) as error:
+    except OSError as error:
+        sys.exit(f"error: {_file_error(error)}")
+    except (ValueError, RuntimeError, ImportError) as error:
         sys.exit(f"error: {error}")
 
 
