@@ -346,7 +346,7 @@ def _reference_arm(d: dict, motors: list, diameter_in: float, has_heli: bool, is
         return 0.3 * _positive(_num(w0, "span_m", where), f"{where}.span_m")
     arm = sum(math.hypot(*_vec(m, "position_m", f"motors[{i}]")[:2]) for i, m in enumerate(motors)) / max(len(motors), 1)
     if frame_class in (8, 9):
-        return max(arm, d.get("vanes", {}).get("arm_m", 0.5 * diameter_in * 0.0254), 0.1)
+        return max(arm, _num(d.get("vanes", {}), "arm_m", "vanes", default=0.5 * diameter_in * 0.0254), 0.1)
     if not arm > 0:
         raise SpecError("motors cannot all be at the centre")
     return arm
@@ -404,6 +404,8 @@ def _estimate_motor_and_prop(prop: dict, motor: dict, diameter: float, estimate)
 def complete(d: dict) -> tuple[dict, list]:
     """Return a copy of the specification with defaults filled and a list of estimated field names."""
     d = {k: dict(v) if isinstance(v, dict) else v for k, v in d.items()}
+    if "wings" in d and not (isinstance(d["wings"], list) and all(isinstance(w, dict) for w in d["wings"])):
+        raise SpecError("wings must be a list of [[wings]] tables")
     has_heli, has_wing, has_surfaces = "heli" in d, ("wing" in d or "wings" in d), bool(d.get("surfaces"))
     is_plane = has_wing and has_surfaces and not d.get("motors") and "frame" not in d and "vtol" not in d
     mass = _get(d, "mass", "spec")
@@ -424,6 +426,9 @@ def complete(d: dict) -> tuple[dict, list]:
     diameter = _positive(_num(prop, "diameter_in", "prop"), "prop.diameter_in")
     prop.setdefault("blades", 2)
     frame = d.get("frame", {})
+    for key in ("class", "type"):
+        if key in frame and not (_is_number(frame[key]) and frame[key] == int(frame[key])):
+            raise SpecError(f"frame.{key} must be an integer, got {frame[key]!r}")
     frame_class = frame.get("class")
     if "size_m" in frame:
         d["motors"] = _merge_frame_motors(frame, d["motors"], diameter * 0.0254) if "motors" in d else _frame_motors(frame, diameter * 0.0254)
@@ -889,9 +894,6 @@ def _validate_spec(spec: Spec, frame: dict):
     for name, tau in taus:
         if tau is not None and not 0.001 <= tau <= 1.0:
             raise SpecError(f"{name} must be a time constant from 0.001 to 1.0 s, got {tau:g}")
-    for key in ("class", "type"):
-        if key in frame and not (_is_number(frame[key]) and frame[key] == int(frame[key])):
-            raise SpecError(f"frame.{key} must be an integer")
     if spec.mass_max < spec.mass_min:
         raise SpecError("mass.max_kg must be >= mass.min_kg")
     if not 2 <= spec.prop_blades <= 16:

@@ -164,3 +164,11 @@ def test_the_command_serves_over_stdio(tmp_path):
     server = StdioServerParameters(command=sys.executable, args=["-m", "ardumorph.cli", "mcp"], env=None)
     results = use(("check_airframe", {"spec": str(EXAMPLES / "quad5.toml")}), ("tune_airframe", {"spec": str(EXAMPLES / "quad5.toml"), "out_dir": str(tmp_path)}), target=server)
     assert [error for error, _ in results] == [False, False] and (tmp_path / "ardumorph.param").is_file()
+
+
+def test_an_error_of_ardumorph_itself_reaches_the_agent_as_a_text(monkeypatch):
+    def broken(*args, **kwargs):
+        raise TypeError("unhashable type: 'list'")
+    monkeypatch.setattr(mcp_server.app, "check", broken)
+    error, text = use(("check_airframe", {"spec": (EXAMPLES / "quad10.toml").read_text(encoding="utf-8")}))[0]
+    assert error and "TypeError: unhashable type" in text

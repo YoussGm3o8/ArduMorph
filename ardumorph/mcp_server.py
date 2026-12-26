@@ -55,6 +55,8 @@ def _tool(annotations):
                     out = fn(*args, **kwargs)
             except (ValueError, OSError, RuntimeError) as error:  # SpecError, LogError, TuneError, TOML and file errors, no heartbeat
                 raise ToolError(str(error)) from error
+            except Exception as error:  # an error of ArduMorph: without a text, the agent cannot tell what to change
+                raise ToolError(f"{type(error).__name__}: {error}") from error
             return out if isinstance(out, str) else json.dumps(out, separators=(",", ":"), ensure_ascii=False)
         run.__annotations__ = fn.__annotations__ | {"return": str}
         run.annotations = annotations

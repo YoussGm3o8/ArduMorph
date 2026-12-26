@@ -244,3 +244,42 @@ def test_less_payload_is_the_advice_only_when_it_helps():
 def test_the_stall_advice_is_possible_with_a_slow_cruise():
     text = said(vehicle("tandem", aero={"cruise_ms": 11.0, "airspeed_min_ms": 8.0}), "Stall in a turn")
     assert "aero.cruise_ms" in text[0]
+
+
+WRONG_VALUES = ([], {}, "abc", True, float("nan"), [1], [[1]], {"a": 1}, -1, 1.5)
+
+
+def _places(d, path=()):
+    """The path of each field and table of a specification."""
+    for key, value in (d.items() if isinstance(d, dict) else enumerate(d)):
+        yield (*path, key)
+        if isinstance(value, (dict, list)):
+            yield from _places(value, (*path, key))
+
+
+@pytest.mark.parametrize("path", sorted(EXAMPLES.glob("*.toml")), ids=lambda p: p.stem)
+def test_a_value_of_the_wrong_type_gives_a_message_and_not_a_python_error(path):
+    """Each field of the example gets each wrong value. A TypeError here reached the user as a traceback, and the agent of the MCP server as an empty error."""
+    base = tomllib.loads(path.read_text(encoding="utf-8"))
+    for place in list(_places(base)):
+        for wrong in WRONG_VALUES:
+            d = copy.deepcopy(base)
+            table = d
+            for key in place[:-1]:
+                table = table[key]
+            table[place[-1]] = copy.deepcopy(wrong)
+            try:
+                parse_spec(d)
+            except SpecError as error:
+                assert str(error)
+            except Exception as error:
+                pytest.fail(f"{place} = {wrong!r}: {type(error).__name__}: {error}")
+
+
+@pytest.mark.parametrize("wrong", [[], {}, "abc", 1.5])
+@pytest.mark.parametrize("key", ["class", "type"])
+def test_a_wrong_frame_number_names_the_field(key, wrong):
+    d = tomllib.loads((EXAMPLES / "quad10.toml").read_text(encoding="utf-8"))
+    d["frame"][key] = wrong
+    with pytest.raises(SpecError, match=f"frame.{key} must be an integer"):
+        parse_spec(d)
