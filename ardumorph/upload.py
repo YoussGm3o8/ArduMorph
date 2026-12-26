@@ -24,6 +24,20 @@ def read_param_file(path) -> dict:
     return values
 
 
+def _tune_id(text: str) -> str | None:
+    """The tune ID in the first line of ardumorph.param or ardumorph.lua (export.files), or None: a file of an older version or a hand-made one."""
+    found = re.match(r"(?:#|--) ArduMorph tune (\w+)", text)
+    return found[1] if found else None
+
+
+def _check_same_tune(folder: Path, script: bytes):
+    """Stop when ardumorph.lua is from another tune than ardumorph.param: it would fly the gains and the mixer of another vehicle. An undo folder
+    has the old values of a vehicle and no ID in ardumorph.param."""
+    tune = _tune_id((folder / "ardumorph.param").read_text(encoding="utf-8"))
+    if tune and tune != _tune_id(script.decode("utf-8", "replace")):
+        raise RuntimeError("ardumorph.lua and ardumorph.param in this folder are from two different tunes: export the tune again to an empty folder")
+
+
 def _connect(device, baud, timeout=60.0):
     from pymavlink import mavutil
 
@@ -396,6 +410,8 @@ def upload(out_dir, device, baud=115200, log=print, backup_dir=None, dry_run=Fal
     out = Path(out_dir)
     values = read_param_file(out / "ardumorph.param")
     script = (out / "ardumorph.lua").read_bytes() if (out / "ardumorph.lua").is_file() else None
+    if script is not None:
+        _check_same_tune(out, script)
     m, backup, undo, state = _connect(device, baud), None, None, "Nothing was set"  # state: what an error leaves on the vehicle
     try:
         if m.motors_armed():

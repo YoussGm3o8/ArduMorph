@@ -1,5 +1,6 @@
 """Write the results: ArduCopter parameter file, onboard Lua script, report."""
 
+import hashlib
 import math
 from pathlib import Path
 
@@ -276,6 +277,9 @@ def files(vehicle: Vehicle, values: dict, script: str, report: str) -> dict:
     out = {"ardumorph.param": param_file(firmware_values(vehicle, values), "ArduMorph, minimum-mass set")}
     if script:
         out["ardumorph.lua"] = script
+    # the parameter file and the script start with the same tune ID: an upload checks that they belong together
+    tune = hashlib.sha256("".join(out.values()).encode()).hexdigest()[:8]
+    out = {name: f"{'--' if name.endswith('.lua') else '#'} ArduMorph tune {tune}\n{text}" for name, text in out.items()}
     out["report.md"] = report
     return out
 

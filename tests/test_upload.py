@@ -7,8 +7,9 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from ardumorph import upload
+from ardumorph import export, predict, spec, upload
 
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 LUA = "/APM/scripts/ardumorph.lua"
 REAL_ID, REAL_LIST = upload._vehicle_id, upload._param_values
 
@@ -457,6 +458,31 @@ def test_a_folder_without_a_script_removes_the_old_script(monkeypatch, tmp_path)
     assert result["script"] is None and result["removed"] == LUA
     assert link.card == {"/APM/scripts/other.lua": b"-- other"}
     assert (_undo(tmp_path) / "ardumorph.lua").read_bytes() == b"-- old"
+
+
+def test_a_script_of_another_tune_sets_nothing(monkeypatch, tmp_path):
+    """The app left the script of an older tune in the export folder, and the upload put the script of a quad on a plane."""
+    quad, plane = (predict.predict(spec.load_spec(EXAMPLES / f"{name}.toml"), iters=5) for name in ("quad5", "plane"))
+    files = [export.files(p.vehicle, p.values, p.script, p.report) for p in (quad, plane)]
+    assert upload._tune_id(files[0]["ardumorph.param"]) == upload._tune_id(files[0]["ardumorph.lua"]) != upload._tune_id(files[1]["ardumorph.param"])
+    link = FakeLink({"A"})
+    _setup(monkeypatch, tmp_path, link)
+    for name, text in (files[0] | files[1]).items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    for dry_run in (True, False):
+        with pytest.raises(RuntimeError, match="two different tunes"):
+            upload.upload(tmp_path, "fake", log=lambda *_: None, dry_run=dry_run)
+    assert not link.values and not link.ftp
+    export.write_files(tmp_path, files[0])
+    upload._check_same_tune(tmp_path, (tmp_path / "ardumorph.lua").read_bytes())  # one tune
+
+
+def test_files_without_a_tune_id_still_upload(monkeypatch, tmp_path):
+    """An undo folder and the files of an older version have no ID in ardumorph.param."""
+    link = FakeLink({"ATC_RAT_RLL_P", "SCR_ENABLE", "INS_HNTCH_FREQ"})
+    _setup(monkeypatch, tmp_path, link)
+    (tmp_path / "ardumorph.lua").write_text("-- ArduMorph tune 0a1b2c3d\n-- x", encoding="utf-8")
+    assert upload.upload(tmp_path, "fake", log=lambda *_: None)["script"] == LUA
 
 
 @pytest.mark.parametrize("new_script", [True, False])

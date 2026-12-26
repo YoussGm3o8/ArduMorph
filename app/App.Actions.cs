@@ -451,11 +451,21 @@ public partial class MainView
     {
         var folders = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "Export ArduMorph files", AllowMultiple = false });
         if (folders.Count == 0 || folders[0].TryGetLocalPath() is not string dir) return;
+        var text = await WriteFiles(dir, outFiles);
+        outputDrawer.IsVisible = true;
+        result.Text = text;
+    }
+
+    // The script of an older tune does not stay in the folder: an upload of the folder would load it (as export.write_files).
+    internal static async Task<string> WriteFiles(string dir, JsonObject outFiles)
+    {
         Directory.CreateDirectory(dir);
+        var script = Path.Combine(dir, "ardumorph.lua");
+        var removed = !outFiles.ContainsKey("ardumorph.lua") && File.Exists(script);
+        if (removed) File.Delete(script);
         foreach (var (name, text) in outFiles)
             await File.WriteAllTextAsync(Path.Combine(dir, name), (string)text!);
-        outputDrawer.IsVisible = true;
-        result.Text = $"Exported {outFiles.Count} files to {dir}";
+        return $"Exported {outFiles.Count} files to {dir}" + (removed ? "\nRemoved ardumorph.lua of an older tune from this folder: this tune has no script." : "");
     }
 
     async Task Log()
