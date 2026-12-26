@@ -203,4 +203,4 @@ def test_only_a_file_with_two_sets_of_gains_names_the_minimum_mass_set():
     """A plane has one set of gains and no script. Before, each line of its parameter file named a minimum-mass set."""
     vehicle = analyze(load_spec(EXAMPLES / "quad10.toml"))
     text = lambda script: export.files(vehicle, {"ATC_RAT_RLL_P": 0.1}, script, "")["ardumorph.param"]
-    assert text("-- script").splitlines()[0].endswith("# ArduMorph, minimum-mass set") and "minimum-mass" not in text("")
+    assert "# ArduMorph, minimum-mass set" in text("-- script").splitlines() and "minimum-mass" not in text("")
