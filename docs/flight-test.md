@@ -49,6 +49,7 @@ This tune has more margin than the final tune. Thus small errors in the specific
 2. Select ALT_HOLD.
 3. Arm the vehicle and take off to 5 m or higher. The calibration refuses a hover below 3 m: the ground changes the thrust.
 4. Hover for **30 seconds (minimum 25 seconds airborne)**. The Lua script starts with the maximum-mass gains. After approximately 3 seconds of steady hover, it uses the minimum-mass gains.
+   Fly in calm air: a wind that moves the vehicle more than the sticks do hides its response. If you feel more than a light breeze, wait.
 5. Move the roll stick quickly from side to side, approximately half way, four times. Do the same with pitch, then with yaw.
 6. Hover for a few seconds, then land.
 
@@ -65,7 +66,8 @@ The log must have the RATE messages at the loop rate. The `LOG_BITMASK` value of
 If the log has `BAT` messages and the current changes enough in the hover, `calibrate` also writes `battery.resistance_mohm` (it keeps a value that you gave). The report then shows the pack sag from your pack. The gains do not change.
 
 Hover-log calibration supports multirotors, VTOLs, tailsitters and helicopters. On a tandem helicopter it corrects the roll and the yaw, but not the pitch inertia: measure that value or take it from CAD. On vane, tilt-servo, and helicopter frames, `motor.tau_s` stays unchanged. When yaw does not come from motor torque, the yaw error updates `Izz` instead of `prop.torque_scale`. Helicopters calibrate `mass.inertia_kgm2` only.
-The calibration stops with a message if the log is too short or has too little stick movement.
+The calibration stops with a message if the log is too short or has too little stick movement, or if the wind hides the response of the roll or the pitch.
+It uses only the part of the hover where the stick of each axis moves, so wind before and after the stick movements does no harm.
 It also stops if the log does not agree with the specification.
 
 If the vehicle oscillates:

@@ -1031,3 +1031,59 @@ def test_a_flight_without_voltage_compensation_or_with_another_thrust_curve_give
     assert "MOT_THST_EXPO" in texts((1.1, "MOT_THST_EXPO", v.prop.expo - 0.2))
     assert "MOT_SPIN_MIN" in texts((1.1, "MOT_SPIN_MIN", 0.02))
     assert "voltage compensation was off" not in texts((60.0, "BATT_MONITOR", 0))  # after the landing
+
+
+def gusty_log(path, d, seed, gust=1.0, stick_deg=10.0, att_hz=400):
+    """The pilot moves one stick at a time for 8 s in a hover of 40 s, as docs/flight-test.md says, and gusts turn the vehicle all the time (rad/s^2 RMS).
+    The log has the pilot target (ATT.DesRoll and DesPitch), as in ALT_HOLD. The vehicle is that of the specification times KA and TAU."""
+    vehicle = analyze(parse_spec(d))
+    plant = tune.axis_plants(vehicle, vehicle.min)
+    true = plant.replace(ka=plant.ka * KA, tau_m=plant.tau_m * TAU, tau_z=plant.tau_z * TAU)
+    n, rng = int(40 / sim.DT), np.random.default_rng(seed)
+    t, f = np.arange(n) * sim.DT, np.fft.rfftfreq(n, sim.DT)
+
+    def band(low, high):
+        x = np.fft.irfft(np.fft.rfft(rng.normal(size=(3, n))) * ((f > low) & (f < high)) / np.maximum(f, low), n)
+        return x / x.std(axis=1, keepdims=True)
+
+    turns = np.stack([(t > start) & (t < start + 8) for start in (4, 16, 28)])
+    angle = np.radians(stick_deg) * band(0.5, 6.0) * turns
+    params = predict(parse_spec(d), iters=20).tuned["min"]
+    angle_error, error, command, gyro = sim.rollout(true, sim.discretize(true), params, angle, np.gradient(angle, sim.DT, axis=1), gust * band(0.2, 5.0), np.zeros((3, n)))
+    deg, columns = np.degrees, {"TimeUS": (t + 1) * 1e6}
+    for axis, (des, rate, out) in enumerate(logs._RATE.values()):
+        columns |= {des: deg(error[axis] + gyro[axis]), rate: deg(gyro[axis]), out: command[axis]}
+    throttle = np.where(t < 1.0, 0.0, vehicle.min.hover)
+    columns |= {"ADes": 0 * t, "A": 0 * t, "AOut": throttle, "AOutSlew": throttle}
+    write_log(path, {k: columns[k] for k in RATE.split(",")})
+    flown = deg(angle - angle_error)
+    rows = [(int((s + 1) * 1e6), *map(float, x)) for s, *x in zip(t, deg(angle[0]), flown[0], deg(angle[1]), flown[1], deg(angle[2]), flown[2])]
+    path.write_bytes(path.read_bytes() + _pack_message(52, "ATT", "Qffffff", ["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch", "DesYaw", "Yaw"], rows[::400 // att_hz]))
+
+
+@pytest.mark.parametrize("seed", [1, 3])
+def test_strong_gusts_between_the_stick_movements_do_not_change_the_calibration(tmp_path, seed):
+    """With ATT at 10 Hz the reference is the rate target, and that has the answer of the angle controller to the wind. In the part of the hover
+    where the stick of an axis does not move, the log has only that: here it gave an authority of 0.75 to 0.79 times the true one."""
+    d, path = example("quad10"), tmp_path / "hover.bin"
+    gusty_log(path, d, seed, gust=20.0, att_hz=10)
+    m = calibrate.measure(analyze(parse_spec(d)), path)
+    assert m.ka[:2] / KA[:2] == pytest.approx([1.0, 1.0], abs=0.17) and m.tau / TAU == pytest.approx(1.0, abs=0.17)
+
+
+def test_the_response_of_an_axis_comes_from_the_part_with_its_stick_movement():
+    dt, target = 0.01, np.zeros(4000)
+    target[1000:1500] = 10 * np.sin(np.arange(500) * 0.1)
+    target += 0.5 * np.sin(np.arange(4000) * 0.03)  # the wind, through the angle controller
+    part = calibrate._stick_time(target, dt)
+    margin = int(calibrate.STICK_MARGIN / dt)
+    assert part.start == pytest.approx(1000 - margin, abs=10) and part.stop == pytest.approx(1500 + margin, abs=30)
+
+
+@pytest.mark.parametrize("att_hz", [400, 10])
+def test_wind_that_hides_the_stick_movement_is_not_a_missing_stick_movement(tmp_path, att_hz):
+    """Before, the message for a pilot who moved the stick was: not sufficient roll movement. More stick movement does not remove the wind."""
+    d, path = example("quad10"), tmp_path / "hover.bin"
+    gusty_log(path, d, 1, gust=60.0, stick_deg=4.0, att_hz=att_hz)
+    with pytest.raises(calibrate.LogError, match="the stick moved, but the wind hides the response"):
+        calibrate.calibrate(d, path)
