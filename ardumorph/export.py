@@ -7,7 +7,7 @@ import numpy as np
 
 from . import aero, params as table, tune
 from .frames import motor_channels
-from .physics import G, HOVER_MAX, HOVER_MIN, LEAN_THROTTLE, RHO, USABLE, battery_capacity, bicopter_tilts, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, vertical_gains, warnings, _thrust_vec
+from .physics import G, HOVER_MAX, HOVER_MIN, LEAN_THROTTLE, RHO, TIP_SPEED_MAX, USABLE, battery_capacity, bicopter_tilts, battery_resistance, hover_minutes, pack_ends, SPIN_MAX, SPIN_MIN, MassCase, Vehicle, accel_limits, at_site, hover_frequencies, site_loop_gain, tip_speed, vertical_gains, warnings, _thrust_vec
 from .spec import SpecError
 from .sim import INPUT_TC
 
@@ -438,6 +438,8 @@ def _report_model(vehicle: Vehicle) -> list[str]:
              lambda c: f"{level_speed(vehicle, c, min(ANGLE_MAX_DEFAULT, lean_limit(c))):.1f}"),
             ("Max level speed at any lean (m/s)",
              lambda c: f"{level_speed(vehicle, c, 89.0):.1f}"),
+            ("Propeller tip speed at full throttle and that speed (m/s)",
+             lambda c: f"{math.hypot(tip_speed(vehicle), level_speed(vehicle, c, 89.0)):.0f}"),
         ]
     rows += [("Inertia Ixx, Iyy, Izz (kg m^2)", lambda c: ", ".join(f"{x:.4g}" for x in c.inertia))]
     if spec.rotors or spec.heli is not None:  # the hover case of a plane without rotors is a placeholder
@@ -501,6 +503,11 @@ def _report_model(vehicle: Vehicle) -> list[str]:
             level_speed(vehicle, vehicle.min, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.min))),
             level_speed(vehicle, vehicle.max, min(ANGLE_MAX_DEFAULT, lean_limit(vehicle.max))),
         )
+        tip = tip_speed(vehicle)
+        top = max(math.hypot(tip, level_speed(vehicle, c, 89.0)) for c in (vehicle.min, vehicle.max))
+        if tip <= TIP_SPEED_MAX < top:  # above TIP_SPEED_MAX at zero airspeed, physics.warnings says it
+            lines += [f"**Fast propeller tips:** at the max level speed the tips move at {top:.0f} m/s through the air, the rotation and the airspeed together. "
+                      f"Above {TIP_SPEED_MAX:.0f} m/s a propeller loses thrust and takes more torque, and the model does not have this loss: the real speed is lower.", ""]
         if v_def_worst < WP_SPD_DEFAULT:
             safe_wp = max(0.5, round(0.8 * v_def_worst, 1))
             lines += [
