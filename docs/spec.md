@@ -182,6 +182,16 @@ A multirotor without wings can give `body_drag_area_m2` in `[aero]` to override 
 body_drag_area_m2 = 0.03        # Optional frontal drag area Cd*A (m^2); other [aero] keys require [[wings]]
 ```
 
+A multirotor with a long body can also give its tail fins:
+
+```toml
+[aero]
+fin_area_m2 = 0.006             # Area of the fins seen from one side (m^2): of four fins in a cross, the area of two
+fin_position_m = [0.0, 0.0, 0.25]  # Centre of the fins (m), as a motor position; +z is down
+```
+
+The two keys go together, and `body_drag_area_m2` is not necessary with them. The fins act in the SITL plant only: the tune, the report and the Gazebo export do not have them. [Scope and limits](limits.md) tells what the plant does with a long body.
+
 ## Wings, control surfaces, and VTOLs
 
 See [Wings, planes, and VTOLs](wing.md) for `[wing]`, `[[wings]]`, `[aero]`, `[[surfaces]]`, and `[vtol]`.

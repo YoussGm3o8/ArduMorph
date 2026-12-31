@@ -72,6 +72,7 @@ First public beta. All results come from ArduPilot 4.7.3 SITL. No real vehicle h
 - **Calibration of a tandem helicopter (new).** It corrects the roll and the yaw. A hover does not show the pitch inertia.
 - **Pitch trim check (fix).** It includes the lift that a deflected surface takes away, and it looks at both masses. The yaw stability check is now also for tailsitters with control surfaces: in cruise, only the surfaces control them.
 - **Back transition of a tailsitter with elevons.** `Q_TAILSIT_THR_VT` reduces its climb from 4.0 to 1.6 m in calm air.
+- **Long bodies in SITL (new).** A long body that flies nose first wants to turn sideways. The plant of a multirotor now has this moment when `mass.body_size_m` is at least 4 times as long as wide. Before, a fast bullet-shaped quad looked stable without fins. `[aero] fin_area_m2` and `fin_position_m` describe tail fins. No example has such a body, so their SITL results are the same.
 - **Bicopter tailsitter (fix).** The tune uses the full `[tilt]` range: `Q_TAILSIT_VHGAIN` is now 1, and the firmware default is 0.5. Without `[tilt]`, the motors are fixed and have no tilt servo channels.
 - **Input checks (fix, safety).** A motor lag (`tau_s`) far from the model is now a warning or an error. A value 10 times too small gave a tune with almost no phase margin and no message. Servo time constants must be from 0.01 to 0.25 s.
 - **Rotor torque in hover (fix).** A tail rotor or vanes that cannot hold the torque of the rotor are an error. The tune includes the travel that this trim takes.

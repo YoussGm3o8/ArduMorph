@@ -218,7 +218,7 @@ public partial class MainView
             d.Remove("wings"); d.Remove("surfaces"); d.Remove("vtol");
             if (d["aero"] is JsonObject aero)
             {
-                foreach (var k in aero.Select(kv => kv.Key).Where(k => k != "body_drag_area_m2").ToArray()) aero.Remove(k);
+                foreach (var k in aero.Select(kv => kv.Key).Where(k => k is not ("body_drag_area_m2" or "fin_area_m2" or "fin_position_m")).ToArray()) aero.Remove(k);
                 if (aero.Count == 0) d.Remove("aero");
             }
         }

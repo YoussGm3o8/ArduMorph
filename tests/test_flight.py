@@ -1,5 +1,6 @@
 """Wing model, level trim and the linear model of forward flight."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -464,3 +465,65 @@ def test_the_span_fraction_of_an_offset_panel_counts_from_its_root_end(y, dihedr
     inboard = aero.surface_weights(w, [0.0, 0.5]) > 0.5
     assert inboard.sum() == aero.STRIPS // 2
     assert np.abs(pos[inboard, 1]).max() < np.abs(pos[~inboard, 1]).min()
+
+
+FAST = {"name": "fast_quad", "frame": {"class": 1, "type": 1, "size_m": 0.24}, "mass": {"min_kg": 2.2, "max_kg": 2.2, "body_size_m": [0.08, 0.08, 0.45]},
+        "battery": {"cells": 14, "mass_kg": 0.95, "size_m": [0.05, 0.045, 0.25]},
+        "motor": {"kv": 1300, "mass_kg": 0.11, "stator_diameter_mm": 28, "stator_height_mm": 15},
+        "prop": {"diameter_in": 5, "pitch_in": 5, "blades": 2}}  # a speed quad with a long body
+
+
+def _air_moment(v, velocity, omega=(0.0, 0.0, 0.0)):
+    w, load = np.full(4, 0.5 * float(v.prop.omega(1.0))), lambda vel, om: aero.loads(v, v.max.cg, np.array(vel), np.array(om), w)[1]
+    return load(velocity, omega) - load([0.0] * 3, [0.0] * 3)
+
+
+@pytest.mark.parametrize("speed, angle, expected", [(60, 5, 1.1), (100, 5, 3.1), (100, 20, 11.3)])
+def test_a_long_body_turns_away_from_the_airflow(speed, angle, expected):
+    """Slender body theory: q * volume * sin(2 alpha). Before, the plant had no moment, and a fast quad with a long body looked stable without fins."""
+    v, a = analyze(parse_spec(FAST)), math.radians(angle)
+    assert _air_moment(v, [speed * math.sin(a), 0.0, -speed * math.cos(a)]) == pytest.approx([0.0, expected, 0.0], abs=0.06)  # nose up: more angle
+    assert _air_moment(v, [0.0, speed * math.sin(a), -speed * math.cos(a)]) == pytest.approx([-expected, 0.0, 0.0], abs=0.06)
+    assert _air_moment(v, [0.0, 0.0, -speed]) == pytest.approx([0.0] * 3, abs=1e-9)
+    assert _air_moment(v, [speed, 0.0, 0.0]) == pytest.approx([0.0] * 3, abs=1e-9)  # across the airflow: the stable position
+
+
+def test_tail_fins_hold_a_long_body():
+    fins = lambda area: analyze(parse_spec(FAST | {"aero": {"fin_area_m2": area, "fin_position_m": [0.0, 0.0, 0.25]}}))
+    a = math.radians(5)
+    flow = [100 * math.sin(a), 0.0, -100 * math.cos(a)]
+    small, large = _air_moment(fins(0.002), flow)[1], _air_moment(fins(0.02), flow)[1]
+    assert 0 < small < 3.1 and large < 0  # small fins make it less unstable, large fins make it stable
+    v = fins(0.02)
+    assert _air_moment(v, flow, (0.0, 1.0, 0.0))[1] < large  # and they damp the rotation
+    assert not v.spec.body_drag_area_given and v.spec.body_drag_area == analyze(parse_spec(FAST)).spec.body_drag_area
+
+
+def test_a_fast_quad_with_a_long_body_needs_fins_in_the_plant():
+    """The rotors at one speed, nose first at 100 m/s and 1 deg off: the bare body turns sideways, the body with fins comes back."""
+    seen = []
+    for table in ({}, {"aero": {"fin_area_m2": 0.02, "fin_position_m": [0.0, 0.0, 0.25]}}):
+        plant = sitl.Airframe(analyze(parse_spec(FAST | table)), 0.0)
+        plant.pos[2], plant.vel[:] = -5000.0, [100 * math.sin(math.radians(1)), 0.0, -100 * math.cos(math.radians(1))]
+        for _ in range(300):
+            plant.step([1300] * 4, 1e-3)
+        x, y = plant.quat[1], plant.quat[2]
+        up = np.array([2 * (x * plant.quat[3] + plant.quat[0] * y), 2 * (y * plant.quat[3] - plant.quat[0] * x), 1 - 2 * (x * x + y * y)])
+        flow = -plant.vel / np.linalg.norm(plant.vel)
+        seen.append(math.degrees(math.acos(min(up @ flow, 1.0))))
+    assert seen[0] > 20 and seen[1] < 2
+
+
+def test_no_example_has_a_long_body():
+    for path in sorted(EXAMPLES.glob("*.toml")):
+        assert aero.long_body(load_spec(path)) is None, path.name
+
+
+@pytest.mark.parametrize("name, table, message", [
+    ("quad10", {"fin_area_m2": 0.01}, "fin_position_m"), ("quad10", {"fin_position_m": [0, 0, 0.2]}, "fin_area_m2"),
+    ("quad10", {"fin_area_m2": 0.0, "fin_position_m": [0, 0, 0.2]}, "fin_area_m2"), ("heli500", {"fin_area_m2": 0.01, "fin_position_m": [0, 0, 0.2]}, "multirotor"),
+    ("tandem", {"fin_area_m2": 0.01, "fin_position_m": [0, 0, 0.2]}, "wings"), ("quad10", {}, "body_drag_area_m2")])
+def test_wrong_fins_are_refused(name, table, message):
+    raw = example(name)
+    with pytest.raises(SpecError, match=message):
+        parse_spec(raw | {"aero": table if name != "tandem" else raw["aero"] | table})
