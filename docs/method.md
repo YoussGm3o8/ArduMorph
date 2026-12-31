@@ -77,6 +77,10 @@ They are a fit to 182 published static tests of 86 motors with propellers from 3
 The median thrust error is 10%. Propellers of 6 inch and less read approximately 25% high.
 The resistance factor (3.0) accounts for hot motor windings, ESC on-resistance, and wiring losses measured on a bench power supply; dynamic battery voltage sag under load is compensated separately in flight by ArduPilot's `MOT_BAT_VOLT_MAX`/`MIN` voltage compensation.
 
+A propeller with more pitch than diameter is stalled when it stands still. Above `pitch / diameter = 1`, the model uses the values of 1 with `C_T / sqrt(pitch / diameter)` and `C_P * sqrt(pitch / diameter)`.
+This agrees with one propeller, the APC 7x15E (`C_T` 0.150 against 0.149 and `C_P` 0.161 against 0.169 in the APC table), so the specification must have the measured `prop.thrust_max_n`.
+In forward flight, the thrust falls linearly from this static value to zero, as for all propellers. A real steep propeller keeps its thrust until the blades are out of the stall, so its thrust at speed can be higher than in the model.
+
 Rotor speed `w` at ESC duty `u` is the solution of:
 
 ```

@@ -554,3 +554,51 @@ def test_a_weight_in_grams_gets_a_hint_about_the_unit():
     d["mass"].update(min_kg=5.0, max_kg=6.0)
     with pytest.raises(SpecError, match=r"cannot lift 5.00 kg \(mass.min_kg\): maximum thrust is [0-9.]+ kg\. Use less weight"):
         analyze(parse_spec(d))
+
+
+FAST = {"name": "fast_quad", "frame": {"class": 1, "type": 1, "size_m": 0.24}, "mass": {"min_kg": 2.2, "max_kg": 2.2, "body_size_m": [0.08, 0.08, 0.45]},
+        "battery": {"cells": 14, "mass_kg": 0.95, "size_m": [0.05, 0.045, 0.25]},
+        "motor": {"kv": 1300, "mass_kg": 0.11, "stator_diameter_mm": 28, "stator_height_mm": 15}}  # a speed quad
+
+
+@pytest.mark.parametrize("kv, thrust", [(875, 48.1), (400, 14.8)])
+def test_a_steep_propeller_flies_with_its_measured_thrust(kv, thrust):
+    """thrust: that of the static C_T 0.1493 and C_P 0.1694 of the APC 7x15E (APC table, 10,000 rpm) on this motor and pack.
+    Before, a pitch above the diameter was refused, and the thrust was 0.45 to 0.49 times the model value: also refused."""
+    d = FAST | {"motor": FAST["motor"] | {"kv": kv}, "prop": {"diameter_in": 7, "pitch_in": 15, "thrust_max_n": thrust}}
+    spec = parse_spec(d)
+    p = physics.propulsion(spec)
+    assert float(p.k_t * p.omega(1.0) ** 2) == pytest.approx(thrust)
+    model = physics.propulsion(physics.replace(spec, thrust_max=None))
+    assert float(model.k_t * model.omega(1.0) ** 2) == pytest.approx(thrust, rel=0.06)
+    analyze(spec)
+
+
+def test_the_propeller_model_has_no_step_where_the_pitch_is_the_diameter():
+    p, q = (physics.propulsion(parse_spec(FAST | {"prop": {"diameter_in": 7, "pitch_in": 7 * x, "thrust_max_n": 150.0}})) for x in (1.0, 1.0001))
+    assert q.k_t == pytest.approx(p.k_t, rel=1e-3) and q.k_q == pytest.approx(p.k_q, rel=1e-3)
+
+
+def test_more_pitch_gives_more_level_speed():
+    from ardumorph import export
+
+    speeds = []
+    for pitch in (7, 11, 15):
+        v = analyze(parse_spec(FAST | {"motor": FAST["motor"] | {"kv": 400}, "prop": {"diameter_in": 7, "pitch_in": pitch, "thrust_max_n": 14.8}}))
+        speeds.append(export.level_speed(v, v.max, 89.0))
+    assert speeds == sorted(speeds) and speeds[-1] < 100
+
+
+def test_a_steep_propeller_needs_its_measured_thrust():
+    d = example("quad10")
+    d["prop"] = {"diameter_in": 7, "pitch_in": 15}
+    with pytest.raises(SpecError, match=r"prop\.pitch_in / prop\.diameter_in = 2\.14.*prop\.thrust_max_n"):
+        parse_spec(d)
+    d["prop"] = {"diameter_in": 7, "pitch_in": 25, "thrust_max_n": 5.0}
+    with pytest.raises(SpecError, match="outside the model range 0.25 to 3.5"):
+        parse_spec(d)
+    d = FAST | {"motor": FAST["motor"] | {"kv": 400}, "prop": {"diameter_in": 7, "pitch_in": 7}, "motors": [{"index": 2, "pitch_in": 15}]}
+    with pytest.raises(SpecError, match=r"motors\[1\]\.pitch_in.*motors\[1\]\.thrust_max_n"):
+        analyze(parse_spec(d))
+    d["motors"][0]["thrust_max_n"] = 14.8
+    analyze(parse_spec(d))

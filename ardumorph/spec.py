@@ -862,6 +862,16 @@ def _estimate_body_drag_area(body_size: np.ndarray, battery_size: np.ndarray, ro
     return body + batt + motors + arm_area
 
 
+def check_pitch(ratio: float, thrust_max: float | None, where: str):
+    """ratio: pitch / diameter. The static thrust of the model is a fit to propellers up to 1.0."""
+    name = f"{where}.pitch_in / {where}.diameter_in = {ratio:.2f}"
+    if not 0.25 <= ratio <= 3.5:
+        raise SpecError(f"{name} is outside the model range 0.25 to 3.5")
+    if ratio > 1.0 and thrust_max is None:
+        raise SpecError(f"{name}: a propeller with more pitch than diameter is stalled when it stands still, and the model cannot estimate its thrust. "
+                        f"Check the two values, or give {where}.thrust_max_n: the measured static thrust of one motor at full throttle, in newton")
+
+
 def _validate_spec(spec: Spec, frame: dict):
     prop = max((r.prop_diameter or spec.prop_diameter for r in spec.rotors), default=0.0)
     for i, r in enumerate(spec.rotors if spec.heli is None else ()):  # a length in millimetres or inches. The largest real arms are about 3 propeller diameters
@@ -904,9 +914,7 @@ def _validate_spec(spec: Spec, frame: dict):
     if spec.inertia is not None and np.any(spec.inertia <= 0):
         raise SpecError("mass.inertia_kgm2 must have values > 0")
     if spec.heli is None and spec.rotors:
-        ratio = spec.prop_pitch / spec.prop_diameter
-        if not 0.25 <= ratio <= 1.0:
-            raise SpecError(f"prop.pitch_in / prop.diameter_in = {ratio:.2f} is outside the model range 0.25 to 1.0")
+        check_pitch(spec.prop_pitch / spec.prop_diameter, spec.thrust_max, "prop")
     if (spec.frame_class is None) != (spec.frame_type is None):
         raise SpecError("frame.class and frame.type must be given together")
     if spec.heli is not None:
