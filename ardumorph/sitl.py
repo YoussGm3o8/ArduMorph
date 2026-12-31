@@ -354,6 +354,7 @@ class Airframe:
         self.flex_hz = flex_hz
         self._rotor_table = aero.rotor_table(vehicle) if n_r else None
         self._wing_set = aero._spec_wing_set(self.spec) if self.spec.wings else None
+        self._long_body = aero.long_body(self.spec)
         control = vehicle.max.ka * vehicle.max.inertia
         c_max = float(max(control[0], control[1]))
         g_base = physics.G * vehicle.arm_length * 0.15
@@ -712,7 +713,7 @@ class Airframe:
             if self._has_actuators:
                 axes, wd = self._step_actuators(pwm_l, dt, raw=True)
                 fx, fy, fz, mx, my, mz = aero._loads_scalar(self.spec, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz,
-                                                            rot_l, ra_l, axes, wd, self._rotor_table, self._wing_set)
+                                                            rot_l, ra_l, axes, wd, self._rotor_table, self._wing_set, self._long_body)
                 if self._cruise_ch is not None:
                     fx += self._step_cruise_motor(pwm_l, dt, (vbx, vby, vbz))
                 if self._vane_servos:
@@ -723,7 +724,7 @@ class Airframe:
                     fx, fy, fz, mx, my, mz = fx + wfx, fy + wfy, fz + wfz, mx + wmx, my + wmy, mz + wmz
             else:
                 fx, fy, fz, mx, my, mz = aero._loads_scalar(self.spec, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz,
-                                                            rot_l, ra_l, None, None, self._rotor_table, self._wing_set)
+                                                            rot_l, ra_l, None, None, self._rotor_table, self._wing_set, self._long_body)
 
         if rough and rough.gust > 0.0:
             if self._gust_dt != dt:

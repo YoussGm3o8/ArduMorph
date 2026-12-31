@@ -542,6 +542,40 @@ def wash_strips(spec, surface) -> list:
     return out
 
 
+LONG_BODY = 4.0  # length / width of a body from which slender body theory applies. No normal multirotor frame is so long
+FIN_SLOPE = 2.6  # 1/rad, lift slope of a fin with an aspect ratio of 2
+
+
+def long_body(spec):
+    """The constants of the moment of a long body and its fins for _loads_scalar, or None: axis of the body, rho * volume, 0.5 * rho * fin area * lift slope, fin position.
+    A body that is not long gets a moment only when it has fins."""
+    if spec.wings or spec.heli is not None or not spec.rotors:
+        return None
+    size = [float(x) for x in spec.body_size]
+    k = max(range(3), key=size.__getitem__)
+    if size[k] < LONG_BODY * max(size[:k] + size[k + 1:]) and not spec.fin_area:
+        return None
+    return (*(float(i == k) for i in range(3)), RHO * spec.air * size[0] * size[1] * size[2], 0.5 * RHO * spec.air * spec.fin_area * FIN_SLOPE,
+            *([0.0] * 3 if spec.fin_position is None else map(float, spec.fin_position)))
+
+
+def _long_body_loads(row, cgx, cgy, cgz, vx, vy, vz, ox, oy, oz):
+    """Force and moment about the CG of a long body (slender body theory) and its fins.
+    The body turns away from the airflow with q * volume * sin(2 * angle of attack) = rho * volume * (v . e) (v x e), e: its axis. This is the ideal value: a real body has a little less.
+    The fins hold it: their force is in proportion to the airspeed along the body and to the airspeed across it at the fins, so they also damp the rotation."""
+    ex, ey, ez, body, fin, px, py, pz = row
+    along = body * (vx * ex + vy * ey + vz * ez)
+    mx, my, mz = along * (vy * ez - vz * ey), along * (vz * ex - vx * ez), along * (vx * ey - vy * ex)
+    if not fin:
+        return 0.0, 0.0, 0.0, mx, my, mz
+    rx, ry, rz = px - cgx, py - cgy, pz - cgz
+    ux, uy, uz = vx + oy * rz - oz * ry, vy + oz * rx - ox * rz, vz + ox * ry - oy * rx
+    axial = ux * ex + uy * ey + uz * ez
+    f = -fin * abs(axial)
+    fx, fy, fz = f * (ux - axial * ex), f * (uy - axial * ey), f * (uz - axial * ez)
+    return fx, fy, fz, mx + ry * fz - rz * fy, my + rz * fx - rx * fz, mz + rx * fy - ry * fx
+
+
 def rotor_table(vehicle):
     """Precomputed per-rotor constants that loads reads at each call. A plant that calls loads at each step passes it once made."""
     spec, p, props = vehicle.spec, vehicle.prop, getattr(vehicle, "props", None)
@@ -553,9 +587,9 @@ def rotor_table(vehicle):
 
 
 def _loads_scalar(spec, cgx: float, cgy: float, cgz: float, vbx: float, vby: float, vbz: float,
-                  ox: float, oy: float, oz: float, rotor, rotor_accel, rotor_axes, wing_deltas, table, wing_set):
-    """Single-state force and moment about the CG in plain floats."""
-    fx = fy = fz = mx = my = mz = 0.0
+                  ox: float, oy: float, oz: float, rotor, rotor_accel, rotor_axes, wing_deltas, table, wing_set, body=None):
+    """Single-state force and moment about the CG in plain floats. body: long_body(spec)."""
+    fx, fy, fz, mx, my, mz = (0.0,) * 6 if body is None else _long_body_loads(body, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz)
     has_wings = bool(spec.wings)
     if table:
         for i, (px, py, pz, ax, ay, az, d_kt, inflow_c, s_kq, s_jr) in enumerate(table):
@@ -588,17 +622,17 @@ def loads(vehicle, cg, v_body, omega, rotor, rotor_accel=0.0, rotor_axes=None, w
     vb, om, rot, ra = np.asarray(v_body, float), np.asarray(omega, float), np.asarray(rotor, float), np.asarray(rotor_accel, float)
     cg3 = cg.tolist() if isinstance(cg, np.ndarray) else (float(cg[0]), float(cg[1]), float(cg[2]))
     tbl = (rotor_table(vehicle) if table is None else table) if spec.rotors else None
-    ws = _spec_wing_set(spec) if spec.wings else None
+    ws, body = _spec_wing_set(spec) if spec.wings else None, long_body(spec)
     axes_l = rotor_axes.tolist() if isinstance(rotor_axes, np.ndarray) else rotor_axes
     if vb.ndim == 1 and om.ndim == 1 and rot.ndim <= 1 and ra.ndim <= 1:
         r_l = rot.tolist() if tbl else None
         ra_l = (None if (ra.ndim == 0 and float(ra) == 0.0) else ([float(ra)] * len(tbl) if ra.ndim == 0 else ra.tolist())) if tbl else None
-        r = _loads_scalar(spec, *cg3, *vb.tolist(), *om.tolist(), r_l, ra_l, axes_l, wing_deltas, tbl, ws)
+        r = _loads_scalar(spec, *cg3, *vb.tolist(), *om.tolist(), r_l, ra_l, axes_l, wing_deltas, tbl, ws, body)
         return np.array(r[:3]), np.array(r[3:6])
     b = np.broadcast_shapes(vb.shape[:-1], om.shape[:-1], *(rot.shape[:-1],) if tbl else (), *(ra.shape[:-1],) if (tbl and ra.ndim > 1) else ())
     n_r, vb_b = len(tbl) if tbl else 0, np.broadcast_to(vb, (*b, 3)).reshape(-1, 3).tolist()
     om_b = np.broadcast_to(om, (*b, 3)).reshape(-1, 3).tolist()
     r_b = np.broadcast_to(rot, (*b, n_r)).reshape(-1, n_r).tolist() if tbl else [None] * len(vb_b)
     ra_b = [None] * len(vb_b) if (not tbl or (ra.ndim == 0 and float(ra) == 0.0)) else np.broadcast_to(ra, (*b, n_r)).reshape(-1, n_r).tolist()
-    arr = np.array([_loads_scalar(spec, *cg3, *v, *o, r, a, axes_l, wing_deltas, tbl, ws) for v, o, r, a in zip(vb_b, om_b, r_b, ra_b)])
+    arr = np.array([_loads_scalar(spec, *cg3, *v, *o, r, a, axes_l, wing_deltas, tbl, ws, body) for v, o, r, a in zip(vb_b, om_b, r_b, ra_b)])
     return arr[:, :3].reshape(*b, 3), arr[:, 3:6].reshape(*b, 3)

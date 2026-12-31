@@ -183,6 +183,8 @@ class Spec:
     cd0: float = 0.03
     body_drag_area: float = 0.02
     body_drag_area_given: bool = False
+    fin_area: float = 0.0  # m^2, tail fins of a multirotor with a long body, seen from one side
+    fin_position: np.ndarray | None = None
     propulsion_given: bool = True  # False: a plane without [motor], [prop] and [battery] (placeholder values, no thrust data)
     battery_resistance: float | None = None  # ohm, whole pack; None: an estimate from the cell mass (physics.battery_resistance)
     battery_capacity: float | None = None  # Ah; None: an estimate from the cell mass (physics.battery_capacity)
@@ -264,7 +266,7 @@ KEYS = {
     "site": {"altitude_m", "temperature_c"},
     "wing": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "airfoil", "zero_lift_deg", "cl_max", "position_m", "mass_kg", "cruise_ms", "cd0", "body_drag_area_m2"},
     "wings": {"span_m", "area_m2", "incidence_deg", "dihedral_deg", "sweep_deg", "cm0", "airfoil", "zero_lift_deg", "cl_max", "position_m", "mass_kg"},
-    "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "airspeed_min_ms", "airspeed_max_ms"},
+    "aero": {"cruise_ms", "cd0", "body_drag_area_m2", "fin_area_m2", "fin_position_m", "airspeed_min_ms", "airspeed_max_ms"},
     "frame": {"class", "type", "size_m"},
     "mass": {"min_kg", "max_kg", "arm_kg", "body_size_m", "payload_position_m", "payload_size_m", "inertia_kgm2", "bending_hz"},
     "battery": {"cells", "cell_v_max", "cell_v_min", "mass_kg", "position_m", "size_m", "resistance_mohm", "capacity_mah",
@@ -517,20 +519,25 @@ def _wings(d, allow_low_incidence=False):
             _check_keys(t, w)
     elif "aero" in d:
         a = d["aero"]
-        other = sorted(set(a) - {"body_drag_area_m2"})
+        fins = {"fin_area_m2", "fin_position_m"} & set(a)
+        other = sorted(set(a) - {"body_drag_area_m2"} - fins)
         if other:
-            raise SpecError(f"[aero] {', '.join(other)} needs [[wings]] (without wings, [aero] accepts body_drag_area_m2 only)")
-        if "body_drag_area_m2" not in a:
-            raise SpecError("[aero] needs [[wings]] or body_drag_area_m2")
-        return [], {
-            "body_drag_area": _positive(_num(a, "body_drag_area_m2", "aero"), "aero.body_drag_area_m2"),
-            "body_drag_area_given": True,
-        }
+            raise SpecError(f"[aero] {', '.join(other)} needs [[wings]] (without wings, [aero] accepts body_drag_area_m2, fin_area_m2 and fin_position_m only)")
+        if not a:
+            raise SpecError("[aero] needs [[wings]], body_drag_area_m2 or fin_area_m2")
+        out = {}
+        if "body_drag_area_m2" in a:
+            out |= {"body_drag_area": _positive(_num(a, "body_drag_area_m2", "aero"), "aero.body_drag_area_m2"), "body_drag_area_given": True}
+        if fins:
+            out |= {"fin_area": _positive(_num(a, "fin_area_m2", "aero"), "aero.fin_area_m2"), "fin_position": _vec(a, "fin_position_m", "aero")}
+        return [], out
     else:
         return [], {}
     from . import aero as aero_model
     from . import airfoil
 
+    if fins := sorted({"fin_area_m2", "fin_position_m"} & set(a)):
+        raise SpecError(f"[aero] {', '.join(fins)} is for a multirotor without wings. Give a fin of this vehicle as a [[wings]] table")
     wings = []
     inc_lo = -10.0 if allow_low_incidence else 20.0
     for t, w in zip(tables, where):
@@ -919,6 +926,8 @@ def _validate_spec(spec: Spec, frame: dict):
     if spec.wings and spec.rotors and spec.surfaces and spec.vtol is None:
         raise SpecError("rotors with wings and [[surfaces]] need [vtol] type = \"quadplane\", \"tiltrotor\" or \"tailsitter\"; "
                         "a motor-only tailsitter has no [[surfaces]]")
+    if spec.fin_area and (spec.heli is not None or not spec.rotors):
+        raise SpecError("aero.fin_area_m2 is for a multirotor without wings")
     if spec.heli is not None and spec.wings:
         raise SpecError("[heli] cannot be combined with [wing] or [[wings]]: ArduMorph tunes helicopters on ArduCopter-Heli only")
     if spec.wings and spec.rotors and spec.vtol is None and not spec.surfaces and spec.frame_class in NON_MATRIX_FRAMES:

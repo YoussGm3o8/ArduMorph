@@ -15,6 +15,7 @@ The margins apply to the gains that ardumorph.lua flies at each mass. A helicopt
 - Rigid body axes follow ArduPilot conventions (`+x` forward, `+y` right, `+z` down).
 - Motor thrust and torque use static hover propulsion physics calibrated against 86 motors (`3.6` to `34` inch props). Provide `prop.thrust_max_n`, `motor.tau_s`, and `mass.inertia_kgm2` (or run `ardumorph calibrate`) to eliminate catalog estimation variance.
 - Rotor dynamics model first-order motor electrical/mechanical lag plus blade flapping or yaw lead where applicable. High-advance-ratio rotor inflow above cruise in compound flight uses quasi-steady momentum theory.
+- Long bodies: when `mass.body_size_m` is at least 4 times as long as wide, the SITL plant of a multirotor has the moment that turns the body sideways in fast flight: `q * volume * sin(2 * alpha)` (slender body theory, a little more than a real body). Tail fins act against it only when the specification has them (`aero.fin_area_m2`). The tuner, the margins of the report and the Gazebo export do not have this moment, so a good margin is no proof that a fast airframe does not need fins.
 - Fixed-wing and control-surface dynamics use linear strip-theory lift/drag aerodynamics and Glauert flap effectiveness (`tau_f`). Longitudinal phugoid and nonlinear deep-stall recovery trajectories are outside the linear rate/attitude loop scope.
 
 ## Firmware parameter bounds
