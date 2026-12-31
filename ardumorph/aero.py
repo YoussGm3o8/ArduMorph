@@ -59,6 +59,28 @@ def rotor_drag(spec, prop, thrust, v, lean, diameter=None):
     return q_area * tip**2 * mu * (profile + lam * (1.5 * c_t + 0.375 * lift * lam))
 
 
+def _rotor_drag_table(spec, prop, diameter=None):
+    """The constants of rotor_drag for _loads_scalar: radius, rho * disc area, profile part, inflow ratio in hover, sigma a, axial speed / rotor speed at zero thrust."""
+    radius = 0.5 * (diameter or spec.prop_diameter)
+    q_area = RHO * spec.air * math.pi * radius**2
+    c_t0, c_q0 = float(prop.k_t) / (q_area * radius**2), float(prop.k_q) / (q_area * radius**3)
+    lambda_0 = math.sqrt(0.5 * c_t0)
+    return (radius, q_area, 2 * max(c_q0 - 1.15 * lambda_0 * c_t0, 0.0), lambda_0, 5.7 * spec.prop_blades * BLADE_WIDTH / math.pi,
+            ZERO_THRUST_ADVANCE * (prop.pitch or spec.prop_pitch) / (2 * math.pi))
+
+
+def _rotor_drag_factor(row, rotor: float, thrust: float, axial: float, plane: float) -> float:
+    """N s/m, rotor_drag / the airspeed in the plane of the disc, at a rotor speed. The plant has descents and rotors that windmill, where the
+    equation of level flight has no meaning: the axial speed stays between zero and that of zero thrust."""
+    radius, q_area, profile, lambda_0, lift, zero = row
+    tip = rotor * radius
+    if tip <= 0.0:
+        return 0.0
+    c_t = thrust / (q_area * tip * tip)
+    lam = min(max(axial, 0.0), zero * rotor) / tip + 0.5 * c_t / math.hypot(plane / tip, lambda_0)
+    return q_area * tip * (profile + lam * (1.5 * c_t + 0.375 * lift * lam))
+
+
 def inflow_torque(k_q, rotor, axial, pitch):
     """N m, the propeller torque k_q w^2 (1 - TORQUE_DROP J) with the axial inflow (m/s). J: inflow / zero-thrust speed, at most 1."""
     drop = TORQUE_DROP * k_q * rotor * np.maximum(axial, 0.0) * 2 * np.pi / (ZERO_THRUST_ADVANCE * pitch)
@@ -548,7 +570,8 @@ def rotor_table(vehicle):
     has_pitch = props is not None and len(props) > 0 and hasattr(props[0], "pitch")
     return tuple((*map(float, r.position), *map(float, r.axis), d_kt := float(vehicle.derate[i]) * float(pr.k_t),
                   d_kt * 2.0 * math.pi / (ZERO_THRUST_ADVANCE * (float(pr.pitch) if has_pitch else float(spec.prop_pitch))),
-                  float(r.spin) * float(pr.k_q), float(r.spin) * float(pr.rotor_inertia))
+                  float(r.spin) * float(pr.k_q), float(r.spin) * float(pr.rotor_inertia),
+                  _rotor_drag_table(spec, pr, r.prop_diameter) if spec.body_drag_area_given and not spec.wings else None)
                  for i, r in enumerate(spec.rotors) for pr in (p if props is None else props[i],))
 
 
@@ -557,24 +580,33 @@ def _loads_scalar(spec, cgx: float, cgy: float, cgz: float, vbx: float, vby: flo
     """Single-state force and moment about the CG in plain floats."""
     fx = fy = fz = mx = my = mz = 0.0
     has_wings = bool(spec.wings)
+    has_air = has_wings or spec.body_drag_area_given  # else: static thrust, and the plant of sitl.py has LINEAR_DRAG
     if table:
-        for i, (px, py, pz, ax, ay, az, d_kt, inflow_c, s_kq, s_jr) in enumerate(table):
+        for i, (px, py, pz, ax, ay, az, d_kt, inflow_c, s_kq, s_jr, drag) in enumerate(table):
             if rotor_axes is not None:
                 ax, ay, az = rotor_axes[i]
             w = rotor[i]
             w2, rx, ry, rz = w * w, px - cgx, py - cgy, pz - cgz
             t = d_kt * w2
-            if has_wings:
-                axial = (vbx + oy * rz - oz * ry) * ax + (vby + oz * rx - ox * rz) * ay + (vbz + ox * ry - oy * rx) * az
+            hx = hy = hz = 0.0
+            if has_air:
+                ux, uy, uz = vbx + oy * rz - oz * ry, vby + oz * rx - ox * rz, vbz + ox * ry - oy * rx
+                axial = ux * ax + uy * ay + uz * az
                 t = max(t - inflow_c * w * axial, 0.0)
+                if drag is not None:  # the drag of the rotor in the plane of its disc
+                    hx, hy, hz = ux - axial * ax, uy - axial * ay, uz - axial * az
+                    h = -_rotor_drag_factor(drag, w, t, axial, math.sqrt(hx * hx + hy * hy + hz * hz))
+                    hx, hy, hz = h * hx, h * hy, h * hz
             react = s_kq * w2 + (s_jr * rotor_accel[i] if rotor_accel is not None else 0.0)
-            tx, ty, tz = t * ax, t * ay, t * az
+            tx, ty, tz = t * ax + hx, t * ay + hy, t * az + hz
             fx, fy, fz = fx + tx, fy + ty, fz + tz
             mx, my, mz = mx + ry * tz - rz * ty - react * ax, my + rz * tx - rx * tz - react * ay, mz + rx * ty - ry * tx - react * az
     if has_wings:
         wfx, wfy, wfz, wmx, wmy, wmz = _wings_loads_scalar(wing_set, spec.cd0, cgx, cgy, cgz, vbx, vby, vbz, ox, oy, oz, wing_deltas)
-        dc = -0.5 * RHO * spec.body_drag_area * math.sqrt(vbx * vbx + vby * vby + vbz * vbz)
-        fx, fy, fz, mx, my, mz = fx + wfx + dc * vbx, fy + wfy + dc * vby, fz + wfz + dc * vbz, mx + wmx, my + wmy, mz + wmz
+        fx, fy, fz, mx, my, mz = fx + wfx, fy + wfy, fz + wfz, mx + wmx, my + wmy, mz + wmz
+    if has_air:
+        dc = -0.5 * RHO * spec.air * spec.body_drag_area * math.sqrt(vbx * vbx + vby * vby + vbz * vbz)
+        fx, fy, fz = fx + dc * vbx, fy + dc * vby, fz + dc * vbz
     return fx, fy, fz, mx, my, mz
 
 

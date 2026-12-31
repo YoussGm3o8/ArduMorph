@@ -1,13 +1,14 @@
 """Wing model, level trim and the linear model of forward flight."""
 
+import math
 from pathlib import Path
 
 import numpy as np
 import pytest
 from conftest import example
 
-from ardumorph import aero, flight, sitl
-from ardumorph.physics import analyze
+from ardumorph import aero, export, flight, sitl
+from ardumorph.physics import G, analyze
 from ardumorph.spec import SpecError, load_spec, parse_spec
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -37,6 +38,60 @@ def test_loads_without_a_wing_are_the_rotor_loads():
     expected = sum(np.cross(r.position - cg, [0, 0, -t]) + r.spin * v.prop.k_q * w**2 * np.array([0, 0, 1.0])
                    for r, t, w in zip(v.spec.rotors, thrust, rotor))
     assert moment == pytest.approx(expected)
+
+
+def _with_drag(name, area):
+    return analyze(parse_spec(example(name) | {"aero": {"body_drag_area_m2": area}}))
+
+
+@pytest.mark.parametrize("name, area", [("quad10", 0.04), ("quad10", 0.005), ("deadcat7", 0.01), ("x8_coax", 0.2)])
+def test_the_plant_of_a_multirotor_flies_level_as_the_report_says(name, area):
+    """At the lean and the thrust of export.level_trim, the forces of the plant balance the weight. Before, the plant had no airspeed effect."""
+    v = _with_drag(name, area)
+    c, spec, props = v.max, v.spec, [v.prop] * len(v.spec.rotors) if v.props is None else v.props
+    for speed in (5.0, 0.95 * export.level_speed(v, c, 89.0)):
+        lean, thrust = export.level_trim(v, c, speed)
+        v_body = speed * np.array([math.cos(lean), 0.0, -math.sin(lean)])
+        part = np.array([d * p.k_t * p.omega(p.duty(x)) ** 2 for d, p, x in zip(v.derate, props, c.demand)])
+        rotor = []
+        for share, d, p in zip(part / part.sum(), v.derate, props):  # the rotor speed that gives the thrust in this inflow
+            b = 2 * math.pi * speed * math.sin(lean) / (aero.ZERO_THRUST_ADVANCE * p.pitch)
+            rotor.append(0.5 * (b + math.sqrt(b * b + 4 * share * thrust / (d * p.k_t))))
+        force = aero.loads(v, c.cg, v_body, np.zeros(3), np.array(rotor))[0]
+        weight = c.mass * G * np.array([math.sin(lean), 0.0, math.cos(lean)])  # nose down by the lean
+        assert force == pytest.approx(-weight, abs=0.01 * c.mass * G), (speed, spec.name)
+
+
+def test_the_plant_of_a_multirotor_slows_down_with_its_drag_area():
+    """Before, the plant slowed down each multirotor by 0.25 m/s2 for each m/s, with any body_drag_area_m2."""
+    raw, seen = example("quad10"), []
+    for aero_table in ({}, {"aero": {"body_drag_area_m2": 0.005}}, {"aero": {"body_drag_area_m2": 0.05}}):
+        v = analyze(parse_spec(raw | aero_table))
+        plant = sitl.Airframe(v, 0.0)
+        plant.pos[2], plant.vel[0] = -100.0, 20.0
+        plant.step([1000] * 4, 1e-3)  # the rotors stand still
+        seen.append((20.0 - plant.vel[0]) / 1e-3)
+        assert plant.vel[1] == 0.0
+    drag = lambda area: 0.5 * 1.225 * area * 20.0**2 / v.min.mass
+    assert seen == pytest.approx([5.0, drag(0.005), drag(0.05)], rel=1e-3)
+
+
+def test_the_plant_of_a_multirotor_loses_thrust_in_a_climb():
+    """Zero thrust at the axial speed ZERO_THRUST_ADVANCE * pitch * rotation frequency, as in the report. Before, the thrust stayed the same."""
+    v = _with_drag("quad10", 1e-6)
+    rotor = np.full(4, float(v.prop.omega(1.0)))
+    v_zero = aero.ZERO_THRUST_ADVANCE * v.prop.pitch * rotor[0] / (2 * math.pi)
+    lift = lambda climb: -aero.loads(v, v.min.cg, np.array([0.0, 0.0, -climb]), np.zeros(3), rotor)[0][2]
+    assert [lift(f * v_zero) / lift(0.0) for f in (0.25, 0.5, 1.0, 1.5)] == pytest.approx([0.75, 0.5, 0.0, 0.0], abs=1e-3)
+
+
+def test_the_rotor_drag_of_the_plant_never_pushes_the_vehicle():
+    """A slow rotor, a fast descent and a dive are outside of the level flight that the equation is for."""
+    v = _with_drag("quad10", 1e-6)
+    for down in (-60.0, -10.0, 0.0, 10.0, 60.0):
+        for w in (0.0, 1.0, 100.0, 1000.0):
+            force = aero.loads(v, v.min.cg, np.array([15.0, 0.0, down]), np.zeros(3), np.full(4, w))[0]
+            assert np.isfinite(force).all() and -3 * v.min.mass * G < force[0] <= 0.0 and abs(force[1]) < 1e-9
 
 
 def test_trim_from_hover_to_cruise(wing45):
