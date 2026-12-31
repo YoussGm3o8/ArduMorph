@@ -224,6 +224,9 @@ The report gives two values for each mass case:
 - **Default lean:** a lean of at most `min(30 deg, acos(hover throttle / 0.8))`. This is the firmware limit with the default `ATC_ANGLE_MAX` (30 deg).
 - **Any lean:** only the thrust limits the speed. A higher `ATC_ANGLE_MAX` allows this speed.
 
+The propeller model has one thrust coefficient at all tip speeds. A real propeller loses thrust and takes more torque when its tips come near the speed of sound (340 m/s), so the real level speed is lower.
+The report gives the tip speed `sqrt(tip^2 + V^2)` at full throttle and the highest level speed, and it has a note when this speed is above 260 m/s.
+
 If you give `[aero] body_drag_area_m2`, ArduMorph uses that value as `CdA` at all lean angles (`A_top = 0`).
 Otherwise, ArduMorph estimates `CdA` with `Cd = 1`:
 

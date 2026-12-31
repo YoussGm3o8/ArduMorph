@@ -27,6 +27,7 @@ COAX_LOWER_THRUST = 0.70  # thrust of a rotor in the wake of the rotor above it
 # The three propulsion constants are a fit to 182 published static tests of 86 motors, 3.6 to 34 inch propellers.
 # Median thrust error 10 %; propellers of 6 inch and less read about 25 % high. prop.thrust_max_n removes the error.
 FIGURE_OF_MERIT = 0.75
+TIP_SPEED_MAX = 260.0  # m/s, Mach 0.76: above it, a propeller loses thrust and takes more torque. The model does not have this loss
 CT_COEF = 0.22  # static C_T = CT_COEF * pitch/diameter * (blades/2)^0.8
 DRIVE_RESISTANCE = 3.0  # hot winding + ESC + wiring, as a multiple of the motor resistance (bench value, no battery sag)
 GYRO_FILTER_MIN, GYRO_FILTER_MAX = 20.0, 256.0  # Hz, firmware range of INS_GYRO_FILTER
@@ -1060,6 +1061,12 @@ ROLL_RATE_MIN = 40.0  # deg/s, steady roll rate at full control travel. The exam
 YAW_STABILITY = 0.02  # 1/rad, yaw moment coefficient per sideslip angle, at least. The examples have 0.04 to 0.08
 
 
+def tip_speed(vehicle: Vehicle) -> float:
+    """m/s, the fastest propeller tip at full throttle, from the rotation alone."""
+    spec, props = vehicle.spec, [vehicle.prop] * len(vehicle.spec.rotors) if vehicle.props is None else vehicle.props
+    return max(float(pr.omega(1.0)) * (r.prop_diameter or spec.prop_diameter) / 2 for r, pr in zip(spec.rotors, props))
+
+
 def warnings(vehicle: Vehicle) -> list[str]:
     """Signs of a wrong value in the specification. The vehicle can be correct: these are not errors."""
     spec, out = vehicle.spec, []
@@ -1145,13 +1152,13 @@ def warnings(vehicle: Vehicle) -> list[str]:
         if spec.heli:
             tip = math.pi * spec.heli.rotor_diameter * spec.heli.head_rpm / 60.0
         else:
-            plist = [vehicle.prop] * len(spec.rotors) if vehicle.props is None else vehicle.props
-            tip = max(float(pr.omega(1.0)) * (r.prop_diameter or spec.prop_diameter) / 2 for r, pr in zip(spec.rotors, plist))
-        if tip > 260:
+            tip = tip_speed(vehicle)
+        if tip > TIP_SPEED_MAX:
             if spec.heli:
                 out.append(f"Very high rotor speed: {tip:.0f} m/s at the tip. Check head_rpm and rotor_diameter_m.")
             else:
-                out.append(f"Very high propeller speed: {tip:.0f} m/s at the tip. Check the KV, the number of cells and the propeller diameter.")
+                out.append(f"Very high propeller speed: {tip:.0f} m/s at the tip. Check the KV, the number of cells and the propeller diameter. "
+                           "The model has no loss near the speed of sound (340 m/s): the real thrust and level speed are lower than the values of this report, and the current is higher.")
         if vehicle.props is not None and not spec.esc_telemetry and len(spec.rotors) > 1:
             hzs = hover_frequencies(vehicle)
             if hzs.min() > 0 and (hzs.max() - hzs.min()) / hzs.min() > 0.15:

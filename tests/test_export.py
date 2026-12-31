@@ -143,6 +143,25 @@ def test_report_warns_when_high_drag_speed_is_below_wp_spd_default():
     assert "**High drag for default waypoint speed:**" in high_drag and "`WP_SPD`" in high_drag
 
 
+def test_the_report_says_that_fast_propeller_tips_make_the_speed_too_high():
+    """The model has one thrust coefficient at all tip speeds. Before, the warning did not say what that does to the values of the report,
+    and it did not look at the airspeed: tips at 240 m/s in a flight at 100 m/s passed."""
+    raw = {"name": "fast_quad", "frame": {"class": 1, "type": 1, "size_m": 0.24}, "mass": {"min_kg": 2.2, "max_kg": 2.2, "body_size_m": [0.08, 0.08, 0.45]},
+           "battery": {"cells": 14, "mass_kg": 0.95, "size_m": [0.05, 0.045, 0.25]},
+           "motor": {"kv": 1300, "mass_kg": 0.11, "stator_diameter_mm": 28, "stator_height_mm": 15},
+           "prop": {"diameter_in": 5, "pitch_in": 5, "blades": 2}, "aero": {"body_drag_area_m2": 0.003}}
+    row, note = "| Propeller tip speed at full throttle and that speed (m/s) |", "**Fast propeller tips:**"
+    seen = {}
+    for kv in (400, 700, 1300):
+        raw["motor"]["kv"] = kv
+        v = analyze(parse_spec(raw))
+        tip, text = physics.tip_speed(v), "\n".join(export._report_model(v))
+        total = math.hypot(tip, export.level_speed(v, v.max, 89.0))
+        assert f"{row} {total:.0f} | {total:.0f} |" in text
+        seen[kv] = (tip > 260, total > 260, note in text, any("thrust and level speed are lower" in w for w in physics.warnings(v)))
+    assert seen == {400: (False, False, False, False), 700: (False, True, True, False), 1300: (True, True, False, True)}
+
+
 def test_the_report_warns_when_the_empty_pack_cannot_hover():
     raw = example("x8_coax")
     text = "\n".join(export._report_model(analyze(parse_spec(raw))))
