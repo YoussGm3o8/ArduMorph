@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .spec import CHEMISTRIES, NON_MATRIX_FRAMES, STANDARD_FRAMES, Spec, SpecError, motor_channels, wing_axes
+from .spec import CHEMISTRIES, NON_MATRIX_FRAMES, STANDARD_FRAMES, Spec, SpecError, check_pitch, motor_channels, wing_axes
 
 G = 9.80665
 RHO = 1.225
@@ -136,8 +136,11 @@ def propulsion(spec: Spec) -> Propulsion:
     # blades as rods about the hub, mass biased to the root; bell as a thin ring
     rotor_inertia = 0.6 * spec.prop_mass * d**2 / 12 + 0.4 * spec.motor_mass * (spec.stator_diameter / 2 + 0.003) ** 2
 
-    c_t = CT_COEF * (spec.prop_pitch / d) * (spec.prop_blades / 2) ** 0.8
+    slope = spec.prop_pitch / d
+    c_t = CT_COEF * min(slope, 1.0) * (spec.prop_blades / 2) ** 0.8
     c_p = c_t**1.5 / (FIGURE_OF_MERIT * np.sqrt(np.pi / 2))
+    if slope > 1.0:  # stalled when it stands still: less thrust and more torque with more pitch. Agrees with the APC 7x15E (slope 2.14): C_T 0.149, C_P 0.169
+        c_t, c_p = c_t / math.sqrt(slope), c_p * math.sqrt(slope)
     k_t = c_t * RHO * d**4 / (2 * np.pi) ** 2
     k_q = c_p * RHO * d**5 / (2 * np.pi) ** 3 * spec.torque_scale
     prop = Propulsion(k_t, k_q, volts, kv, DRIVE_RESISTANCE * spec.resistance, spec.no_load_current, rotor_inertia, pitch=spec.prop_pitch)
@@ -180,9 +183,7 @@ def _rotor_props(spec: Spec, base_prop: Propulsion) -> list[Propulsion] | None:
         sub = replace(spec, **{f: getattr(r, f) if getattr(r, f) is not None else getattr(spec, f) for f in fields})
         if r.thrust_max is None and any(getattr(r, f) is not None for f in fields if f != "thrust_max"):
             sub = replace(sub, thrust_max=None)  # prop.thrust_max_n is measured for the base motor and propeller, not this one
-        ratio = sub.prop_pitch / sub.prop_diameter
-        if not 0.25 <= ratio <= 1.0:
-            raise SpecError(f"motors[{i}].pitch_in / motors[{i}].diameter_in = {ratio:.2f} is outside the model range 0.25 to 1.0")
+        check_pitch(sub.prop_pitch / sub.prop_diameter, sub.thrust_max, f"motors[{i}]")
         try:
             p = propulsion(sub)
         except SpecError as e:  # the fields of this motor, not of the main one

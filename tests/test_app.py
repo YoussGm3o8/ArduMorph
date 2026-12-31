@@ -123,7 +123,7 @@ def test_an_error_of_a_motor_override_is_not_about_the_main_motor():
     d = example("quad10")
     d["frame"]["size_m"] = 0.5
     d["motors"] = [{"index": 2, "pitch_in": 20}]
-    assert call("check", d)["fields"] == ["motors[1].pitch_in", "motors[1].diameter_in"]
+    assert call("check", d)["fields"] == ["motors[1].pitch_in", "motors[1].diameter_in", "motors[1].thrust_max_n"]
     d["motors"] = [{"index": 2, "resistance_ohm": 500}]
     assert call("check", d)["fields"] == ["motors[1].resistance_ohm", "motors[1].no_load_current_a"]
     d["motors"] = [{"index": 2, "kv": 92000}]
