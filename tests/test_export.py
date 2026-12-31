@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from conftest import example
 
-from ardumorph import export, params, physics
+from ardumorph import aero, export, params, physics
 from ardumorph.physics import analyze
 from ardumorph.spec import SpecError, load_spec, parse_spec
 
@@ -133,6 +133,24 @@ def test_report_level_speed_falls_with_drag_and_with_the_thrust_at_speed():
     # Heli and winged reports do not include multirotor level speed rows
     assert "| Max level speed / steady wind" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "heli500.toml"))))
     assert "| Max level speed / steady wind" not in "\n".join(export._report_model(analyze(load_spec(EXAMPLES / "wing45.toml"))))
+
+
+FAST = {"name": "fast_quad", "frame": {"class": 1, "type": 1, "size_m": 0.24}, "mass": {"min_kg": 2.2, "max_kg": 2.2, "body_size_m": [0.08, 0.08, 0.45]},
+        "battery": {"cells": 14, "mass_kg": 0.95, "size_m": [0.05, 0.045, 0.25]},
+        "motor": {"kv": 1300, "mass_kg": 0.11, "stator_diameter_mm": 28, "stator_height_mm": 15},
+        "prop": {"diameter_in": 5, "pitch_in": 5, "blades": 2}, "aero": {"body_drag_area_m2": 0.003}}  # a speed quad with a long body
+
+
+def test_the_level_speed_has_no_limit_at_100_ms():
+    """The speed is where the thrust of the rotors just holds the vehicle. Before, the search stopped at 100 m/s and the report gave that value."""
+    v = analyze(parse_spec(FAST))
+    c = v.max
+    speed = export.level_speed(v, c, 89.0)
+    assert speed == pytest.approx(147.0, abs=0.5)
+    assert f"| Max level speed at any lean (m/s) | {speed:.1f} | {speed:.1f} |" in "\n".join(export._report_model(v))
+    lean, thrust = export.level_trim(v, c, speed)
+    v_zero = aero.ZERO_THRUST_ADVANCE * v.prop.pitch * float(v.prop.omega(1.0)) / (2 * math.pi)
+    assert thrust == pytest.approx(export.LEAN_THROTTLE * c.twr * c.mass * 9.80665 * (1 - speed * math.sin(lean) / v_zero), rel=1e-3)
 
 
 def test_report_warns_when_high_drag_speed_is_below_wp_spd_default():
