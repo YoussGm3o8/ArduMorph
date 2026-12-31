@@ -175,7 +175,7 @@ gyro_rate_hz = 2000             # Gyro sample rate (INS_GYRO_RATE); gyro_rate_hz
 
 ## `[aero]` (optional for multirotors)
 
-A multirotor without wings can give `body_drag_area_m2` in `[aero]` to override the estimated frontal drag area used for the report's level speed and wind estimate:
+A multirotor without wings can give `body_drag_area_m2` in `[aero]` to override the estimated frontal drag area used for the report's level speed and wind estimate. The SITL plant then also has this drag, the drag of the rotors and the thrust loss with speed:
 
 ```toml
 [aero]

@@ -225,7 +225,10 @@ The report gives two values for each mass case:
 - **Any lean:** only the thrust limits the speed. A higher `ATC_ANGLE_MAX` allows this speed.
 
 If you give `[aero] body_drag_area_m2`, ArduMorph uses that value as `CdA` at all lean angles (`A_top = 0`).
-Otherwise, ArduMorph estimates `CdA` with `Cd = 1`:
+The SITL plant then flies with the same forces: the body drag with `CdA`, the rotor drag and the thrust loss with the inflow.
+Without this value, the plant of a multirotor has a simple drag (0.25 m/s2 for each m/s of airspeed) and full thrust at each speed: do not use it to measure a top speed.
+
+Without `body_drag_area_m2`, ArduMorph estimates `CdA` with `Cd = 1`:
 
 ```
 CdA = body_y * body_z + battery_y * battery_z + sum_motors(0.5 * d_stator^2) + sum_arms(|y_arm| * 0.05 * d_prop)

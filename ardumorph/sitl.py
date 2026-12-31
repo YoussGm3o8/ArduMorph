@@ -31,7 +31,7 @@ def _mavutil():
         raise RuntimeError("pymavlink is required for SITL flights; install it with `pip install 'ardumorph[sitl]'`") from error
     return mavutil
 
-LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing has the aero.py drag in its place.
+LINEAR_DRAG = 0.25  # 1/s, keeps free flight speeds bounded. A vehicle with a wing or [aero] body_drag_area_m2 has the aero.py drag in its place.
 COPTER_MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "GUIDED": 4, "LOITER": 5, "FLIP": 14, "AUTOTUNE": 15, "SYSTEMID": 25}
 PLANE_MODES = {"MANUAL": 0, "FBWA": 5, "FBWB": 6, "CRUISE": 7, "AUTO": 10, "RTL": 11, "LOITER": 12, "TAKEOFF": 13, "QSTABILIZE": 17, "QHOVER": 18, "QLOITER": 19}
 IMU_HZ = 1000.0  # gyro sample rate of SITL
@@ -353,6 +353,7 @@ class Airframe:
         self._vc, self._vs, self._vw, self._vy = c, s, math.cos(view_pitch / 2), math.sin(view_pitch / 2)
         self.flex_hz = flex_hz
         self._rotor_table = aero.rotor_table(vehicle) if n_r else None
+        self._linear_drag = not self.spec.wings and (self.spec.heli is not None or not self.spec.body_drag_area_given)
         self._wing_set = aero._spec_wing_set(self.spec) if self.spec.wings else None
         control = vehicle.max.ka * vehicle.max.inertia
         c_max = float(max(control[0], control[1]))
@@ -603,7 +604,7 @@ class Airframe:
         """Force and moment about the CG of the control surfaces in the propeller wash: its pressure is the thrust / the disk area."""
         out = [0.0] * 6
         thrust = []
-        for (_, _, _, ax, ay, az, kt, inflow, _, _), w in zip(self._rotor_table, rotor_l):
+        for (_, _, _, ax, ay, az, kt, inflow, *_), w in zip(self._rotor_table, rotor_l):
             thrust.append(max(kt * w * w - inflow * w * (v_body[0] * ax + v_body[1] * ay + v_body[2] * az), 0.0))
         for act, i, share, chord, cl, cm, px, py, pz, nx, ny, nz, sx, sy, sz in self._wash:
             f = thrust[i] * share * act.angle
@@ -738,7 +739,7 @@ class Airframe:
 
         inv_m = 1.0 / self.mass
         ax, ay, az = (r00 * fx + r01 * fy + r02 * fz) * inv_m, (r10 * fx + r11 * fy + r12 * fz) * inv_m, (r20 * fx + r21 * fy + r22 * fz) * inv_m
-        if not self.spec.wings:
+        if self._linear_drag:
             ax, ay, az = ax - LINEAR_DRAG * dvx, ay - LINEAR_DRAG * dvy, az - LINEAR_DRAG * dvz
         atz = az + physics.G
         if pz >= 0.0 and atz >= 0.0:
