@@ -383,6 +383,8 @@ def level_speed(vehicle: Vehicle, case: MassCase, lean_deg: float) -> float:
         return lean <= math.radians(lean_deg) and thrust <= LEAN_THROTTLE * thrust_full * max(1 - v * math.sin(lean) / v_zero, 0.0)
 
     lo, hi = 0.0, 100.0
+    while holds(hi):  # it ends: there is no thrust when the inflow is v_zero, and the lean goes to 90 deg
+        lo, hi = hi, 2 * hi
     for _ in range(40):
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if holds(mid) else (lo, mid)
